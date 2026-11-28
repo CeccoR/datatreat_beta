@@ -24,7 +24,7 @@ import { MODULES, MODULE_LABELS, goTab, getModuleState, restoreModuleState,
          getModuleHistory, setModuleHistory, confirmBanner, moduleHasData, X_SVG,
          onSectionChange, moduleBusy, stopModule, makeInstance, attachInstance,
          detachInstance, dropKey, settings, saveSettings, onBusyChange, onAnyChange, dropsBytes, asleep, vacate, shownOf, showAgain, orderModuleCards } from './utils.js';
-import { allTabStates, putTabRec, putTabRecNow, patchTabRec, deleteTabRec, uid, encode, park, decode, unload, load, unread, refsIn } from './db.js';
+import { allTabStates, putTabRec, putTabRecNow, patchTabRec, deleteTabRec, deleteTabRecsNow, uid, encode, park, decode, unload, load, unread, refsIn } from './db.js';
 
 const UNTITLED = 'Untitled project';
 
@@ -218,20 +218,26 @@ function viewMoved(){
    page is, v594), kept at once in this window's sessionStorage (a record's write is not done
    before the page is: an IndexedDB write waits on its files' hashes), for this window's next
    load, which takes them over its record's and writes those (initTabs). Another window has its
-   own. */
+   own. The page going or hidden, the records of the tabs closed whose delete is not done yet
+   (it waits on the writes before it) deleted at once (db.js deleteTabRecsNow, v595: to v594 a
+   reload within a few milliseconds of a close brought the tab back); those it cannot delete so
+   as the page goes (no connection) kept there too ({ gone: true }), deleted by the next load
+   before it restores the tabs. */
 const WENT_KEY = 'datatreat-went';
 let _went = null;    // (what the last load took from it, till the restore has written it)
 window.addEventListener('pagehide', ()=>{
-  if (_restoring){ try { if (_went) window.sessionStorage.setItem(WENT_KEY, JSON.stringify(_went)); } catch(e){} return; }
   const out = {};
-  TABS.forEach(t=>{
+  if (_restoring) Object.assign(out, _went);
+  else TABS.forEach(t=>{
     const w = {}, v = showsOf(t);
     if (t.placing || moved(t)){ w.order = t.order; w.active = t.id === _activeId; }
     if (t.placing || JSON.stringify(v) !== t.recShows) w.shows = v;
     if (Object.keys(w).length) out[t.id] = w;
   });
+  deleteTabRecsNow().forEach(id=>{ out[id] = { gone: true }; });
   try { if (Object.keys(out).length) window.sessionStorage.setItem(WENT_KEY, JSON.stringify(out)); else window.sessionStorage.removeItem(WENT_KEY); } catch(e){}
 });
+document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState === 'hidden') deleteTabRecsNow(); });
 // (the page come back as it was, from the browser's back-forward cache: nothing read again)
 window.addEventListener('pageshow', e=>{ if (e.persisted) try { window.sessionStorage.removeItem(WENT_KEY); } catch(e2){} });
 
@@ -906,6 +912,15 @@ function initHomeCards(){
 async function initTabs(){
   initBar();
   initHomeCards();
+  // What this window kept as it went (WENT_KEY): the tabs it closed whose records it could not
+  // delete then, deleted first (v595); the rest taken over the records below.
+  let went = {};
+  try { went = JSON.parse(window.sessionStorage.getItem(WENT_KEY)) || {}; window.sessionStorage.removeItem(WENT_KEY); } catch(e){ went = {}; }
+  if (!went || typeof went !== 'object') went = {};
+  const gone = Object.keys(went).filter(id=> went[id] && went[id].gone === true);
+  gone.forEach(id=>{ delete went[id]; });
+  _went = went;
+  await Promise.all(gone.map(id=> deleteTabRec(id).catch(()=>{})));
   // The records with their files' bytes, read together (v517); none at all should they
   // not read: the records stay as they are, for the next load. A file whose bytes are not
   // stored any more comes back without them (its module says so where they are needed).
@@ -920,10 +935,6 @@ async function initTabs(){
   // show and what it shows: rec, recShows, the records written again only where those change,
   // those alone (placeRec, v594), or whole where they hold bytes not hashed, written at once as
   // the page went: db.js putRecNow's `inline`, v592)
-  let went = {};
-  try { went = JSON.parse(window.sessionStorage.getItem(WENT_KEY)) || {}; window.sessionStorage.removeItem(WENT_KEY); } catch(e){ went = {}; }
-  if (!went || typeof went !== 'object') went = {};
-  _went = went;
   const made = recs.map((r, i)=>{
     if (!r || !MODULES.includes(r.module)) return null;
     const k = Object.prototype.hasOwnProperty.call(went, r.id) ? went[r.id] : null, w = k && typeof k === 'object' ? k : {};

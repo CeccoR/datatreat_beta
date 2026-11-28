@@ -136,7 +136,14 @@ const retitleProject = (id, title, updatedAt)=> patchRec(STORE, id, { title, upd
 const putTabRec = (rec, also)=> putRec(TABS_STORE, rec, also);
 const putTabRecNow = (rec, also)=> putRecNow(TABS_STORE, rec, also);
 const patchTabRec = (id, fields, also)=> patchRec(TABS_STORE, id, fields, also);
-const deleteTabRec = id => deleteRec(TABS_STORE, id);
+// A tab closed: its record deleted in the order of the writes, behind those asked for before
+// (the tab's last one among them); till that is done, deleted at once as the page goes or is
+// hidden (deleteTabRecsNow).
+const _gone = new Set();   // the tabs closed whose record's delete is not done yet
+function deleteTabRec(id){
+  _gone.add(id);
+  return deleteRec(TABS_STORE, id).then(()=>{ _gone.delete(id); });
+}
 
 /* A record written with its state as stored (stored), in one transaction with the bytes
    it holds that the store lacks, looked for there and then (a sweep, here or in another
@@ -153,7 +160,7 @@ function withAlso(s, x){
   return { state: s.state, refs: [...new Set([...s.refs, ...x.refs])], put, inline: s.inline || x.inline };
 }
 let _asked = 0;              // the writes asked for so far, each its number
-const _atOnce = new Map();   // store + id → the number of the write of it made at once last (putRecNow)
+const _atOnce = new Map();   // store + id → the number of the write or delete of it made at once last (putRecNow, deleteTabRecsNow)
 function putRec(store, rec, also){
   const k = store + ' ' + rec.id, n = ++_asked;
   return queued(async ()=>{
@@ -260,6 +267,27 @@ function deleteRec(store, id){
   const p = queued(()=> txRun(store, 'readwrite', t=>{ t.objectStore(store).delete(id); }));
   sweepSoon(3000);
   return p;
+}
+/* The records of the tabs closed whose delete is not done yet (it waits on the writes asked for
+   before it: a file's bytes being hashed) deleted at once, as the page goes or is hidden (v595: to
+   v594 a reload within a few milliseconds of a close lost that delete, the tab back after it):
+   in one transaction begun in the task of that event and committed then, as putRecNow's; a write
+   of one of them asked for before it and not made yet is never made after it. The delete waiting
+   in the queue is made too, if the page stays (the same, again). Unconditional, as that delete:
+   one that read the record first, to keep one another window wrote since, would not be done
+   before the page is gone. Their bytes swept as after any delete (a while after it, or after the
+   next load). The ids of those it could not delete so (no connection), for the caller to keep
+   for this window's next load (tabs.js WENT_KEY). */
+function deleteTabRecsNow(){
+  const ids = [..._gone];
+  if (!ids.length || !_conn) return ids;
+  try {
+    const t = _conn.transaction(TABS_STORE, 'readwrite'), os = t.objectStore(TABS_STORE);
+    ids.forEach(id=> os.delete(id));
+    if (t.commit) t.commit();
+  } catch(e){ return ids; }
+  ids.forEach(id=> _atOnce.set(TABS_STORE + ' ' + id, ++_asked));
+  return [];
 }
 // (the bytes alone, not the whole buffer a view may stand on)
 const exact = b => b.byteOffset === 0 && b.byteLength === b.buffer.byteLength ? b : b.slice();
@@ -759,5 +787,5 @@ async function load(v){
 const unread = v => refsIn(v).size > 0;
 
 export { allProjects, putProject, deleteProject, retitleProject, readProject, exportedProject,
-         allTabStates, putTabRec, putTabRecNow, patchTabRec, deleteTabRec, uid, encode, decode, park, stored,
+         allTabStates, putTabRec, putTabRecNow, patchTabRec, deleteTabRec, deleteTabRecsNow, uid, encode, decode, park, stored,
          hydrate, sweep, sweepSoon, dbBlocked, onDbBlocked, onDbClosing, onDbClosed, unload, load, unread, refsIn, fixed, isFixed, isObj, own, setOwn };

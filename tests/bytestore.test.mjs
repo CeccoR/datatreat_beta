@@ -12,7 +12,8 @@
    that waits on the database (a second press, Save as twice, a tab shown, an edit or a name
    typed, a close that saves, meanwhile); v592, the record written as the page goes with a file
    not hashed yet and a tab just opened; v593, those records alone, a tab unchanged never (two
-   pages on one database), a project opened in the background from the Projects list among them. */
+   pages on one database), a project opened in the background from the Projects list among them;
+   v595, a tab closed just before the page goes or is hidden stays closed. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -830,6 +831,80 @@ test('a project opened in the background from the Projects list, the page reload
     await same(page, 'gc', [b]);
     await drain(page);
     assert.deepEqual(unheld(await dumpDb(page)), []);
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+/* v595: a tab closed, its record's delete waiting on a write asked for before it (a file's hash
+   being taken, held). The page reloaded in the task of the close: deleted at once as the page goes
+   (db.js deleteTabRecsNow), gone after the reload and after the next, its bytes swept. The page
+   hidden (read in the task that hid it): deleted at once, and its own write asked for before the
+   close, made once the hash is taken, not made after it. The connection lost as the page goes (a
+   transaction refused): kept in this window's sessionStorage, deleted by the next load before it
+   restores the tabs. Fails on v594 (the delete never made: the tab back after the reload). */
+test('a tab closed and the page reloaded or hidden at once, its delete waiting on a file\'s hash: gone, its bytes swept; the connection lost then, deleted by the next load (v595)', async ()=>{
+  const { page, errors, close } = await env.page();
+  const [a, b] = env.fx.files.gc, [x] = env.fx.files.xrd;
+  const reload = async ()=>{ await page.reload(); await ready(page); await settle(page); };
+  // The XRPD tab and its file alone, in the bar and in the store, no GC file's bytes there.
+  const xrdAlone = async what =>{
+    await drain(page);
+    const D = await dumpDb(page);
+    assert.deepEqual([await tabLabels(page), D.tabs.map(r=> r.module)], [['XRPD · Untitled project*'], ['xrd']], what);
+    assert.deepEqual(D.bytes, { [shaOf(x)]: fs.statSync(x).size }, what + ': the bytes');
+    assert.deepEqual(unheld(D), []);
+  };
+  // (a GC tab whose first file's hash is held: its write, and those asked for after it, wait on
+  // it; the tab's close asked, its id)
+  const gcHeld = async ()=>{
+    await openModule(page, 'gc'); await hold(page); await loadFiles(page, 'gc', [b]);
+    const id = await page.evaluate(async ()=> (await import('./tabs.js')).activeTab().id);
+    await page.locator('#tabBar .ptab').nth(1).locator('.ptab-x').click();
+    await page.waitForSelector('.pwa-confirm.show');
+    return id;
+  };
+  try {
+    await openModule(page, 'gc'); await loadFiles(page, 'gc', [a]); await drain(page);
+    await openModule(page, 'xrd'); await hold(page); await loadFiles(page, 'xrd', [x]);
+    // The GC tab closed ("Don't save") and the page reloaded in that task.
+    await page.locator('#tabBar .ptab').nth(0).locator('.ptab-x').click();
+    await page.waitForSelector('.pwa-confirm.show');
+    await Promise.all([page.waitForEvent('load'), page.evaluate(()=>{ document.querySelector('.pwa-confirm.show .btn:not(.primary)').click(); location.reload(); })]);
+    await ready(page); await settle(page);
+    assert.equal(await fileRows(page, 'xrd'), 1);
+    await xrdAlone('after the reload');
+    await reload();
+    await xrdAlone('after the next reload');
+
+    // The page hidden: its delete at once; the hash then taken: the closed tab's write asked for
+    // before the close not made (no record of it put again).
+    const g2 = await gcHeld();
+    await page.evaluate(()=>{
+      const put = IDBObjectStore.prototype.put;
+      window.__puts = [];
+      IDBObjectStore.prototype.put = function(v){ if (this.name === 'tabs') window.__puts.push(v.id); return put.apply(this, arguments); };
+      document.querySelector('.pwa-confirm.show .btn:not(.primary)').click();
+    });
+    await settle(page);
+    assert.deepEqual((await hidden(page)).map(r=> r.module), ['xrd'], 'deleted in the task that hid the page');
+    await release(page); await drain(page);
+    assert.ok(!(await page.evaluate(()=> window.__puts)).includes(g2), 'its write asked for before the close not made');
+    await xrdAlone('hidden');
+    await reload();
+    await xrdAlone('hidden, after a reload');
+
+    // The connection lost as the page goes: kept for the next load, which deletes it first.
+    const g3 = await gcHeld();
+    await page.addInitScript(()=>{ window.__went = window.sessionStorage.getItem('datatreat-went'); });
+    await Promise.all([page.waitForEvent('load'), page.evaluate(()=>{
+      IDBDatabase.prototype.transaction = ()=>{ throw new DOMException('The database connection is closing.', 'InvalidStateError'); };
+      document.querySelector('.pwa-confirm.show .btn:not(.primary)').click(); location.reload();
+    })]);
+    await ready(page); await settle(page);
+    assert.deepEqual(JSON.parse(await page.evaluate(()=> window.__went))[g3], { gone: true }, 'kept in sessionStorage as the page went');
+    await xrdAlone('the connection lost');
+    await reload();
+    await xrdAlone('the connection lost, after the next reload');
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });
