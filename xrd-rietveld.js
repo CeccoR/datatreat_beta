@@ -29,6 +29,12 @@ import { gaussLegendre, lowerBound, inv3n, hklText, MSG } from './xrd-math.js';
 
 const D2R = Math.PI/180, R2D = 180/Math.PI;
 const LN2 = Math.LN2;
+/* The engine's id (v590), stamped on every result the page keeps (xrd-rv-model.js
+   resultRecord): a project's result of another engine, or of none (saved to v589), is
+   computed again as the project opens, at its saved parameters (resultAt). A new one with
+   any change to this file or to those that make a result (tests/rvengine.test.mjs holds
+   their hash beside it). */
+const ENGINE_ID = 'rv-1';
 const CU = { lam1: 1.540598, lam2: 1.544426, ratio: 0.5 };
 const GRAPHITE_D = 3.3539;     // Å, graphite (002): the usual monochromator crystal
 /* H_G² never reaches 0, whatever U, V, W do. On this floor the U, V, W derivatives vanish
@@ -733,17 +739,12 @@ function axialOf(model, v){
    members' directions are fixed with the cell's metric at the start (idealCell): a
    change of scale leaves them, one of c/a by 1 % moved a cylinder's height by 0.36 %
    (1.9 esd at 3·10⁴ counts).
-   The solids (p.shape, true meaning 'ellipsoid'):
+   The solids (p.shape):
    - ellipsoid, spheroid (two axes equal), cylinder, elliptic cylinder (an ellipse
      translated along the axis), box (a rectangular parallelepiped), square box (a box
      with two edges equal, its square turned with it): the affine image
      of a unit ball, cylinder (diameter and height 1, axis z) or cube,
-     body = Rot·diag(D)·base. (v420's ellipsoid, Ys(u) = Ys + |Lᵀu| with S = L·Lᵀ six
-     free numbers, stays as 'ellipsoidL' to draw and report the results refined with
-     it, never searched again: its axes' esds came from a covariance of L near-singular
-     wherever the axes lie on symmetric directions — the user's plate normal ±109° —,
-     and it could not be held on the lattice as the other solids are.)
-     For such a body <L>_V(u) = <L>_V,base(ŵ)/|w| with w = diag(1/D)·Rotᵀu (the
+     body = Rot·diag(D)·base. For such a body <L>_V(u) = <L>_V,base(ŵ)/|w| with w = diag(1/D)·Rotᵀu (the
      covariogram of an affine image is the image's), so one function per base body,
      columnLengthV, serves every proportion. Rot = R(q₀)·exp([r]×): q₀ a reference
      orientation held in each refinement (the start's), r a rotation vector refined
@@ -758,16 +759,14 @@ function axialOf(model, v){
    cylinder's its diameter and height). A phase with a body is drawn by WPPM, each
    member's line the transform of the solid's common-volume function along it, and its
    isotropic size the sphere's (broadeningSetup): the widths read as the solid's true
-   dimensions. With the Lorentzian line of this calibration (v420's ellipsoid, a body
-   refined with it to v522, drawn again as it was, and from v528 a body under the fit
-   setting shapeLine 'lorentz', its default: p.lorentzShape) they are Scherrer
+   dimensions. With the Lorentzian line of this calibration (from v528 a body under the
+   fit setting shapeLine 'lorentz', its default: p.lorentzShape) they are Scherrer
    readings: a least-squares Lorentzian follows a crystallite's line, tails and all,
    spheres of one size read 1.0–1.7 times their diameter (RIETVELD.md §7.2), a solid's
    ⟨L⟩_V 13–25 % long, and a reflection's members of different widths add up to a line
    more Lorentzian than one, which pulled a solid toward equant (m−3m read a quarter of
    its anisotropy: research/free-shape/round2/AB.md §3). */
-const SHAPE_NAMES = ['L11', 'L21', 'L22', 'L31', 'L32', 'L33'];
-const SHAPE_TYPES = ['ellipsoid', 'spheroid', 'cylinder', 'ellcyl', 'box', 'sqbox', 'ellipsoidL'];
+const SHAPE_TYPES = ['ellipsoid', 'spheroid', 'cylinder', 'ellcyl', 'box', 'sqbox'];
 // The bodies: base solid, width parameters (° — a sphere's width for that dimension;
 // each solid's own names, so that a result's parameters say which solid it was) and
 // how they map onto the body axes x, y, z, and the rotation components refined.
@@ -782,17 +781,16 @@ const BODIES = {
   sqbox: { base: 'cube', W: ['Ws', 'Wh'], axes: W=> [W[0], W[0], W[1]], rot: 3 },
 };
 const ROT_NAMES = ['R1', 'R2', 'R3'], QREF_NAMES = ['Q0', 'Q1', 'Q2', 'Q3'];
-const shapeTypeOf = p => p === true ? 'ellipsoid' : SHAPE_TYPES.includes(p) ? p : null;
+const shapeTypeOf = p => SHAPE_TYPES.includes(p) ? p : null;
 /* shapeNamed(P, pfx) → the solid a result was refined with, from its parameters' names
    (P {name: value}, pfx the phase's 'p' + id + '.'): the one whose widths they name, each
-   solid having its own (v420's ellipsoid SHAPE_NAMES), when in use (a width not 0); else
-   false. autoRefine's start from the last result and the card's redraw of a result (up
-   to v479 the card's own copy named the widths itself, and took a v420 ellipsoid by its
-   diagonal alone and a width saved as null, a NaN, for one there). */
-const SHAPE_WN = [...new Set([...SHAPE_NAMES, ...Object.values(BODIES).flatMap(B=> B.W)])];
+   solid having its own, when in use (a width not 0); else false. autoRefine's start from
+   the last result and the card's redraw of a result (up to v479 the card's own copy named
+   the widths itself, and took a width saved as null, a NaN, for one there). */
+const SHAPE_WN = [...new Set(Object.values(BODIES).flatMap(B=> B.W))];
 function shapeNamed(P, pfx){
   const on = SHAPE_WN.filter(n=> Object.prototype.hasOwnProperty.call(P, pfx + n) && Number.isFinite(P[pfx + n]));
-  const t = SHAPE_TYPES.find(t=> { const W = t === 'ellipsoidL' ? SHAPE_NAMES : BODIES[t].W; return W.length === on.length && W.every(n=> on.includes(n)); });
+  const t = SHAPE_TYPES.find(t=> BODIES[t].W.length === on.length && BODIES[t].W.every(n=> on.includes(n)));
   return t && on.some(n=> P[pfx + n]) ? t : false;
 }
 
@@ -862,15 +860,11 @@ function bodyFrame(q, v){
 }
 
 function shapeSetup(q, p, cell, list, add, nextIndex, wMax){
-  const type = q.shapeType = shapeTypeOf(p.shape);
-  if (type === 'ellipsoidL') q.iL = SHAPE_NAMES.map(nm=> { const i = nextIndex(); add(nm, 0, -10, 10); return i; });
-  else {
-    const B = BODIES[type];
-    q.iW = B.W.map(nm=> { const i = nextIndex(); add(nm, 0, 0, wMax); return i; });
-    q.iR = ROT_NAMES.slice(0, B.rot).map(nm=> { const i = nextIndex(); add(nm, 0, -4, 4, { maxStep: 0.4 }); return i; });
-    // The reference orientation: never refined (it only charts where r = 0 is).
-    q.iQ = QREF_NAMES.map((nm, j)=> { const i = nextIndex(); add(nm, j ? 0 : 1, -1, 1); return i; });
-  }
+  const B = BODIES[q.shapeType = shapeTypeOf(p.shape)];
+  q.iW = B.W.map(nm=> { const i = nextIndex(); add(nm, 0, 0, wMax); return i; });
+  q.iR = ROT_NAMES.slice(0, B.rot).map(nm=> { const i = nextIndex(); add(nm, 0, -4, 4, { maxStep: 0.4 }); return i; });
+  // The reference orientation: never refined (it only charts where r = 0 is).
+  q.iQ = QREF_NAMES.map((nm, j)=> { const i = nextIndex(); add(nm, j ? 0 : 1, -1, 1); return i; });
   memberVectors(q, p, cell, list);
 }
 // Each reflection's members (its Laue-equivalent hkl, one of each ± pair) as Cartesian
@@ -992,12 +986,12 @@ function textureWeights(q, v){
     return o;
   });
 }
-// Is the free shape in use at v (any L or W ≠ 0)? Until the shape stage it is not, and
-// the phase is drawn as an isotropic one.
-function shapeActive(q, v){ const ix = q.iL || q.iW; return !!ix && ix.some(i=> v[i] !== 0); }
+// Is the free shape in use at v (any W ≠ 0)? Until the shape stage it is not, and the
+// phase is drawn as an isotropic one.
+function shapeActive(q, v){ return !!q.iW && q.iW.some(i=> v[i] !== 0); }
 /* The shape's own Lorentzian width (°, before the 1/cosθ) of every member of every
-   reflection at v: |Lᵀu| for the ellipsoid; for a body, ¾·|t|/<L>_V,base(t) with
-   t = W∘(Rotᵀu) — the sphere-calibrated width of its column length.
+   reflection at v: ¾·|t|/<L>_V,base(t) with t = W∘(Rotᵀu) — the sphere-calibrated width
+   of its column length.
    A flat face makes the column length kink (linear in the tilt) where the direction
    lies in that face, and along a cylinder's axis; every member of a family lying in a
    face is then a V-shaped valley of χ² in the orientation, which least squares cannot
@@ -1037,17 +1031,6 @@ function shapeTs(model, q, v){
   });
 }
 function shapeWidths(model, q, v){
-  if (q.iL){
-    const [l11, l21, l22, l31, l32, l33] = q.iL.map(i=> v[i]);
-    return q.mv.map(mv=>{
-      const out = new Float64Array(mv.length/3);
-      for (let i = 0; i < out.length; i++){
-        const u1 = mv[3*i], u2 = mv[3*i + 1], u3 = mv[3*i + 2];
-        out[i] = Math.hypot(l11*u1 + l21*u2 + l31*u3, l22*u2 + l32*u3, l33*u3);
-      }
-      return out;
-    });
-  }
   const base = BODIES[q.shapeType].base;
   return shapeTs(model, q, v).map(t=>{
     const out = new Float64Array(t.length/3);
@@ -1057,10 +1040,6 @@ function shapeWidths(model, q, v){
     }
     return out;
   });
-}
-function shapeMatrix(L){
-  const [l11, l21, l22, l31, l32, l33] = L;
-  return [l11*l11, l11*l21, l11*l31,  l11*l21, l21*l21 + l22*l22, l21*l31 + l22*l32,  l11*l31, l21*l31 + l22*l32, l31*l31 + l32*l32 + l33*l33];
 }
 // Eigen-decomposition of a symmetric 3×3 (row-major) by Jacobi rotations, largest first.
 // The matrix is scaled to its largest entry (by a power of 2, exactly), so that the stop
@@ -1198,118 +1177,11 @@ function turnRead(pts, t){
   }
   return NaN;
 }
-/* shapeOf(model, params, k, res?) → the phase's free shape, or null when not in use:
-   for a body (spheroid, cylinder, elliptic cylinder, box, square box) bodyShapeOf's; for the
-   ellipsoid { type, kind: 'plate' | 'needle' | 'triaxial' | 'isometric' |
-   'anisotropic', axes: [{ D, Desd (nm), dir: [u,v,w], label: '⟨110⟩' | '[001]', uvw,
-   angle (° from that direction), vec, e, esdAngle (°), resolved, group }] from the
-   shortest to the longest, groups: [{ axes: [i, j(, k)], D, Desd }], across, solid }.
-   D = Kλ/(Ys_i·π/180), K = 0.9, along the principal axes of S: the ellipsoid's full
-   axes, in the isotropic size's calibration (a sphere's diameter). Angular esds by
-   profile (turnEsds).
-   esds: the width along a fixed axis e is √(eᵀSe), its variance gᵀ·cov(L)·g with
-   g = ∂(eᵀSe)/∂L; blind to a turn of the axes (eᵀ(ΩS − SΩ)e = 0, Ω antisymmetric),
-   where a sorted eigenvalue's gradient is not. Where two axes' widths do not differ by
-   2σ they are one group: near such a pair (a needle's cross-section, a plate's plane)
-   the shape can split the pair or tilt it with no first-order effect on the pattern,
-   so those directions of L have esds far beyond the shape's own size (232 against
-   |L| = 2.2 on a synthetic needle), and an axis drawn anywhere in the pair's plane takes
-   them in: 5.1(25.4) nm for a cross-section scattering by 0.3 nm in repeated draws. The
-   group's mean width, ½ or ⅓ of the trace of S over its axes, is unchanged by any turn
-   or split within the group: its esd is free of them, and the group is reported as
-   that mean (the axes' own D are kept, with no esd and no direction: resolved false).
-   The remaining axis is compared with the group's mean. An axis's esd can still be
-   large, on the safe side, where the linear propagation does not hold — the longest
-   axis is the least bounded, and noise spreading the axes makes it come out long.
-   Kind: a plate is one size under half the other two (or under half a group of two), a
-   needle one over twice the other two, triaxial each under half the next; sizes within
-   20 % are isometric. Directions are lattice directions [uvw] (lattDirection), in one
-   frame for the three axes: the Laue operation that makes the most telling axis's
-   direction the family's first member is applied to the other two. */
+/* shapeOf(model, params, k, res?) → the phase's free shape, bodyShapeOf's (an ellipsoid,
+   spheroid, cylinder, elliptic cylinder, box or square box), or null when not in use. */
 function shapeOf(model, params, k, res){
   const q = model.phases[k], v = vectorOf(model, params);
-  if (!shapeActive(q, v)) return null;
-  if (!q.iL) return bodyShapeOf(model, v, k, res);
-  const lam = model.lines[0].lam;
-  const L0 = q.iL.map(i=> v[i]), ys = v[q.iYs];
-  const [l11, l21, l22, l31, l32, l33] = L0;
-  let C = null;
-  if (res && res.cov && res.free){
-    const ix = q.iL.map(i=> res.free.indexOf(model.par[i].name));
-    if (ix.every(i=> i >= 0)) C = ix.map(a=> ix.map(b=> res.cov[a][b]));
-  }
-  const Dof = w => K_SCHERRER*lam/(Math.max(w, 1e-10)*D2R)/10;
-  // ∂(eᵀSe)/∂L for a fixed e, with Lᵀe = t.
-  const LtOf = e => [l11*e[0] + l21*e[1] + l31*e[2], l22*e[1] + l32*e[2], l33*e[2]];
-  const gradOf = (e, t) => [2*e[0]*t[0], 2*e[1]*t[0], 2*e[1]*t[1], 2*e[2]*t[0], 2*e[2]*t[1], 2*e[2]*t[2]];
-  const sdOf = g => { if (!C) return NaN; let s2 = 0; for (let a = 0; a < 6; a++) for (let b = 0; b < 6; b++) s2 += g[a]*g[b]*C[a][b]; return Math.sqrt(Math.max(0, s2)); };
-  // The isotropic Ys adds to every direction's width: in the principal frame of S too.
-  const axes = eigSym3(shapeMatrix(L0)).map(({ vec: e })=>{
-    const t = LtOf(e), r = Math.hypot(...t), w = ys + r, gw = gradOf(e, t).map(x=> x/(2*r));
-    const wEsd = r > 0 ? sdOf(gw) : NaN, D = Dof(w);
-    return { e, w, wEsd, gw, D, Desd: D*wEsd/w };
-  }).sort((a, b)=> a.D - b.D);
-  // A group's mean width and its esd: from the mean of eᵀSe over its axes.
-  const groupOf = idx => {
-    let val = 0; const g = [0, 0, 0, 0, 0, 0];
-    for (const i of idx){ const e = axes[i].e, t = LtOf(e); val += t[0]*t[0] + t[1]*t[1] + t[2]*t[2]; gradOf(e, t).forEach((x, a)=> { g[a] += x; }); }
-    val /= idx.length; g.forEach((x, a)=> { g[a] = x/idx.length; });
-    const r = Math.sqrt(val), w = ys + r, gw = g.map(x=> x/(2*r)), wEsd = r > 0 ? sdOf(gw) : NaN, D = Dof(w);
-    return { axes: idx, w, wEsd, gw, D, Desd: D*wEsd/w };
-  };
-  // Widths told apart: by 2σ of their difference, its variance from the full covariance
-  // of L, (g_x − g_y)ᵀ·C·(g_x − g_y) (near-equal axes are anticorrelated, ρ ≈ −0.9 on
-  // synthetic plates: without it z had come out 1.4× too large); without esds, by their
-  // values alone.
-  const z = (x, y) => { const s = sdOf(x.gw.map((t, a)=> t - y.gw[a])); return Number.isFinite(s) && s > 0 ? Math.abs(x.w - y.w)/s : Infinity; };
-  const groups = [];
-  const zab = z(axes[0], axes[1]), zbc = z(axes[1], axes[2]);
-  if (Math.min(zab, zbc) < 2){
-    const pair = zab <= zbc ? [0, 1] : [1, 2], rest = zab <= zbc ? 2 : 0;
-    const G = groupOf(pair);
-    groups.push(z(G, axes[rest]) < 2 ? groupOf([0, 1, 2]) : G);
-  }
-  const inGroup = i => groups.some(g=> g.axes.includes(i));
-  // The sizes the kind is read from: a group's mean for each of its axes.
-  const Ds = axes.map((a, i)=> { const g = groups.find(g=> g.axes.includes(i)); return g ? g.D : a.D; });
-  const [a, b, c] = Ds;
-  const kind = groups.some(g=> g.axes.length === 3) || a/c > 0.8 ? 'isometric'
-    : a/b < 0.5 && b/c < 0.5 ? 'triaxial'
-    : a/b < 0.5 ? 'plate'
-    : b/c < 0.5 ? 'needle' : 'anisotropic';
-  // The axes' angular esds, linear (the ellipsoid is smooth, with no faces to kink χ²):
-  // a principal axis turns towards another by eⱼᵀδS eᵢ/(λᵢ − λⱼ), with ∂(eⱼᵀSeᵢ)/∂L
-  // from tⱼ·tᵢ, the variances from the covariance of L — the turn with every other
-  // parameter free. As √((σ_j² + σ_k²)/2) over its two tilts; none for an axis in a group
-  // (its direction is free).
-  const lamOf = x => { const t = LtOf(x.e); return t[0]*t[0] + t[1]*t[1] + t[2]*t[2]; };
-  const turnEsd = i => {
-    if (!C || inGroup(i)) return NaN;
-    const ei = axes[i].e, ti = LtOf(ei), s2 = [];
-    for (let j = 0; j < 3; j++){
-      if (j === i) continue;
-      const ej = axes[j].e, tj = LtOf(ej);
-      const g = [[0, 0], [1, 0], [1, 1], [2, 0], [2, 1], [2, 2]].map(([a, b])=> ej[a]*ti[b] + ei[a]*tj[b]);
-      s2.push(sdOf(g)**2/(lamOf(axes[i]) - lamOf(axes[j]))**2);
-    }
-    return Math.sqrt((s2[0] + s2[1])/2)*R2D;
-  };
-  const dirs = axes.map(x=> lattDirection(q, x.e));
-  const e0 = axes[0].e, e1 = axes[1].e;
-  // Two axes not told apart: the solid is one of revolution about the third, and the
-  // crystal's directions across that axis are drawn for orientation — all in that
-  // axis's lattice frame (else a needle's or a plate's, by its telling axis).
-  const pair = groups.find(g=> g.axes.length === 2), lone = pair ? [0, 1, 2].find(i=> !pair.axes.includes(i)) : -1;
-  const ref = lone >= 0 ? lone : kind === 'needle' ? 2 : 0;
-  return { type: 'ellipsoidL', kind, groups: groups.map(g=> ({ axes: g.axes, D: g.D, Desd: g.Desd })),
-    across: lone >= 0 ? latticeAcross(q, dirs[lone].vec, dirs[lone].R).map(d=> ({ ...d, esdAngle: turnEsd(lone) })) : [],
-    axes: framedAxes(q, dirs, ref).map((d, i)=>{
-      const grouped = inGroup(i);
-      return { ...d, D: axes[i].D, Desd: grouped ? NaN : axes[i].Desd, e: axes[i].e, esdAngle: turnEsd(i),
-               resolved: !grouped, group: grouped ? groups.findIndex(g=> g.axes.includes(i)) : -1 };
-    }),
-    // For drawing: the full axes along a right-handed frame of the principal axes.
-    solid: { type: 'ellipsoid', dims: axes.map(x=> x.D), frame: [e0, e1, [e0[1]*e1[2] - e0[2]*e1[1], e0[2]*e1[0] - e0[0]*e1[2], e0[0]*e1[1] - e0[1]*e1[0]]], cell: cellAxes(q, dirs[ref].R) } };
+  return shapeActive(q, v) ? bodyShapeOf(model, v, k, res) : null;
 }
 // The lattice directions of a solid's axes in one frame: the Laue operation that makes
 // the reference axis's direction its family's first member, applied to the others too
@@ -1350,7 +1222,7 @@ function alongLabel(q, R0, dir, vec){
    directions it has (a body of revolution only its own axis), each with its angular esd
    (turnEsds); with the minima stage's record (freeShape's info.minima), each dimension's 95 %
    interval lo–hi and each axis's 95 % radius (below). The fields of the check, the minima and
-   the keep test are null for a result carried from before v523. */
+   the keep test are null without the search's record (a result recomputed at its parameters). */
 function bodyShapeOf(model, v, k, res){
   const S = bodySetup(model, v, k, res);
   bodyTurns(S);
@@ -1549,8 +1421,7 @@ const bodyApart = (S, i, j) => bodyZ(S, i, j) > 2;
    each alone is not. Swapping them has no first-order effect, so their widths are
    anticorrelated (−1.0000): a 12 × 12 nm box section on a fourfold axis read 13 ± 107
    and 13 ± 106 nm, its mean 12.80(42). The group's mean width and its esd come from
-   the full covariance, as the v420 ellipsoid's groups; the members' own esds are
-   dropped. The closest pair first, then the third against the pair's mean (against
+   the full covariance; the members' own esds are dropped. The closest pair first, then the third against the pair's mean (against
    each alone, the pair's huge esds had grouped a 4 nm edge with them). (Here a body's
    axes are its widths', B.axes the identity.) A pair with a width on 0 is one too when
    not told apart; where its esds cannot say (above), its common width is the profile's. */
@@ -1602,8 +1473,7 @@ function bodyAxes(S){
 // The kind: a body of revolution flat or long; a box like the ellipsoid.
 // A box or an elliptic cylinder by its three dimensions, as the ellipsoid (a thin
 // elliptic cylinder is a plate whichever of its dimensions is the thin one).
-// Dimensions not told apart count as their group's mean, as the v420 ellipsoid's do (a
-// synthetic 150 × 150 × 4 nm box whose edges read 99 and 488 nm, not told apart, had been
+// Dimensions not told apart count as their group's mean (a synthetic 150 × 150 × 4 nm box whose edges read 99 and 488 nm, not told apart, had been
 // called triaxial).
 function bodyKind(S){
   const { type, dimAlong, groups } = S;
@@ -1629,7 +1499,7 @@ function bodyAcross(S){
 // The per-line check (freeShape's info.check, SHAPE_CHECK) as misfit; where it fired, the
 // jackknife over lines (lineJack): each dimension D·e^(±2 sd) (jackLo, jackHi; an infinite sd
 // opens the upper end alone, an unbounded dimension keeps its own), each axis 2·rms turn
-// (jackTurn). (A result carried from before v523 has no check.)
+// (jackTurn). (A result recomputed at its parameters has no check.)
 function bodyMisfit(S){
   const { info, res, model, k, v, dims, axes } = S;
   const chk = info && info.check;
@@ -2602,11 +2472,10 @@ function growFade(d, dFull){
 }
 
 // One line of one reflection with the free shape: a peak per member of the family, its
-// Lorentzian width Y (the instrument's and the faults', and the legacy ellipsoid's
-// isotropic Ys) + the shape's own (shapeWidths: wv, one per member, times prof.ws, the
+// Lorentzian width Y (the instrument's and the faults') + the shape's own (shapeWidths: wv, one per member, times prof.ws, the
 // line's λ/λ1), each a 1/m share of the intensity (times its texture weight). The FCJ
 // counts are held per member (their keys negative, apart from the isotropic lines').
-// (v420's ellipsoid, and a body drawn as refined to v522: p.lorentzShape.)
+// (a body under the Lorentzian line: p.lorentzShape.)
 function shapeLine(model, k, r, j, th, tt, I, wv, prof, out, ticks, S, f2, d, tw){
   const q = model.phases[k], m = wv.length, x = model.x, xa = model.x0, xb = model.x1;
   const { U, V, W, X, Y, A, ws = 1 } = prof;
@@ -2744,7 +2613,7 @@ function phasePattern(model, v, k, out, ticks){
   const x = model.x, xa = model.x0, xb = model.x1, S = v[q.iScale];
   // The free shape: each member of a family with its own size width (shapeSetup).
   const act = shapeActive(q, v);
-  const wppm = q.wppm && !q.iL;
+  const wppm = q.wppm;
   const shp = act && !wppm ? shapeWidths(model, q, v) : null, ts = act && wppm ? shapeTs(model, q, v) : null;
   const tw = textureWeights(q, v);
   const fa = q.iFA != null ? v[q.iFA] : 0, sigma = q.iLS != null ? v[q.iLS] : 0;
@@ -3785,8 +3654,7 @@ function ownEvidence(model, v, chi2){
       ≥ UV_POSITIONS places (with irf: each phase's Xs instead);
    6. the phases' optional stages, each on top of what is free: the anisotropic strain
       (Stephens' S_j), the planar faults (FA), the size distribution (σ, LS), the
-      displacement parameters (ΔB, B per site or Uⁱʲ per site: the phase's adp, or
-      'overall' for all with opts.refineB, the v419–v423 card option), the site
+      displacement parameters (ΔB, B per site or Uⁱʲ per site: the phase's adp), the site
       occupancies (the phase's occ), the texture.
    With opts.irf = { U, V, W, X, Y, asym?, zero?, lam1?, radius? } (the standard's refined
    profile, and its λ1 and radius), the instrument's U..Y and asymmetry are held at those
@@ -3851,13 +3719,12 @@ function autoRefine(model, opts = {}){
 }
 
 /* autoSetup(model, opts) → A, the run's state that autoRefine's stages share: the model and
-   the options; the fit's settings (F: fitSettings of opts.fit over the older keys maxIter, range, bgInv) and
+   the options; the fit's settings (F: fitSettings of opts.fit) and
    what every refine() made here is given (lm); the standard's profile (irf: opts.irf, null
    where it does not apply); std (opts.standard); the stages' records (stages), the warnings;
    the progress (progRaw: opts.onProgress; prog: the stages' share of it, share, the rest the
    free shape's); t0, and tS, when the stage running started (stageStats); the trials that
-   failed (lsFailed, poFailed: sizeDistTrials, textureTrials); adpOf (a phase's displacement
-   option), the optional stages to run (optStages) and the count of stages (nStages); the
+   failed (lsFailed, poFailed: sizeDistTrials, textureTrials); the optional stages to run (optStages) and the count of stages (nStages); the
    background's terms (lin), the scales, the lattice parameters refined (none on a standard)
    and the linear parameters' indices (linIdx). It sets the model up as the strategy needs:
    without the standard's profile its phases' WPPM, anisotropic strain and faults off; the
@@ -3866,7 +3733,7 @@ function autoRefine(model, opts = {}){
    instrument, the options it could not use. */
 function autoSetup(model, opts){
   const t0 = Date.now(), stages = [], warnings = [];
-  const F = fitSettings({ maxIter: opts.maxIter || undefined, cellRange: opts.range, bgInv: opts.bgInv == null ? undefined : !!opts.bgInv, ...opts.fit });
+  const F = fitSettings(opts.fit);
   // What every refinement here is given (the trials' and the free shape's too).
   const lm = { maxIter: F.maxIter, shiftTol: F.shiftTol, lambda: F.lambda };
   let irf = opts.irf || null;
@@ -3901,12 +3768,11 @@ function autoSetup(model, opts){
   if (!model.lineName) warnings.push(MSG.info(`λ = ${model.lines[0].lam.toFixed(5)} Å is not one of the lines the anomalous scattering factors are tabulated at (Cu, Co, Mo, Cr, Fe, Ag Kα₁ and Kα₂): f′ and f″ are taken as 0.`));
   if (needIrf.length){ const arg = needIrf.join('; '); warnings.push(MSG.warn(`${arg}: need the standard's instrumental profile (refine the standard first), else the instrument's broadening and the sample's are one and the same; refined without.`, { key: 'needIrf', arg })); }
   model.phases.forEach(q=> (q.specWarn || []).forEach(t=> warnings.push(MSG.warn(`${q.name || 'Phase ' + q.id}: ${t}.`))));
-  const adpOf = q => q.adp !== 'cif' ? q.adp : opts.refineB ? 'overall' : 'cif';
   const optStages = [
     model.phases.some(q=> q.iS && !q.noIrf) && 'anisotropic strain',
     model.phases.some(q=> q.iFA != null && !q.noIrf) && 'planar faults',
     model.phases.some(q=> q.iLS != null && q.wppm) && 'size distribution',
-    model.phases.some(q=> adpOf(q) !== 'cif') && 'displacement parameters',
+    model.phases.some(q=> q.adp !== 'cif') && 'displacement parameters',
     model.phases.some(q=> q.occSites && q.occSites.length) && 'site occupancy',
   ].filter(Boolean);
   const lin = ['bg' + 0];
@@ -3920,7 +3786,7 @@ function autoSetup(model, opts){
   // that a sample takes: a zeroRange setting over 1° may place it beyond 2°.
   const zB = Math.max(F.zeroRange + 1, irf && Number.isFinite(irf.zero) ? Math.abs(irf.zero) : 0), pz = model.par[model.iZero];
   if (zB > pz.hi){ pz.lo = -zB; pz.hi = zB; }
-  return Object.assign(A, { adpOf, optStages, nStages: 5 + optStages.length, lin, scales, lattice, linIdx });
+  return Object.assign(A, { optStages, nStages: 5 + optStages.length, lin, scales, lattice, linIdx });
 }
 
 /* startingProfile(A): the profile the stages start from, in model.v (and model.axialOff);
@@ -3944,7 +3810,7 @@ function startingProfile(A){
      the user's 33A its broad lines took L to its 0.5 mm bound, χ²_ν unchanged). A sample
      whose standard was refined with FCJ (its file without Sollers, or a result from before
      v432) is drawn with that standard's A. */
-  model.axialOff = !!(model.axial && irf && !Number.isFinite(irf.axL));
+  model.axialOff = axialOffWith(model, irf);
   const AS = model.axial && !model.axialOff ? 'axL' : 'asym';
   // (what the profile's refinement without a standard frees: A, or nothing of the Soller's)
   const asFree = AS === 'asym' || std ? [AS] : [];
@@ -3982,6 +3848,10 @@ function startingProfile(A){
   Object.assign(A, { est, thE, asym0, AS, asFree });
 }
 
+// The Soller model left aside, FCJ's asymmetry drawn instead, on a pattern whose file gives
+// its Sollers when the standard's profile it takes (irf) was refined with FCJ's (its own file
+// gave none): startingProfile, and a result drawn again (xrd-rv-model.js curvesFrom).
+const axialOffWith = (model, irf) => !!(model.axial && irf && !Number.isFinite(irf.axL));
 // A stage's record in A.stages: its fit's R factors and χ²_ν, what was free (none: the
 // linear parameters, solved), its iterations and passes, whether it converged, its time
 // (since A.tS), and extra (the stage's own numbers). → the record.
@@ -4049,7 +3919,7 @@ function textureTrials(A, ks, free, res){
 // the standard's profile), kept or not: a start from this result tells by it a solid
 // the data rejected from one not asked for, which the parameters (all 0) do not.
 const modelOf = (A, q, k) => ({ profile: q.wppm ? (q.iLS != null && !A.lsFailed.has(k) ? 'lognormal' : 'wppm') : 'lorentz',
-  strain: q.strainOff ? 'off' : q.iS && !q.noIrf ? 'aniso' : 'iso', faults: q.faultSpec && !q.noIrf ? q.faultSpec.text : null, adp: A.adpOf(q), size: !q.sizeOff,
+  strain: q.strainOff ? 'off' : q.iS && !q.noIrf ? 'aniso' : 'iso', faults: q.faultSpec && !q.noIrf ? q.faultSpec.text : null, adp: q.adp, size: !q.sizeOff,
   occ: q.occSites && q.occSites.length ? q.occSites.map(s=> s.label) : null, shape: A.irf && q.shapeType || false });
 
 /* autoFinish(A, { res, out, lastFree, nIn, cs, carried, held, iso0, keptIso }) → the result:
@@ -4072,6 +3942,12 @@ function phaseWarnings(A, out, res){
   const { model, warnings } = A, nm = k => phaseName(model, k);
   A.lsFailed.forEach(k=> { if (!out.has(k)) warnings.push(MSG.warn(`${nm(k)}: the size distribution could not be refined (the refinements from σ = 0.3 and 0.6 both failed): a single size is reported (σ = 0).`)); });
   A.poFailed.forEach(k=> { if (!out.has(k)){ const s = model.phases[k].poSpec; warnings.push(MSG.warn(`${nm(k)}: the preferred orientation ${s === 'auto' ? 'on its trial axes' : '(' + hklText(s) + ')'} could not be refined (every trial failed): none is applied.`)); } });
+  overlapWarnings(A, out, res);
+}
+// The warnings on phases whose peaks overlap (ownEvidence at the result res), but for the
+// phases out: a run's (phaseWarnings) and a result's computed again (resultAt).
+function overlapWarnings(A, out, res){
+  const { model, warnings } = A, nm = k => phaseName(model, k);
   const live = model.phases.map((_, k)=> k).filter(k=> !out.has(k));
   if (live.length > 1){
     const ev = ownEvidence(model, model.v, res.stats.chi2);
@@ -4187,6 +4063,47 @@ function autoResult(A, { res, out, nIn, cs, held, shapes, isoParams }){
   };
 }
 
+/* resultAt(model, at, opts) → a result computed at its parameters, with no refinement: what
+   autoRefine's result holds, but its run's (its stages, cell search, convergence, time and
+   the run's own warnings), for a result the page keeps of another engine (or of none),
+   computed again as its project opens (xrd-rietveld.worker.js evaluate). at: the result's
+   parameters (params), what was refined and held (free, held), the phases detected, the
+   models each phase was refined with, the textures, the shapes and isoParams; opts: the
+   standard, its profile as used (irf) and the fit's settings (fit), as a run's. The model is
+   built as the run's was (buildModel with the result's models and fit) and set up as
+   autoRefine sets it up (autoSetup, startingProfile: the zero's bounds, the axial divergence's
+   model, what it assumed of the instrument); then the values, and at them the curves, R and χ²
+   (rStats), the covariance and esds of the free parameters (one Jacobian: lmCovariance), the
+   sizes and strains, the weight fractions and the warnings of a result (autoResult's, the
+   overlapping phases'). The axial divergence's quadrature is counted at the values (the run
+   held the counts of its last refinement's start: refine). models, textures (r and its esd
+   at the values), shapes and isoParams are the result's, kept. A parameter refined or held
+   there that the model has not (a solid or a term this engine does not model) makes it a
+   result this engine cannot compute: it throws. */
+function resultAt(model, at, opts){
+  const gone = [...at.free, ...at.held].filter(n=> !Object.prototype.hasOwnProperty.call(model.index, n));
+  if (gone.length) throw new Error(`Not a parameter of this engine's model: ${gone.join(', ')}.`);
+  const A = autoSetup(model, opts);
+  startingProfile(A);
+  setParams(model, at.params);
+  const out = new Set(model.phases.map((_, k)=> k).filter(k=> !at.detected.map(String).includes(String(model.phases[k].id))));
+  model.fcjFreeze = new Map();
+  let res;
+  try {
+    const L = lmSetup(model, { free: at.free, ...A.lm }, Date.now());
+    const C = { esd: {}, atBound: [], esdHeld: {}, corr: null, cov: null, tied: [] };
+    if (L.m) lmCovariance(L, C);
+    res = lmResult(L, C);
+  } finally { model.fcjFreeze = null; }
+  overlapWarnings(A, out, res);
+  const r = autoResult(A, { res, out, nIn: null, cs: null, held: at.held, shapes: at.shapes, isoParams: at.isoParams });
+  const textures = Object.fromEntries(Object.entries(at.textures).map(([id, t])=>{ const q = model.phases.find(p=> String(p.id) === id), n = q && q.pfx + 'PO';
+    return [id, { ...t, r: q ? res.params[n] : t.r, esd: q ? res.esd[n] : t.esd }]; }));
+  return { params: r.params, esd: r.esd, corr: r.corr, cov: r.cov, free: r.free, atBound: r.atBound, undetermined: r.undetermined, tied: r.tied, esdHeld: r.esdHeld,
+    held: r.held, stats: r.stats, sizeStrain: r.sizeStrain, weightFractions: r.weightFractions, detected: r.detected, warnings: r.warnings,
+    shapes: r.shapes, isoParams: r.isoParams, textures, models: at.models, irf: r.irf, fit: r.fit };
+}
+
 // Whether a last result (opts.start) was refined with other phases than the model's: a
 // phase of the model missing there, or one of there missing here (removed since).
 const refinedWithOthers = (model, S0) => model.phases.some(q=> !Number.isFinite(S0.params[q.pfx + 'scale']) || q.iLat.some(i=> !Number.isFinite(S0.params[model.par[i].name])))
@@ -4232,11 +4149,10 @@ function fromLast(A, S0){
   return autoFinish(A, { res, out: L.out, lastFree: free, nIn: P.nIn, cs: null, carried: P.carried, held: P.held, iso0: P.carried.length ? S0.isoParams : null, keptIso: P.keptIso });
 }
 /* lastChanges(A, S0) → L: the last result S0 against this refinement: its values (P0) and
-   has(name) (a number there), was(name) (refined or held there; every name for a result
-   without `free`: wasRef null), the groups held (hold), its textures (T0), the phases out
-   there (out: not detected, or scale 0 in a result without `detected`) and the others
-   (liveK), whether the standard's profile is the same kind (irfSame: both with one or both
-   without) and moved since (irfMoved), per phase what changed (chg: by group, and m0, m1 the
+   has(name) (a number there), was(name) (refined or held there), the groups held (hold), its
+   textures (T0), the phases out there (out: not detected) and the others (liveK), whether
+   the standard's profile is the same kind (irfSame: both with one or both without) and
+   moved since (irfMoved), per phase what changed (chg: by group, and m0, m1 the
    models there and here, sh0, sh1 the solids, rej0 the solid asked for there too and
    rejected, w0, w1 a WPPM reading there and here), paramGroup's groupOf(i), and changed(i):
    whether parameter i's group changed (the background's terms for 'linear'). */
@@ -4244,15 +4160,15 @@ function lastChanges(A, S0){
   const { model, opts, irf } = A;
   const P0 = S0.params, hold = new Set(opts.hold || []);
   const has = n => Object.prototype.hasOwnProperty.call(P0, n) && Number.isFinite(P0[n]);
-  const wasRef = Array.isArray(S0.free) ? new Set([...S0.free, ...(S0.held || [])]) : null, was = n => !wasRef || wasRef.has(n);
-  const M0 = S0.models || {}, T0 = S0.textures || {}, SH0 = S0.shapes || {};
-  // Out there, out here (a result without `detected`: scale 0 is out).
-  const det = Array.isArray(S0.detected) ? new Set(S0.detected.map(String)) : null;
-  const out = new Set(model.phases.map((_, k)=> k).filter(k=> det ? !det.has(String(model.phases[k].id)) : !(P0[model.phases[k].pfx + 'scale'] > 0)));
+  const wasRef = new Set([...S0.free, ...S0.held]), was = n => wasRef.has(n);
+  const M0 = S0.models, T0 = S0.textures, SH0 = S0.shapes;
+  // Out there, out here.
+  const det = new Set(S0.detected.map(String));
+  const out = new Set(model.phases.map((_, k)=> k).filter(k=> !det.has(String(model.phases[k].id))));
   const liveK = model.phases.map((_, k)=> k).filter(k=> !out.has(k));
   // A result with the standard's profile and one without differ in what Ys, Xs and the
-  // profile mean (start.irf, when given, says which it was).
-  const irfSame = !('irf' in S0) || !!S0.irf === !!irf;
+  // profile mean (start.irf says which it was).
+  const irfSame = !!S0.irf === !!irf;
   // Another refinement of the standard since, its profile changed: the sample's
   // broadening was fitted above another instrumental profile, and is refined from its
   // values rather than held. (Its zero moved: the cell, below.)
@@ -4262,12 +4178,11 @@ function lastChanges(A, S0){
   const sameAxis = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === 3 && a.every((x, i)=> x === +b[i]);
   const chg = model.phases.map((q, k)=> {
     const m0 = M0[q.id] || null, m1 = modelOf(A, q, k), t0 = T0[q.id], sh0 = shapeThen(q), sh1 = irf && q.shapeType || false;
-    const texSame = !!(t0 && t0.hkl) && (t0.spec == null ? q.poSpec === 'auto' || sameAxis(q.poSpec, t0.hkl) : t0.spec === 'auto' ? q.poSpec === 'auto' : sameAxis(q.poSpec, t0.spec));
+    const texSame = !!(t0 && t0.hkl) && (t0.spec === 'auto' ? q.poSpec === 'auto' : sameAxis(q.poSpec, t0.spec));
     // The size profile there and here: WPPM's reading of a width is 1/1.23 of the
     // Lorentzian's (Ys, and a body's widths alike).
     const w0 = !!m0 && (m0.profile || 'lorentz') !== 'lorentz', w1 = m1.profile !== 'lorentz';
-    /* A body's search under the other size profile (Lorentzian ↔ WPPM; the v420
-       ellipsoid is drawn Lorentzian under WPPM too: phasePattern) is not this one's: its
+    /* A body's search under the other size profile (Lorentzian ↔ WPPM) is not this one's: its
        solid is searched again. Carried, its widths rescaled ÷1.23 as Ys and refined, a
        synthetic WPPM disc (30 × 8 nm) whose Lorentzian search had ended on a wrong solid
        (χ²_ν 4.05) stayed there (χ²_ν 2.61); searched again, χ²_ν 0.997 and the truth
@@ -4281,10 +4196,11 @@ function lastChanges(A, S0){
        refined with the other one is searched again the same way. */
     const sameRead = !q.iW || w0 === w1;
     // The solid asked for there too and rejected by the keep test (no width in use): the same
-    // option, its values the isotropic size's. (A result without models' shape: v428's.)
+    // option, its values the isotropic size's.
     const rej0 = !!sh1 && !sh0 && !!m0 && m0.shape === sh1 && sameRead;
     // A solid in use there is carried with that search's record and isotropic fit (the
-    // widths' isotropic model): a result without them (v428's) has it searched again.
+    // widths' isotropic model): one without (a result recomputed from one that kept none)
+    // has it searched again.
     const rec = !!(SH0[q.id] && Number.isFinite(SH0[q.id].chi2) && S0.isoParams);
     return { m0, m1, sh0, sh1, rej0, w0, w1,
       sizestrain: !m0 || !irfSame || (m0.size !== false) !== m1.size || (m0.strain || 'iso') !== m1.strain || (m0.profile || 'lorentz') !== m1.profile,
@@ -4297,12 +4213,12 @@ function lastChanges(A, S0){
      held across a change, the terms left had been fitted beside the others (degree 12
      → 6 on 33A, 'linear' held: χ²_ν 135, the background up to 424 counts off), so the
      scales and background are refined then. Read from the parameters there: its highest
-     Chebyshev term, and the 1/2θ term refined (or, without free, not 0). */
+     Chebyshev term, and the 1/2θ term refined. */
   let deg0 = -1; while (has('bg' + (deg0 + 1))) deg0++;
-  const inv0 = wasRef ? wasRef.has('bgInv') : !!P0.bgInv;
+  const inv0 = wasRef.has('bgInv');
   const bgChanged = deg0 !== model.bgDegree || inv0 !== !!model.useInv;
   const changed = i => { const p = model.par[i], g = groupOf(i); return g === 'linear' ? bgChanged : g === 'instrument' ? !irfSame : p.phase >= 0 && !!chg[p.phase][g]; };
-  return { S0, P0, hold, has, wasRef, was, T0, out, liveK, irfSame, irfMoved, chg, groupOf, changed };
+  return { S0, P0, hold, has, was, T0, out, liveK, irfSame, irfMoved, chg, groupOf, changed };
 }
 // lastValues(A, L): the values a refinement from the last result starts from, in model.v
 // (and the textures' axes): the last result's, but for a changed group's parameters, which
@@ -4349,19 +4265,18 @@ function lastValues(A, L){
    refinement; their names in trial); free: the rest of a full refinement's final list, in
    its order. The asymmetry, when free, from a typical value. */
 function lastFreeList(A, L){
-  const { model, std, irf, lin, scales, asFree, AS, asym0, adpOf } = A, { S0, P0, hold, has, wasRef, was, liveK, chg, irfMoved, groupOf, changed } = L;
+  const { model, std, irf, lin, scales, asFree, AS, asym0 } = A, { P0, hold, has, was, liveK, chg, irfMoved, groupOf, changed } = L;
   const pfxOf = k => model.phases[k].pfx;
   const nIn = reflectionsInRange(model), uvFree = !irf && nIn.positions >= UV_POSITIONS;
   // A sample's zero not the one its cell and displacement were fitted at (the standard
   // refined again, or its profile added or removed since): those are refined, not held.
   const zeroMoved = !std && has('zero') && P0.zero !== model.v[model.iZero];
   /* The last result drawn with another model of the axial divergence (FCJ's A there, the
-     Soller model's L here, or the reverse), or a standard's without the sin 2θ shift
-     (both v432's): its profile, zero, displacement and cell were fitted to lines drawn
-     otherwise, and are refined from its values rather than held. Held, the user's LaB6
-     refined from its v431 result kept χ²_ν 3.79 where from the CIF it reaches 2.17 (the
-     shift took −0.003° instead of −0.017°, the zero and displacement held at FCJ's). */
-  const axChanged = has('axL') !== (AS === 'axL') || (std && !has('transp'));
+     Soller model's L here, or the reverse: another standard's): its profile, zero,
+     displacement and cell were fitted to lines drawn otherwise, and are refined from its
+     values rather than held. Held, the user's LaB6 refined from its FCJ result kept χ²_ν
+     3.79 where from the CIF it reaches 2.17 (the zero and displacement held at FCJ's). */
+  const axChanged = has('axL') !== (AS === 'axL');
 
   // Free: a full refinement's final list, in its order. The free shapes: carried from
   // the last result, kept isotropic (rejected there, the shape ticked), or searched.
@@ -4376,14 +4291,14 @@ function lastFreeList(A, L){
   liveK.forEach(k=> { const q = model.phases[k]; if (q.iS && !q.noIrf) full.push(...q.iS.map(i=> model.par[i].name)); });
   liveK.forEach(k=> { const q = model.phases[k]; if (q.iFA != null && !q.noIrf) full.push(q.pfx + 'FA'); });
   liveK.forEach(k=> { const q = model.phases[k]; if (q.iLS != null && q.wppm) full.push(q.pfx + 'LS'); });
-  liveK.forEach(k=> { const q = model.phases[k], a = adpOf(q);
+  liveK.forEach(k=> { const q = model.phases[k], a = q.adp;
     full.push(...(a === 'overall' ? [q.pfx + 'B'] : a === 'site' ? q.sites.map(st=> model.par[st.iB].name) : a === 'aniso' ? q.sites.flatMap(st=> st.iU.map(i=> model.par[i].name)) : [])); });
   liveK.forEach(k=> { full.push(...(model.phases[k].occSites || []).map(s=> model.par[s.iOcc].name)); });
   liveK.forEach(k=> { const q = model.phases[k]; if (q.iPO != null) full.push(q.pfx + 'PO'); });
   // A carried solid: its widths and the turns its search refined (none for a body held
   // on the lattice; never the reference orientation).
-  carried.forEach(k=> { const q = model.phases[k], info = (S0.shapes || {})[q.id];
-    (q.iL || [...q.iW, ...(info && info.held && !wasRef ? [] : q.iR)]).forEach(i=> { if (was(model.par[i].name)) full.push(model.par[i].name); }); });
+  carried.forEach(k=> { const q = model.phases[k];
+    [...q.iW, ...q.iR].forEach(i=> { if (was(model.par[i].name)) full.push(model.par[i].name); }); });
   const held = full.filter(n=> { const i = model.index[n], p = model.par[i], g = groupOf(i);
     // (not a parameter the last result did not have: a new one, as a background term
     // added; Ys where the solid changed or is searched: a solid's 0 there is no isotropic
@@ -4452,7 +4367,7 @@ function lastReport(A, L, P, res){
   held.forEach(n=> { const i = model.index[n]; note('held', labelOf(i), model.par[i].phase); });
   res.free.forEach(n=> { const i = model.index[n]; note(changed(i) || trial.has(n) || !was(n) || !has(n) ? 'fresh' : 'kept', labelOf(i), model.par[i].phase); });
   search.forEach(k=> note('fresh', 'shape', k));
-  const axNote = axChanged && (hold.has('instrument') || hold.has('cell')) && `The last result was refined with ${has('axL') ? 'the Soller model of the axial divergence' : 'FCJ’s axial divergence'}${std && !has('transp') ? ' and without the sin 2θ shift' : ''} (by an older version, or for another standard), this one with ${AS === 'axL' ? 'the Soller model' : 'FCJ’s'}: the profile, zero, displacement and cell, fitted to lines drawn otherwise, are refined from its values rather than held.`;
+  const axNote = axChanged && (hold.has('instrument') || hold.has('cell')) && `The last result was refined with ${has('axL') ? 'the Soller model of the axial divergence' : 'FCJ’s axial divergence'} (for another standard), this one with ${AS === 'axL' ? 'the Soller model' : 'FCJ’s'}: the profile, zero, displacement and cell, fitted to lines drawn otherwise, are refined from its values rather than held.`;
   const zeroNote = zeroMoved && hold.has('cell') && `The zero is not the one the last result was refined at (the standard refined again, or its profile added or removed: ${P0.zero.toFixed(4)}° then, ${model.v[model.iZero].toFixed(4)}° now): the cell and displacement, fitted at that zero, are refined rather than held.`;
   const say = m => {
     const same = m.has('size') && m.has('strain') && [...m.get('size')].join() === [...m.get('strain')].join();
@@ -4654,7 +4569,7 @@ function stagePass(A, D){
    on top of what is free already, for the phases not in D.out, then the texture's trials
    for the phases that ask for one. */
 function optionalStages(A, D, free, res){
-  const { model, optStages, nStages, adpOf } = A, { out } = D;
+  const { model, optStages, nStages } = A, { out } = D;
   const keep = list => list.filter(name=> !model.phases.some((_, k)=> out.has(k) && name.startsWith(model.phases[k].pfx)));
   let kSt = 5;
   const live0 = k => !out.has(k);
@@ -4679,7 +4594,7 @@ function optionalStages(A, D, free, res){
   }
   if (optStages.includes('displacement parameters')){
     free = free.concat(keep(model.phases.flatMap(q=>{
-      const a = adpOf(q);
+      const a = q.adp;
       return a === 'overall' ? [q.pfx + 'B'] : a === 'site' ? q.sites.map(st=> model.par[st.iB].name) : a === 'aniso' ? q.sites.flatMap(st=> st.iU.map(i=> model.par[i].name)) : [];
     })));
     res = runStage(A, kSt++, 'displacement parameters', free);
@@ -5284,8 +5199,7 @@ function shapeFamily(model, k, res, free, opts, r, vIso){
    check, keep (the keep test's numbers: k, G, the gains of each route, need, dBIC, flagged, kept),
    minima (those within SHAPE_MINIMA.keep of the lowest: { chi2, delta (in ν), W, R, s, n, from }),
    minimaStage }. opts.family ('general' or 'all'): the family comparison too (info.family, or
-   family beside a rejection). v420's ellipsoid is drawn for the results refined with it, never
-   searched: null. */
+   family beside a rejection). A phase with no body: null. */
 function freeShape(model, k, res, free, opts){
   if (!model.phases[k].iW) return null;
   // The search with a body's faces rounded off (shapeWidths); never beyond it.
@@ -5669,9 +5583,9 @@ function weightFractions(phases, scales, cov){
 // Sample displacement in mm from the refined `disp` (deg): Δ2θ = −(2s/R)·cosθ.
 function displacementMm(model, disp){ return -disp*D2R*model.radius/2; }
 
-export { buildModel, calc, autoRefine, fitSettings, shapeOf, getParams, tch, displacementMm, tickLabels,
+export { ENGINE_ID, buildModel, calc, autoRefine, resultAt, fitSettings, shapeOf, getParams, tch, displacementMm, tickLabels,
          addLine, HG2_FLOOR, K_SCHERRER, siteU, lowIndexPlanes, strainFormsAt, lpFactor,
-         phaseSites, OCC_MAX, axialNodes, axialOf, axialOn, bgInvOn, KIND_GROUP, shapeNamed };
+         phaseSites, OCC_MAX, axialNodes, axialOf, axialOn, axialOffWith, bgInvOn, KIND_GROUP, shapeNamed };
 // autoRefine's stages, each tested alone (tests/autorefine.test.mjs)
 export { autoSetup, startingProfile, placePeaks, detection, stagePass, putBackWeak, putBackOwn, leaveOutNext, implausibleWhy, zScale, chiTotal,
          weakWhy, refinedWithOthers, paramGroup, lastChanges, lastFreeList };

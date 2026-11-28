@@ -3,7 +3,8 @@
    the card; tests/rvmodel.test.mjs calls them in Node): a phase read from its CIF; its
    fitting modes, the start and the Refinement settings, made valid, and the card's state
    saved and read back; what a run sends the worker and what the card keeps of its answer;
-   what a result is drawn with (its phases, curves, ticks and sizes); the CSVs. And (v559,
+   what a result is drawn with (its phases, curves, ticks and sizes), and what one of another
+   engine is computed again with (v590); the CSVs. And (v559,
    out of createRietveld) the card's state S as xrd-rv.js keeps it: its phases, a phase
    added and removed, the Refinement entries taken or refused, a run's start and its words,
    the keys its views are kept under and what they are drawn from (the pattern's frame, the
@@ -12,7 +13,7 @@
 ========================================================= */
 import { parseCif, expandAtoms, structureCell, checkComposition, cellMass, metric, reflections } from './xrd-cryst.js';
 import { readXrdmlInstrumentText } from './xrd-instr.js';
-import { buildModel, calc, fitSettings, phaseSites, bgInvOn, shapeNamed, tickLabels } from './xrd-rietveld.js';
+import { ENGINE_ID, buildModel, calc, fitSettings, phaseSites, bgInvOn, shapeNamed, tickLabels, axialOffWith } from './xrd-rietveld.js';
 import { spaceGroupName, spaceGroupSymbol } from './xrd-sg.js';
 import { fixed, isFixed, isObj, own, setOwn } from './db.js';
 import { MSG } from './xrd-math.js';
@@ -119,21 +120,16 @@ function frozen(v){
   return v;
 }
 
-// The engine's options as the v428 pickers named them; read from projects of v428 or older
-// (migrateSettings) and from results (curvesOf). The crystallite shapes (xrd-rietveld
-// SHAPE_TYPES): none (the isotropic size) or a free solid; a project saved with the one free
-// shape there was (true) has the ellipsoid.
+// The crystallite shapes (xrd-rietveld SHAPE_TYPES): none (the isotropic size) or a free
+// solid; the texture's axes; and a result's models as the engine takes them (curvesOf).
 const SHAPES = [['', 'isotropic size'], ['ellipsoid', 'ellipsoid'], ['spheroid', 'spheroid (two axes equal)'], ['cylinder', 'cylinder'], ['ellcyl', 'elliptic cylinder'], ['box', 'box'], ['sqbox', 'square-based box']];
-const shapeOpt = v => v === true ? 'ellipsoid' : SHAPES.some(([k])=> k && k === v) ? v : false;
 const TEXTURE_AXES = ['100', '010', '001', '110', '111'];
-const textureOpt = v => v === 'auto' || TEXTURE_AXES.includes(v) ? v : '';
 const profileOpt = v => v === 'wppm' || v === 'lognormal' ? v : 'lorentz';
 const strainOpt = v => v === 'aniso' ? 'aniso' : 'iso';
 // Planar faults: the planes' family and the displacement (conventional indices), the
 // common kinds named.
 const FAULTS = [['111:1/6<112>', '{111} ⅙⟨112⟩, fcc stacking'], ['001:1/3<1-10>', '(001) ⅓⟨1-10⟩, hexagonal stacking'], ['100:1/2<111>', '{100} ½⟨111⟩, Ruddlesden–Popper'],
   ['100:1/2<110>', '{100} ½⟨110⟩, antiphase'], ['111:1/2<110>', '{111} ½⟨110⟩, antiphase'], ['110:1/2<110>', '{110} ½⟨110⟩']];
-const faultOpt = v => FAULTS.some(([k])=> k === v) ? v : '';
 const adpOpt = v => v === 'overall' || v === 'site' || v === 'aniso' ? v : 'cif';
 
 /* The fitting modes of a phase (the settings modal, a row each): each switched on or off
@@ -178,20 +174,6 @@ const cleanSettings = (s, def) => ({
   on: Object.fromEntries(MODES.map(m=> [m.k, s && s.on && typeof s.on[m.k] === 'boolean' ? s.on[m.k] : def.on[m.k]])),
   // (a site is the phase's to check: depOf)
   dep: Object.fromEntries(MODES.map(m=> [m.k, s && s.dep && (m.sites ? typeof s.dep[m.k] === 'string' : m.list.some(([v])=> v === s.dep[m.k])) ? s.dep[m.k] : def.dep[m.k]])) });
-// A phase of a project of v428 or older: each option a picker whose first choice was its
-// "none" (the isotropic size, the Lorentzian, no faults, the CIF's B, no texture).
-function migrateSettings(p, refineB){
-  const s = defSettings(), shape = shapeOpt(p.shape), prof = profileOpt(p.profile), fl = faultOpt(p.faults), po = textureOpt(p.po);
-  // (before the per-phase displacement option, one card-wide ΔB toggle: on, one ΔB each)
-  const adp = p.adp ? adpOpt(p.adp) : refineB ? 'overall' : 'cif';
-  if (shape) s.dep.size = shape;
-  if (prof !== 'lorentz'){ s.on.wppm = true; s.dep.wppm = prof; }
-  s.dep.strain = strainOpt(p.strain);
-  if (fl){ s.on.faults = true; s.dep.faults = fl; }
-  if (adp !== 'cif'){ s.on.adp = true; s.dep.adp = adp; }
-  if (po){ s.on.po = true; s.dep.po = po; }
-  return s;
-}
 // The engine's options of a phase (phaseData) from its settings.
 function engineOf(p, std){
   const on = p.on, d = p.dep, adp = on.adp ? d.adp : 'cif', po = on.po ? d.po : null;
@@ -327,10 +309,10 @@ const hklPlain = t => String(t).split(' / ').join(' + ');
    runs) and the 3D views (xrd-shape3d). Plain text keeps the minus hklText writes (the
    CSVs, the tooltips); an <option>, which takes no markup, has a combining overline after
    each digit (optBars). To v486 the minus was shown everywhere (v480 had made it one sign).
-   hklRuns: an index label ('1-10', '1 -1 11', '300 + 221' as hklShow writes it; '11̅0', a
-   bar after its digit, in a result of v479 or older, whose result lines had '−') as
-   [text, barred] runs, each negative index's digits barred and its minus dropped. Without
-   spaces every index is one digit (hklText); with them, each number is one index. */
+   hklRuns: an index label ('1-10', '1 -1 11', '300 + 221' as hklShow writes it, '−' as the
+   results' lines may write it) as [text, barred] runs, each negative index's digits barred
+   and its minus dropped. Without spaces every index is one digit (hklText); with them, each
+   number is one index. */
 function hklRuns(t){
   const out = [], add = (s, bar) => { const l = out[out.length - 1]; if (l && !l[1] && !bar) l[0] += s; else out.push([s, bar]); };
   String(t).split(' + ').forEach((part, i)=>{
@@ -342,8 +324,7 @@ function hklRuns(t){
         let e = j + 2;
         if (spaced) while (/\d/.test(part[e] || '')) e++;
         add(part.slice(j + 1, e), true); j = e - 1;
-      } else if (/\d/.test(ch) && part[j + 1] === '\u0305'){ add(ch, true); j++; }
-      else add(ch, false);
+      } else add(ch, false);
     }
   });
   return out;
@@ -386,43 +367,39 @@ function instrOf(f){
   return f.instr;
 }
 /* A message of a reading or of a result as the page says it: { kind, text } (xrd-math.js MSG,
-   v572), and a key where the results say it apart (xrd-rv-html.js). Words alone, as a file's
-   instrument and a result were saved to v571: their kind by `kindOf`, a result's a warning
-   (ALERTS-REVIEW.md U4). A project read in may hold anything: what is no message, null. */
+   v572), and a key where the results say it apart (xrd-rv-html.js). A project read in may hold
+   anything: what is no message, null; a kind not one of the three, a warning. */
 const KINDS_SAID = ['info', 'warn', 'bad'];
-const msgOf = (m, kindOf = ()=> 'warn')=> typeof m === 'string' ? { kind: kindOf(m), text: m }
-  : isObj(m) && typeof m.text === 'string' ? { ...m, kind: KINDS_SAID.includes(m.kind) ? m.kind : 'warn' } : null;
-/* The instrument's assumptions (its reading's warnings, xrd-instr.js readInstrument), each said
-   under the pattern in its box (xrd-rv-html.js instrNotesHtml, v571, ALERTS-REVIEW.md X05, U6),
-   of the kind its reading gives (v572). A file's instrument kept with a project saved to v571
-   holds words alone, which take theirs from their words: 'info' a choice that holds in the
-   normal case (no Kα₂, the ratio, the radius, a monochromator's crystal or reflection, a
-   perfect crystal's Kα₂ left out, a fixed slit); 'warn' one that may be wrong (the wavelength
-   assumed, a crystal that cannot reflect λ, a geometry the model does not take, a slit not
-   fixed, a ratio a monochromator may not pass) and any other. */
-const INSTR_INFO = [/: a single wavelength is modelled$/, /: 0\.5 assumed$/, /^No goniometer radius in the file/, /not recognised, graphite \(002\) assumed for the polarisation/,
-  /: no reflection given, .* assumed for the polarisation/, /passes Kα₁ alone, so the file's Kα₂\/Kα₁ ratio/, /: a fixed slit is assumed$/];
-const instrNoteKind = w => INSTR_INFO.some(re=> re.test(String(w))) ? 'info' : 'warn';
-const instrMsgs = ins => (Array.isArray(ins.warnings) ? ins.warnings : []).map(w=> msgOf(w, instrNoteKind)).filter(Boolean);
+const msgOf = m => isObj(m) && typeof m.text === 'string' ? { ...m, kind: KINDS_SAID.includes(m.kind) ? m.kind : 'warn' } : null;
+// The instrument's assumptions (its reading's warnings, xrd-instr.js readInstrument), each said
+// under the pattern in its box (xrd-rv-html.js instrNotesHtml, v571, ALERTS-REVIEW.md X05, U6),
+// of the kind its reading gives (v572).
+const instrMsgs = ins => (Array.isArray(ins.warnings) ? ins.warnings : []).map(msgOf).filter(Boolean);
 // No instrument description at all (bytes not stored, a file of no header): what the model
 // assumes, the engine's words (xrd-rietveld.js), said under the pattern at once (v571, X06: to
 // v570 only after a refinement, among its warnings).
 const NO_INSTR = 'No instrument description could be read from the file: Cu Kα₁/Kα₂ (ratio 0.5), a 240 mm goniometer and no monochromator are assumed.';
 // The built-in LaB6's id (the standard's card: lab6).
 const LAB6_ID = 0;
-// The role a result was refined in: as the standard or as a sample; null for a result
-// too old to say (before v429: the built-in LaB6 alone was the standard's).
-const roleOf = r => r.standard != null ? !!r.standard : Array.isArray(r.phases) ? r.phases.length === 1 && r.phases[0] === LAB6_ID : null;
+/* A result of this engine (its stamp: resultRecord), which the card shows as it is kept; one
+   of another engine, or of none (saved to v589), is computed again at its parameters as its
+   project opens (xrd-rv.js recompute), and shown only then. */
+const current = r => isObj(r) && r.engine === ENGINE_ID;
+// r the same result of another engine as was, still to be computed again: of another engine,
+// written as was (its time: resultRecord's at).
+const sameStale = (r, was) => isObj(r) && !current(r) && r.at === was.at;
+// The status while results of another engine are computed again: left of n.
+const recomputingText = (left, n) => n > 1 ? `Recomputing ${n} saved results at their saved parameters by the current engine: ${n - left} of ${n} done…`
+  : 'Recomputing a saved result at its saved parameters by the current engine…';
 /* The instrumental profile a standard's refinement gives the samples (the standard's
-   card: its own, from its file f; a sample's: the standard's, host.irf). */
+   card: its own, from its file f, refined as the standard; a sample's: the standard's,
+   host.irf). */
 function irfOf(f, results){
-  const r = f && own(results, f.name) && roleOf(own(results, f.name)) !== false ? own(results, f.name) : null;
-  if (!r || !r.params) return null;
-  // asym: absent from a standard refined before the asymmetry was modelled (none then).
-  // axL and transp (v432): the Soller model's length, where the standard's file gives its
-  // Sollers (with their acceptances), and the sin 2θ shift; absent before.
-  // λ1 and the radius: the profile is in degrees on that tube and goniometer (autoRefine
-  // does not apply it to a pattern of another λ1).
+  const r = f ? own(results, f.name) : null;
+  if (!current(r) || !r.standard || !r.params) return null;
+  // axL: the Soller model's length, where the standard's file gives its Sollers (with their
+  // acceptances), else FCJ's asym. λ1 and the radius: the profile is in degrees on that
+  // tube and goniometer (autoRefine does not apply it to a pattern of another λ1).
   const ins = instrOf(f) || {}, sol = ins.soller || {}, P = r.params;
   return { U: P.U, V: P.V, W: P.W, X: P.X, Y: P.Y, asym: P.asym || 0, zero: P.zero,
     ...(Number.isFinite(P.transp) ? { transp: P.transp } : {}),
@@ -430,7 +407,7 @@ function irfOf(f, results){
     ...(Number.isFinite(ins.lam1) ? { lam1: ins.lam1 } : {}), ...(Number.isFinite(ins.radius) ? { radius: ins.radius } : {}) };
 }
 // A result's profile against the standard's now: the same refinement of it, or not (the
-// standard refined again since, or cleared). Old results' irf has no λ1: U … zero decide.
+// standard refined again since, or cleared): U … zero decide.
 const IRF_KEYS = ['U', 'V', 'W', 'X', 'Y', 'asym', 'zero', 'axL', 'transp'];
 const sameIrf = (a, b) => !!a && !!b && IRF_KEYS.every(k=> (a[k] || 0) === (b[k] || 0));
 // The phases as the engine takes them: their structure, and the options their settings
@@ -440,17 +417,14 @@ const phaseData = (list, std) => list.map(q=> ({ id: q.id, name: q.prep.name, ce
 // The solid a result was refined with, from its parameters' names (each solid has its
 // own), and only when they are in use (any width ≠ 0): the engine's shapeNamed.
 const shapeOfParams = (P, id) => shapeNamed(P, 'p' + id + '.');
-/* Why a pattern's last result cannot be started from — it must be of this pattern in
-   this role, with these phases in these cells (autoRefine checks the parameters too) —
-   or '' when it can. */
+/* Why a pattern's last result cannot be started from — it must be of this engine (one of
+   another, not yet computed again, is not shown either), of this pattern in this role, with
+   these phases in these cells (autoRefine checks the parameters too) — or '' when it can. */
 function lastUnusable(f, r, list, std){
-  if (!r || !r.params) return 'not refined yet';
-  const ids = r.phases || [];
-  if (ids.length !== list.length || list.some(q=> !ids.includes(q.id))) return 'refined with other phases';
-  if (roleOf(r) !== std) return 'refined in the other role';
-  // (a result of v425 or older kept no cells: the file's cell then, so only a phase that
-  // v426 re-expresses in a cell of its own has changed — as curvesOf reads it)
-  if (r.cells ? list.some(q=> r.cells[q.id] !== cellKey(q.prep.cell)) : list.some(q=> q.prep.ownCell)) return 'a phase refined in another cell since';
+  if (!current(r) || !r.params) return 'not refined yet';
+  if (r.phases.length !== list.length || list.some(q=> !r.phases.includes(q.id))) return 'refined with other phases';
+  if (!!r.standard !== std) return 'refined in the other role';
+  if (list.some(q=> r.cells[q.id] !== cellKey(q.prep.cell))) return 'a phase refined in another cell since';
   return '';
 }
 // A pattern's background terms under fit settings: the Chebyshev degree and whether the
@@ -469,10 +443,10 @@ function payloadFor(f, run, results, std){
     if (why) run.fell.push(`${f.label} (${why})`);
     // What autoRefine's start takes: the values, what was refined and held, the models,
     // the phases detected, the shapes kept with their isotropic fit, the profile used.
-    else { opts.start = { params: r.params, free: r.free, held: r.held || [], models: r.models, textures: r.textures, shapes: r.shapes || {}, isoParams: r.isoParams || null, detected: r.detected, irf: r.irf || null };
-      /* The background's terms changed since (its degree, or the 1/2θ term; a result of
-         v428 or older had the defaults): the scales and background are a changed group,
-         refined. Held, the terms kept would keep values fitted beside those dropped. */
+    else { opts.start = { params: r.params, free: r.free, held: r.held, models: r.models, textures: r.textures, shapes: r.shapes, isoParams: r.isoParams, detected: r.detected, irf: r.irf };
+      /* The background's terms changed since (its degree, or the 1/2θ term): the scales and
+         background are a changed group, refined. Held, the terms kept would keep values
+         fitted beside those dropped. */
       const bgMoved = bgTerms(fitSettings(r.fit), f) !== bgTerms(fitSettings(run.fit), f);
       if (bgMoved && run.hold.includes('linear')) run.bgFreed.push(f.label);
       opts.hold = run.hold.filter(k=> k !== 'linear' || !bgMoved); }
@@ -483,41 +457,62 @@ function payloadFor(f, run, results, std){
 // A result as the card keeps it (refine), frozen: the phases it was refined with (a CIF
 // added meanwhile is not among them), the standard's profile as the worker used it (kept
 // to tell when the standard changes); free, held, detected, shapes, isoParams: what the
-// next start from it needs.
+// next start from it needs; the engine's stamp (current).
 const resultRecord = (res, ph, std, at) => frozen({ ...res, standard: std, phases: ph.map(q=> q.id), irf: std ? null : res.irf || null, at,
-  cells: Object.fromEntries(ph.map(q=> [q.id, cellKey(q.prep.cell)])) });
+  cells: Object.fromEntries(ph.map(q=> [q.id, cellKey(q.prep.cell)])), engine: ENGINE_ID });
+// A result of another engine (r) computed again at its parameters (res, the worker's), as the
+// card keeps it: in its role, with its phases and cells, stamped, and marked so (the card says
+// it has no record of its run: xrd-rv-html.js resultsHtml).
+const recomputedRecord = (res, r, at) => frozen({ ...res, standard: !!r.standard, phases: r.phases, irf: r.standard ? null : res.irf || null, at, cells: r.cells, engine: ENGINE_ID, recomputed: true });
 
 /* The phases as the result was refined: those it was refined with (a phase added
    since, or one unticked, would draw its default scale in the curve), in the cells it
-   was refined in (else it throws). all: the card's phases; own: those refined on the
-   pattern, for a result that names none (older than v429). */
-function resultPhases(r, all, own){
-  const ids = r.phases || null, list = ids ? all.filter(q=> ids.includes(q.id)) : own;
-  if (ids && list.length !== ids.length) throw new Error('The phases changed since this refinement.');
-  if (r.cells ? list.some(q=> r.cells[q.id] != null && r.cells[q.id] !== cellKey(q.prep.cell)) : list.some(q=> q.prep.ownCell))
-    throw new Error('A phase is refined in another cell since this refinement.');
+   was refined in (else it throws). all: the card's phases. */
+function resultPhases(r, all){
+  if (!Array.isArray(r.phases) || !isObj(r.cells)) throw new Error('No phases kept with this result.');
+  const list = all.filter(q=> r.phases.includes(q.id));
+  if (list.length !== r.phases.length) throw new Error('The phases changed since this refinement.');
+  if (list.some(q=> r.cells[q.id] !== cellKey(q.prep.cell))) throw new Error('A phase is refined in another cell since this refinement.');
   return list;
 }
-// The curves themselves: the phases with the free shape when its parameters are there
-// and the models the result used (a size or strain switched off among them), whatever
-// the settings say now. A solid refined to v522 under the Lorentzian profile was drawn by
-// its Lorentzian line (lorentzShape, which the engine keeps): from v523 a
-// solid is drawn by WPPM, and a Refine from such a result searches it again. From v528 the
-// Lorentzian line is the setting shapeLine's default: a result refined under it says so the
-// same way (its models' profile 'lorentz'), and is drawn by it whatever the setting now.
+// The phases as the engine takes them for a result (its curves, its computation again): with
+// the free shape when its parameters are there and the models the result used (a size or
+// strain switched off among them), whatever the settings say now. From v528 the Lorentzian
+// line is the setting shapeLine's default: a result refined under it says so (its models'
+// profile 'lorentz', lorentzShape), and is drawn by it whatever the setting now.
+const resultPhaseData = (r, list, std) => phaseData(list, std).map(q=>{
+  const md = r.models[q.id] || {}, shape = shapeOfParams(r.params, q.id), profile = profileOpt(md.profile);
+  return { ...q, shape, lorentzShape: !!shape && profile === 'lorentz', po: r.textures && r.textures[q.id] ? r.textures[q.id].hkl : null, size: md.size !== false,
+    profile, strain: md.strain === 'off' ? 'off' : strainOpt(md.strain), faults: md.faults || null, adp: adpOpt(md.adp),
+    occ: Array.isArray(md.occ) ? md.occ : null };
+});
+// The curves themselves, built as the result's model was: its background terms and
+// reflection list are those of the fit settings it was refined with (r.fit), not the
+// settings now — a background of degree 12 drawn with 6 terms is wrong; its axial divergence
+// as the standard's profile it used had it (to v589 a pattern whose file gives its Sollers,
+// refined with the profile of a standard refined with FCJ's, was drawn by the Soller model).
 function curvesFrom(f, r, list, std){
-  const ph = phaseData(list, std).map(q=>{
-    const md = (r.models || {})[q.id] || {}, shape = shapeOfParams(r.params, q.id), profile = profileOpt(md.profile);
-    return { ...q, shape, lorentzShape: !!shape && profile === 'lorentz', po: r.textures && r.textures[q.id] ? r.textures[q.id].hkl : null, size: md.size !== false,
-      profile, strain: md.strain === 'off' ? 'off' : strainOpt(md.strain), faults: md.faults || null, adp: adpOpt(md.adp),
-      occ: Array.isArray(md.occ) ? md.occ : null };
-  });
-  // Built as the result's model was: its background terms and reflection list are those
-  // of the fit settings it was refined with (r.fit; the defaults for a result of v428 or
-  // older), not the settings now — a background of degree 12 drawn with 6 terms is wrong.
   const fs = fitSettings(r.fit);
-  const model = buildModel({ x: f.x, y: f.y, varMul: f.varMul || null, instr: instrOf(f), phases: ph, bgDegree: fs.bgDegree, bgInv: fs.bgInv, cellRange: fs.cellRange });
+  const model = buildModel({ x: f.x, y: f.y, varMul: f.varMul || null, instr: instrOf(f), phases: resultPhaseData(r, list, std), bgDegree: fs.bgDegree, bgInv: fs.bgInv, cellRange: fs.cellRange });
+  model.axialOff = axialOffWith(model, std ? null : r.irf);
   return calc(model, r.params);
+}
+/* What the worker computes a result of another engine again from (its message 'evaluate',
+   xrd-rietveld.js resultAt): the pattern, its instrument, the phases as the result was
+   refined (resultPhaseData), the standard, the profile and the fit settings it used, and its
+   parameters kept (at). One that cannot be computed again throws: no parameters or what
+   they were refined with, its phases changed or refined in other cells since (resultPhases),
+   no pattern. all: the card's phases. */
+function evalPayload(f, r, all, std){
+  if (!isObj(r) || !isObj(r.params) || !Array.isArray(r.free) || !isObj(r.models) || !isObj(r.fit) || !Array.isArray(r.detected)) throw new Error('Not a result to compute again.');
+  if (!(f.x && f.x.length && f.y && f.y.length === f.x.length)) throw new Error('No pattern.');
+  const list = resultPhases(r, all);
+  if (!list.length) throw new Error('No phase.');
+  const arr = v => Array.isArray(v) ? v : [];
+  return { type: 'evaluate', x: Array.from(f.x), y: Array.from(f.y), varMul: f.varMul ? Array.from(f.varMul) : null, instr: instrOf(f), phases: resultPhaseData(r, list, std),
+    opts: { standard: std, irf: std || !isObj(r.irf) ? null : r.irf, fit: r.fit },
+    at: { params: r.params, free: r.free, held: arr(r.held), detected: r.detected, models: r.models, textures: isObj(r.textures) ? r.textures : {}, shapes: isObj(r.shapes) ? r.shapes : {},
+      isoParams: isObj(r.isoParams) ? r.isoParams : null, irfRefused: !!r.irfRefused } };
 }
 /* A value as JSON, exactly: a NaN is not a null, nor −0 0 (what the curves take from a
    result and its instrument, in the key their kept curves are kept under: xrd-rv.js
@@ -583,9 +578,8 @@ function sizeMarks(fs, results, sizeBy, colorOf){
     fs.forEach(f=>{ const wd = own(results, f.name).widths; if (!wd) return;
       wd.phases.forEach(ph=> ph.rows.forEach(w=>{
         if (w.overlapped || w.edge || w.weak || w.flat || w.unread || !Number.isFinite(w.D)) return;
-        // (by its indices as numbers: a result of v479 or older wrote a negative index's
-        // label with a bar, a later one with a minus)
-        const key = ph.name + '|' + (w.plain || w.label);
+        // (by its indices as numbers)
+        const key = ph.name + '|' + w.plain;
         if (!refl.has(key)) refl.set(key, { ph: ph.name, label: w.label, tt: w.tt, by: new Map() });
         refl.get(key).by.set(f.name, w);
       })); });
@@ -618,23 +612,18 @@ function sizeMarks(fs, results, sizeBy, colorOf){
 }
 
 // The Refinement settings a result was refined with that are not the defaults (r.fit,
-// the worker's; none in a result of v428 or older), those that acted on it: the cell
-// search's range on a sample, the zero scan's on the standard, the shape's with a shape (a
-// key no longer a setting, as a result of v523 or older may carry shapeStarts, is not said).
-function fitUsed(r, std){
-  if (!r || !r.fit) return [];
-  const fs = fitSettings(r.fit), isS = roleOf(r) ?? std, shaped = Object.values(r.models || {}).some(m=> m && m.shape);
-  // (a result of v527 or older has no shapeLine: its line is its models' — a shaped phase
-  // under WPPM drawn by the exact line, as from v523, else by the Lorentzian, as to v522)
-  if (!('shapeLine' in r.fit)) fs.shapeLine = Object.values(r.models || {}).some(m=> m && m.shape && m.profile && m.profile !== 'lorentz') ? 'exact' : 'lorentz';
+// the worker's), those that acted on it: the cell search's range on a sample, the zero
+// scan's on the standard, the shape's with a shape.
+function fitUsed(r){
+  const fs = fitSettings(r.fit), isS = !!r.standard, shaped = Object.values(r.models || {}).some(m=> m && m.shape);
   return FITS.filter(m=> fs[m.k] !== FIT_DEF[m.k] && (m.role !== 'std' || isS) && (m.role !== 'sample' || !isS) && (!m.shape || shaped))
     .map(m=> ({ k: m.k, v: fs[m.k], said: m.said(fs[m.k]) }));
 }
 // The CSVs (the card's csvEntries): every refined pattern's curves (curves: the card's
 // curvesOf), one row per pattern and phase (stale: the card's staleOf), and the peak
 // widths. data, line: utils.js fmtData and csvLine; decimal: the export's decimal mark.
-function csvTables(pre, files, results, { curves, stale, std }, { data: fmtData, line: csvLine, decimal }){
-  const out = [], fs = files.filter(f=> own(results, f.name) && own(results, f.name).params);
+function csvTables(pre, files, results, { curves, stale }, { data: fmtData, line: csvLine, decimal }){
+  const out = [], fs = files.filter(f=> current(own(results, f.name)) && own(results, f.name).params);
   if (!fs.length) return out;
   const cols = [];
   fs.forEach(f=>{
@@ -663,7 +652,7 @@ function csvTables(pre, files, results, { curves, stale, std }, { data: fmtData,
     // The Refinement settings it was refined with, those not the defaults (as the card
     // says them): the engine's values and units (cellRange a fraction, bgInv 1 or 0), in
     // full, with the export's decimal mark.
-    fitUsed(r, std).forEach(u=> s += csvLine([f.label, '', 'fit_' + u.k, typeof u.v === 'boolean' ? (u.v ? '1' : '0') : typeof u.v === 'string' ? u.v : fitTxt(u.v).replace('.', decimal), '', num(st.Rwp*100, 3), num(st.Rexp*100, 3), num(st.chi2, 3)]));
+    fitUsed(r).forEach(u=> s += csvLine([f.label, '', 'fit_' + u.k, typeof u.v === 'boolean' ? (u.v ? '1' : '0') : typeof u.v === 'string' ? u.v : fitTxt(u.v).replace('.', decimal), '', num(st.Rwp*100, 3), num(st.Rexp*100, 3), num(st.chi2, 3)]));
   });
   out.push({ name: pre + 'rietveld_results.csv', text: s });
   // The peak widths of every refined sample.
@@ -721,29 +710,25 @@ function fitRefusal(m, value, shown){
 }
 
 /* The card's state as saved (snapshot). Each phase's settings (on, dep) and the patterns it
-   is not refined on, and beside them the options as v428 named them (engineOf), which an
-   older version opening the project reads. c: the card's phases, std, lab6, pick, start,
-   hold, fit, nextId, sel and results, and view: a sample card's { sizeBy, resNorm }. */
+   is not refined on. c: the card's phases, std, lab6, pick, start, hold, fit, nextId, sel and
+   results, and view: a sample card's { sizeBy, resNorm }. */
 function stateOf(c){
   const { phases, std, lab6, pick, hold, fit, nextId, sel, results } = c;
-  return { phases: phases.map(q=>{ const e = engineOf(q, std);
-    return { id: q.id, cif: q.cif, file: q.file, color: q.color, on: { ...q.on }, dep: { ...q.dep }, off: { ...q.off },
-      shape: e.shape, po: e.po || '', profile: e.profile, strain: e.strain, faults: e.faults || '', adp: e.adp, occ: e.occ || null }; }),
+  return { phases: phases.map(q=> ({ id: q.id, cif: q.cif, file: q.file, color: q.color, on: { ...q.on }, dep: { ...q.dep }, off: { ...q.off } })),
   ...(std ? { std: { on: { ...lab6.on }, dep: { ...lab6.dep } }, pick } : {}), start: c.start, hold: hold.slice(), fit: { ...fit },
   // (the results as they are: each frozen, shared by the states it is in; up to v486
   // every commit copied them all through JSON)
   nextId, sel, results: { ...results }, ...(c.view || {}) };
 }
 /* A state read back (restore, unless a step during a run keeps the card's): the phases,
-   each with its settings made valid (or migrated from a project of v428 or older) and
-   its CIF read (one that is not read is left out), the standard's own settings and the
+   each with its settings made valid (a flag or depth missing, its default) and its CIF read
+   (one that is not read is left out), the standard's own settings and the
    phase chosen, the start, the Refinement settings and the next id. Phases that are no list
    are none (v568; to v567 they threw, and a project holding them stopped halfway through
    its restore). */
 function readState(s, std){
-  // A project of v428 or older has the options without the flags (migrateSettings).
   const phases = (Array.isArray(s.phases) ? s.phases : []).flatMap(q=>{ try { return [{ id: q.id, cif: q.cif, file: q.file, color: q.color,
-    ...(q.on ? cleanSettings(q, std ? stdSettings() : defSettings()) : migrateSettings(q, s.refineB)), prep: prepOf(q.cif, q.file),
+    ...cleanSettings(q, std ? stdSettings() : defSettings()), prep: prepOf(q.cif, q.file),
     off: q.off && typeof q.off === 'object' ? Object.fromEntries(Object.keys(q.off).filter(k=> q.off[k]).map(k=> [k, true])) : {} }]; } catch(e){ return []; } });
   const out = { phases };
   if (std){
@@ -754,7 +739,6 @@ function readState(s, std){
   }
   out.start = s.start === 'last' ? 'last' : 'cif';
   out.hold = Array.isArray(s.hold) ? HOLD_KEYS.filter(k=> s.hold.includes(k)) : HOLD_DEFAULT.slice();
-  // (a project of v428 or older has none: the defaults)
   out.fit = cleanFit(s.fit);
   out.nextId = s.nextId || phases.reduce((m, q)=> Math.max(m, q.id + 1), 1);
   return out;
@@ -1089,13 +1073,13 @@ function nextInto(S, v){
   S.cellNext = c && typeof c.key === 'string' && Array.isArray(c.R) ? { key: c.key, R: c.R } : null;
 }
 
-export { PHASE_COLORS, prepPhase, textKey, prepOf, readCifs, cellKey, MODES, MODE, siteList, listOf, depOf, defSettings, stdSettings, cleanSettings, migrateSettings, engineOf,
+export { PHASE_COLORS, prepPhase, textKey, prepOf, readCifs, cellKey, MODES, MODE, siteList, listOf, depOf, defSettings, stdSettings, cleanSettings, engineOf,
   HOLD_KEYS, HOLD_DEFAULT, START_RULE, FIT_DEF, FITS, FIT, fitTxt, readFit, cleanFit, formulaOf,
   SIZE_KINDS, hklShow, hklPlain, hklRuns, plotRuns,
-  instrOf, bytesHeld, LAB6_ID, irfOf, sameIrf, lastUnusable, payloadFor, resultRecord,
-  resultPhases, curvesFrom, exactJson, scanRange, phaseReflections, tickRows, groupTicks,
+  instrOf, bytesHeld, LAB6_ID, current, sameStale, recomputingText, irfOf, sameIrf, lastUnusable, payloadFor, resultRecord, recomputedRecord,
+  resultPhases, curvesFrom, evalPayload, exactJson, scanRange, phaseReflections, tickRows, groupTicks,
   sizesOf, sizeKinds, sizeMarks, fitUsed, csvTables, rowsFor, fitShown, naOf, autoInvOf, fitRefusal, stateOf, readState, resultsOf,
   idOf, resKey, curveKey, allPhases, stdPhase, phasesFor, locked, newPhase, dropPhase, keepLoaded, holdWith, fitNoteText, modeTitle, settingsKeyOf, fitEntry,
-  runOf, NO_TICK, nothingText, failText, notAddedLines, msgOf, instrNoteKind, instrMsgs, NO_INSTR, runEndText, progressStatus, progressTell, waitStopText, stoppedText, stdQuestion, stdFailText, refineTitle, stdRunView, ROW_TITLES, rowLock,
+  runOf, NO_TICK, nothingText, failText, notAddedLines, msgOf, instrMsgs, NO_INSTR, runEndText, progressStatus, progressTell, waitStopText, stoppedText, stdQuestion, stdFailText, refineTitle, stdRunView, ROW_TITLES, rowLock,
   plotKeyOf, patternFrame, tickSegs, stackKeyOf, stackOf, sizeNoteOf, pointGroups, solidsKeyOf, turnKeyOf, solidPngName, widthsKeyOf, pkOf, samePk, markedOf,
   whPoints, whRange, fitSetTitle, cellKeyOf, snapshotOf, restoreInto, showsOf, nextInto };

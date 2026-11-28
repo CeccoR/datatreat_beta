@@ -39,7 +39,8 @@ function modelsLine(m, std, tried){
 const summaryOf = (p, std) => modelsLine(engineOf(p, std), std);
 // What a result refined a phase with (its models, the free shape it kept, its texture's
 // axis: none for a phase not detected, left out with its texture unrefined — v568, to v567
-// listed); the settings' line for a result of v428 or older, which has no models.
+// listed); a phase it has no model of (its phases changed since: its curve lost), the
+// settings' line.
 function refinedOf(q, r, std){
   const md = r.models && r.models[q.id];
   if (!md) return summaryOf(q, std);
@@ -214,14 +215,12 @@ function widthsTableHtml(phs, wd, colorOf){
     // Why it is overlapped (measureWidths): the others' share past 30 %, or what the
     // reflections of a phase whose isotropic model, which takes them off, does not predict
     // its widths read can do to this width at the misfit measured (biasOff, v429, in the
-    // fit's own esds, HsEsdFit where the esd was widened; a result of v427–v428 has the 5 %
-    // limit on their share instead).
+    // fit's own esds, HsEsdFit where the esd was widened).
     const bz = Number.isFinite(w.biasOff) ? w.biasOff/(w.HsEsdFit || w.Wesd) : NaN;   // (NaN is null in a saved session)
     const offTxt = 'reflections of a phase whose isotropic model, which takes them off, does not predict its widths read';
     const ovl = !Number.isFinite(w.share) ? ''
       : !(w.share <= 0.3) ? ` (the others hold ${Math.round(w.share*100)} % of its intensity across its top; 30 % allowed)`
-      : 'biasOff' in w ? ` (${offTxt}: ${Number.isFinite(bz) ? `off as their widths were measured, they could move this width by ${bz.toFixed(1)} esd` : 'what they could do to this width was not computed'}; 2 esd allowed, the esd widened by as much past half of one)`
-      : ` (${offTxt} hold ${Math.round(w.shareOff*100)} % of its intensity across its top; 5 % allowed)`;
+      : ` (${offTxt}: ${Number.isFinite(bz) ? `off as their widths were measured, they could move this width by ${bz.toFixed(1)} esd` : 'what they could do to this width was not computed'}; 2 esd allowed, the esd widened by as much past half of one)`;
     const skip = w.overlapped || w.edge || w.weak || w.flat || w.unread, why = [w.unread && 'not read: ' + w.unread, w.overlapped && 'overlapped by another reflection' + ovl, w.edge && 'at the end of the pattern', w.weak && 'too weak to measure (amplitude under 3 esd)', w.flat && 'no broadening above the instrument\'s (under 2 esd): the corrected FWHM is an upper limit (2 esd)'].filter(Boolean).join('; ');
     // Used with its esd widened (measureWidths: what those reflections could do to it).
     const wide = !skip && w.HsEsdFit > 0 ? `Its esds widened from the fit's ${+w.HsEsdFit.toPrecision(2)}° to ${+w.HsEsd.toPrecision(2)}°: ${offTxt}, off as their widths were measured, could move this width by ${bz.toFixed(1)} of the fit's esds` : '';
@@ -262,10 +261,8 @@ function testsHtml(phs){
     } else html += `<div class="rv-note">Orders: no pair (h k l), (n·h n·k n·l) both measured.</div>`;
     if (Number.isFinite(ph.scores.iso)) html += `<div class="pg-stat" title="Mean of ((measured − model)/esd)² over the peaks the tests use: about 1 when a model predicts the widths">Widths predicted, χ²<sub>ν</sub>: isotropic <b>${ph.scores.iso.toFixed(1)}</b>${Number.isFinite(ph.scores.shape) ? `, free shape <b>${ph.scores.shape.toFixed(1)}</b>` : ''}</div>`;
     // The stricter overlap rule (measureWidths): why fewer peaks are used. (ph.misfit: v429,
-    // null in a saved result where it was NaN; a result of v427–v428 had the 5 % limit.)
-    if (ph.overlapShare < 0.3) html += 'misfit' in ph
-      ? `<div class="rv-note" title="Each of this phase's reflections is taken as off by its own misfit where its peak is read, else by the spread of the others' beyond their esds; what that does to a peak's width is read through the peak's own fit">The isotropic model does not predict the widths read${Number.isFinite(ph.misfit) ? ` (beyond their esds they differ from its own by ${Math.round(ph.misfit*100)} %, rms)` : ''}: as it takes this phase's reflections off the peaks they overlap, of any phase, a peak is used only where, off by as much, they could move its width by under 2 esd, its esd widened by as much past half of one (and the others hold up to 30 % of its top).</div>`
-      : `<div class="rv-note">The isotropic model does not predict the widths read: as it takes this phase's reflections off the peaks they overlap, of any phase, a peak is used only where they hold under ${Math.round(ph.overlapShare*100)} % of its top (the others up to 30 %).</div>`;
+    // null in a saved result where it was NaN.)
+    if (ph.overlapShare < 0.3) html += `<div class="rv-note" title="Each of this phase's reflections is taken as off by its own misfit where its peak is read, else by the spread of the others' beyond their esds; what that does to a peak's width is read through the peak's own fit">The isotropic model does not predict the widths read${Number.isFinite(ph.misfit) ? ` (beyond their esds they differ from its own by ${Math.round(ph.misfit*100)} %, rms)` : ''}: as it takes this phase's reflections off the peaks they overlap, of any phase, a peak is used only where, off by as much, they could move its width by under 2 esd, its esd widened by as much past half of one (and the others hold up to 30 % of its top).</div>`;
     // A WPPM phase: the sizes here are Scherrer readings, the refined one a diameter.
     if (ph.reading) html += `<div class="rv-note" title="The single-peak sizes and the line's are Scherrer readings (K = 0.9 on the corrected FWHM); WPPM's is the crystallites' own ${ph.reading.lognormal ? 'volume-weighted mean diameter' : 'diameter'}, with no Scherrer constant. The refined model's own peaks, read the same way, show how far the two kinds of size differ for these crystallites: the gap is the reading's, not the sample's">WPPM: the sizes are Scherrer readings; read so, the model's own peaks give D <b>${fmtEsd(ph.reading.Dmodel)} nm</b> for its ${ph.reading.lognormal ? 'volume-weighted mean diameter' : 'diameter'} of <b>${fmtEsd(ph.reading.D)} nm</b>.</div>`;
   });
@@ -303,20 +300,16 @@ const whLegendHtml = (phs, colorOf, iso, shp) => phs.map(ph=> `<span><i style="b
 const CELL_NONE = '<div class="rv-empty">No phase yet: a CIF added in Phases shows its structure here.</div>';
 // The results' box with no pattern (renderResults).
 const noPatternHtml = std => `<div class="rv-note rv-wide">${std ? 'No standard loaded: drop its file above.' : 'No pattern.'}</div>`;
-/* A result's messages (xrd-rv-model.js msgOf: each { kind, text }, the engine's kind; one saved
-   to v571, words alone, a warning), those the results say in a box of their own marked by what
-   they are about (key) and what they name (arg): no instrument description (noInstr: said under
+// A result of another engine as its project opens: being computed again, then computed so
+// (resultsHtml; grey, facts alone: ALERTS-REVIEW.md R1, R4).
+const RECOMPUTING = 'Being recomputed at its saved parameters by the current engine…';
+const RECOMPUTED = 'Recomputed at its saved parameters by the current engine: refine again to see the run\'s stages and checks.';
+/* A result's messages (xrd-rv-model.js msgOf: each { kind, text }, the engine's kind), those the
+   results say in a box of their own marked by what they are about (key, xrd-rietveld.js
+   autoSetup, v572) and what they name (arg): no instrument description (noInstr: said under
    the pattern, instrNotesHtml), what needed the standard's profile and was refined without it
-   (needIrf, needIrfShape: the box of no instrumental profile, noIrfHtml). The engine's key
-   (xrd-rietveld.js autoSetup, v572); a result saved before, by the engine's words. */
-const NEED_IRF = /^(.+): need the standard's instrumental profile \(refine the standard first\), else the instrument's broadening and the sample's are one and the same; refined without\.$/;
-const NEED_IRF_SHAPE = /^Free shape: needs the standard's instrumental profile \(refine the standard first\), else the shape's widths and the instrument's are one and the same; (.+) refined with an isotropic size\.$/;
-function apart(m){
-  if (m.key) return m;
-  const a = m.text.match(NEED_IRF), b = m.text.match(NEED_IRF_SHAPE);
-  return m.text === NO_INSTR ? { ...m, key: 'noInstr' } : a ? { ...m, key: 'needIrf', arg: a[1] } : b ? { ...m, key: 'needIrfShape', arg: b[1] } : m;
-}
-const resultMsgs = r => (Array.isArray(r.warnings) ? r.warnings : []).map(w=> msgOf(w)).filter(Boolean).map(apart);
+   (needIrf, needIrfShape: the box of no instrumental profile, noIrfHtml). */
+const resultMsgs = r => (Array.isArray(r.warnings) ? r.warnings : []).map(msgOf).filter(Boolean);
 /* A sample's result with no instrumental profile, said once (v571, ALERTS-REVIEW.md X10: to
    v570 in up to five places, grey and amber): a compact warning, what follows from it, what to
    do (the standard refined since: this pattern again; else the standard first), and what was
@@ -342,9 +335,13 @@ const cifBoxesHtml = shown => shown.map(q=> ['bad', 'warn', 'info'].map(k=> boxH
    do. r: the pattern's result; shown: its phases; n: the phases refined on it now, any: the
    card's; irf(): the standard's profile now, stale(): the result's not the one now (each asked
    only where the words need it, as up to v558); lost: its curve could not be drawn (its phases
-   changed since). */
-function resultsHtml({ r, std, shown, n, any, irf, stale, lost }){
+   changed since). pending (v590): the pattern's result of another engine, being computed again
+   at its parameters (shown once it is: r null meanwhile); a result computed so (recomputed)
+   says it has no record of its run, in grey (the run's stages, its own messages, the free
+   shape's search). */
+function resultsHtml({ r, std, shown, n, any, irf, stale, lost, pending }){
   const cifWarn = cifBoxesHtml(shown);
+  if (pending) return `<div class="rv-note rv-wide">${RECOMPUTING}</div>` + cifWarn;
   if (!r || !r.params) return (n ? `<div class="rv-note rv-wide">Not refined yet. <b>Refine</b> starts from the CIF's cell${std ? ' (the certified one, held fixed)' : ''}, finds where the pattern's peaks are, and refines step by step.</div>`
     : `<div class="rv-note rv-wide">${any ? NO_TICK : 'No phase: add one from a CIF, dropped on Phases beside the pattern or selected with a click there.'}</div>`) + cifWarn;
   // (a number missing — a NaN or ∞ come back from JSON as null, a project's result without
@@ -356,6 +353,7 @@ function resultsHtml({ r, std, shown, n, any, irf, stale, lost }){
   (r.phaseResults || []).forEach(q=>{
     html += group(esc(q.name), q.lines.map(l=> `<div class="pg-stat"${l.title ? ` title="${esc(l.title)}"` : ''}>${barIdx(esc(l.label))}: <b>${barIdx(esc(l.value))}</b></div>`).join(''), q.phase);
   });
+  if (r.recomputed) html += `<div class="rv-note rv-wide">${RECOMPUTED}</div>`;
   // (its curve gone in silence to v570, v571: X14)
   if (lost) html += boxHtml('warn', 'This result\'s curve cannot be drawn: its phases changed since. Refine it again.', 'rv-wide');
   const ms = resultMsgs(r);

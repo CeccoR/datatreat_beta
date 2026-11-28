@@ -16,12 +16,14 @@
    engine's id, to v587, and of another engine's, a calibration of v544–v548 with no table):
    every chromatogram integrated again with the windows applied, the calibration none, nothing
    said; an undo, a redo and the page reloaded integrate nothing. v589: a DRS project opened with
-   every file left out, its cards waiting for their lines: suggested as a file is taken in. */
+   every file left out, its cards waiting for their lines: suggested as a file is taken in. v590:
+   Rietveld's results of no engine's id and of another's computed again at their saved
+   parameters, one that cannot be gone (below). */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { start, openModule, loadFiles, settle, moduleState, exportProject, projectFile, importProject, openProject, download, readZip, banner, answer, undo, ready, until, saveAs, ROOT } from './helpers.mjs';
+import { start, openModule, loadFiles, settle, moduleState, history, exportProject, projectFile, importProject, openProject, download, readZip, banner, answer, undo, ready, until, saveAs, firstTop, ROOT } from './helpers.mjs';
 
 const TCD = await import(pathToFileURL(path.join(ROOT, 'gc-tcd.js')).href);
 
@@ -327,6 +329,135 @@ test('GC Integration: results of no engine\'s id and of another\'s integrated ag
     await page.reload(); await ready(page);
     await page.waitForSelector('#tab-gc.active'); await page.waitForTimeout(1000); await settle(page);
     assert.deepEqual([await fitted(page), Object.keys((await moduleState(page, 'gc')).integ)], [0, Object.keys(s.integ)], 'reloaded: nothing');
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+/* v590: Rietveld. A project's results of no engine's id (to v589: one with an older version's
+   statistics and words-alone warnings) and of another engine's, each computed again by this
+   engine at its saved parameters as the project opens, in the pool's workers, shown as each
+   comes (the others said to be being recomputed meanwhile), with the grey line that says so; one
+   that cannot be (a parameter v420's ellipsoid refined, which this engine's model has not) gone,
+   its pattern not refined. Their parameters those the refinement gave; their statistics within
+   10⁻⁴ and esds within 2 % of its (the axial divergence's quadrature counted at the values, where
+   the run held the counts of its last refinement's start: the curve drawn is the same); no step
+   of the history; an undo, a redo, the page reloaded and a project of this engine compute
+   nothing; the results' boxes' top on the plot's frame. The main thread's long tasks meanwhile
+   measured (none over 100 ms as the results come). */
+const RV = '#xrdR2';
+// The workers' messages counted by kind, the answers to 'evaluate' held while __hold (delivered by
+// __next(), the earliest posted first), the main thread's long tasks kept: on every load.
+const WATCH = ()=>{
+  const W = window.Worker; window.__posts = { evaluate: 0, refine: 0 }; window.__kind = new Map(); window.__held = []; window.__hold = false; window.__long = [];
+  try { new PerformanceObserver(l=> l.getEntries().forEach(e=> window.__long.push([performance.now(), e.duration]))).observe({ type: 'longtask', buffered: false }); } catch(e){ /* none */ }
+  window.Worker = class extends W {
+    postMessage(m, ...a){ const k = m && m.type === 'evaluate' ? 'evaluate' : 'refine'; window.__posts[k]++; window.__kind.set(m && m.id, k); return super.postMessage(m, ...a); }
+    addEventListener(t, fn, o){
+      if (t !== 'message') return super.addEventListener(t, fn, o);
+      const g = e=>{ const d = e.data; if (window.__hold && d && d.type !== 'progress' && window.__kind.get(d.id) === 'evaluate'){ window.__held.push([d.id, ()=> fn(e)]); return; } fn(e); };
+      (this.__m || (this.__m = new Map())).set(fn, g); return super.addEventListener(t, g, o);
+    }
+    removeEventListener(t, fn, o){ return super.removeEventListener(t, (t === 'message' && this.__m && this.__m.get(fn)) || fn, o); }
+  };
+  window.__next = ()=>{ window.__held.sort((a, b)=> a[0] - b[0]); const h = window.__held.shift(); if (h) h[1](); return !!h; };
+};
+const rvResults = async page => ((await moduleState(page, 'xrd')).cards.find(c=> c.id === 2) || {}).states.rietveld.results;
+const posts = page => page.evaluate(()=> ({ ...window.__posts }));
+const rvTop = async page =>{
+  const t = await firstTop(page, '#tab-xrd .an-card:nth-child(2)', { frame: 'svg.plot', block: '.pside-col > .rv-boxes' });
+  assert.ok(Math.abs(t.top - t.frame) <= 1, `the boxes' top ${t.top}, the plot frame's ${t.frame}`);
+};
+const toPattern = async (page, k)=>{ for (let i = 0; i < 3 && (await moduleState(page, 'xrd')).curIdx !== k; i++) await page.locator(RV + 'Next').click(); await settle(page); };
+const GREY = 'Recomputed at its saved parameters by the current engine: refine again to see the run\'s stages and checks.';
+// The largest relative difference of b's numbers from a's, by name (a name missing: Infinity).
+const relOff = (a, b)=> Math.max(0, ...Object.keys(a).filter(k=> Number.isFinite(a[k])).map(k=> Math.abs(b[k] - a[k])/Math.max(Math.abs(a[k]), 1e-300)));
+
+test('XRPD Rietveld: results of no engine\'s id and of another\'s computed again at their parameters as the project opens, shown as each comes; one that cannot be gone; then nothing computed (v590)', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    await page.addInitScript(WATCH);
+    await page.evaluate(WATCH);
+    await openModule(page, 'xrd');
+    await loadFiles(page, 'xrd', env.fx.files.xrd);
+    await page.setInputFiles(RV + 'CifInput', env.fx.cif);
+    await page.waitForSelector(RV + 'PhaseList input[data-on]');
+    await page.waitForTimeout(700);
+    await page.click(RV + 'RefineAll');
+    await page.waitForSelector('.confirm-modal');
+    await page.click('.confirm-modal .btn:not(.primary)');
+    await page.waitForFunction(p=> document.querySelector(p + 'Refine').textContent === 'Cancel', RV);
+    await page.waitForFunction(p=> document.querySelector(p + 'Refine').textContent === 'Refine', RV, { timeout: 180000 });
+    await settle(page);
+    const fresh = await rvResults(page), { obj } = await exportProject(page);
+    assert.deepEqual(Object.keys(fresh), ['s00.xrdml', 's01.xrdml', 's02.xrdml']);
+    assert.ok(Object.values(fresh).every(r=> r.engine === 'rv-1' && !r.recomputed && Array.isArray(r.stages)), 'stamped, not recomputed');
+    // As older versions saved them: no id (an older engine's numbers, its warnings as words), another id, v420's ellipsoid.
+    const st = JSON.parse(JSON.stringify(obj.state)), res = st.cards.find(c=> c.id === 2).states.rietveld.results;
+    const { engine: _e, ...r0 } = res['s00.xrdml'];
+    res['s00.xrdml'] = { ...r0, stats: { ...r0.stats, Rwp: 0.999, chi2: 99 }, esd: { ...r0.esd, 'p1.a': 1 }, warnings: ['An older version\'s words.'] };
+    res['s01.xrdml'] = { ...res['s01.xrdml'], engine: 'rv-0' };
+    res['s02.xrdml'] = { ...res['s02.xrdml'], engine: undefined, free: [...res['s02.xrdml'].free, 'p1.L11'], params: { ...res['s02.xrdml'].params, 'p1.L11': 0.1 } };
+    await page.evaluate(()=>{ window.__hold = true; window.__posts.evaluate = 0; window.__long = []; });
+    await importProject(page, projectFile(env, 'XRPD rv old.datatreat', { ...obj, title: 'XRPD rv old', state: st }, { sign: true }));
+    const t0 = await page.evaluate(()=> performance.now());
+    await openProject(page, 'xrd', 'XRPD rv old');
+    await until(()=> page.evaluate(()=> window.__held.length === 3), { timeout: 60000, what: 'three computed again' });
+    const opened = await page.evaluate(()=> performance.now());
+    // none shown meanwhile: each said to be being recomputed, the status how many
+    assert.match(await page.textContent(RV + 'Results'), /^Being recomputed at its saved parameters by the current engine…/);
+    assert.equal(await page.textContent(RV + 'Status'), 'Recomputing 3 saved results at their saved parameters by the current engine: 0 of 3 done…');
+    assert.equal(await page.locator(RV + 'Legend').textContent(), 'observedSrTiO3', 'drawn as not refined');
+    const hist0 = await history(page, 'xrd');
+    // each shown as it comes, the others still being recomputed
+    const got = [];
+    for (const k of [0, 1, 2]){
+      await page.evaluate(()=> window.__next());
+      await settle(page);
+      const now = await rvResults(page);
+      got.push(Object.keys(now).map(n=> [n, now[n].engine === 'rv-1', !!now[n].recomputed]));
+      if (k < 2){ await toPattern(page, k + 1); assert.match(await page.textContent(RV + 'Results'), /^Being recomputed/, 'the next one still being recomputed'); }
+    }
+    assert.deepEqual(got, [[['s00.xrdml', true, true], ['s01.xrdml', false, false], ['s02.xrdml', false, false]], [['s00.xrdml', true, true], ['s01.xrdml', true, true], ['s02.xrdml', false, false]],
+      [['s00.xrdml', true, true], ['s01.xrdml', true, true]]], 'one at a time; the third gone');
+    const done = await rvResults(page);
+    for (const n of ['s00.xrdml', 's01.xrdml']){
+      assert.deepEqual([done[n].params, done[n].free, done[n].models], [fresh[n].params, fresh[n].free, fresh[n].models], n + ': the refinement\'s parameters');
+      const off = { stats: relOff(fresh[n].stats, done[n].stats), esd: relOff(fresh[n].esd, done[n].esd) };
+      console.log(`v590 ${n} computed again against its refinement, largest relative difference: statistics ${off.stats.toExponential(1)}, esds ${off.esd.toExponential(1)}`);
+      assert.ok(off.stats < 1e-4 && off.esd < 0.02, JSON.stringify(off));
+      assert.ok(!('stages' in done[n]) && !('converged' in done[n]) && done[n].warnings.every(w=> typeof w === 'object'), n + ': no run\'s record, its messages computed');
+    }
+    assert.equal(await page.textContent(RV + 'Status'), '', 'said no more');
+    assert.deepEqual(await history(page, 'xrd'), hist0, 'no step of its own');
+    await toPattern(page, 0);
+    const box = await page.textContent(RV + 'Results');
+    assert.ok(box.includes(GREY) && !box.includes('An older version') && box.includes('Rwp'), box);
+    await rvTop(page);
+    await toPattern(page, 2);
+    assert.match(await page.textContent(RV + 'Results'), /^Not refined yet\./, 'the third: not refined');
+    const long = await page.evaluate(([t0, t1])=> ({ open: Math.max(0, ...window.__long.filter(([t])=> t >= t0 && t < t1).map(([, d])=> d)), after: Math.max(0, ...window.__long.filter(([t])=> t >= t1).map(([, d])=> d)) }), [t0, opened]);
+    console.log(`v590 long tasks (ms): opening ${long.open.toFixed(0)}, the results as they came ${long.after.toFixed(0)}`);
+    assert.ok(long.after < 100, `a long task of ${long.after} ms as the results came`);
+    // an undo and a redo (Clear, a step), the project saved and the page reloaded: nothing computed
+    await page.evaluate(()=>{ window.__hold = false; });
+    await toPattern(page, 0);
+    await page.click(RV + 'Clear'); await settle(page);
+    await undo(page); await undo(page, true); await undo(page);
+    assert.deepEqual((await rvResults(page))['s02.xrdml'], undefined);
+    assert.deepEqual(await rvResults(page), done, 'undone: as computed');
+    await page.waitForTimeout(500);
+    assert.equal((await posts(page)).evaluate, 3, 'undo and redo: nothing');
+    await saveAs(page, 'XRPD rv old');
+    await page.reload(); await ready(page);
+    await page.waitForSelector('#tab-xrd.active'); await page.waitForTimeout(1500); await settle(page);
+    assert.deepEqual([(await posts(page)).evaluate, await rvResults(page)], [0, done], 'reloaded: nothing');
+    assert.ok((await page.textContent(RV + 'Results')).includes(GREY));
+    // a project of this engine: nothing, its run's record kept
+    await importProject(page, projectFile(env, 'XRPD rv now.datatreat', { ...obj, title: 'XRPD rv now' }, { sign: true }));
+    await openProject(page, 'xrd', 'XRPD rv now');
+    await page.waitForTimeout(1500); await settle(page);
+    assert.deepEqual([(await posts(page)).evaluate, await rvResults(page)], [0, fresh], 'this engine\'s: nothing');
+    assert.ok(!(await page.textContent(RV + 'Results')).includes(GREY));
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });

@@ -12,7 +12,7 @@
   "chi2": "0.9422311335841232"
  },
  "needirf-noinstr-countscale": {
-  "digest": "b477065907f58fa32176c565e81d52c7c45f9482b466906a0eef060793674cc8",
+  "digest": "1659a68c2bd015cd722b2d2f4e661fee0f125f4a8cce1c1fec83c8826ff2d073",
   "chi2": "0.8391056872401824"
  },
  "irf-faults-aniso": {
@@ -36,7 +36,7 @@
   "chi2": "0.9465041101648929"
  },
  "std-fcj-to-soller": {
-  "digest": "28101c468219ee152a8199b5edad44e2ee131d6a6a10365ebac32fc6f753b5a0",
+  "digest": "ce68f3f0ace1f0a427d954dfa63c2e802c700875e5764d304fb2f910ae6b3dd4",
   "chi2": "2.3675136117994664"
  },
  "std-zero-far": {
@@ -90,10 +90,6 @@
  "few-points": {
   "digest": "af3e3d72b03ad1daa0fa9f9673c6057d5386cf7c1bcab317ac25941401440229",
   "chi2": "17657.429340247712"
- },
- "shape-ellipsoidL": {
-  "digest": "4f986d1f919006aa8becd3eae2dd924cc910034d8b39aff41e8ea631ca2125dc",
-  "chi2": "17.79275845067848"
  },
  "shape-sphere": {
   "digest": "04464b9675b79c2bfc324275676867e363817ddb3f14e31c206a052e325917e4",

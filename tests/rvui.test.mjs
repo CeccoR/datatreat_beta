@@ -350,10 +350,12 @@ test('D: Settings… with no phase; a result without its statistics; phases that
     await page.keyboard.press('Escape');
     await undo(page, true);
     // A result with χ² null, one with no statistics: restored, a dash for each number missing.
-    // (the state edited in the page: its Rietveld card's results and phases, the Scherrer card's height)
+    // (the state edited in the page: its Rietveld card's results, of this engine — v590: one of
+    // another is computed again as it is put back —, and phases, the Scherrer card's height)
     const put = (page, { results, phases, height })=> page.evaluate(async ({ results, phases, height })=>{
       const u = await import('./utils.js'), s = structuredClone(u.getModuleState('xrd')), rv = s.cards.find(c=> c.id === 2).states.rietveld;
-      if (results) rv.results = results;
+      const { ENGINE_ID } = await import('./xrd-rietveld.js');
+      if (results) rv.results = Object.fromEntries(Object.entries(results).map(([k, r])=> [k, { ...r, engine: ENGINE_ID }]));
       if (phases !== undefined){ rv.phases = phases; s.cards.find(c=> c.id === 1).states.scherrer.shared.pkHeight = height; }
       try { u.restoreModuleState('xrd', s); u.redrawAll(); } catch(e){ return 'threw: ' + e.message; }
       return 'ok';

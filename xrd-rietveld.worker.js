@@ -3,9 +3,11 @@
    Runs a pattern's staged refinement (xrd-rietveld.js autoRefine) off the main thread,
    streams its progress, and returns the result with what the card shows of it: the
    values a line, in standard notation (the esd in brackets in the last digits), and
-   the rows of the results CSV.
+   the rows of the results CSV. Or (v590, a message of type 'evaluate') a result of
+   another engine computed at its saved parameters (xrd-rietveld.js resultAt), returned
+   the same way.
 ========================================================= */
-import { buildModel, autoRefine, fitSettings, displacementMm, shapeOf, siteU, lowIndexPlanes, strainFormsAt, K_SCHERRER, OCC_MAX, KIND_GROUP } from './xrd-rietveld.js';
+import { buildModel, autoRefine, resultAt, fitSettings, displacementMm, shapeOf, siteU, lowIndexPlanes, strainFormsAt, K_SCHERRER, OCC_MAX, KIND_GROUP } from './xrd-rietveld.js';
 import { measureWidths, williamsonHall } from './xrd-widths.js';
 import { metric, cellFrom, uEquiv, betaOf } from './xrd-cryst.js';
 import { evalQuartic } from './xrd-broad.js';
@@ -386,49 +388,19 @@ const esdIn = a => Number.isFinite(a.esdAngle) && a.esdAngle <= 60;
 export const pmTxt = a => esdIn(a) && a.esdAngle > 0 ? ` ±${fmtDeg(a.esdAngle)}°` : '';
 // A held axis's turn that costs χ²_ν (none for an esd of 0).
 export const turnCost = a => esdIn(a) && a.esdAngle > 0 ? `, which a turn of ±${fmtDeg(a.esdAngle)}° (1σ, every other parameter refined again) would cost χ²_ν` : '';
-// (the v420 ellipsoid's esds are linear: from the covariance of its L)
 // A profile sees only the valley of χ² the fit ends in: 2 of 7 free fits of
 // synthetic boxes ended 3–4 esd off, in another valley nearly as deep.
-const shapeHow = sh => sh.type === 'ellipsoidL' ? '1σ, from the covariance of the refined parameters' : '1σ: the turn of the solid that raises χ² by χ²_ν (the linear esds\' convention too: their covariance is scaled by χ²_ν), with every other parameter, its turns about the other axes too, refined again. It measures the valley of χ² the fit ends in, not a second orientation nearly as good, which noise can make the best';
-export const angTitle = (sh, a) => `the axis is ${a.angle.toFixed(1)}° from ${a.uvw}${a.label !== a.uvw ? ` (of ${a.label})` : ''}, the simplest lattice direction within 10°${esdIn(a) ? `; it is fixed${a.esdAngle > 0 ? ` to ±${fmtDeg(a.esdAngle)}°` : ''} (${shapeHow(sh)})` : '; its direction is not fixed by the data within 60°'}; the axes' directions are given in one frame`;
-const LONG_AXIS = ' The longest size is the least bounded: noise spreads the axes apart, and it comes out long.';
-// The shape's lines, its solid for the 3D view, its comparison with the isotropic size, σ
-// of a log-normal distribution, the strain.
+const SHAPE_HOW = '1σ: the turn of the solid that raises χ² by χ²_ν (the linear esds\' convention too: their covariance is scaled by χ²_ν), with every other parameter, its turns about the other axes too, refined again. It measures the valley of χ² the fit ends in, not a second orientation nearly as good, which noise can make the best';
+export const angTitle = a => `the axis is ${a.angle.toFixed(1)}° from ${a.uvw}${a.label !== a.uvw ? ` (of ${a.label})` : ''}, the simplest lattice direction within 10°${esdIn(a) ? `; it is fixed${a.esdAngle > 0 ? ` to ±${fmtDeg(a.esdAngle)}°` : ''} (${SHAPE_HOW})` : '; its direction is not fixed by the data within 60°'}; the axes' directions are given in one frame`;
+// The shape's lines, its solid for the 3D view, its comparison with the isotropic size (the
+// keep test's: none without the search's record, a result computed again at its
+// parameters), σ of a log-normal distribution, the strain.
 function shapeLines(S, q, nm, lines, { sh, info, ss, wppm, ln }){
-  if (sh.type === 'ellipsoidL') ellipsoidLines(S, nm, lines, sh);
-  else bodyLines(S, nm, lines, { sh, info, wppm, ln });
+  bodyLines(S, nm, lines, { sh, info, wppm, ln });
   S.solids.push(solidOf(q, nm, sh));
-  if (info && Number.isFinite(info.chi2)) isoCompareLine(S, nm, lines, info);
+  if (info && info.keep && Number.isFinite(info.chi2)) isoCompareLine(S, nm, lines, info);
   if (ln) sizeDist(S, q, nm, lines, true);
   strainLines(S, q, nm, lines, ss);
-}
-// v420's ellipsoid: its kind, and each axis's size and direction or its group's mean.
-function ellipsoidLines(S, nm, lines, sh){
-  // An axis's direction is shown only where its size is told from the other two;
-  // axes whose sizes are not (a group) are reported once, as the group's mean.
-  const by = sh.kind === 'plate' ? sh.axes[0] : sh.kind === 'needle' ? sh.axes[2] : null;
-  const kindTxt = by && by.resolved ? `${sh.kind === 'plate' ? 'plate ⟂' : 'needle ∥'} ${by.label} (${offTxt(by)}${pmTxt(by)})`
-    : sh.kind === 'anisotropic' ? 'anisotropic, neither plate nor needle' : sh.kind;
-  lines.push({ label: 'shape', value: `ellipsoid: ${kindTxt}`, title: 'The free shape: an ellipsoid of any proportions and orientation, as the data choose. Plate: one size under half the other two; needle: one over twice the other two; triaxial: each under half the next; isometric: within 20 %, or not told apart. Sizes whose widths differ by less than 2 esd count as one' });
-  const shown = new Set();
-  sh.axes.forEach((a, i)=>{
-    if (a.group >= 0){
-      const g = sh.groups[a.group];
-      if (!shown.has(a.group)){
-        shown.add(a.group);
-        const where = g.axes.length === 3 ? 'size, all axes' : sh.kind === 'plate' && g.axes[0] > 0 ? 'size in the plate' : sh.kind === 'needle' && g.axes[1] < 2 ? 'size across the needle' : `size, axes ${g.axes.map(j=> j + 1).join(' and ')}`;
-        lines.push({ label: where, value: fmtEsd(g.D, g.Desd, ' nm'), title: `The mean of ${g.axes.length} principal axes whose sizes (${g.axes.map(j=> sh.axes[j].D.toFixed(1)).join(', ')} nm) are not told apart within 2 esd: any axes in their plane fit as well, so they have no directions of their own and their mean is the measurement` });
-        row(S, nm, `shape_size_${g.axes.map(j=> j + 1).join('_')}_mean_nm`, g.D, g.Desd);
-      }
-      row(S, nm, `shape_size_${i + 1}_nm`, a.D, NaN);
-      return;
-    }
-    // Each axis by its own direction, in one frame with the others: two axes of one
-    // family (a plate's [110] normal and its [1-10] width) would read alike as ⟨110⟩.
-    lines.push({ label: `size ∥ ${a.uvw}`, value: `${fmtEsd(a.D, a.Desd, ' nm')} · ${offTxt(a)}${pmTxt(a)}`, title: `Full axis of the ellipsoid along this principal axis (read as the isotropic size is, Scherrer with K = 0.9: an apparent size, not a true dimension; a sphere of one size reads 1.0–1.7 times its diameter); ${angTitle(sh, a)}.${i === 2 ? LONG_AXIS : ''}` });
-    row(S, nm, `shape_size_${i + 1}_nm`, a.D, a.Desd);
-    row(S, nm, `shape_axis_${i + 1}_${a.dir.join('_')}_deg_off`, a.angle, a.esdAngle);
-  });
 }
 // A body's names, and what its dimensions are along each role.
 const BODY_NAME = { ellipsoid: 'ellipsoid', spheroid: 'spheroid', cylinder: 'cylinder', ellcyl: 'elliptic cylinder', box: 'box', sqbox: 'square-based box' };
@@ -480,7 +452,7 @@ function bodyAxisLines(S, nm, lines, { sh, a, held, at, shown }){
     : 'Within 2 esd its dimensions are equal: a sphere has no axis';
   const val = grouped ? (Number.isFinite(a.D) ? `${a.D.toPrecision(3)} nm` : dimTxt(a)) : dimTxt(a);
   const heldOn = `held ${a.angle >= 0.05 ? `${a.angle.toFixed(1)}° off ` : 'on '}${a.uvw}`;
-  if (a.resolved) lines.push({ label: `${lab} ∥ ${a.uvw}`, value: `${val} · ${at(a)}`, title: `${lab[0].toUpperCase() + lab.slice(1)} of the ${NAME}${grouped ? ' (its own value: only the mean above is measured)' : ''}; ${held ? `${heldOn}${turnCost(a)}` : angTitle(sh, a)}` });
+  if (a.resolved) lines.push({ label: `${lab} ∥ ${a.uvw}`, value: `${val} · ${at(a)}`, title: `${lab[0].toUpperCase() + lab.slice(1)} of the ${NAME}${grouped ? ' (its own value: only the mean above is measured)' : ''}; ${held ? `${heldOn}${turnCost(a)}` : angTitle(a)}` });
   else if (!grouped) lines.push({ label: lab, value: val, title: `${lab[0].toUpperCase() + lab.slice(1)} of the ${NAME}. ${why}: no direction of its own` });
   row(S, nm, `shape_${lab.replace(/[ -]/g, '_')}_${a.role}_nm`, a.D, a.Desd);
   // An unbounded dimension's lower limit (the card's "over N nm").
@@ -501,7 +473,7 @@ function solidOf(q, nm, sh){
     const s = a.e[0]*a.vec[0] + a.e[1]*a.vec[1] + a.e[2]*a.vec[2] < 0 ? -1 : 1;
     return { label: a.uvw, vec: a.vec, axis: a.e.map(t=> s*t), esd: a.resolved ? a.esdAngle : NaN, off: a.angle };
   }).concat((sh.across || []).map(a=> ({ label: a.uvw, vec: a.vec, esd: NaN, off: NaN, about: true })));
-  return { id: q.id, name: nm, type: sh.type === 'ellipsoidL' ? 'ellipsoid' : sh.type, kind: sh.kind, dims: sh.solid.dims, frame: solidFrame(sh), dirs: dirs.slice(0, 3), cell: sh.solid.cell };
+  return { id: q.id, name: nm, type: sh.type, kind: sh.kind, dims: sh.solid.dims, frame: solidFrame(sh), dirs: dirs.slice(0, 3), cell: sh.solid.cell };
 }
 // A solid free to turn about one axis (a body of revolution, or two dimensions not
 // told apart) is drawn with its body x on the first crystal direction across that
@@ -525,22 +497,21 @@ function solidFrame(sh){
 /* The shape against the isotropic size: ΔBIC, and the keep test that kept it. The ΔBIC is
    the search's, the keep test's (info.keep.dBIC), which the title's "under −10" is about
    (v568; to v567 the fit's after the search, refined again by central differences or a
-   free minimum taking the held frame's place, which could stand above −10 beside it). A
-   result kept by ΔBIC before v523's keep test has none: its fit's. The title's χ² and
+   free minimum taking the held frame's place, which could stand above −10 beside it); one
+   of no ΔBIC there, its fit's. The title's χ² and
    parameters are those the ΔBIC comes from: the search's best fit's (from its ΔBIC and the
    parameters it added: v569; to v568 the fit's after the search, which do not give it), and
    the fit's after it beside them where they differ. */
 export function isoCompareLine(S, nm, lines, info){
   const kp = info.keep, nu = Math.max(1, info.chi2redIso), dPfit = info.P - info.Piso;
-  const search = !!kp && Number.isFinite(kp.dBIC);
+  const search = Number.isFinite(kp.dBIC);
   const dBIC = search ? kp.dBIC : (info.chi2 - info.chi2Iso)/nu + dPfit*Math.log(info.N);
   const dP = search && Number.isFinite(kp.dP) ? kp.dP : dPfit, chi2 = search ? info.chi2Iso + (dBIC - dP*Math.log(info.N))*nu : info.chi2;
   const after = search && (chi2.toFixed(0) !== info.chi2.toFixed(0) || dP !== dPfit) ? ` (the search's best fit; refined again after it, χ² ${info.chi2.toFixed(0)} with ${dPfit})` : '';
-  // (A shape is reported only when kept: by v523's keep test, info.keep, its gain over
-  // the threshold of its Laue class, or before by ΔBIC under −10; one rejected is in the
-  // warnings.)
-  lines.push({ label: 'vs isotropic', value: kp ? `ΔBIC ${dBIC.toFixed(0)}` : `ΔBIC ${dBIC.toFixed(0)} (shape supported: under −10)`,
-    title: `${info.carried ? 'The last result’s search (this refinement started from it, the shape not searched again): ' : ''}${kp ? `Kept: its gain over the isotropic size, ${kp.G.toFixed(1)} χ²_ν, is over the ${kp.need.toFixed(1)} its Laue class needs (χ² of ${kp.k + 1} degrees of freedom at 99.9 % + 2: the deformations of a sphere the class lets the pattern see)${kp.flagged ? ', and as the fit misses some lines (the per-line check) its ΔBIC is under −10 too' : ''}. ` : ''}χ² ${info.chi2Iso.toFixed(0)} → ${chi2.toFixed(0)} with ${dP} more parameters${after}; BIC with χ² divided by the isotropic fit's χ²_ν (${info.chi2redIso.toFixed(2)}${info.chi2redIso < 1 ? ', taken as 1' : ''}), so that a misfit of the model is not counted as evidence.${Number.isFinite(info.dBICheld) ? ` Orientation free: ΔBIC ${info.dBICfree.toFixed(0)}; held on the lattice: ${info.dBICheld.toFixed(0)}.` : ''} Between solids of as many parameters a difference under 14 is within what noise gives (35 where the fit misses some lines: the bootstrap of the free-shape research's family comparison). The sizes depend on the solid (a spheroid's polar axis reads 4/3 as much as a disc's thickness: the column length along the axis is ¾ of the one, all of the other)` });
+  // (A shape is reported only when kept, by the keep test: its gain over the threshold of
+  // its Laue class; one rejected is in the warnings.)
+  lines.push({ label: 'vs isotropic', value: `ΔBIC ${dBIC.toFixed(0)}`,
+    title: `${info.carried ? 'The last result’s search (this refinement started from it, the shape not searched again): ' : ''}Kept: its gain over the isotropic size, ${kp.G.toFixed(1)} χ²_ν, is over the ${kp.need.toFixed(1)} its Laue class needs (χ² of ${kp.k + 1} degrees of freedom at 99.9 % + 2: the deformations of a sphere the class lets the pattern see)${kp.flagged ? ', and as the fit misses some lines (the per-line check) its ΔBIC is under −10 too' : ''}. χ² ${info.chi2Iso.toFixed(0)} → ${chi2.toFixed(0)} with ${dP} more parameters${after}; BIC with χ² divided by the isotropic fit's χ²_ν (${info.chi2redIso.toFixed(2)}${info.chi2redIso < 1 ? ', taken as 1' : ''}), so that a misfit of the model is not counted as evidence.${Number.isFinite(info.dBICheld) ? ` Orientation free: ΔBIC ${info.dBICfree.toFixed(0)}; held on the lattice: ${info.dBICheld.toFixed(0)}.` : ''} Between solids of as many parameters a difference under 14 is within what noise gives (35 where the fit misses some lines: the bootstrap of the free-shape research's family comparison). The sizes depend on the solid (a spheroid's polar axis reads 4/3 as much as a disc's thickness: the column length along the axis is ¾ of the one, all of the other)` });
   row(S, nm, 'shape_dBIC', dBIC, NaN);
 }
 
@@ -570,37 +541,56 @@ function summariseWidths(w, phases, table, model, res){
   }) };
 }
 
+/* What the card shows of a result (res: autoRefine's or resultAt's): its values' lines
+   (summarise: its free shapes' search records with them, where searched) and, for a sample,
+   the peaks' widths (xrd-widths). */
+function shownOf(model, res, phases, opts, send, searched){
+  const { groups, table, warnings, solids } = summarise(model, searched ? res : { ...res, shapes: {} }, phases, opts);
+  let widths = null;
+  if (!opts.standard){
+    const onProgress = (i, n)=> send({ type: 'progress', frac: 1, stage: `peak widths, ${i} of ${n}` });
+    try { widths = summariseWidths(measureWidths(model, res, { irf: res.irf || null, isoParams: res.isoParams || null, shapeIds: Object.keys(res.shapes || {}), onProgress }), phases, table, model, res); }
+    catch(e){ warnings.push(MSG.warn('The peak widths could not be measured: ' + String(e && e.message || e))); }
+  }
+  return { warnings, phaseResults: groups, table, widths, solids };
+}
+/* What the card keeps: the result (res) with what it shows (shown), the run's stages,
+   convergence and time (run: none for a result computed again), and whether the standard's
+   profile was refused here (another λ1). */
+const recordOf = (res, shown, run, irfRefused) => ({ params: res.params, esd: res.esd, stats: res.stats, ...(run ? { stages: run.stages } : {}), textures: res.textures, models: res.models,
+  atBound: res.atBound, undetermined: res.undetermined, ...(run ? { converged: run.converged, ms: run.ms } : {}), ...shown,
+  // what the next start from this result needs (opts.start): what was refined, and
+  // held at the one before; the phases detected; the shapes kept and their isotropic fit
+  free: res.free, held: res.held || [], detected: res.detected, shapes: res.shapes || {}, isoParams: res.isoParams || null,
+  // the settings used, defaults filled in: the page draws the result on a model built
+  // with them (its background terms), not with the settings as they are now
+  fit: res.fit,
+  // the standard's profile as used: none when it did not apply (another λ1)
+  irf: res.irf || null, irfRefused });
+/* A message: a pattern refined (autoRefine), or (type 'evaluate', v590) a result computed
+   again at its parameters (at: xrd-rietveld.js resultAt's), shown with no record of its free
+   shape's search (the keep test, the minima, the per-line check: its run's), which it keeps
+   for a start from it. */
 self.addEventListener('message', e=>{
-  const { id, x, y, varMul, instr, phases, opts } = e.data || {};
+  const { id, type, x, y, varMul, instr, phases, opts, at } = e.data || {};
+  const send = m => self.postMessage({ id, ...m });
   try {
     // The fit's settings (the card's Refinement settings): the background's terms and the
     // lattice bounds are the model's, the rest autoRefine's.
     const fit = fitSettings(opts.fit);
     const model = buildModel({ x, y, varMul, instr, phases, bgDegree: fit.bgDegree, bgInv: fit.bgInv, cellRange: fit.cellRange, shapeLine: fit.shapeLine });
-    // opts.start, opts.hold: from the last result, groups held there (autoRefine).
-    const res = autoRefine(model, { standard: !!opts.standard, irf: opts.irf || null, refineB: !!opts.refineB, fit, start: opts.start || null, hold: opts.hold || [],
-      onProgress: (frac, stage)=> self.postMessage({ id, type: 'progress', frac, stage }) });
-    // The shape's angular esds (a profile of χ², xrd-rietveld turnEsds) take seconds.
-    if (Object.keys(res.shapes || {}).length) self.postMessage({ id, type: 'progress', frac: 1, stage: 'the shape\'s angular esds' });
-    const { groups, table, warnings, solids } = summarise(model, res, phases, opts);
-    // The peaks' own widths and the tests on them (xrd-widths), for a sample.
-    let widths = null;
-    if (!opts.standard){
-      const onProgress = (i, n)=> self.postMessage({ id, type: 'progress', frac: 1, stage: `peak widths, ${i} of ${n}` });
-      try { widths = summariseWidths(measureWidths(model, res, { irf: res.irf || null, isoParams: res.isoParams || null, shapeIds: Object.keys(res.shapes || {}), onProgress }), phases, table, model, res); }
-      catch(e){ warnings.push(MSG.warn('The peak widths could not be measured: ' + String(e && e.message || e))); }
+    if (type === 'evaluate'){
+      const res = resultAt(model, at, { standard: !!opts.standard, irf: opts.irf || null, fit });
+      send({ type: 'result', res: recordOf(res, shownOf(model, res, phases, opts, send, false), null, !!at.irfRefused) });
+      return;
     }
-    self.postMessage({ id, type: 'result', res: { params: res.params, esd: res.esd, stats: res.stats, stages: res.stages, textures: res.textures, models: res.models,
-      atBound: res.atBound, undetermined: res.undetermined, converged: res.converged, ms: res.ms, warnings, phaseResults: groups, table, widths, solids,
-      // what the next start from this result needs (opts.start): what was refined, and
-      // held at the one before; the phases detected; the shapes kept and their isotropic fit
-      free: res.free, held: res.held || [], detected: res.detected, shapes: res.shapes || {}, isoParams: res.isoParams || null,
-      // the settings used, defaults filled in: the page draws the result on a model built
-      // with them (its background terms), not with the settings as they are now
-      fit: res.fit,
-      // the standard's profile as used: none when it did not apply (another λ1)
-      irf: res.irf || null, irfRefused: !!opts.irf && !res.irf } });
+    // opts.start, opts.hold: from the last result, groups held there (autoRefine).
+    const res = autoRefine(model, { standard: !!opts.standard, irf: opts.irf || null, fit, start: opts.start || null, hold: opts.hold || [],
+      onProgress: (frac, stage)=> send({ type: 'progress', frac, stage }) });
+    // The shape's angular esds (a profile of χ², xrd-rietveld turnEsds) take seconds.
+    if (Object.keys(res.shapes || {}).length) send({ type: 'progress', frac: 1, stage: 'the shape\'s angular esds' });
+    send({ type: 'result', res: recordOf(res, shownOf(model, res, phases, opts, send, true), res, !!opts.irf && !res.irf) });
   } catch(err){
-    self.postMessage({ id, type: 'error', message: String((err && err.message) || err) });
+    send({ type: 'error', message: String((err && err.message) || err) });
   }
 });

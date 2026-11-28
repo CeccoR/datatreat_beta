@@ -13,7 +13,7 @@
    out cost), and from the last result (each parameter's group, a result of other phases,
    what changed and what is held). Then the whole: autoRefine's full output (the result, the
    model after it, the progress, the stages' times on a counted clock, Math.random's calls)
-   on 26 cases through its branches, as v552's autoRefine, one function then, gave it, bit
+   on 25 cases through its branches, as v552's autoRefine, one function then, gave it, bit
    for bit: their digests are tests/golden/autorefine.json, which npm run test:update writes
    anew after a change meant to alter the numbers. About 10 s. */
 import { test } from 'node:test';
@@ -112,9 +112,9 @@ test('the setup: the standard\'s profile refused for another λ1, noted for anot
   assert.match(said(A2.warnings), /warn: The standard was measured on a goniometer of radius 200 mm, this pattern on one of 240 mm/);
   assert.deepEqual(A2.optStages, ['anisotropic strain', 'planar faults', 'size distribution', 'displacement parameters', 'site occupancy']);
   assert.deepEqual([A2.nStages, A2.share, m2.phases[0].wppm, !!m2.phases[0].noIrf], [10, 0.5, true, false]);
-  // a standard: no lattice; the older keys under fit; the 1/2θ term on; the zero's bounds over a scan of ±1.5°
+  // a standard: no lattice; the settings; the 1/2θ term on; the zero's bounds over a scan of ±1.5°
   const m3 = modelOf(LAB6_FCJ(), [ph(LAB6, 1)]);
-  const A3 = R.autoSetup(m3, { standard: true, maxIter: 12, range: 0.02, bgInv: true, fit: { zeroRange: 1.5, maxIter: 30 } });
+  const A3 = R.autoSetup(m3, { standard: true, fit: { zeroRange: 1.5, maxIter: 30, cellRange: 0.02, bgInv: true } });
   assert.deepEqual([A3.lattice, A3.F.maxIter, A3.F.cellRange, A3.F.bgInv, A3.lin.at(-1), m3.useInv], [[], 30, 0.02, true, 'bgInv', true]);
   assert.deepEqual([m3.par[m3.iZero].lo, m3.par[m3.iZero].hi], [-2.5, 2.5]);
   // no instrument, no tabulated wavelength: said
@@ -326,8 +326,8 @@ const CASES = [
   ['noirf', ()=> [modelOf(STO(), [ph(SRT, 1, { adp: 'overall' })]), {}]],
   ['noirf-last-held', ()=> [modelOf(STO(), [ph(SRT, 1, { adp: 'overall' })]), { start: startOf(got.noirf), hold: ['cell', 'instrument', 'sizestrain', 'adp'] }]],
   ['noirf-last-bg', ()=> [modelOf(STO(), [ph(SRT, 1, { adp: 'site' })], { build: { bgDegree: 4, bgInv: true } }), { start: startOf(got.noirf), hold: ['linear', 'cell', 'adp'], fit: { bgDegree: 4, bgInv: true } }]],
-  // no instrument, noise under counts', what needs the standard without it, a texture that cannot be read, the older keys
-  ['needirf-noinstr-countscale', ()=> [modelOf(STO_NOISY(), [ph(SRT, 1, { profile: 'wppm', strain: 'aniso', faults: '111:1/6<112>', po: 'xyz' })], { instr: null }), { refineB: true, range: 0.2, maxIter: 30 }]],
+  // no instrument, noise under counts', what needs the standard without it, a texture that cannot be read, ΔB, the settings
+  ['needirf-noinstr-countscale', ()=> [modelOf(STO_NOISY(), [ph(SRT, 1, { profile: 'wppm', strain: 'aniso', faults: '111:1/6<112>', po: 'xyz', adp: 'overall' })], { instr: null }), { fit: { cellRange: 0.2, maxIter: 30 } }]],
   // the optional stages
   ['irf-faults-aniso', ()=> [modelOf(STO_IRF(), [ph(SRT, 1, { profile: 'wppm', faults: '111:1/6<112>', adp: 'aniso' })]), { irf: IRF }]],
   ['irf-texture-occ', ()=> [modelOf(STO_IRF(), [ph(SRT, 1, { po: '100', occ: ['Sr1'], adp: 'overall' })]), { irf: IRF }]],
@@ -354,13 +354,12 @@ const CASES = [
   ['cell-wide', ()=> [modelOf(STO_FAR(), [ph(SRT, 1)]), {}]],
   ['no-phase', ()=> [modelOf(STO(), []), {}]],
   ['few-points', ()=> [modelOf(FEW(), [ph(SRT, 1)], { x: FEWX }), {}]],
-  // the free shape: v420's ellipsoid (not searched), a sphere's ellipsoid rejected, and from it with the shape held
-  ['shape-ellipsoidL', ()=> [modelOf(STO_IRF(), [ph(SRT, 1, { shape: 'ellipsoidL' })]), { irf: IRF }]],
+  // the free shape: a sphere's ellipsoid rejected, and from it with the shape held
   ['shape-sphere', ()=> [modelOf(SPHERE(), [ph(SRT, 1, { shape: 'ellipsoid' })], { build: { shapeLine: 'exact' } }), { irf: IRF, fit: { shapeLine: 'exact' } }]],
   ['shape-sphere-last', ()=> [modelOf(SPHERE(), [ph(SRT, 1, { shape: 'ellipsoid' })], { build: { shapeLine: 'exact' } }), { irf: IRF, fit: { shapeLine: 'exact' }, start: startOf(got['shape-sphere'], IRF), hold: ['shape', 'cell'] }]],
 ];
 
-test('autoRefine\'s whole output on 26 cases through its branches: v552\'s, bit for bit', ()=>{
+test('autoRefine\'s whole output on 25 cases through its branches: v552\'s, bit for bit', ()=>{
   const now = {}, realNow = Date.now, realRandom = Math.random;
   for (const [name, make] of CASES){
     const [model, opts] = make();

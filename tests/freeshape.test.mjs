@@ -154,12 +154,8 @@ test('the shape\'s size line (shapeLine): Lorentzian by default, exact asked; bo
   assert.ok(Number.isFinite(rL.stats.chi2));
   const { res: rE } = boxRes();
   assert.equal(rE.fit.shapeLine, 'exact');
-  assert.deepEqual(fitUsed(rE, false).map(u=> u.k), ['shapeLine'], 'the exact line said under its result');
-  assert.deepEqual(fitUsed(rL, false), [], 'the default not said');
-  // A result of v527 or older (no shapeLine in its settings): its line is its models'
-  const { shapeLine, ...old } = rE.fit;
-  assert.equal(shapeLine, 'exact');
-  assert.deepEqual(fitUsed({ ...rE, fit: old }, false).map(u=> u.v), ['exact']);
+  assert.deepEqual(fitUsed(rE).map(u=> u.k), ['shapeLine'], 'the exact line said under its result');
+  assert.deepEqual(fitUsed(rL), [], 'the default not said');
   // Each from the other: its solid searched again (not carried), with the line asked
   const startOf = r => ({ params: r.params, free: r.free, held: r.held || [], models: r.models, textures: r.textures, shapes: r.shapes, isoParams: r.isoParams, detected: r.detected, irf: IRF });
   if (rL.shapes[1]){

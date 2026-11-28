@@ -1,14 +1,15 @@
 /* The Rietveld card's calculations (xrd-rv-model.js) and its words and markup that need no
    page (xrd-rv-html.js), in Node: no browser. A phase from a CIF (the SrTiO3 fixture; the
    built-in LaB6 as xrd-rv.js writes it) and the cache of the last 32 read; the settings made
-   valid, a v428 project's migrated, the engine's options from them; a Refinement setting
-   read from its field and the settings cleaned; the worker's payload from the CIF and from
-   the last result (each reason a result cannot be started from; the background's terms
-   changed with the scales held; a phase ticked off; the standard), the instrument read once;
-   a result written and the instrumental profile taken from it; the state saved and read
-   back (a v428 sample's, the standard's with a CIF phase, a malformed one); the sizes
-   charted by sample and by peak; the CSVs' rows. Then the words: negative Miller indices
-   barred (markup, a list's option, a plot's runs, a label of v479 or older), formulae, what
+   valid (a phase of no flags, the defaults), the engine's options from them; a Refinement
+   setting read from its field and the settings cleaned; the worker's payload from the CIF and
+   from the last result (each reason a result cannot be started from, one of another engine
+   among them; the background's terms changed with the scales held; a phase ticked off; the
+   standard), the instrument read once; a result written, stamped, and the instrumental profile
+   taken from it; the state saved and read back (the standard's with a CIF phase, a malformed
+   one); the sizes charted by sample and by peak; the CSVs' rows (a result of another engine
+   none). Then the words: negative Miller indices barred (markup, a list's option, a plot's
+   runs), formulae, what
    a phase is refined with, the instrument's line, the solids' captions; every name from a
    CIF escaped, an apostrophe left as it is. The values are HEAD v511's (xrd-rv.js before the
    split), read in its page.
@@ -26,7 +27,7 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { CIF, xrdml, rng } from './fixtures.mjs';
 import { readXrdmlScanText } from '../xrd-instr.js';
-import { buildModel, fitSettings } from '../xrd-rietveld.js';
+import { ENGINE_ID, buildModel, fitSettings } from '../xrd-rietveld.js';
 import * as M from '../xrd-rv-model.js';
 import * as H from '../xrd-rv-html.js';
 import { ALERT_ICON } from '../alerts.js';
@@ -88,7 +89,7 @@ test('a CIF whose H-M symbol is blank: read as one that gives none', ()=>{
   assert.deepEqual(read("_space_group_name_Hall ' '\n_space_group_magn_name_BNS ' '\n", false), ['Pm-3m', 'atoms', 48, [B], []]);
 });
 
-test('the settings made valid, a v428 project\'s migrated, the engine\'s options from them', ()=>{
+test('the settings made valid, the engine\'s options from them', ()=>{
   assert.deepEqual(M.defSettings(), DEF);
   assert.deepEqual(M.stdSettings(), STD);
   const clean = [[undefined, DEF, DEF],
@@ -97,12 +98,9 @@ test('the settings made valid, a v428 project\'s migrated, the engine\'s options
     [{ on: { size: true, adp: false }, dep: { adp: 'site', po: '111' } }, STD, { on: { ...STD.on, size: true, adp: false }, dep: { ...DEF.dep, adp: 'site', po: '111' } }],
     [{ on: null, dep: 'x' }, DEF, DEF]];
   clean.forEach(([s, d, want], i)=> assert.deepEqual(M.cleanSettings(s, d), want, 'cleanSettings ' + i));
-  const migrate = [[{}, false, DEF],
-    [{ shape: true, profile: 'lognormal', strain: 'aniso', faults: '100:1/2<111>', po: 'auto', adp: '' }, true,
-      { on: { ...DEF.on, wppm: true, faults: true, adp: true, po: true }, dep: { ...DEF.dep, size: 'ellipsoid', wppm: 'lognormal', strain: 'aniso', faults: '100:1/2<111>' } }],
-    [{ shape: 'box', profile: 'lorentz', po: '110', adp: 'site' }, false, { on: { ...DEF.on, adp: true, po: true }, dep: { ...DEF.dep, size: 'box', adp: 'site', po: '110' } }],
-    [{ shape: 'x', profile: 'x', strain: 'off', faults: 'x', po: 'x', adp: 'cif' }, true, DEF]];
-  migrate.forEach(([p, refineB, want], i)=> assert.deepEqual(M.migrateSettings(p, refineB), want, 'migrateSettings ' + i));
+  // (a phase of no flags, as v428's options were saved: its fields not read, the defaults; v590)
+  assert.deepEqual(M.cleanSettings({ shape: 'box', profile: 'lognormal', strain: 'aniso', faults: '100:1/2<111>', po: 'auto', adp: 'site' }, DEF), DEF);
+  assert.equal(M.migrateSettings, undefined);
   const sto = { id: 1, ...M.defSettings(), prep: M.prepOf(SRT, 'SrTiO3.cif') }, lab = { id: 0, ...M.stdSettings(), prep: M.prepPhase(LAB6, 'x') };
   const all = { on: Object.fromEntries(M.MODES.map(m=> [m.k, true])), dep: { size: 'sqbox', wppm: 'lognormal', strain: 'aniso', faults: '001:1/3<1-10>', adp: 'aniso', occ: 'O1', po: '111' } };
   const deep = { size: true, shape: 'sqbox', profile: 'lognormal', strain: 'aniso', faults: '001:1/3<1-10>', adp: 'aniso', po: '111', occ: ['O1'] };
@@ -172,9 +170,11 @@ test('the Refinement settings: their ranges, an entry read with either mark, the
   assert.deepEqual(M.autoInvOf(null), { on: false, why: '' });
 });
 
-// A result to start from (its parameters are not the engine's: only what the payload takes).
+// A result to start from, as the card keeps it (its parameters are not the engine's: only what
+// the payload takes): of this engine, refined as a sample, in the file's cells.
 const P = { U: 0.01, V: -0.002, W: 0.003, X: 0.02, Y: 0.01, zero: 0.012, 'p1.scale': 1, 'p1.a': 3.905 };
-const res = o => ({ params: P, free: ['p1.a'], held: ['zero'], models: { 1: { size: true } }, textures: {}, isoParams: null, detected: [1], fit: {}, phases: [1], ...o });
+const CELLS = { 0: '4.156826,4.156826,4.156826,90,90,90', 1: '3.905,3.905,3.905,90,90,90' };
+const res = o => ({ params: P, free: ['p1.a'], held: ['zero'], models: { 1: { size: true } }, textures: {}, shapes: {}, isoParams: null, detected: [1], fit: {}, irf: null, standard: false, phases: [1], cells: CELLS, engine: ENGINE_ID, ...o });
 const START = { params: P, free: ['p1.a'], held: ['zero'], models: { 1: { size: true } }, textures: {}, shapes: {}, isoParams: null, detected: [1], irf: null };
 const ENG = { size: true, shape: false, profile: 'lorentz', strain: 'iso', faults: null, adp: 'cif', po: null, occ: null };
 
@@ -197,11 +197,9 @@ test('the worker\'s payload: from the CIF, from the last result, each reason a r
   assert.deepEqual(pay(runOf({ fit: { maxIter: 20 }, irf: { U: 1 } }), {}), { phases: ph1, opts: { standard: false, irf: { U: 1 }, fit: { maxIter: 20 } }, list: [1], fell: [], bgFreed: [] });
   const last = runOf({ start: 'last' });
   assert.deepEqual(pay(last, { 's00.xrdml': res() }), { phases: ph1, opts: { standard: false, irf: null, fit: {}, start: START, hold: ['linear', 'cell'] }, list: [1], fell: [], bgFreed: [] });
-  // (a result of v428 or older: no held, shapes, isoParams nor irf)
-  assert.deepEqual(pay(runOf({ start: 'last' }), { 's00.xrdml': res({ held: undefined, isoParams: undefined, irf: undefined, fit: undefined }) }).opts.start, { ...START, held: [] });
-  assert.deepEqual(pay(runOf({ start: 'last' }), { 's00.xrdml': res({ cells: { 1: M.cellKey(sto.prep.cell) } }) }).opts.start, START);
-  // From the CIF instead, said why.
-  for (const [results, why] of [[{}, 'not refined yet'], [{ 's00.xrdml': res({ params: null }) }, 'not refined yet'], [{ 's00.xrdml': res({ phases: [1, 2] }) }, 'refined with other phases'],
+  // From the CIF instead, said why (a result of another engine, or of none, not shown till computed again: none).
+  for (const [results, why] of [[{}, 'not refined yet'], [{ 's00.xrdml': res({ params: null }) }, 'not refined yet'], [{ 's00.xrdml': res({ engine: undefined }) }, 'not refined yet'],
+    [{ 's00.xrdml': res({ engine: 'rv-0' }) }, 'not refined yet'], [{ 's00.xrdml': res({ phases: [1, 2] }) }, 'refined with other phases'],
     [{ 's00.xrdml': res({ standard: true }) }, 'refined in the other role'], [{ 's00.xrdml': res({ cells: { 1: '3.9,3.9,3.9,90,90,90' } }) }, 'a phase refined in another cell since']])
     assert.deepEqual(pay(runOf({ start: 'last' }), results), { phases: ph1, opts: { standard: false, irf: null, fit: {} }, list: [1], fell: [`s00 (${why})`], bgFreed: [] }, why);
   // The background's terms changed since: the scales and background refined, not held.
@@ -213,11 +211,11 @@ test('the worker\'s payload: from the CIF, from the last result, each reason a r
   assert.deepEqual(pay(runOf({ ph: [copy(sto), copy(bto)] }), {}).list, [1, 2]);
   // The standard: its chosen phase, the profile's own options.
   const std = { size: true, shape: false, profile: 'lorentz', strain: 'iso', faults: null, adp: 'overall', po: null, occ: null };
-  assert.deepEqual(pay(runOf({ start: 'last' }), { 's00.xrdml': res({ phases: [0] }) }, true), { phases: [{ id: 0, name: 'LaB6', color: '#4cc9a0', ...std }], opts: { standard: true, irf: null, fit: {}, start: START, hold: ['linear', 'cell'] }, list: [0], fell: [], bgFreed: [] });
+  assert.deepEqual(pay(runOf({ start: 'last' }), { 's00.xrdml': res({ phases: [0], standard: true }) }, true), { phases: [{ id: 0, name: 'LaB6', color: '#4cc9a0', ...std }], opts: { standard: true, irf: null, fit: {}, start: START, hold: ['linear', 'cell'] }, list: [0], fell: [], bgFreed: [] });
   assert.deepEqual(pay(runOf({ std: copy({ ...sto, ...M.stdSettings() }) }), {}, true), { phases: [{ id: 1, name: 'SrTiO3', color: '#d4a72c', ...std }], opts: { standard: true, irf: null, fit: {} }, list: [1], fell: [], bgFreed: [] });
-  assert.equal(M.lastUnusable(null, res({ phases: [0] }), [lab], true), '');
-  assert.equal(M.lastUnusable(null, res({ phases: [0] }), [lab], false), 'refined in the other role');
-  assert.equal(M.lastUnusable(null, res({ phases: [0], standard: false }), [lab], false), '');
+  assert.equal(M.lastUnusable(null, res({ phases: [0], standard: true }), [lab], true), '');
+  assert.equal(M.lastUnusable(null, res({ phases: [0], standard: true }), [lab], false), 'refined in the other role');
+  assert.equal(M.lastUnusable(null, res({ phases: [0] }), [lab], false), '');
 });
 
 test('the instrument read once from the file\'s own bytes; a result written; the profile taken from it', ()=>{
@@ -237,62 +235,60 @@ test('the instrument read once from the file\'s own bytes; a result written; the
   }
   assert.equal(M.instrOf({ ...g, instr: olds[2] }), g.instr, 'kept by its bytes');
   assert.equal(M.instrOf({ x: [], instr: olds[2] }), olds[2], 'no bytes: the one it has');
-  // A result as kept: the worker's, then its role, phases, profile, time and cells; frozen through.
+  // A result as kept: the worker's, then its role, phases, profile, time and cells, the engine's
+  // stamp (v590); frozen through.
   const ph = [{ id: 1, prep: M.prepOf(SRT, 'SrTiO3.cif') }];
   const r = M.resultRecord({ params: { a: 1 }, stats: { Rwp: 0.1 }, irf: { U: 1 }, ms: 3 }, ph, false, 1234);
-  assert.deepEqual(Object.keys(r), ['params', 'stats', 'irf', 'ms', 'standard', 'phases', 'at', 'cells']);
-  assert.deepEqual(r, { params: { a: 1 }, stats: { Rwp: 0.1 }, irf: { U: 1 }, ms: 3, standard: false, phases: [1], at: 1234, cells: { 1: '3.905,3.905,3.905,90,90,90' } });
+  assert.deepEqual(Object.keys(r), ['params', 'stats', 'irf', 'ms', 'standard', 'phases', 'at', 'cells', 'engine']);
+  assert.deepEqual(r, { params: { a: 1 }, stats: { Rwp: 0.1 }, irf: { U: 1 }, ms: 3, standard: false, phases: [1], at: 1234, cells: { 1: '3.905,3.905,3.905,90,90,90' }, engine: ENGINE_ID });
   assert.ok(Object.isFrozen(r) && Object.isFrozen(r.params) && Object.isFrozen(r.stats) && Object.isFrozen(r.cells));
   assert.equal(M.resultRecord({ irf: { U: 1 } }, ph, true, 1).irf, null, 'the standard\'s: no profile of another');
   assert.equal(M.resultRecord({}, ph, false, 1).irf, null);
-  // The profile: the standard's file's result in that role (or one too old to say), with the file's λ1 and radius.
+  // The profile: the standard's file's result in that role, of this engine, with the file's λ1 and radius.
   const fs = pattern('s11.xrdml', xrdml(11)), irf = r => M.irfOf(fs, r ? { 's11.xrdml': r } : {});
   const base = { U: 0.01, V: -0.002, W: 0.003, X: 0.02, Y: 0.01, asym: 0, zero: 0.012, lam1: 1.540598, radius: 240 };
   assert.equal(irf(), null);
   assert.deepEqual(irf(res({ phases: [0], standard: true })), base);
-  assert.deepEqual(irf(res({ phases: [0] })), base, 'before v429: LaB6 alone was the standard\'s');
+  assert.equal(irf(res({ phases: [0], standard: true, engine: undefined })), null, 'another engine\'s: none till computed again');
   assert.equal(irf(res({ phases: [1], standard: false })), null);
-  assert.equal(irf(res({ phases: [3, 4] })), null);
   assert.equal(irf(res({ phases: [0], standard: true, params: null })), null);
   const ax = irf(res({ phases: [0], standard: true, params: { ...P, asym: 0.2, transp: 0.001, axL: 12 } }));
   assert.deepEqual(Object.keys(ax), ['U', 'V', 'W', 'X', 'Y', 'asym', 'zero', 'transp', 'axL', 'axP1', 'axP2', 'lam1', 'radius']);
   assert.deepEqual([ax.asym, ax.transp, ax.axL, ax.axP1], [0.2, 0.001, 12, undefined]);
   assert.equal(M.irfOf(undefined, {}), null);
-  // A result's profile against the standard's now (an old one's has no λ1: U … zero decide).
+  // A result's profile against the standard's now (U … zero decide).
   assert.ok(M.sameIrf({ U: 1, V: 0, zero: 0.1 }, { U: 1, zero: 0.1, lam1: 1.54, radius: 240 }));
   assert.ok(!M.sameIrf({ U: 1, zero: 0.1 }, { U: 1, zero: 0.2 }) && !M.sameIrf(null, { U: 1 }) && !M.sameIrf({ U: 1 }, null));
   // The Refinement settings a result was refined with, not the defaults, those of its role.
-  assert.deepEqual(M.fitUsed(null, false), []);
-  assert.deepEqual(M.fitUsed({}, false), []);
-  assert.deepEqual(M.fitUsed({ fit: { cellRange: 0.1, zeroRange: 0.5, maxIter: 20, bgInv: false, shapeStarts: 3 } }, false),
+  assert.deepEqual(M.fitUsed({}), []);
+  assert.deepEqual(M.fitUsed({ fit: { cellRange: 0.1, zeroRange: 0.5, maxIter: 20, bgInv: false, shapeStarts: 3 } }),
     [{ k: 'maxIter', v: 20, said: 'max 20 iterations' }, { k: 'bgInv', v: false, said: '1/2θ term off' }, { k: 'cellRange', v: 0.1, said: 'cell search ±10 %' }]);
-  assert.deepEqual(M.fitUsed({ fit: { cellRange: 0.1, zeroRange: 0.5, maxIter: 20 } }, true), [{ k: 'maxIter', v: 20, said: 'max 20 iterations' }, { k: 'zeroRange', v: 0.5, said: 'zero scan ±0.5°' }]);
-  assert.deepEqual(M.fitUsed({ fit: { cellRange: 0.1, zeroRange: 0.5 }, standard: true }, false), [{ k: 'zeroRange', v: 0.5, said: 'zero scan ±0.5°' }], 'its own role');
-  // (a result of v523 or older refined with shapeStarts: not said, no longer a setting)
-  assert.deepEqual(M.fitUsed({ fit: { shapeStarts: 3, shapeFull: 2 }, models: { 1: { shape: 'box' } } }, false), [{ k: 'shapeFull', v: 2, said: '2 shape starts refined fully' }]);
-  assert.deepEqual(M.fitUsed({ fit: { lambda: 0.1, shiftTol: 0.01, bgDegree: 6 } }, false), [{ k: 'lambda', v: 0.1, said: 'starting λ 0.1' }]);
-  // (v525: the extra tilt sets said with a free shape only; 0 and an older result's none not said)
-  assert.deepEqual(M.fitUsed({ fit: { shapeTiltSets: 1 }, models: { 1: { shape: 'box' } } }, false), [{ k: 'shapeTiltSets', v: 1, said: '1 extra shape tilt set' }]);
-  assert.deepEqual(M.fitUsed({ fit: { shapeTiltSets: 3 } }, false), []);
-  assert.deepEqual(M.fitUsed({ fit: { shapeTiltSets: 0, shapeFull: 3 }, models: { 1: { shape: 'box' } } }, false), []);
-  // (v528: the exact line said with a free shape; a result of v523–v527, none kept, read from its models: WPPM was the exact line)
-  assert.deepEqual(M.fitUsed({ fit: { shapeLine: 'exact' }, models: { 1: { shape: 'box', profile: 'wppm' } } }, false), [{ k: 'shapeLine', v: 'exact', said: "the shape's exact size line" }]);
-  assert.deepEqual(M.fitUsed({ fit: { shapeLine: 'lorentz' }, models: { 1: { shape: 'box', profile: 'lorentz' } } }, false), []);
-  assert.deepEqual(M.fitUsed({ fit: { shapeFull: 3 }, models: { 1: { shape: 'box', profile: 'wppm' } } }, false).map(u=> u.v), ['exact']);
-  assert.deepEqual(M.fitUsed({ fit: { shapeFull: 3 }, models: { 1: { shape: 'box', profile: 'lorentz' } } }, false), [], 'v522: the Lorentzian');
+  assert.deepEqual(M.fitUsed({ fit: { cellRange: 0.1, zeroRange: 0.5, maxIter: 20 }, standard: true }), [{ k: 'maxIter', v: 20, said: 'max 20 iterations' }, { k: 'zeroRange', v: 0.5, said: 'zero scan ±0.5°' }]);
+  // (a key no longer a setting not said)
+  assert.deepEqual(M.fitUsed({ fit: { shapeStarts: 3, shapeFull: 2 }, models: { 1: { shape: 'box' } } }), [{ k: 'shapeFull', v: 2, said: '2 shape starts refined fully' }]);
+  assert.deepEqual(M.fitUsed({ fit: { lambda: 0.1, shiftTol: 0.01, bgDegree: 6 } }), [{ k: 'lambda', v: 0.1, said: 'starting λ 0.1' }]);
+  // (v525: the extra tilt sets said with a free shape only; 0 not said)
+  assert.deepEqual(M.fitUsed({ fit: { shapeTiltSets: 1 }, models: { 1: { shape: 'box' } } }), [{ k: 'shapeTiltSets', v: 1, said: '1 extra shape tilt set' }]);
+  assert.deepEqual(M.fitUsed({ fit: { shapeTiltSets: 3 } }), []);
+  assert.deepEqual(M.fitUsed({ fit: { shapeTiltSets: 0, shapeFull: 3 }, models: { 1: { shape: 'box' } } }), []);
+  // (v528: the exact line said with a free shape; the fit's own, whatever its models: v590)
+  assert.deepEqual(M.fitUsed({ fit: { shapeLine: 'exact' }, models: { 1: { shape: 'box', profile: 'wppm' } } }), [{ k: 'shapeLine', v: 'exact', said: "the shape's exact size line" }]);
+  assert.deepEqual(M.fitUsed({ fit: { shapeLine: 'lorentz' }, models: { 1: { shape: 'box', profile: 'lorentz' } } }), []);
+  assert.deepEqual(M.fitUsed({ fit: { shapeFull: 3 }, models: { 1: { shape: 'box', profile: 'wppm' } } }), []);
   // The phases a result was refined with, and the ticks before one.
   const sto = { id: 1, prep: ph[0].prep, color: '#d4a72c', off: {} }, bto = { id: 2, prep: M.prepOf(BTO, 'BaTiO3.cif'), color: '#c77dff', off: {} };
-  assert.deepEqual(M.resultPhases(res({ phases: [1, 2] }), [sto, bto], [sto]).map(q=> q.id), [1, 2]);
-  assert.deepEqual(M.resultPhases(res({ phases: undefined }), [sto, bto], [bto]).map(q=> q.id), [2], 'none named: those of the pattern');
-  assert.throws(()=> M.resultPhases(res({ phases: [1, 9] }), [sto, bto], []), /^Error: The phases changed since this refinement\.$/);
-  assert.throws(()=> M.resultPhases(res({ phases: [1], cells: { 1: '1,1,1,90,90,90' } }), [sto], []), /^Error: A phase is refined in another cell since this refinement\.$/);
+  assert.deepEqual(M.resultPhases(res({ phases: [1, 2], cells: { ...CELLS, 2: M.cellKey(bto.prep.cell) } }), [sto, bto]).map(q=> q.id), [1, 2]);
+  assert.throws(()=> M.resultPhases(res({ phases: undefined }), [sto, bto]), /^Error: No phases kept with this result\.$/);
+  assert.throws(()=> M.resultPhases(res({ cells: undefined }), [sto, bto]), /^Error: No phases kept with this result\.$/);
+  assert.throws(()=> M.resultPhases(res({ phases: [1, 9] }), [sto, bto]), /^Error: The phases changed since this refinement\.$/);
+  assert.throws(()=> M.resultPhases(res({ phases: [1], cells: { 1: '1,1,1,90,90,90' } }), [sto]), /^Error: A phase is refined in another cell since this refinement\.$/);
   const tk = M.tickRows(f, [sto]);
   assert.deepEqual(tk.map(t=> [t.color, t.name, t.tt.length]), [['#d4a72c', 'SrTiO3', 10]]);
   assert.ok(Math.abs(tk[0].tt[0] - 22.753514761442876) < 1e-9 && Math.abs(tk[0].tt[2] - 39.95654424563906) < 1e-9);
   assert.deepEqual(M.groupTicks([{ phase: 1, tt: 22 }, { phase: 2, tt: 23 }, { phase: 1, tt: 32 }], [bto, sto]), [{ name: 'BaTiO3', color: '#c77dff', tt: [23] }, { name: 'SrTiO3', color: '#d4a72c', tt: [22, 32] }]);
 });
 
-test('the state saved and read back: a v428 sample\'s, the standard\'s with a CIF phase, a malformed one', ()=>{
+test('the state saved and read back: a sample\'s of phases with no flags, the standard\'s with a CIF phase, a malformed one', ()=>{
   const lab6 = { id: M.LAB6_ID, ...M.stdSettings(), prep: M.prepPhase(LAB6, 'x'), off: {} };
   // As the card's restore and snapshot do (the views' choices are the card's: here as the state has them).
   const round = (s, std)=>{
@@ -302,19 +298,20 @@ test('the state saved and read back: a v428 sample\'s, the standard\'s with a CI
     return JSON.stringify(M.stateOf({ phases: t.phases, std, lab6, pick: t.pick, start: t.start, hold: t.hold, fit: t.fit, nextId: t.nextId, sel: Number.isInteger(s.sel) ? s.sel : null, results: M.resultsOf(s), view }),
       (k, v)=> k === 'cif' ? '<cif>' : v);
   };
+  // (v590: a phase of no flags, as v428 saved its options, takes the defaults, its old fields not read; the
+  // card-wide refineB none; a result of none, kept as it is for the card to compute again)
   const v428 = { phases: [{ id: 1, cif: SRT, file: 'SrTiO3.cif', color: '#d4a72c', shape: 'box', profile: 'lognormal', strain: 'aniso', faults: '100:1/2<111>', po: 'auto', adp: '' }, { id: 4, cif: 'data_x', file: 'bad.cif', color: '#c77dff' }],
     refineB: true, start: 'last', hold: ['cell', 'nope', 'linear'], fit: { bgDegree: 9, x: 1 }, sel: 1, results: { 's00.xrdml': { at: 5, phases: [1], params: { a: 1 } } }, sizeBy: 'peak', resNorm: 'local' };
-  assert.equal(round(v428, false), '{"phases":[{"id":1,"cif":"<cif>","file":"SrTiO3.cif","color":"#d4a72c","on":{"size":true,"wppm":true,"strain":true,"faults":true,"adp":true,"occ":false,"po":true},'
-    + '"dep":{"size":"box","wppm":"lognormal","strain":"aniso","faults":"100:1/2<111>","adp":"overall","occ":"","po":"auto"},"off":{},"shape":"box","po":"auto","profile":"lognormal","strain":"aniso",'
-    + '"faults":"100:1/2<111>","adp":"overall","occ":null}],"start":"last","hold":["linear","cell"],"fit":{"bgDegree":9},"nextId":2,"sel":1,"results":{"s00.xrdml":{"at":5,"phases":[1],"params":{"a":1}}},'
+  assert.equal(round(v428, false), '{"phases":[{"id":1,"cif":"<cif>","file":"SrTiO3.cif","color":"#d4a72c","on":{"size":true,"wppm":false,"strain":true,"faults":false,"adp":false,"occ":false,"po":false},'
+    + '"dep":{"size":"iso","wppm":"wppm","strain":"iso","faults":"111:1/6<112>","adp":"overall","occ":"","po":"auto"},"off":{}}],"start":"last","hold":["linear","cell"],"fit":{"bgDegree":9},"nextId":2,"sel":1,"results":{"s00.xrdml":{"at":5,"phases":[1],"params":{"a":1}}},'
     + '"sizeBy":"peak","resNorm":"local"}');
   assert.ok(Object.isFrozen(v428.results['s00.xrdml'].params), 'the results frozen as they come');
   // The standard's: the rows that do not apply to it off, on a CIF phase too; its choice kept when there.
   const stdS = { phases: [{ id: 1, cif: SRT, file: 'SrTiO3.cif', color: '#c77dff', on: { size: true, wppm: true, strain: true, faults: true, adp: true, occ: true, po: true }, dep: { size: 'box', adp: 'site', po: '111', occ: 'Sr1' }, off: { a: 1, b: 0 } }],
     std: { on: { size: true, adp: true, po: 'x' }, dep: { adp: 'site' } }, pick: 1, start: 'cif', hold: 'x', fit: { zeroRange: 0.5, cellRange: 0.2 }, nextId: 7, sel: 1.5 };
   const stdWant = (adp, pick)=> '{"phases":[{"id":1,"cif":"<cif>","file":"SrTiO3.cif","color":"#c77dff","on":{"size":false,"wppm":false,"strain":false,"faults":false,"adp":true,"occ":false,"po":true},'
-    + '"dep":{"size":"box","wppm":"wppm","strain":"iso","faults":"111:1/6<112>","adp":"site","occ":"Sr1","po":"111"},"off":{"a":true},"shape":false,"po":"111","profile":"lorentz","strain":"iso","faults":"",'
-    + `"adp":"site","occ":null}],"std":{"on":{"size":false,"wppm":false,"strain":false,"faults":false,"adp":true,"occ":false,"po":false},"dep":{"size":"iso","wppm":"wppm","strain":"iso","faults":"111:1/6<112>","adp":"${adp}","occ":"","po":"auto"}},`
+    + '"dep":{"size":"box","wppm":"wppm","strain":"iso","faults":"111:1/6<112>","adp":"site","occ":"Sr1","po":"111"},"off":{"a":true}}],'
+    + `"std":{"on":{"size":false,"wppm":false,"strain":false,"faults":false,"adp":true,"occ":false,"po":false},"dep":{"size":"iso","wppm":"wppm","strain":"iso","faults":"111:1/6<112>","adp":"${adp}","occ":"","po":"auto"}},`
     + `"pick":${pick},"start":"cif","hold":["cell","instrument","sizestrain","shape","faults","adp","occ","texture"],"fit":{"cellRange":0.2,"zeroRange":0.5},"nextId":7,"sel":null,"results":{}}`;
   assert.equal(round(stdS, true), stdWant('site', 1));
   assert.equal(round({ ...stdS, pick: 9, std: undefined }, true), stdWant('overall', 0));
@@ -340,11 +337,10 @@ test('the sizes charted, by sample (each phase its kinds) and by peak (a column 
       { x: 1, v: 30, e: 2, color: '#c77dff', dx: 9 }, { x: 1, v: 20, e: 1, color: '#c77dff', dx: 9 }, { x: 1, top: 32, dx: 9, label: '30.0±2.0 / 20.0±1.0 sphere' },
       { x: 2, v: 15, e: 1, color: '#d4a72c', dx: -9 }, { x: 2, top: 16, dx: -9, label: '15.0±1.0 volume mean' }],
     series: [{ name: 'SrTiO3: Scherrer size / volume-weighted mean diameter (WPPM)', color: '#d4a72c' }, { name: 'BaTiO3: sphere diameter (WPPM) / free shape\'s dimensions', color: '#c77dff' }] });
-  // By peak: the reflections the tests use, matched across the patterns by their indices (a
-  // label of v479 or older has no plain one).
-  const w = (label, tt, D, o)=> ({ label, plain: label, tt, D, Desd: 1, ...o });
+  // By peak: the reflections the tests use, matched across the patterns by their indices.
+  const w = (label, tt, D, o)=> ({ label, plain: label.replace('-1', ' -1 '), tt, D, Desd: 1, ...o });
   const byPeak = { 's00.xrdml': { widths: { phases: [{ name: 'SrTiO3', rows: [w('100', 22.7, 10), w('1-10', 32.4, 12, { Desd: 2 }), w('111', 40, 9, { weak: true })] }] } },
-    's01.xrdml': { widths: { phases: [{ name: 'SrTiO3', rows: [w('100', 22.8, 11, { plain: undefined })] }] } } };
+    's01.xrdml': { widths: { phases: [{ name: 'SrTiO3', rows: [w('100', 22.8, 11, { label: '1 0 0' })] }] } } };
   assert.deepEqual(M.sizeMarks(fs, byPeak, 'peak', colorOf), {
     cols: [{ label: '100', name: 'SrTiO3 (100)', hkl: '100' }, { label: '1-10', name: 'SrTiO3 (1-10)', hkl: '1-10' }],
     marks: [{ x: 1, v: 10, e: 1, color: '#111', dx: -5 }, { x: 1, v: 11, e: 1, color: '#222', dx: 5 }, { x: 2, v: 12, e: 2, color: '#111', dx: -5 }],
@@ -361,10 +357,10 @@ test('the CSVs: the curves, a row per pattern and quantity (the stale profile, t
     { plain: '1-10', tt: 32.4, rel: 1, H: 0.2, Hesd: 0.01, eta: 0.5, Hs: 0.15, HsEsd: 0.01, D: 12, Desd: 1, dd: 0.004, ddEsd: 0.0002, model: { iso: 0.16, shape: 0.15 }, HsEsdFit: 0.005 },
     { plain: '100', tt: 22.7, rel: 0.5, H: 0.1, Hesd: 0.01, eta: 0.4, flat: true, HsMax: 0.01, Hs: 0.001, HsEsd: 0.002, D: 50, Desd: 5, dd: 0.001, ddEsd: 0.0001, model: { iso: 0.1, shape: 0.11 } }] }] };
   const results = { 's00.xrdml': { params: {}, stats: { Rwp: 0.1, Rexp: 0.05, chi2: 4 }, fit: { cellRange: 0.1, bgInv: false }, irfRefused: true, widths: wd,
-    table: [{ phase: 'SrTiO3', name: 'cell_a', value: 3.905123456789, esd: 3e-7 }, { phase: null, name: 'zero', value: null, esd: null }] },
-    's01.xrdml': { params: {}, stats: {}, phases: [9] }, 's02.xrdml': { table: [] } };
+    table: [{ phase: 'SrTiO3', name: 'cell_a', value: 3.905123456789, esd: 3e-7 }, { phase: null, name: 'zero', value: null, esd: null }], engine: ENGINE_ID },
+    's01.xrdml': { params: {}, stats: {}, phases: [9], engine: ENGINE_ID }, 's02.xrdml': { table: [], engine: ENGINE_ID } };
   const curves = (f, r)=>{ if (r.phases) throw new Error('The phases changed since this refinement.'); return { c: { yc: [90, 110], bg: [10, 12] } }; };
-  const out = M.csvTables('Rv - ', files, results, { curves, stale: f=> f.name === 's00.xrdml', std: false }, { data: fmt(','), line, decimal: ',' });
+  const out = M.csvTables('Rv - ', files, results, { curves, stale: f=> f.name === 's00.xrdml' }, { data: fmt(','), line, decimal: ',' });
   assert.deepEqual(out.map(o=> o.name), ['Rv - rietveld_pattern.csv', 'Rv - rietveld_results.csv', 'Rv - rietveld_peaks.csv']);
   assert.equal(out[0].text, '"2Theta_s00; ""a"""' + ';"Observed_s00; ""a""";"Calculated_s00; ""a""";"Background_s00; ""a""";"Difference_s00; ""a"""\n10,00000;100,000;90,000;10,000;10,000\n10,50000;120,000;110,000;12,000;10,000\n');
   const L = '"s00; ""a"""';
@@ -374,12 +370,14 @@ test('the CSVs: the curves, a row per pattern and quantity (the stale profile, t
   assert.equal(out[2].text, 'Pattern;Phase;hkl;2Theta_deg;Relative_intensity;FWHM_deg;FWHM_esd_deg;eta;FWHM_corr_deg;FWHM_corr_esd_deg;Size_corr_nm;Size_corr_esd_nm;Delta_dstar_invA;Delta_dstar_esd_invA;Model_isotropic_FWHM_corr_deg;Model_free_shape_FWHM_corr_deg;Used_by_tests;Note\n'
     + `${L};SrTiO3;1-10;32,40000;1,0000;0,20000;0,01000;0,500;0,15000;0,01000;12,0000;1,0000;0,004000;0,000200;0,16000;0,15000;yes;"not corrected: the standard is of another wavelength; esds widened from the fit's 0,00500 deg by what a misfitting phase's reflections could do to it"\n`
     + `${L};SrTiO3;100;22,70000;0,5000;0,10000;0,01000;0,400;0,01000;;50,0000;5,0000;;;0,10000;0,11000;no;"no broadening above the instrument (the corrected FWHM an upper limit, 2 esd); not corrected: the standard is of another wavelength"\n`);
-  // Nothing refined: no file.
-  assert.deepEqual(M.csvTables('', files, {}, { curves, stale: ()=> false, std: false }, { data: fmt('.'), line, decimal: '.' }), []);
+  // Nothing refined: no file; nor for results of another engine, or of none (v590: not shown till computed again).
+  assert.deepEqual(M.csvTables('', files, {}, { curves, stale: ()=> false }, { data: fmt('.'), line, decimal: '.' }), []);
+  const old = Object.fromEntries(Object.entries(results).map(([k, r])=> [k, { ...r, engine: k === 's01.xrdml' ? 'rv-0' : undefined }]));
+  assert.deepEqual(M.csvTables('', files, old, { curves, stale: ()=> false }, { data: fmt('.'), line, decimal: '.' }), []);
 });
 
 test('the words: indices barred, formulae, what a phase is refined with, the instrument, the solids; names from a CIF escaped', ()=>{
-  assert.deepEqual(['1-10', '1 -1 11', '300 + 221', '11̅0', '-1-1-1'].map(M.hklRuns), [[['1', false], ['1', true], ['0', false]], [['1 ', false], ['1', true], [' 11', false]], [['300 + 221', false]],
+  assert.deepEqual(['1-10', '1 -1 11', '300 + 221', '1−10', '-1-1-1'].map(M.hklRuns), [[['1', false], ['1', true], ['0', false]], [['1 ', false], ['1', true], [' 11', false]], [['300 + 221', false]],
     [['1', false], ['1', true], ['0', false]], [['1', true], ['1', true], ['1', true]]]);
   assert.equal(H.hklHtml('1-10'), '1<span class="hkl-bar"><span class="hkl-sign">-</span>1</span>0');
   assert.equal(H.hklHtml('-1-1'), '<span class="hkl-bar"><span class="hkl-sign">-</span>1</span><span class="hkl-bar hkl-bar2"><span class="hkl-sign">-</span>1</span>');
@@ -395,12 +393,11 @@ test('the words: indices barred, formulae, what a phase is refined with, the ins
     'the instrument\'s profile · one ΔB']);
   assert.equal(H.modelsLine({ size: true, shape: false, profile: 'lorentz', strain: 'iso', faults: null, adp: 'cif', po: null, occ: null }, false, 'box'), 'isotropic size (a free box searched, not kept) · Lorentzian · microstrain isotropic · B from the CIF');
   assert.deepEqual([H.refinedOf(sto, { models: { 1: { size: true, shape: 'box', profile: 'wppm', strain: 'aniso', adp: 'site', occ: ['Sr1'] } }, shapes: { 1: {} }, textures: { 1: { hkl: [1, 1, 0] } } }, false),
-    H.refinedOf(sto, { models: { 1: { shape: 'box' } } }, false), H.refinedOf(sto, {}, false)],
+    H.refinedOf(sto, { models: { 1: { shape: 'box' } } }, false), H.refinedOf(sto, { models: { 2: {} } }, false)],
   ['free shape: box · WPPM, one size · microstrain anisotropic (Stephens) · B per site · occupancy of Sr1 · preferred orientation (110)',
     'isotropic size (a free box searched, not kept) · Lorentzian · microstrain isotropic · B from the CIF', 'isotropic size · Lorentzian · microstrain isotropic · B from the CIF']);
   // A phase not detected (left out, its texture unrefined): no texture listed (4, v568; to v567
-  // "preferred orientation (110)", the engine's result holding its axis at r = 1); detected, or a
-  // result without `detected` (v428's), listed.
+  // "preferred orientation (110)", the engine's result holding its axis at r = 1); detected, listed.
   const tx = { models: { 1: { size: true, profile: 'lorentz', strain: 'iso', adp: 'cif' } }, textures: { 1: { hkl: [1, 1, 0], r: 1, spec: [1, 1, 0] } } };
   assert.deepEqual([H.refinedOf(sto, { ...tx, detected: [2] }, false), H.refinedOf(sto, { ...tx, detected: [1] }, false), H.refinedOf(sto, tx, false), H.refinedOf(sto, { ...tx, detected: ['1'] }, false)],
     ['isotropic size · Lorentzian · microstrain isotropic · B from the CIF', ...Array(3).fill('isotropic size · Lorentzian · microstrain isotropic · B from the CIF · preferred orientation (110)')]);
@@ -417,19 +414,20 @@ test('the words: indices barred, formulae, what a phase is refined with, the ins
   // (v586: bytes as numbers none, as instrOf takes them)
   assert.deepEqual([{ rawBytes: new Uint8Array(3) }, { rawBytes: [1, 2] }, { rawBytes: null }, {}, { rawBytes: new Uint8Array(0) }, { rawBytes: 'x' }].map(M.bytesHeld), [true, false, false, false, false, false]);
   // Each assumption's kind: neutral (info) or one that may be wrong (warn), the reader's (v572:
-  // the file's own, ins0's; xrd-math.js MSG); an instrument a project saved to v571 kept as words
-  // alone, by its words.
-  assert.deepEqual(ins0.warnings.map(w=> [w.kind, M.instrNoteKind(w.text)]), [['info', 'info'], ['info', 'info']]);
-  const said = { warnings: ['No wavelength in the file: Cu Kα assumed (Kα₁ 1.540598 Å, Kα₂ 1.544426 Å, Kα₂/Kα₁ 0.5)', 'No Kα₂ in the file: a single wavelength is modelled', 'No Kα₂/Kα₁ ratio in the file: 0.5 assumed',
+  // the file's own, ins0's; xrd-math.js MSG); words alone, as a project saved to v571 kept an
+  // instrument of a file of no bytes, none (v590), a kind not one of the three a warning.
+  assert.deepEqual(ins0.warnings.map(w=> w.kind), ['info', 'info']);
+  assert.equal(M.instrNoteKind, undefined);
+  const words = { warnings: ['No wavelength in the file: Cu Kα assumed (Kα₁ 1.540598 Å, Kα₂ 1.544426 Å, Kα₂/Kα₁ 0.5)', 'No Kα₂ in the file: a single wavelength is modelled', 'No Kα₂/Kα₁ ratio in the file: 0.5 assumed',
     'Kα₂/Kα₁ ratio 2 out of range: 0.5 assumed', 'Diffracted-beam monochromator: crystal "x" not recognised, graphite (002) assumed for the polarisation (K = 0.800)',
     'Diffracted-beam monochromator: Ge(333) cannot reflect λ = 2.29 Å, graphite(002) assumed for the polarisation (K = 0.800)', 'Incident-beam monochromator: no reflection given, Ge(111) assumed for the polarisation (K = 0.799)',
     'Incident-beam monochromator: Ge(111) passes Kα₁ alone, so the file\'s Kα₂/Kα₁ ratio of 0.5 is not used', 'Sample mode "Transmission": the model is Bragg–Brentano reflection, whose Lorentz–polarisation and displacement terms do not hold here',
     'Scan axis "Omega": the model assumes a coupled θ–2θ (Gonio) scan, which Bragg–Brentano focusing needs', 'Automatic divergence slit: the intensities grow as sinθ against a fixed slit, which the model does not correct yet (the data need dividing by sinθ)',
     'Programmable divergence slit with no irradiated length in the file: modelled as a fixed slit (if it ran in automatic mode, the data need dividing by sinθ)', 'Divergence slit of unknown kind ("y"): a fixed slit is assumed',
     'Incident-beam monochromator ("z"): it usually passes Kα₁ alone, but the file gives a Kα₂/Kα₁ ratio of 0.5 (check it)', 'something new'] };
-  assert.deepEqual(said.warnings.map(M.instrNoteKind), ['warn', 'info', 'info', 'info', 'info', 'warn', 'info', 'info', 'warn', 'warn', 'warn', 'warn', 'info', 'warn', 'warn']);
-  const notes = H.instrNotesHtml(said);
-  assert.ok(notes.startsWith('<div class="alert warn compact">⚠ No wavelength in the file') && notes.includes('<div class="alert info compact">') && notes.indexOf('alert warn') < notes.indexOf('alert info') && notes.endsWith('a fixed slit is assumed.</div>'), notes);
+  assert.equal(H.instrNotesHtml(words), '');
+  const typed = { warnings: [{ kind: 'warn', text: 'No wavelength in the file: Cu Kα assumed' }, { kind: 'info', text: 'No Kα₂ in the file: a single wavelength is modelled' }, { kind: 'odd', text: 'a <b>' }, { text: 5 }, null] };
+  assert.equal(H.instrNotesHtml(typed), '<div class="alert warn compact">⚠ No wavelength in the file: Cu Kα assumed.<br>a &lt;b&gt;.</div><div class="alert info compact">' + ALERT_ICON.info + 'No Kα₂ in the file: a single wavelength is modelled.</div>');
   assert.equal(H.instrLine({ lam1: 1.5406, lam2: 1.5444, ratio: 0.5, anode: 'Cu', radius: 240, divergence: { type: 'Fixed', deg: 0.25 }, soller: { incident: 0.04 }, filter: { material: 'Ni' }, monochromator: true,
     monochromators: [{ side: 'diffracted', crystal: 'graphite', reflections: 1 }, { side: 'incident', crystal: 'Ge(111)', reflections: 2 }], monoK: 0.7998, detector: { name: 'PIXcel' }, warnings: ['a', 'b'] }),
   'Cu Kα₁ 1.5406 Å, Kα₂ 1.5444 Å (×0.5) · R 240 mm · Fixed divergence slit 0.25° · Soller 0.04 rad · Ni filter · diffracted graphite + incident Ge(111)×2 monochromator (K 0.800) · PIXcel');
@@ -731,39 +729,40 @@ test('the card\'s markup: its frame, its section of the Results, its settings wi
   assert.match(H.resultsHtml({ r: {}, std: false, shown: [], n: 0, any: 2 }), /No phase ticked for this pattern: tick one in the list, or add one from a CIF\./);
   assert.match(H.resultsHtml({ r: {}, std: false, shown: [], n: 0, any: 0 }), /No phase: add one from a CIF/);
   assert.deepEqual(calls, []);
-  const r = { params: {}, stats: { Rwp: 0.1234, Rexp: 0.05, chi2: 6.1 }, phaseResults: [{ name: evil, phase: true, lines: [{ label: 'a (1-10)', value: '1(2)', title: evil }] }], warnings: ['w (-1 1 0)'], irf: { U: 1 } };
+  const r = { params: {}, stats: { Rwp: 0.1234, Rexp: 0.05, chi2: 6.1 }, phaseResults: [{ name: evil, phase: true, lines: [{ label: 'a (1-10)', value: '1(2)', title: evil }] }], warnings: [{ kind: 'warn', text: 'w (-1 1 0)' }], irf: { U: 1 } };
   const done = H.resultsHtml({ r, std: false, shown: [q], n: 1, any: 1, irf: irf({ U: 2 }), stale: stale(true) });
   assert.deepEqual(calls, ['stale', 'irf']);
   assert.ok(done.includes('R<sub>wp</sub>: <b>12.34%</b>') && done.includes('χ²: <b>6.10</b>') && done.includes(`<div class="txt-mini rv-phase-name">${esc}</div>`) && done.includes(`title="${esc}"`));
-  // (v572, ALERTS-REVIEW.md X11: a result's messages in a compact box a kind; one saved to v571,
-  // words alone, a warning, U4; the standard refined since in the warning's box, XV20; then
-  // the CIFs')
+  // (v572, ALERTS-REVIEW.md X11: a result's messages in a compact box a kind; the standard
+  // refined since in the warning's box, XV20; then the CIFs')
   assert.ok(done.includes('a (1<span class="hkl-bar"><span class="hkl-sign">-</span>1</span>0): <b>1(2)</b>'));
   assert.ok(done.endsWith('<div class="alert warn compact rv-wide">⚠ w (<span class="hkl-bar"><span class="hkl-sign">-</span>1</span> 1 0)<br>The standard has been refined again since this result: its profile, zero and asymmetry are not the ones these numbers rest on. Refine this pattern again, or <b>Refine all</b>.</div>'
     + `<div class="alert warn compact rv-wide">⚠ ${esc}: ${esc}</div>`), done);
   assert.ok(!done.includes('rv-warn'), 'no amber line');
   // Of the engine's kinds (xrd-math.js MSG): error, warning, info; a kind that is none, and the
-  // standard's refinement gone, warnings; what is no message, left out.
+  // standard's refinement gone, warnings; what is no message, words alone among them (v590: a
+  // result saved to v571 is computed again before it is shown), left out.
   const said = H.resultsHtml({ r: { ...r, warnings: [{ kind: 'info', text: 'Refined from the last result.' }, 'old <words>', { kind: 'bad', text: 'b' }, { kind: 'warn', text: 'w' }, { kind: 'x', text: 'odd' }, 5, null, { text: 7 }, { kind: 'info' }] },
     std: false, shown: [], n: 1, any: 1, irf: irf(null), stale: stale(true) });
-  assert.ok(said.endsWith('<div class="alert bad compact rv-wide">✕ b</div><div class="alert warn compact rv-wide">⚠ old &lt;words&gt;<br>w<br>odd<br>The standard\'s refinement this result used is gone (cleared, or another standard loaded): its profile, zero and asymmetry are not the ones these numbers rest on. Refine this pattern again, or <b>Refine all</b>.</div>'
+  assert.ok(said.endsWith('<div class="alert bad compact rv-wide">✕ b</div><div class="alert warn compact rv-wide">⚠ w<br>odd<br>The standard\'s refinement this result used is gone (cleared, or another standard loaded): its profile, zero and asymmetry are not the ones these numbers rest on. Refine this pattern again, or <b>Refine all</b>.</div>'
     + `<div class="alert info compact rv-wide">${ALERT_ICON.info}Refined from the last result.</div>`), said);
   calls.length = 0;
   const words = H.resultsHtml({ r: { ...r, warnings: ['On a bound, so to be read as limits: p1.a.', 'Refined from the last result.'] }, std: false, shown: [], n: 1, any: 1, irf: irf({ U: 1 }), stale: stale(false) });
-  assert.ok(words.endsWith('<div class="alert warn compact rv-wide">⚠ On a bound, so to be read as limits: p1.a.<br>Refined from the last result.</div>'), 'a result saved to v571, its words alone: warnings, every one');
+  assert.ok(!words.includes('On a bound') && !words.includes('alert'), 'words alone: none');
   calls.length = 0;
   // No instrumental profile: one compact warning, what was refined without it in it (v571, X10:
   // to v570 a grey note, two amber warnings and the table's note); no instrument description
   // said under the pattern, not here (X06).
   const NEED = 'P1: WPPM, planar faults; P2: anisotropic strain: need the standard\'s instrumental profile (refine the standard first), else the instrument\'s broadening and the sample\'s are one and the same; refined without.';
   const SHAPE = 'Free shape: needs the standard\'s instrumental profile (refine the standard first), else the shape\'s widths and the instrument\'s are one and the same; P1 refined with an isotropic size.';
-  const rn = { ...r, irf: null, warnings: [M.NO_INSTR, NEED, 'w', SHAPE] };
+  const rn = { ...r, irf: null, warnings: [{ kind: 'warn', text: M.NO_INSTR, key: 'noInstr' }, { kind: 'warn', text: NEED, key: 'needIrf', arg: 'P1: WPPM, planar faults; P2: anisotropic strain' },
+    { kind: 'warn', text: 'w' }, { kind: 'warn', text: SHAPE, key: 'needIrfShape', arg: 'P1' }] };
   const noIrf = H.resultsHtml({ r: rn, std: false, shown: [], n: 1, any: 1, irf: irf(null), stale: stale(true) });
   assert.deepEqual(calls, ['irf']);
   assert.ok(noIrf.includes('<div class="alert warn compact rv-wide">⚠ No instrumental profile: the widths, and the sizes from them, include the instrument\'s. Refine the standard first: <b>Instrumental standard…</b>.'
     + '<br>Refined without, as they need it: P1: WPPM, planar faults; P2: anisotropic strain.<br>The free shape needs it: P1 refined with an isotropic size.</div><div class="alert warn compact rv-wide">⚠ w</div>'), noIrf);
   assert.ok(!noIrf.includes('No instrument description') && !noIrf.includes('refined without.') && (noIrf.match(/No instrumental profile/g) || []).length === 1);
-  // (v572: the engine's key and what it names, the words not read; a result saved to v571, by them)
+  // (v572: the engine's key and what it names, the words not read)
   const keyed = { ...r, irf: null, warnings: [{ kind: 'warn', text: 'none of these words', key: 'noInstr' }, { kind: 'warn', text: 'nor these', key: 'needIrf', arg: 'P1: WPPM <x>' },
     { kind: 'warn', text: 'nor', key: 'needIrfShape', arg: 'P2' }, { kind: 'info', text: 'i' }] };
   assert.ok(H.resultsHtml({ r: keyed, std: false, shown: [], n: 1, any: 1, irf: irf(null), stale: stale(true) }).endsWith('<br>Refined without, as they need it: P1: WPPM &lt;x&gt;.<br>The free shape needs it: P2 refined with an isotropic size.</div>'
@@ -775,6 +774,13 @@ test('the card\'s markup: its frame, its section of the Results, its settings wi
   assert.ok(!H.resultsHtml({ r: { ...r, irf: null, irfRefused: true }, std: false, shown: [], n: 1, any: 1, irf: irf({}), stale: stale(true) }).includes('No instrumental profile'));
   assert.match(H.resultsHtml({ r: { ...rn, irfRefused: true }, std: false, shown: [], n: 1, any: 1, irf: irf({}), stale: stale(true) }), /⚠ No instrumental profile: the standard's does not apply to this pattern \(the warnings say why\)\.<br>Refined without/);
   assert.match(H.resultsHtml({ r: { ...r, irf: null, irfRefused: true }, std: true, shown: [], n: 1, any: 1, irf: irf({}), stale: stale(true) }), /The samples take this profile/);
+  // A result of another engine being computed again (v590): said, grey, its CIFs' boxes under it; one
+  // computed so, a grey line under its values: no record of its run.
+  const pend = H.resultsHtml({ r: null, std: false, shown: [q], n: 1, any: 1, irf: irf(null), stale: stale(false), pending: true });
+  assert.equal(pend, '<div class="rv-note rv-wide">Being recomputed at its saved parameters by the current engine…</div>' + `<div class="alert warn compact rv-wide">⚠ ${esc}: ${esc}</div>`);
+  const rec = H.resultsHtml({ r: { ...r, recomputed: true }, std: false, shown: [], n: 1, any: 1, irf: irf({ U: 1 }), stale: stale(false) });
+  assert.ok(rec.includes('</div></div><div class="rv-note rv-wide">Recomputed at its saved parameters by the current engine: refine again to see the run\'s stages and checks.</div><div class="alert warn'), rec);
+  assert.ok(!done.includes('Recomputed') && !/[!—]|v\d{3}/.test(pend + rec.split('rv-group').pop()), 'only where computed again; facts alone (ALERTS-REVIEW.md R4)');
   // A curve that cannot be drawn, its phases changed since: said (v571, X14: to v570 gone with no word).
   assert.ok(H.resultsHtml({ r, std: false, shown: [], n: 1, any: 1, irf: irf({ U: 1 }), stale: stale(false), lost: true })
     .includes('<div class="alert warn compact rv-wide">⚠ This result\'s curve cannot be drawn: its phases changed since. Refine it again.</div>'));
@@ -892,7 +898,7 @@ function putState(C, s){
   return 'ok';
 }
 function curvesOf(C, f, r){
-  const list = M.resultPhases(r, M.allPhases(C.S), M.phasesFor(C.S, f));
+  const list = M.resultPhases(r, M.allPhases(C.S));
   return { c: M.curvesFrom(f, r, list, C.S.std), list };
 }
 function stepOf(C, [op, a, b, d]){
@@ -921,18 +927,19 @@ function stepOf(C, [op, a, b, d]){
   return 'ok';
 }
 function outputs(C, said){
-  const S = C.S, fs = C.fs, f = fs[C.cur], r = S.results[f.name], all = M.allPhases(S);
+  // (v590: a result of another engine, or of none, shown as being computed again: xrd-rv.js draw)
+  const S = C.S, fs = C.fs, f = fs[C.cur], r0 = S.results[f.name], r = M.current(r0) ? r0 : null, all = M.allPhases(S);
   // (draw: the phase on show one of the list's; the size chart by peak only with peak widths)
   if (!all.some(q=> q.id === S.sel)) S.sel = all.length ? (S.std ? S.pick : all[0].id) : null;
-  if (!S.std && S.sizeBy === 'peak' && !fs.some(g=> S.results[g.name] && S.results[g.name].params && S.results[g.name].widths)) S.sizeBy = 'sample';
+  if (!S.std && S.sizeBy === 'peak' && !fs.some(g=> M.current(S.results[g.name]) && S.results[g.name].params && S.results[g.name].widths)) S.sizeBy = 'sample';
   const o = { said, state: M.snapshotOf(S) };
   o.rows = H.phaseRowsHtml(all, { p: C.p, std: S.std, pick: S.pick, sel: S.sel, f, lab6: S.lab6, dlIcon: PAGE.DL_SVG, xIcon: PAGE.X_SVG });
   let cv = null;
   if (r && r.params){ try { cv = curvesOf(C, f, r); } catch(e){ cv = null; } }
   const shown = r && r.params ? (cv ? cv.list : M.phasesFor(S, f)) : M.phasesFor(S, f), done = !!(r && r.params);
-  o.fitSet = [H.fitLineHtml(shown, r, done, done ? M.fitUsed(r, S.std) : [], S.std), M.fitSetTitle(done, shown.length)];
+  o.fitSet = [H.fitLineHtml(shown, r, done, done ? M.fitUsed(r) : [], S.std), M.fitSetTitle(done, shown.length)];
   // (lost: a result whose curve cannot be drawn says so, as xrd-rv.js renderResults, v571)
-  o.results = H.resultsHtml({ r, std: S.std, shown, n: M.phasesFor(S, f).length, any: S.phases.length, irf: C.irf, stale: ()=> !S.std && !!r.irf && !M.sameIrf(r.irf, C.irf()), lost: done && !cv });
+  o.results = H.resultsHtml({ r, std: S.std, shown, n: M.phasesFor(S, f).length, any: S.phases.length, irf: C.irf, stale: ()=> !S.std && !!r.irf && !M.sameIrf(r.irf, C.irf()), lost: done && !cv, pending: !r && !!r0 });
   // (the settings' body built again only when the phases on show change: with none at all, a
   // window opened on them was never built, as since v460)
   const key = M.settingsKeyOf(all);
@@ -941,7 +948,7 @@ function outputs(C, said){
   const groups = cv ? M.groupTicks(cv.c.ticks, cv.list) : M.tickRows(f, M.phasesFor(S, f));
   o.frame = M.patternFrame(f.y, groups.length, cv ? f.y.map((v, i)=> v - cv.c.yc[i]) : null, M.scanRange(f)).range;
   o.legend = H.patternLegendHtml(!!cv, groups);
-  o.csv = M.csvTables('', fs, S.results, { curves: (g, x)=> curvesOf(C, g, x), stale: (g, x)=> !S.std && !!x.irf && !M.sameIrf(x.irf, C.irf()), std: S.std },
+  o.csv = M.csvTables('', fs, S.results, { curves: (g, x)=> curvesOf(C, g, x), stale: (g, x)=> !S.std && !!x.irf && !M.sameIrf(x.irf, C.irf()) },
     { data: PAGE.fmtData, line: PAGE.csvLine, decimal: '.' }).map(e=> [e.name, sha(e.text)]);
   return o;
 }

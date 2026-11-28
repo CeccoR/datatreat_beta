@@ -85,7 +85,7 @@ test('Rietveld: one pattern refined, then Refine all cancelled', async ()=>{
   } finally { await close(); }
 });
 
-test('Rietveld\'s messages: of the engine\'s kind, kept so; a compact box a kind; an older version\'s words, a warning', async ()=>{
+test('Rietveld\'s messages: of the engine\'s kind, kept so; a compact box a kind; a result an older version saved computed again (v590)', async ()=>{
   const { page, errors, close } = await env.page();
   const refine = async ()=>{
     await page.click(P + 'Refine'); await asked(page); await without(page);
@@ -115,17 +115,20 @@ test('Rietveld\'s messages: of the engine\'s kind, kept so; a compact box a kind
     assert.ok(now.some(([c, t])=> c === 'alert info compact rv-wide' && t.includes('Refined from the last result.')), JSON.stringify(now));
     assert.ok(now.every(([c])=> /^alert (bad|warn|info) compact rv-wide$/.test(c)), 'no amber line: ' + JSON.stringify(now));
     await top('refined');
-    // A result an older version saved: its words alone, read as warnings (U4).
+    // A result an older version saved (no engine's id, its words alone): computed again at its
+    // parameters as it is put back (v590), the run's own messages gone, the grey line saying so.
     await page.evaluate(async ()=>{
-      const u = await import('./utils.js'), s = u.getModuleState('xrd'), c = s.cards.find(x=> x.id === 2), rv = c.states.rietveld, r = rv.results['s00.xrdml'];
+      const u = await import('./utils.js'), s = u.getModuleState('xrd'), c = s.cards.find(x=> x.id === 2), rv = c.states.rietveld, { engine: _e, ...r } = rv.results['s00.xrdml'];
       const old = { ...rv, results: { ...rv.results, 's00.xrdml': { ...r, warnings: r.warnings.map(w=> w.text) } } };
       u.restoreModuleState('xrd', { ...s, cards: s.cards.map(x=> x === c ? { ...c, states: { ...c.states, rietveld: old } } : x) });
     });
+    await page.waitForFunction(p=> document.querySelector(p + 'Results').textContent.includes('Recomputed at its saved parameters by the current engine'), P, { timeout: 60000 });
     await settle(page);
-    const then = await shown();
-    assert.ok(then.some(([c, t])=> c === 'alert warn compact rv-wide' && t.includes('Refined from the last result.')), JSON.stringify(then));
-    assert.ok(!then.some(([c])=> c.includes('info')), 'none an info: ' + JSON.stringify(then));
-    await top('an older result');
+    const then = await shown(), back = (await resultsOf(page))['s00.xrdml'];
+    assert.ok(!then.some(([, t])=> t.includes('Refined from the last result.')) && then.every(([c])=> /^alert (bad|warn|info) compact rv-wide$/.test(c)), JSON.stringify(then));
+    assert.deepEqual([back.engine, back.recomputed, back.params], ['rv-1', true, r.params]);
+    assert.ok(['Rwp', 'Rexp', 'chi2'].every(k=> Math.abs(back.stats[k]/r.stats[k] - 1) < 1e-4), JSON.stringify([back.stats, r.stats]));
+    await top('a result computed again');
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });

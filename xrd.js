@@ -451,9 +451,12 @@ function busyOf(S){
   };
 }
 // A run's host: its mark in the history, and its release with what it wrote (a card's, by
-// its id; the standard's, none). A run that wrote nothing leaves the history as it was.
+// its id; the standard's, none). A run that wrote nothing leaves the history as it was. And a
+// result of another engine computed again, written into every state that holds it (v590,
+// xrd-rv.js recompute: UndoStack.patch, no step).
 function holder(S, id){
-  return { hold: ()=> S.hist.hold(), release: (h, wrote, quiet)=> S.hist.release(h, wrote && Object.keys(wrote).length ? M.runPatch(U, id, wrote, S.allFiles, stdFiles(S)) : null, quiet) };
+  return { hold: ()=> S.hist.hold(), release: (h, wrote, quiet)=> S.hist.release(h, wrote && Object.keys(wrote).length ? M.runPatch(U, id, wrote, S.allFiles, stdFiles(S)) : null, quiet),
+    patch: (name, was, fresh)=> S.hist.patch(M.resultPatch(id, name, was, fresh)) };
 }
 
 /* ---- The cards (cards.js) ---- */

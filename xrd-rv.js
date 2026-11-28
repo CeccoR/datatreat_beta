@@ -14,6 +14,8 @@
    structure), its settings window, its CIFs in, its buttons; the state's own rules
    (xrd-rv-model.js: what a run takes and says, the keys the views are kept under, the state
    saved and put back) and its markup (xrd-rv-html.js) beside it.
+   A project's result of another engine (v590) is computed again at its saved parameters as
+   the project opens (recompute, below), in the same pool.
 ========================================================= */
 import { fmtData, csvLine, X_SVG, DL_SVG as DL_ICON, downloadBytes, flashFieldInvalid, settings, fitCsvIcons, maxArr, barNames, barChipYmax, NORM_OPTIONS, normOf, confirmModal, keeper, boxHtml, quickPress, runProgress, wireRowMenu, ctlMenu } from './utils.js';
 import { fileSafe } from './cards.js';
@@ -25,7 +27,7 @@ import { shapeView } from './xrd-shape3d.js';
 import { cellView } from './xrd-cell3d.js';
 import * as M from './xrd-rv-model.js';
 import * as H from './xrd-rv-html.js';
-import { lanes } from './xrd-rv-pool.js';
+import { lanes, job } from './xrd-rv-pool.js';
 import { own, setOwn } from './db.js';
 
 // The card's instructions and the standard's window's (xrd-rv-html.js; xrd.js takes them here).
@@ -117,6 +119,9 @@ const HU = { snavHtml, PLOT_DL_ICON, CSV_ICON };
                     for the standard's run): its mark (utils.js UndoStack.hold)
      release(h, wrote, quiet)  the mark closed, with the patterns the run wrote (file name →
                     result) for the history's states (quiet: a commit follows)
+     patch(name, was, fresh)  a result of another engine computed again (fresh; null: it
+                    could not be, and goes) into every state of the history whose result of
+                    the pattern named is that one (was(r): xrd-model.js resultPatch)
      onProgress()   the run here went on (the standard: the samples' Instrumental standard…)
      changed()      the standard's result changed (the standard): the samples' notes follow
      hidden()       the card is folded: nothing is drawn
@@ -168,6 +173,10 @@ function cardState(host, root, o){
     // Results, its settings window and, while that is open, the document) all come off
     // together when it is destroyed.
     ac: new AbortController(),
+    // The results of another engine being computed again (recompute): by pattern and result
+    // (recKey), their jobs (null: its worker failed); how many this round counts, and the
+    // status it last said.
+    recs: new Map(), recN: 0, recSaid: '', recT: 0,
     // The standard's: the built-in LaB6, its own colour apart from the CIF phases'; the
     // phase its refinement uses (pick).
     lab6: { id: M.LAB6_ID, cif: LAB6_CIF, file: '', color: '#4cc9a0', ...M.stdSettings(), prep: LAB6_PREP(), off: {} }, pick: 0,
@@ -229,7 +238,7 @@ function cardApi(S){
     showNext(v){ M.nextInto(S, v); },
     snapshot(){ return M.snapshotOf(S); },
     restore(s, step){ restore(S, s, step); },
-    csvEntries(pre){ return M.csvTables(pre || '', S.host.files(), S.results, { curves: (f, r)=> curvesOf(S, f, r), stale: (f, r)=> staleOf(S, f, r), std: S.std }, { data: fmtData, line: csvLine, decimal: settings.decimal }); },
+    csvEntries(pre){ return M.csvTables(pre || '', S.host.files(), S.results, { curves: (f, r)=> curvesOf(S, f, r), stale: (f, r)=> staleOf(S, f, r) }, { data: fmtData, line: csvLine, decimal: settings.decimal }); },
     setName(n){ S.csvPre = n ? n + ' - ' : ''; nameFiles(S); },
     cifs: ()=> S.phases.map(q=> ({ file: q.file, cif: q.cif })),
   };
@@ -248,7 +257,7 @@ function refresh(S, preserve){
    refining unseen, drew its 3D views on the detached card when it ended, and every card
    that had refined left its worker alive. */
 function destroy(S){
-  S.gone = true; cancel(S, false);
+  S.gone = true; cancel(S, false); stopRecompute(S);
   closeSettings(S); S.setModal.remove(); if (S.cellV) S.cellV.destroy(); S.solidViews.forEach(({ view })=> view.destroy()); S.solidViews = []; S.ac.abort();
 }
 /* step: an undo or a redo. One while a run goes on here, or waits for the standard's
@@ -269,6 +278,7 @@ function restore(S, s, step){
   S.gen++;
   if (!S.busy && !S.waiting) setStatus(S, '');
   syncButtons(S);
+  recompute(S);
 }
 // The downloads named after the card, in the card and in its Results section.
 function nameFiles(S){
@@ -462,13 +472,77 @@ async function stdFirst(S, list){
   start(S, list());
 }
 
+/* ---- Results of another engine (v590) ----
+   A project's result of another engine, or of none (saved to v589: xrd-rv-model.js current),
+   is computed again by this one at its saved parameters (xrd-rv-model.js evalPayload, the
+   worker's 'evaluate': no refinement), each pattern a job of the pool (xrd-rv-pool.js job)
+   as its project opens, and shown as it comes; meanwhile its pattern says so, and the status
+   how many are left. One that cannot be (its parameters gone, its phases changed since, the
+   worker's error) goes: its pattern shows as not refined. Each, computed or gone, is
+   written into the card and into every state of the history that holds it (host.patch, no
+   step of its own), so that an undo, a redo, a tab woken or the project saved finds it so: a
+   result of this engine is never computed again. Started from the restore, in the page's
+   next task (a state read out of an instance of its own, utils.js withState, has let it go
+   by then: nothing starts), one pattern's payload a task; stopped with the card. A result
+   being computed, or whose worker failed (not the result: kept, not shown, for the next
+   opening), is not taken again by the card (an undo meanwhile). */
+const recKey = (name, r) => name + '\n' + r.at;
+function recompute(S){
+  if (!S.recT) S.recT = setTimeout(()=>{ S.recT = 0; recomputeNext(S); }, 0);
+}
+function recomputeNext(S){
+  if (S.gone) return;
+  const all = S.host.allFiles(), f = all.find(g=>{ const r = own(S.results, g.name); return r && !M.current(r) && !S.recs.has(recKey(g.name, r)); });
+  if (!f){ recStatus(S); return; }
+  const was = own(S.results, f.name), key = recKey(f.name, was);
+  let pay;
+  try { pay = M.evalPayload(f, was, M.allPhases(S), S.std); } catch(e){ pay = null; }
+  S.recN++;
+  if (!pay) recomputed(S, key, f.name, was, null);
+  else {
+    // (the engine's error: it cannot be computed, and goes; the worker's own failure, not
+    // the result's, leaves it as kept)
+    const j = job(pay);
+    S.recs.set(key, j);
+    j.done.then(res=>{ if (res) recomputed(S, key, f.name, was, res); }, e=>{ if (e.engine) recomputed(S, key, f.name, was, null); else if (!S.gone){ S.recs.set(key, null); recStatus(S); } });
+  }
+  recStatus(S);
+  recompute(S);
+}
+// One computed again (res) or gone (null): into the card, where its pattern still holds it,
+// and the history; drawn.
+function recomputed(S, key, name, was, res){
+  if (S.gone) return;
+  S.recs.delete(key);
+  const fresh = res ? M.recomputedRecord(res, was, Date.now()) : null, same = r => M.sameStale(r, was);
+  if (same(own(S.results, name))){ if (fresh) setOwn(S.results, name, fresh); else delete S.results[name]; }
+  S.host.patch(name, same, fresh);
+  draw(S);
+  if (S.std) S.host.changed();
+  recStatus(S);
+}
+// The status while any is being computed: how many are left (grey); cleared at the end, where
+// it is still the one said.
+function recStatus(S){
+  const left = [...S.recs.values()].filter(Boolean).length;
+  if (S.busy || S.waiting) return;
+  if (!left){ if (S.recSaid && S.$('Status').textContent === S.recSaid) setStatus(S, ''); S.recSaid = ''; S.recN = 0; return; }
+  S.recSaid = M.recomputingText(left, S.recN);
+  setStatus(S, S.recSaid);
+}
+function stopRecompute(S){
+  clearTimeout(S.recT); S.recT = 0;
+  S.recs.forEach(j=>{ if (j) j.cancel(); });
+  S.recs.clear();
+}
+
 /* ---- the plot: observed, calculated, the background, the difference under them,
    and a row of ticks per phase between the two ---- */
 // (kept: curvesKept, above. Up to v486 a redraw built and calculated the model twice,
 // and an undo or a tab switch again for every refined pattern in the Results: 1.5–2.5 s
 // for twelve)
 function curvesOf(S, f, r){
-  const list = M.resultPhases(r, M.allPhases(S), M.phasesFor(S, f)), key = M.curveKey(f, r, list, S.std);
+  const list = M.resultPhases(r, M.allPhases(S)), key = M.curveKey(f, r, list, S.std);
   return { c: curvesKept(f.y, key, ()=>{ const { yc, bg, ticks } = M.curvesFrom(f, r, list, S.std); return { yc, bg, ticks }; }), list, key };
 }
 const setText = (S, id, t)=>{ const el = S.$(id); if (el.textContent !== t) el.textContent = t; };
@@ -478,13 +552,14 @@ function draw(S, preserve){
   syncButtons(S);
   renderPhases(S);
   if (!fs.length){ drawNone(S); return; }
-  const f = fs[curIdx(S)], r = own(S.results, f.name);
+  // (a result of another engine, being computed again, shown as none meanwhile: recompute)
+  const f = fs[curIdx(S)], r = shownResult(S, f), pending = !r && !!own(S.results, f.name);
   if (S.nav) S.nav.update();
   // (the Results show every pattern, the card folded or not)
   renderRes(S);
   if (S.host.hidden()) return;
   const drawn = drawPlot(S, f, r, preserve);
-  renderResults(S, f, r);
+  renderResults(S, f, r, pending);
   // (the picked peak's line again on a plot drawn anew, where the widths' table is there
   // as it was and so did not mark it: its picked peak is this pattern's. With no widths
   // (no result, one cleared, none measured) none is marked, as before: the one picked
@@ -555,10 +630,12 @@ function patternCurves(S, f, r){
    across the samples). Each drawn again only when what it shows changes. ---- */
 // A pattern's observed less its refined background, or null (kept: netKept).
 function netOf(S, f, r){
-  let list; try { list = M.resultPhases(r, M.allPhases(S), M.phasesFor(S, f)); } catch(e){ return null; }
+  let list; try { list = M.resultPhases(r, M.allPhases(S)); } catch(e){ return null; }
   return netKept(f.y, M.curveKey(f, r, list, S.std), ()=>{ try { const { c } = curvesOf(S, f, r); return Array.from(f.y, (y, i)=> y - c.bg[i]); } catch(e){ return null; } });
 }
-const refinedFiles = S => S.host.files().filter(f=> own(S.results, f.name) && own(S.results, f.name).params);
+// A pattern's result as the card shows it: of this engine (M.current), or none.
+const shownResult = (S, f) => { const r = own(S.results, f.name); return M.current(r) ? r : null; };
+const refinedFiles = S => S.host.files().filter(f=> shownResult(S, f) && shownResult(S, f).params);
 const phaseColor = (S, name) => (M.allPhases(S).find(q=> q.prep.name === name) || {}).color || '#888';
 // (up to v490 the section was drawn whole again on any change to it: a label, the
 // Results' charts both)
@@ -814,7 +891,7 @@ function drawWH(S, phs, colorOf){
    every draw) */
 function renderFitSet(S, f, r, shown){
   const el = S.$('FitSet'), done = !!(r && r.params), list = f ? shown : [];
-  const used = done ? M.fitUsed(r, S.std) : [];
+  const used = done ? M.fitUsed(r) : [];
   const html = H.fitLineHtml(list, r, done, used, S.std);
   if (html !== S.fitSetShown){ S.fitSetShown = html; el.innerHTML = html; }
   const t = M.fitSetTitle(done, list.length);
@@ -825,12 +902,12 @@ function renderFitSet(S, f, r, shown){
 // refined with.
 // (a result whose curve cannot be drawn, its phases changed since, says so: lost; v571, X14:
 // to v570 the curve went with no word)
-function renderResults(S, f, r){
+function renderResults(S, f, r, pending){
   if (!f){ renderFitSet(S, null, null, []); putResults(S, H.noPatternHtml(S.std)); return; }
   let lost = false;
   const shown = r && r.params ? (()=>{ try { return curvesOf(S, f, r).list; } catch(e){ lost = true; return M.phasesFor(S, f); } })() : M.phasesFor(S, f);
   renderFitSet(S, f, r, shown);
-  putResults(S, H.resultsHtml({ r, std: S.std, shown, n: M.phasesFor(S, f).length, any: S.phases.length, irf: ()=> irf(S), stale: ()=> staleOf(S, f, r), lost }));
+  putResults(S, H.resultsHtml({ r, std: S.std, shown, n: M.phasesFor(S, f).length, any: S.phases.length, irf: ()=> irf(S), stale: ()=> staleOf(S, f, r), lost, pending }));
 }
 function putResults(S, h){ if (h !== S.resultsShown){ S.resultsShown = h; S.$('Results').innerHTML = h; } }
 

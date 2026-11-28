@@ -289,7 +289,7 @@ was proposed; nothing here is in the code yet.
 
 ## General
 
-- **Backward compatibility under the rule (CLAUDE.md, v583, v586 to v589: stages 1 to 3 of 4 done).**
+- **Backward compatibility under the rule (CLAUDE.md, v583, v586 to v590: the four stages done).**
   An old project is opened by redoing the calculations with the current engine, from the
   parameters that still exist and the original data; no code is kept for old formats. An
   inventory of the code for old projects, made on v576 (outside the repository), staged it in
@@ -355,10 +355,36 @@ was proposed; nothing here is in the code yet.
   alerts.js `thrownWhy`; to v588 "scan 1 not read: …" as of a scan a drop left out, its data
   unsaid, and a pattern whose scan the bytes do not hold, a hand-edited one's, unsaid);
   xrd-model.js `scanOf`, a pattern's scan of a file not read at all its file's why (to v588 "no
-  such scan" but for the first). Left: stage 4 (Rietveld's results recomputed at their refined
-  parameters; with it the instruments' and results' messages saved as words alone, xrd-rv-model.js
-  msgOf, INSTR_INFO). Kept by decision: a DRS card's lines saved without the `suggested` flag are
-  the user's, not suggested again.
+  such scan" but for the first). Done in v590 (stage 4, Rietveld): every result the card keeps is
+  stamped with the engine's id (xrd-rietveld.js ENGINE_ID, `engine` in the result; a test holds the
+  engine's files' hash beside it). A project's result of another engine, or of none (saved to
+  v589), is computed again as the project opens, at its saved parameters, no refinement
+  (xrd-rietveld.js resultAt: the model built as the run's was and set up as autoRefine sets it up,
+  then at the values the curve, R and χ², the esds from one Jacobian, the sizes, strains, weight
+  fractions and the result's own warnings; the worker's message `evaluate` adds the values' lines,
+  the peak widths and the solids), in the pool's workers, each written into the card and into
+  every state of the history that holds it (xrd-model.js resultPatch, UndoStack.patch: no step) and
+  drawn as it comes, with a grey line saying so; the run's stages, its own messages, convergence,
+  the free shape's keep test, ΔBIC and intervals are gone (the solid and its search's record kept,
+  as parameters: a refinement from it does not search the solid again). One that cannot be computed
+  again (its phases or cells changed, a parameter refined there that this engine's model has not,
+  v420's ellipsoid among them) goes, its pattern not refined. Gone with it: the messages saved as
+  words alone (msgOf's branch, INSTR_INFO, instrNoteKind, the results' NEED_IRF matching), v420's
+  ellipsoid (engine and worker), the v428 settings read (migrateSettings) and written beside the
+  flags (stateOf), a result's role guessed from its phases (roleOf), a last result without `free`,
+  `detected`, `irf`, a texture's `spec` or a standard's sin 2θ shift (fromLast), the engine's options
+  under their names before `fit` and the card-wide ΔB (refineB), the combining overline in a
+  label, the widths' 5 % overlap rule of v427–v428, a result's line inferred from its models where
+  its settings had no shapeLine, the curves of a result of no phases named or no cells. Fixed beside
+  it: a pattern whose file gives its Sollers refined with a standard of FCJ's was drawn with the
+  Soller model (curvesFrom; the run used FCJ's). Left: a saved project's CSVs taken from the
+  Projects list (utils.js withState, read out at once) hold no Rietveld result not yet computed
+  again, as GC Integration's results not yet integrated; computed again, R and χ² come within
+  10⁻⁵ and the esds within 1 % of the run's where the axial divergence is drawn (FCJ's or the
+  Sollers: the run holds the quadrature's node counts of its last refinement's start, the
+  computation counts them at the values, as the curve drawn always has), exact where it is not.
+  Kept by decision: a DRS card's lines saved without the `suggested` flag are the user's, not
+  suggested again.
 
 - **Warnings and errors, reviewed by kind.** The map of every message the app shows was
   made again from the code at v565 (331 entries) and the rules agreed (R1–R4: a kind for

@@ -15,7 +15,7 @@
    in as one object, U = { isObj, colorOf, scansOf } (xrd.js U; scansOf: a file's bytes
    parsed as XML, xrd-instr.js readXrdmlScans' scans, or why not).
 ========================================================= */
-import { fixed, own } from './db.js';
+import { fixed, own, setOwn } from './db.js';
 import { keepSeen, thrownWhy } from './alerts.js';
 import { cifRef, cifIn, newEntry } from './xrd-peaks-model.js';
 
@@ -233,6 +233,24 @@ export function runPatch(U, id, wrote, all, std){
     if (id == null) return s.std && s.stdRv && withResults(s.stdRv, new Set([s.std.name]), wrote, r=> ({ ...s, stdRv: r })) || s;
     const c = (s.cards || []).find(x=> x.id === id), rv = c && c.states && c.states.rietveld;
     return rv && withResults(rv, new Set((s.files || []).map(f=> f.name)), wrote, r=> ({ ...s, cards: s.cards.map(x=> x === c ? { ...c, states: { ...c.states, rietveld: r } } : x) })) || s;
+  };
+}
+
+/* A result of another engine computed again (xrd-rv.js recompute: fresh), or gone (fresh
+   null), in a state of the history: in its card's Rietveld settings (by id, as runPatch) or
+   the standard's (id null), where the state's result of the pattern named is still that one
+   (was(r)). A copy, the state itself where it holds another. */
+export function resultPatch(id, name, was, fresh){
+  const put = rv =>{
+    if (!rv || !rv.results || !was(own(rv.results, name))) return null;
+    const results = { ...rv.results };
+    if (fresh) setOwn(results, name, fresh); else delete results[name];
+    return { ...rv, results };
+  };
+  return s =>{
+    if (id == null){ const r = put(s.stdRv); return r ? { ...s, stdRv: r } : s; }
+    const c = (s.cards || []).find(x=> x.id === id), r = c && c.states && put(c.states.rietveld);
+    return r ? { ...s, cards: s.cards.map(x=> x === c ? { ...c, states: { ...c.states, rietveld: r } } : x) } : s;
   };
 }
 

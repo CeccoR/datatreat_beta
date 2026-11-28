@@ -38,7 +38,7 @@ Due punti tra nome e motivo, niente parentesi intorno al motivo, niente "—" n�
 | U1 | "Già caricato": ogni modulo tiene il suo criterio (nome, file sorgente, radice, contenuto); si unifica solo il testo |
 | U2 | Mezza coppia: il file aspetta l'altra metà, nella Calibration GC e (da v581, decisione dell'utente: "la lista dei file EPR come quella GC") in EPR, dove resta nella lista, non disegnato, detto in `Loaded, to check:` finché la sua metà non arriva o non gli viene trascinata sopra; fino a v580 in EPR era rifiutato, nel box `Not loaded:` (`its .DSC is missing: drop the two together.`) |
 | U3 | Avvisi di lettura calcolati dai file presenti in tutti i moduli, × per file che regge undo/redo (X04, S04, D02) |
-| U4 | Classificazione info/warn degli avvisi di Rietveld e CIF come in X11/X12; risultati salvati senza tipo letti come warn |
+| U4 | Classificazione info/warn degli avvisi di Rietveld e CIF come in X11/X12; risultati salvati senza tipo letti come warn (superata in v590: un risultato salvato da un'altra versione è ricalcolato, i suoi messaggi quelli del motore attuale; parole sole, anche dello strumento di un file senza byte, non dette) |
 | U5 | Tassi negativi in GC: nessun nuovo avviso; domanda aperta all'utente (BACKLOG) |
 | U6 | Assunzioni dello strumento: riga grigia coi soli fatti, sotto un box compatto info (neutre) e uno warn (possono essere sbagliate) |
 | U7 | Vocabolario approvato: `Not loaded:`, `Loaded, to check:`, `How these files were read:`, `Already loaded, not loaded again:`, `Opened, to check:` |
@@ -208,3 +208,16 @@ I nomi nel box Windows hanno i pedici (`H₂-O₂ fit`, `H₂`, `O₂`; S310 com
 | Da dove vengono i valori di una Production Rate GC (`gc-html.js` `srcAlertsHtml`): ri-integrati, tabella tenuta e perché | info e warn con la ×, come le box dei file sotto la drop zone; la × durava fino al disegno successivo | box compatti senza ×, come gli altri avvisi nelle card (R1–R3): parlano dell'analisi della card e sono ricalcolati con lei, non di un file letto, quindi restano in testa alla card (R2) e non vanno sotto la drop zone; testi uguali | info, warn compatti |
 | GC, m o A vuoto (decisione dell'utente: un campione incluso ha sempre il suo valore) | vuoto = nessuno, rate non normalizzate, info compatto `No {m\|A} for {campioni}: …` | vuoto, 0, sotto 0.001 o non un numero rifiutato: flash, `A number, at least 0.001.` in rosso sotto il campo, valore di prima, nessun passo; un campione senza valore prende 15 mg o 1 cm² (anche un progetto con null o senza il valore); l'info tolto | riga rossa |
 | Integrazione GC fallita senza motivo (promessa rifiutata con nulla o un errore senza messaggio) | `The integration failed: undefined.` | `The integration failed: its workers gave no reason.` (stato della card, finestra Calibration, Production Rate) | error compatto |
+
+## Dopo (v590)
+
+Compatibilità, fase 4 (Rietveld): un risultato di un altro motore, o salvato prima di v590, è ricalcolato dal motore attuale ai suoi parametri salvati all'apertura del progetto (README, XRPD, punto 10).
+
+| Cosa | Prima (v589) | Dopo (v590) | Tipo |
+|---|---|---|---|
+| Risultato in ricalcolo, nel box dei risultati del suo pattern | il risultato com'era salvato | `Being recomputed at its saved parameters by the current engine…` (poi il risultato ricalcolato) | grigio |
+| Stato della card mentre si ricalcola (R2: dove stanno le parole di Refine) | — | `Recomputing {n} saved results at their saved parameters by the current engine: {k} of {n} done…` (uno: `Recomputing a saved result at its saved parameters by the current engine…`); tolto alla fine | grigio |
+| Risultato ricalcolato, sotto i suoi valori (solo fatti, R4) | — | `Recomputed at its saved parameters by the current engine: refine again to see the run's stages and checks.` (le fasi della corsa, i suoi messaggi, il keep test, il ΔBIC e gli intervalli della forma libera non ci sono più) | grigio |
+| Risultato non ricalcolabile (fasi o celle cambiate, un parametro che il modello attuale non ha, come l'ellissoide di v420) | mostrato com'era | scartato, il pattern non raffinato (`Not refined yet.`), nessun avviso (decisione del coordinatore) | — |
+| Messaggi salvati come parole sole (≤ v571): di un risultato, di uno strumento di un file senza byte | warn (U4), lo strumento per le parole (INSTR_INFO) | il risultato è ricalcolato coi messaggi del motore; dello strumento non detti | — |
+| Raffinamento dall'ultimo risultato con l'altra divergenza assiale | info `… (by an older version, or for another standard) …` | info `… (for another standard) …` | info |
