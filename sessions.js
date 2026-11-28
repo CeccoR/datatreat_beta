@@ -10,7 +10,7 @@
 import { MODULES, MODULE_LABELS, esc, moduleStateKey, getModuleState,
          moduleHasData, runCsvExport, confirmBanner, normalizeProjIcons, refreshProjBar, onSectionChange,
          moduleBusy, onAnyChange, withState, viewOnlyChange, saveBlob, wireRowMenu, ctlMenu } from './utils.js';
-import { allProjects, putProject, deleteProject, retitleProject, readProject, exportedProject, uid, encode, decode,
+import { allProjects, putProject, deleteProject, deleteProjectsNow, retitleProject, readProject, exportedProject, uid, encode, decode,
          hydrate, sweepSoon, dbBlocked, onDbBlocked, onDbClosing, onDbClosed } from './db.js';
 import { TABS, activeTab, tabById, tabByProject, openTab, closeTab, setTabTitle,
          setTabDirty, setTabProject, onTabActivated, onTabLoaded, onCloseSave, initTabs,
@@ -194,7 +194,7 @@ async function doSave(t, asNew){
   // What is saved is what the tab holds now: its state, that state's key, its changes counted.
   const state = stateOf(t), key = isLive(t) ? stateKey(t) : null, n = edits(t);
   return oneSave(t, key, title, async ()=>{
-    const all = await allProjects();
+    const all = await projects();
     // (the tab's project as it is now: a save of it before this one may have made it)
     const cur = t && t.projectId ? { id: t.projectId } : null;
     let id;
@@ -351,7 +351,7 @@ async function commitSaveAs(){
   let id;
   try {
     id = await oneSave(null, null, title, async ()=>{
-      const all = await allProjects();
+      const all = await projects();
       const existing = all.find(s=> s.module===mod && s.title.toLowerCase()===title.toLowerCase());
       if (existing){
         if (!await confirmBanner('A ' + (MODULE_LABELS[mod]||mod) + ' project named “' + existing.title + '” already exists. Overwrite it?', 'Overwrite')) return null;
@@ -423,6 +423,31 @@ async function importProjectFile(file){
   renderList();
 }
 
+/* ---- The projects deleted as the page goes ----
+   A project's delete waits on the writes asked for before it (a file's bytes being hashed: the
+   autosave of a file just dropped): as the page goes or is hidden, made at once (db.js
+   deleteProjectsNow, v596: to v595 a reload within a few milliseconds of a delete brought the
+   project back); those it cannot delete so as the page goes (no connection: closed for another
+   window's upgrade, or by WebKit in the background) kept in this window's sessionStorage, deleted
+   by its next load before it reads the projects, the key kept till they are. */
+const GONE_KEY = 'datatreat-gone';
+const _goneDone = (()=>{
+  let ids = null;
+  try { ids = JSON.parse(window.sessionStorage.getItem(GONE_KEY)); } catch(e){}
+  if (!Array.isArray(ids)) return Promise.resolve();
+  return Promise.all(ids.map(id=> deleteProject(id).catch(()=>{})))
+    .then(()=>{ try { window.sessionStorage.removeItem(GONE_KEY); } catch(e){} });
+})();
+document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState === 'hidden') deleteProjectsNow(); });
+window.addEventListener('pagehide', ()=>{
+  const ids = deleteProjectsNow();
+  try { if (ids.length) window.sessionStorage.setItem(GONE_KEY, JSON.stringify(ids)); else window.sessionStorage.removeItem(GONE_KEY); } catch(e){}
+});
+// (the page come back as it was, from the browser's back-forward cache: its deletes still its own)
+window.addEventListener('pageshow', e=>{ if (e.persisted) try { window.sessionStorage.removeItem(GONE_KEY); } catch(e2){} });
+// The saved projects, read once those this window kept as it went are deleted.
+const projects = ()=> _goneDone.then(allProjects);
+
 /* ---- Projects list rendering ---- */
 let _cache = [];
 let _sortKey = 'updatedAt', _sortDir = -1;
@@ -460,7 +485,7 @@ function updateBulkState(){
 }
 async function renderList(){
   // (the latest call's read alone is drawn: an older one ending after it draws nothing)
-  const n = ++_listDraw, all = await allProjects();
+  const n = ++_listDraw, all = await projects();
   if (n !== _listDraw) return;
   _cache = all.sort((a,b)=> (b.updatedAt||0) - (a.updatedAt||0));
   const wrap = document.getElementById('sessListWrap');
@@ -548,14 +573,16 @@ async function renameProject(rec, t){
   renderList();
 }
 // Deleting a stored project closes the tab it is open in, if any — an open tab
-// always stands for a project that exists.
+// always stands for a project that exists — in the task its delete is asked in, so that both
+// are made as the page goes before the delete is done (v596: to v595 the tab closed once it was,
+// a page gone before that bringing back the tab of a project deleted).
 async function deleteProjectRec(rec){
-  await deleteProject(rec.id);
-  const open = tabByProject(rec.id);
+  const done = deleteProject(rec.id), open = tabByProject(rec.id);
   if (open) closeTab(open.id);
+  await done;
 }
 
-// Project-bar trash button: delete the project this tab holds, then close the tab.
+// Project-bar trash button: delete the project this tab holds, and close the tab.
 //  • Saved project → confirm "delete «name»" (Delete + cancel).
 //  • Never saved   → nothing is stored yet, so just confirm losing the work.
 async function deleteOpenProject(){
@@ -564,19 +591,15 @@ async function deleteOpenProject(){
   const cur = curProject();
   // An empty file list means there is nothing to lose, named or not: delete the
   // stored project (if any) and close the tab without asking.
-  if (!moduleHasData(t.id)){
-    if (cur) await deleteProject(cur.id);
-    closeTab(t.id);
-    renderList();
-    return;
+  if (moduleHasData(t.id)){
+    const ok = cur ? await confirmBanner('Delete project “'+cur.title+'”? This cannot be undone.', 'Delete')
+      : await confirmBanner('“'+t.title+'” was never saved. Discard it? All work in this tab will be lost.', 'Discard');
+    if (!ok) return;
   }
-  if (cur){
-    if (!await confirmBanner('Delete project “'+cur.title+'”? This cannot be undone.', 'Delete')) return;
-    await deleteProject(cur.id);
-  } else {
-    if (!await confirmBanner('“'+t.title+'” was never saved. Discard it? All work in this tab will be lost.', 'Discard')) return;
-  }
+  // (the tab closed in the task its project's delete is asked in, as deleteProjectRec's)
+  const done = cur && deleteProject(cur.id);
   closeTab(t.id);
+  await done;
   renderList();
 }
 // New project: pick a technique in the mini-home modal, then open it in a tab of
@@ -681,7 +704,9 @@ document.getElementById('sessDeleteSelected').addEventListener('click', async ()
   const recs = selectedRecs();
   if (!recs.length) return;
   if (!await confirmBanner('Delete '+recs.length+' selected project'+(recs.length>1?'s':'')+'? This cannot be undone.', 'Delete')) return;
-  for (const r of recs) await deleteProjectRec(r);
+  // (every delete asked at once, each made as the page goes before it is done: to v595 one after
+  // the other, those after the first not asked yet)
+  await Promise.all(recs.map(deleteProjectRec));
   renderList();
 });
 document.getElementById('sessCsvSelected').addEventListener('click', ()=>{ selectedRecs().forEach(exportProjectCsv); });

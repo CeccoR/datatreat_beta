@@ -13,7 +13,9 @@
    typed, a close that saves, meanwhile); v592, the record written as the page goes with a file
    not hashed yet and a tab just opened; v593, those records alone, a tab unchanged never (two
    pages on one database), a project opened in the background from the Projects list among them;
-   v595, a tab closed just before the page goes or is hidden stays closed. */
+   v595, a tab closed just before the page goes or is hidden stays closed; v596, a project deleted
+   so too, its tab with it, and what the window kept as it went kept again where it goes while its
+   next load reads the records. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -539,9 +541,9 @@ test('no hashing again: a GC, a switch there and back, a reload; the record writ
 const zipOf = async page => readZip((await download(page, ()=> page.click('.proj-csv'))).buf).map(e=> [e.name, e.data.toString('utf8')]);
 const filesIn = r => ({ module: r.module, files: r.state.files.length, inline: !!r.inline, b64: /"v":"/.test(JSON.stringify(r.state)), refs: (r.refs || []).length });
 // The page hidden (another tab of the browser shown: visibilitychange) and, `going`, gone too
-// (pagehide): the tabs' records read in the task that did it, from a connection of the test's
-// opened before (its read, asked for after the writes begun then, waits for them).
-const hidden = (page, going)=> page.evaluate(going=> new Promise((res, rej)=>{
+// (pagehide): a store's records (the tabs') read in the task that did it, from a connection of the
+// test's opened before (its read, asked for after the writes begun then, waits for them).
+const hidden = (page, going, store = 'tabs')=> page.evaluate(([going, store])=> new Promise((res, rej)=>{
   const q = indexedDB.open('datatreat');
   q.onerror = ()=> rej(q.error);
   q.onsuccess = ()=>{
@@ -550,11 +552,11 @@ const hidden = (page, going)=> page.evaluate(going=> new Promise((res, rej)=>{
     document.dispatchEvent(new Event('visibilitychange'));
     delete document.visibilityState;
     if (going) window.dispatchEvent(new Event('pagehide'));
-    const r = d.transaction('tabs').objectStore('tabs').getAll();
+    const r = d.transaction(store).objectStore(store).getAll();
     r.onsuccess = ()=>{ d.close(); res(r.result); };
     r.onerror = ()=> rej(r.error);
   };
-}), going);
+}), [going, store]);
 test('a file dropped within the autosave\'s 5 s: back after a reload with its results, its bytes then stored by their hash; the page hidden, its record written at once (v592)', async ()=>{
   const { page, errors, close } = await env.page();
   const [a, b] = env.fx.files.gc, X = env.fx.files.xrd;
@@ -905,6 +907,140 @@ test('a tab closed and the page reloaded or hidden at once, its delete waiting o
     await xrdAlone('the connection lost');
     await reload();
     await xrdAlone('the connection lost, after the next reload');
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+/* v596: a project deleted, its delete waiting on a write asked for before it (a file's hash being
+   taken, held), as v595's tab closed. Deleted from the Projects list with its tab open, the page
+   reloaded in that task: deleted at once as the page goes (db.js deleteProjectsNow), its tab closed
+   in the task its delete is asked in, both gone after the reload and after the next, its file's
+   bytes swept. Two deleted together (Delete selected) and the page hidden (read in the task that
+   hid it): both deleted at once, a write of one asked for before their delete, made once the hash
+   is taken, not made after it. One deleted from its bar, the connection lost as the page goes:
+   kept in this window's sessionStorage, deleted by the next load before it draws the list, its tab
+   too. Fails on v595 (the delete never made: the project and its tab back after the reload). */
+test('a project deleted and the page reloaded or hidden at once, its delete waiting on a file\'s hash: gone, its tab too; the connection lost then, deleted by the next load before the list is drawn (v596)', async ()=>{
+  const { page, errors, close } = await env.page();
+  const [a, b] = env.fx.files.gc, [x, y] = env.fx.files.xrd;
+  const reload = async ()=>{ await page.reload(); await ready(page); await settle(page); };
+  // The projects in the list as the load drew it and in the store, `names`; the tabs, `labels`.
+  const left = async (names, labels, what)=>{
+    await page.waitForFunction(()=> document.getElementById('sessListWrap').children.length);
+    const drawn = await page.$$eval('#sessListWrap input.proj-rename', s=> s.map(e=> e.value));
+    await drain(page);
+    const D = await dumpDb(page);
+    assert.deepEqual([drawn, D.sessions.map(r=> r.title).sort(), await tabLabels(page)], [names, names, labels], what);
+    assert.deepEqual(unheld(D), []);
+    return D;
+  };
+  // (the banner answered and the page reloaded in that task; `lost`, every transaction refused then)
+  const okReload = lost => Promise.all([page.waitForEvent('load'), page.evaluate(lost=>{
+    if (lost) IDBDatabase.prototype.transaction = ()=>{ throw new DOMException('The database connection is closing.', 'InvalidStateError'); };
+    document.querySelector('.pwa-confirm.show .btn.primary').click(); location.reload();
+  }, lost)]);
+  const G = ['GC · Untitled project*'], GX = [...G, 'XRPD · Untitled project*'];
+  try {
+    await openModule(page, 'gc'); await loadFiles(page, 'gc', [a]); await saveAs(page, 'P');
+    await page.evaluate(async ()=>{
+      const db = await import('./db.js');
+      for (const [id, title, at] of [['q', 'Q', 3], ['s', 'S', 2], ['t', 'T', 1]]) await db.putProject({ id, module: 'gc', title, state: db.park({ files: [] }), createdAt: at, updatedAt: at });
+    });
+    // Another tab, a file dropped in it whose hash is held: the writes asked for after it wait on it.
+    await openModule(page, 'gc'); await hold(page); await loadFiles(page, 'gc', [b]);
+    // P deleted from the list, its tab open, and the page reloaded in the task of the answer.
+    await page.click('#nav button[data-tab="projects"]'); await row(page, 'P').locator('.pr-del').click();
+    await page.waitForSelector('.pwa-confirm.show');
+    await okReload(false);
+    await ready(page); await settle(page);
+    const D = await left(['Q', 'S', 'T'], G, 'after the reload');
+    assert.deepEqual(D.bytes, { [shaOf(b)]: fs.statSync(b).size }, 'P\'s file swept');
+    await reload();
+    await left(['Q', 'S', 'T'], G, 'after the next reload');
+
+    // Q and S deleted together and the page hidden: both deleted at once; the hash then taken, a
+    // write of Q asked for before their delete not made after it.
+    await openModule(page, 'xrd'); await hold(page); await loadFiles(page, 'xrd', [x]);
+    await page.click('#nav button[data-tab="projects"]');
+    for (const n of ['Q', 'S']) await row(page, n).locator('.sess-check').click();
+    await page.click('#sessDeleteSelected'); await page.waitForSelector('.pwa-confirm.show');
+    await page.evaluate(async ()=>{
+      const db = await import('./db.js'), put = IDBObjectStore.prototype.put;
+      window.__puts = [];
+      IDBObjectStore.prototype.put = function(v){ if (this.name === 'sessions') window.__puts.push(v.id); return put.apply(this, arguments); };
+      db.putProject({ id: 'q', module: 'gc', title: 'Q', state: db.park({ files: [] }), createdAt: 3, updatedAt: 4 });
+      document.querySelector('.pwa-confirm.show .btn.primary').click();
+    });
+    assert.deepEqual((await hidden(page, false, 'sessions')).map(r=> r.title), ['T'], 'deleted in the task that hid the page');
+    await release(page); await drain(page);
+    assert.deepEqual(await page.evaluate(()=> window.__puts), [], 'the write asked for before their delete not made');
+    assert.deepEqual((await dumpDb(page)).sessions.map(r=> r.title), ['T']);
+    await reload();
+    await left(['T'], GX, 'hidden, after a reload');
+
+    // R deleted from its bar, the connection lost as the page goes: kept for the next load, which
+    // deletes it before it draws the list (and its tab, closed with it, before it restores the tabs).
+    await openModule(page, 'gc'); await loadFiles(page, 'gc', [a]); await saveAs(page, 'R');
+    const rid = await page.evaluate(async ()=> (await import('./tabs.js')).activeTab().projectId);
+    await switchTab(page, 1); await hold(page); await loadFiles(page, 'xrd', [y]);
+    await switchTab(page, 2); await page.click('.proj-del'); await page.waitForSelector('.pwa-confirm.show');
+    await page.addInitScript(()=>{ window.__gone = window.sessionStorage.getItem('datatreat-gone'); });
+    await okReload(true);
+    await ready(page); await settle(page);
+    assert.deepEqual(JSON.parse(await page.evaluate(()=> window.__gone)), [rid], 'kept in sessionStorage as the page went');
+    await left(['T'], GX, 'the connection lost');
+    await reload();
+    await left(['T'], GX, 'the connection lost, after the next reload');
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+/* v596: what this window kept as it went (tabs.js WENT_KEY: a tab's being on show, its write not
+   done), the next load gone too while it reads the records (its database held, as an upgrade an
+   older window holds back): kept again as that load goes, taken by the one after it, written (to
+   v595 removed as the load began: lost, the tab on show the records' first). Fails on v595. */
+test('the page gone while its load reads the records: what the window kept as it went before is kept for the next load (v596)', async ()=>{
+  const { page, errors, close } = await env.page();
+  const [a, b] = env.fx.files.gc, [x] = env.fx.files.xrd;
+  const XR = 'XRPD · Untitled project*';
+  try {
+    // (each load: what it found kept; one flagged: its database never opened)
+    await page.addInitScript(()=>{
+      window.__went = window.sessionStorage.getItem('datatreat-went');
+      if (!window.sessionStorage.getItem('test-held')) return;
+      window.sessionStorage.removeItem('test-held');
+      indexedDB.open = ()=>{ window.__reading = true; return {}; };
+    });
+    await openModule(page, 'gc'); await loadFiles(page, 'gc', [a]);
+    await openModule(page, 'xrd'); await loadFiles(page, 'xrd', [x]);
+    // A third tab whose file's hash is held: the writes asked for after it wait on it. The XRPD tab
+    // chosen and the page reloaded in that task: kept on show as it went, no record on show (the
+    // third tab's written at once as it went, not on show; the XRPD tab's write not done).
+    await openModule(page, 'gc'); await hold(page); await loadFiles(page, 'gc', [b]);
+    const onShow = async ()=> (await dumpDb(page)).tabs.sort((p, q)=> p.order - q.order).map(r=> [r.module, r.active]);
+    assert.deepEqual(await onShow(), [['gc', false], ['xrd', false], ['gc', true]]);
+    const xid = await page.evaluate(async ()=> (await import('./tabs.js')).TABS[1].id);
+    // (its being on show kept, as the load found it, or `now` in sessionStorage)
+    const keptOn = now => page.evaluate(([id, now])=>{
+      try { return JSON.parse(now ? window.sessionStorage.getItem('datatreat-went') : window.__went)[id].active; } catch(e){ return null; }
+    }, [xid, now]);
+    await Promise.all([page.waitForEvent('load'), page.evaluate(()=>{
+      window.sessionStorage.setItem('test-held', '1');
+      document.querySelectorAll('#tabBar .ptab .ptab-label')[1].click(); location.reload();
+    })]);
+    await page.waitForFunction(()=> window.__reading);
+    assert.equal(await keptOn(), true, 'kept as the page went');
+    assert.equal(await keptOn(true), true, 'kept while the load reads the records');
+    // That load gone while it reads the records: kept again, taken by the next.
+    await Promise.all([page.waitForEvent('load'), page.evaluate(()=> location.reload())]);
+    await ready(page); await settle(page);
+    assert.equal(await keptOn(), true, 'kept as the page went while its load read the records');
+    assert.equal(await activeLabel(page), XR);
+    await drain(page);
+    assert.deepEqual(await onShow(), [['gc', false], ['xrd', true], ['gc', false]], 'written');
+    assert.equal(await page.evaluate(()=> window.sessionStorage.getItem('datatreat-went')), null, 'let go once written');
+    await page.reload(); await ready(page); await settle(page);
+    assert.equal(await activeLabel(page), XR);
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });

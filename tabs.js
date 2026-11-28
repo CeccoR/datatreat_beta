@@ -222,13 +222,13 @@ function viewMoved(){
    (it waits on the writes before it) deleted at once (db.js deleteTabRecsNow, v595: to v594 a
    reload within a few milliseconds of a close brought the tab back); those it cannot delete so
    as the page goes (no connection) kept there too ({ gone: true }), deleted by the next load
-   before it restores the tabs. */
+   before it restores the tabs. What the last load took from it and has not written yet kept
+   again (v596: to v595 lost where the page went while that load read the records). */
 const WENT_KEY = 'datatreat-went';
-let _went = null;    // (what the last load took from it, till the restore has written it)
+let _went = null;    // (what the last load took from it, till the restore has written it: wentDone)
 window.addEventListener('pagehide', ()=>{
-  const out = {};
-  if (_restoring) Object.assign(out, _went);
-  else TABS.forEach(t=>{
+  const out = { ..._went };
+  if (!_restoring) TABS.forEach(t=>{
     const w = {}, v = showsOf(t);
     if (t.placing || moved(t)){ w.order = t.order; w.active = t.id === _activeId; }
     if (t.placing || JSON.stringify(v) !== t.recShows) w.shows = v;
@@ -240,6 +240,11 @@ window.addEventListener('pagehide', ()=>{
 document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState === 'hidden') deleteTabRecsNow(); });
 // (the page come back as it was, from the browser's back-forward cache: nothing read again)
 window.addEventListener('pageshow', e=>{ if (e.persisted) try { window.sessionStorage.removeItem(WENT_KEY); } catch(e2){} });
+// (what the last load took from it written, or to be: the restore's persistMoved; the key let go)
+function wentDone(){
+  _went = null;
+  try { window.sessionStorage.removeItem(WENT_KEY); } catch(e){}
+}
 
 /* ---- A tab's instance: shown, hidden, asleep, awake ------------------------ */
 // The tab's state could not be read: its instance empty, and a banner says so.
@@ -913,9 +918,10 @@ async function initTabs(){
   initBar();
   initHomeCards();
   // What this window kept as it went (WENT_KEY): the tabs it closed whose records it could not
-  // delete then, deleted first (v595); the rest taken over the records below.
+  // delete then, deleted first (v595); the rest taken over the records below. The key kept till
+  // they are written, or to be (wentDone), the page going before that keeping them again (v596).
   let went = {};
-  try { went = JSON.parse(window.sessionStorage.getItem(WENT_KEY)) || {}; window.sessionStorage.removeItem(WENT_KEY); } catch(e){ went = {}; }
+  try { went = JSON.parse(window.sessionStorage.getItem(WENT_KEY)) || {}; } catch(e){ went = {}; }
   if (!went || typeof went !== 'object') went = {};
   const gone = Object.keys(went).filter(id=> went[id] && went[id].gone === true);
   gone.forEach(id=>{ delete went[id]; });
@@ -924,11 +930,11 @@ async function initTabs(){
   // The records with their files' bytes, read together (v517); none at all should they
   // not read: the records stay as they are, for the next load. A file whose bytes are not
   // stored any more comes back without them (its module says so where they are needed).
-  let recs = [], states = [], missing = 0;
+  let recs = [], states = [], missing = 0, read = true;
   // (a tab of SEM not on show comes back asleep holding its files' references, not their
   // bytes: read as it wakes, lighten; its files not stored are said then)
   try { ({ recs, states, missing } = await allTabStates(r=> dropsBytes(r.module) && !r.active)); }
-  catch(e){ notice('Your open tabs could not be read from this browser\'s storage: they are kept as they are for the next load.'); }
+  catch(e){ read = false; notice('Your open tabs could not be read from this browser\'s storage: they are kept as they are for the next load.'); }
   if (missing) notice(`Your open tabs: ${missing} of their files ${missing > 1 ? 'are' : 'is'} not stored in this browser any more: ${missing > 1 ? 'they come back without their' : 'it comes back without its'} bytes.`);
   // (each its order, its being on show and what it showed as its record holds them, or as this
   // window kept them as it went, newer, and what its record holds of its place, its being on
@@ -947,7 +953,8 @@ async function initTabs(){
     .filter(x=> x && !tabById(x.r.id)).sort((a,b)=> (a.t.order||0) - (b.t.order||0));
   // (those whose view the window kept as it went: written after the restore)
   const kept = new Set(made.filter(x=> 'shows' in x.w).map(x=> x.t)), keptView = t => kept.has(t);
-  if (!made.length){ renderTabs(); afterPaint(revealApp); return; }
+  // (none: what the window kept, for no tab, let go; the records not read, kept with them)
+  if (!made.length){ if (read) wentDone(); renderTabs(); afterPaint(revealApp); return; }
   // (an order that does not rise from the tab before it, or is no number: one past that tab's,
   // and written; two windows' tabs opened at once, or a record of another hand: v517's rise
   // one by one)
@@ -960,7 +967,7 @@ async function initTabs(){
   if (TABS.length){
     let o = made[made.length - 1].t.order;
     TABS.forEach(t=>{ t.order = ++o; });
-    TABS.unshift(...made.map(x=> x.t)); made.forEach(x=> held(x.t)); renderTabs(); persistMoved(keptView); afterPaint(revealApp); return;
+    TABS.unshift(...made.map(x=> x.t)); made.forEach(x=> held(x.t)); renderTabs(); persistMoved(keptView); wentDone(); afterPaint(revealApp); return;
   }
   _restoring = true;
   made.forEach(x=>{ TABS.push(x.t); held(x.t); });
@@ -981,7 +988,7 @@ async function initTabs(){
   requestAnimationFrame(()=>{
     revealApp();
     // (then the records whose place or being on show the restore changed, those alone)
-    requestAnimationFrame(()=>{ loadTabIfActive(at); _restoring = false; persistMoved(keptView); _went = null; });
+    requestAnimationFrame(()=>{ loadTabIfActive(at); _restoring = false; persistMoved(keptView); wentDone(); });
   });
 }
 
