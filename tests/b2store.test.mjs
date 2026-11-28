@@ -168,11 +168,10 @@ test('records of v517\'s form read as they were; two on show or two of one order
     assert.deepEqual(await page.evaluate(()=> window.__recs.filter(x=> x[0] === 'put')), [], 'nothing to write');
     // Two windows: two of one order, two on show; the one on show written last shown, the
     // order rising again (c past b), the other on show no longer: those two written alone.
-    // (put with no page of the app open, as records two windows left: this one's tab on show
-    // is written as its page goes, a tab it never wrote too from v592)
-    await page.goto(env.base + '/manifest.webmanifest');
+    // (put by another window while this page holds its tabs unchanged: none written over them as
+    // it goes, v593; v592 wrote its tab on show)
     await put([rec('a', 0, false), rec('b', 1, true, 1000), rec('c', 1, true, 2000)]);
-    await page.goto(env.base + '/index.html'); await ready(page); await settle(page); await page.waitForTimeout(300); await drained(page);
+    await page.reload(); await ready(page); await settle(page); await page.waitForTimeout(300); await drained(page);
     assert.deepEqual([await bar(page), await onShow(page)], [['a', 'b', 'c'], 'GC · c']);
     const w = await page.evaluate(()=> window.__recs.filter(x=> x[0] === 'put'));
     assert.deepEqual(w.map(x=> x.slice(1)).sort(), [['b', 1, false], ['c', 2, true]]);

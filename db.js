@@ -206,7 +206,9 @@ function wrote(k, refs){
    take them into the bytes store by their hash, the record then holding the hash alone. To
    v591 neither such record was written at once (a file dropped
    within the 5 s, a tab opened just before a reload, lost). A write asked for before it and not
-   begun yet is not made (its state older). */
+   begun yet is not made (its state older). Its caller writes so only a record this window
+   changed (tabs.js owed, v593): one it read and holds unchanged would go over what another
+   window wrote since. */
 function putRecNow(store, rec, also){
   if (!_conn) return false;
   const k = store + ' ' + rec.id;

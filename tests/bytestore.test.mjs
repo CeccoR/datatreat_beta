@@ -11,7 +11,8 @@
    held back by an older window while a tab is opened; no hashing again after a GC; a save
    that waits on the database (a second press, Save as twice, a tab shown, an edit or a name
    typed, a close that saves, meanwhile); v592, the record written as the page goes with a file
-   not hashed yet and a tab just opened. */
+   not hashed yet and a tab just opened; v593, those records alone, a tab unchanged never (two
+   pages on one database), a project opened in the background from the Projects list among them. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -536,6 +537,23 @@ test('no hashing again: a GC, a switch there and back, a reload; the record writ
    wrote it when hidden). */
 const zipOf = async page => readZip((await download(page, ()=> page.click('.proj-csv'))).buf).map(e=> [e.name, e.data.toString('utf8')]);
 const filesIn = r => ({ module: r.module, files: r.state.files.length, inline: !!r.inline, b64: /"v":"/.test(JSON.stringify(r.state)), refs: (r.refs || []).length });
+// The page hidden (another tab of the browser shown: visibilitychange) and, `going`, gone too
+// (pagehide): the tabs' records read in the task that did it, from a connection of the test's
+// opened before (its read, asked for after the writes begun then, waits for them).
+const hidden = (page, going)=> page.evaluate(going=> new Promise((res, rej)=>{
+  const q = indexedDB.open('datatreat');
+  q.onerror = ()=> rej(q.error);
+  q.onsuccess = ()=>{
+    const d = q.result;
+    Object.defineProperty(document, 'visibilityState', { get: ()=> 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    delete document.visibilityState;
+    if (going) window.dispatchEvent(new Event('pagehide'));
+    const r = d.transaction('tabs').objectStore('tabs').getAll();
+    r.onsuccess = ()=>{ d.close(); res(r.result); };
+    r.onerror = ()=> rej(r.error);
+  };
+}), going);
 test('a file dropped within the autosave\'s 5 s: back after a reload with its results, its bytes then stored by their hash; the page hidden, its record written at once (v592)', async ()=>{
   const { page, errors, close } = await env.page();
   const [a, b] = env.fx.files.gc, X = env.fx.files.xrd;
@@ -557,20 +575,8 @@ test('a file dropped within the autosave\'s 5 s: back after a reload with its re
     // holds the file not hashed yet inline; then its ordinary write, by its hash.
     await openModule(page, 'xrd'); await loadFiles(page, 'xrd', [X[0]]); await drain(page);
     await loadFiles(page, 'xrd', [X[1]]);
-    const hidden = await page.evaluate(()=> new Promise((res, rej)=>{
-      const q = indexedDB.open('datatreat');
-      q.onerror = ()=> rej(q.error);
-      q.onsuccess = ()=>{
-        const d = q.result;
-        Object.defineProperty(document, 'visibilityState', { get: ()=> 'hidden', configurable: true });
-        document.dispatchEvent(new Event('visibilitychange'));
-        delete document.visibilityState;
-        const r = d.transaction('tabs').objectStore('tabs').getAll();
-        r.onsuccess = ()=>{ d.close(); res(r.result.filter(x=> x.module === 'xrd')); };
-        r.onerror = ()=> rej(r.error);
-      };
-    }));
-    assert.deepEqual(hidden.map(filesIn), [{ module: 'xrd', files: 2, inline: true, b64: true, refs: 1 }], 'written at once, the file not hashed inline');
+    const recs = (await hidden(page)).filter(x=> x.module === 'xrd');
+    assert.deepEqual(recs.map(filesIn), [{ module: 'xrd', files: 2, inline: true, b64: true, refs: 1 }], 'written at once, the file not hashed inline');
     await drain(page);
     D = await dumpDb(page);
     assert.deepEqual(D.tabs.filter(r=> r.module === 'xrd').map(filesIn), [{ module: 'xrd', files: 2, inline: false, b64: false, refs: 2 }], 'then by its hashes');
@@ -580,7 +586,7 @@ test('a file dropped within the autosave\'s 5 s: back after a reload with its re
   } finally { await close(); }
 });
 
-test('a tab just opened, the page reloaded at once: it comes back (v592)', async ()=>{
+test('a tab just opened, the page reloaded at once: it comes back (v592); another chosen so: on show after the reload, as v592 had it (v593)', async ()=>{
   const { page, errors, close } = await env.page();
   try {
     await openModule(page, 'xrd'); await loadFiles(page, 'xrd', env.fx.files.xrd.slice(0, 1)); await drain(page);
@@ -591,6 +597,13 @@ test('a tab just opened, the page reloaded at once: it comes back (v592)', async
     assert.deepEqual(await tabLabels(page), ['XRPD · Untitled project*', 'GC · Untitled project']);
     assert.equal(await activeLabel(page), 'GC · Untitled project');
     await page.waitForSelector('#tab-gc.active');
+    // (the other tab chosen and the page reloaded in one task: the two records, unchanged but
+    // for their being on show, written as the page goes, as v592's tab on show)
+    await Promise.all([page.waitForEvent('load'), page.evaluate(()=>{ document.querySelector('#tabBar .ptab .ptab-label').click(); location.reload(); }).catch(()=>{})]);
+    await ready(page); await settle(page);
+    assert.equal(await activeLabel(page), 'XRPD · Untitled project*');
+    await page.waitForSelector('#tab-xrd.active');
+    assert.deepEqual((await dumpDb(page)).tabs.sort((a, b)=> a.order - b.order).map(r=> [r.module, r.active]), [['xrd', true], ['gc', false]]);
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });
@@ -747,6 +760,76 @@ test('what changes while a save waits stays unsaved: another tab shown then, an 
     r = await rec('A2');
     assert.deepEqual([r.state.files.length, labels(r)[0]], [5, 'later']);
     assert.equal((await dumpDb(page)).sessions.length, 2);
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+/* v593: the page hidden or going writes at once the tabs changed in it since it wrote or read
+   their records (tabs.js owed), and those alone. Two pages on one database: a tab changed in the
+   first, its record written; the second, which holds it unchanged, hidden and gone, writes
+   nothing over it. A project opened in the background from the Projects list, the page reloaded
+   in the task that opens it, the writes before it waiting on a file's hash: it comes back. Each
+   fails on v592 (the second page's tab on show written over the first's change; the tab opened
+   in the background, neither on show nor waiting on the autosave, lost). */
+test('two pages on one database: a tab changed and written in the first; the second, holding it unchanged, hidden and gone, writes nothing over it (v593)', async ()=>{
+  const { ctx, page, errors, close } = await env.page();
+  const [a, b] = env.fx.files.gc, errs2 = [];
+  try {
+    // (the autosave's trailing write done: the record holds the tab's results)
+    await openModule(page, 'gc'); await loadFiles(page, 'gc', [a]);
+    await page.waitForTimeout(5600); await drain(page);
+    const [r0] = (await dumpDb(page)).tabs;
+    const p2 = await ctx.newPage();
+    p2.on('pageerror', e=> errs2.push(e.message));
+    p2.on('console', m=>{ if (m.type() === 'error' && !/^Failed to load resource/.test(m.text())) errs2.push(m.text()); });
+    await p2.goto(env.base + '/index.html'); await ready(p2); await settle(p2); await drain(p2);
+    assert.equal(await fileRows(p2, 'gc'), 1);
+    assert.equal((await dumpDb(page)).tabs[0].updatedAt, r0.updatedAt, 'the second page\'s load writes nothing');
+    // The first page's change: a file more, its record written by the autosave.
+    await loadFiles(page, 'gc', [b]);
+    await page.waitForTimeout(5600); await drain(page);
+    const [r1] = (await dumpDb(page)).tabs;
+    assert.deepEqual(filesIn(r1), { module: 'gc', files: 2, inline: false, b64: false, refs: 2 });
+    // The second page hidden and gone (its window closed), its tab on show the one changed.
+    const recs = await hidden(p2, true);
+    await p2.close();
+    assert.deepEqual(recs, [r1], 'the record as the first page wrote it');
+    assert.deepEqual((await dumpDb(page)).tabs, [r1]);
+    await page.reload(); await ready(page); await settle(page);
+    assert.equal(await fileRows(page, 'gc'), 2);
+    await same(page, 'gc', [a, b]);
+    assert.deepEqual([errors, errs2], [[], []]);
+  } finally { await close(); }
+});
+
+test('a project opened in the background from the Projects list, the page reloaded at once: it comes back (v593)', async ()=>{
+  const { page, errors, close } = await env.page();
+  const [a, b] = env.fx.files.gc;
+  try {
+    await openModule(page, 'gc'); await loadFiles(page, 'gc', [a]); await saveAs(page, 'P');
+    await page.locator('#tabBar .ptab .ptab-x').click();   // (saved: closed at once)
+    await page.waitForFunction(()=> !document.querySelector('#tabBar .ptab'));
+    await drain(page);
+    // Another tab, a file dropped in it whose hash is being taken (held): the writes asked for
+    // after wait on it, the tab of the project opened among them.
+    await openModule(page, 'gc'); await hold(page); await loadFiles(page, 'gc', [b]);
+    await page.click('#nav button[data-tab="projects"]'); await page.waitForSelector('#sessListWrap tr.sess-row');
+    // (the page reloaded in the task its tab comes into the bar in)
+    await Promise.all([page.waitForEvent('load'), page.evaluate(()=>{
+      new MutationObserver((m, o)=>{ if (document.querySelectorAll('#tabBar .ptab').length === 2){ o.disconnect(); location.reload(); } })
+        .observe(document.getElementById('tabBar'), { childList: true });
+      document.querySelector('#sessListWrap tr.sess-row').querySelectorAll('td')[3].click();
+    })]);
+    await ready(page); await settle(page);
+    assert.deepEqual(await tabLabels(page), ['GC · Untitled project*', 'GC · P']);
+    await switchTab(page, 1);
+    assert.equal(await fileRows(page, 'gc'), 1);
+    await same(page, 'gc', [a]);
+    await page.waitForSelector('.proj-save.is-saved');
+    await switchTab(page, 0);
+    await same(page, 'gc', [b]);
+    await drain(page);
+    assert.deepEqual(unheld(await dumpDb(page)), []);
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });

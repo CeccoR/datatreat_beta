@@ -12,9 +12,9 @@ import { MODULES, MODULE_LABELS, esc, moduleStateKey, getModuleState,
          moduleBusy, onAnyChange, withState, viewOnlyChange, saveBlob, wireRowMenu, ctlMenu } from './utils.js';
 import { allProjects, putProject, deleteProject, retitleProject, readProject, exportedProject, uid, encode, decode,
          hydrate, sweepSoon, dbBlocked, onDbBlocked, onDbClosing, onDbClosed } from './db.js';
-import { activeTab, tabById, tabByProject, openTab, closeTab, setTabTitle,
+import { TABS, activeTab, tabById, tabByProject, openTab, closeTab, setTabTitle,
          setTabDirty, setTabProject, onTabActivated, onTabLoaded, onCloseSave, initTabs,
-         persistTab, persistMoved, isRestoring, isLive, ensureLive, notice, notStored, renderTabs,
+         persistTab, persistMoved, owed, isRestoring, isLive, ensureLive, notice, notStored, renderTabs,
          stateOf, isEmpty, UNTITLED, underLoader } from './tabs.js';
 
 // Row action icons: the exact CSV/JSON glyphs used in the module toolbars
@@ -38,7 +38,9 @@ const curProject = ()=>{ const t = activeTab(); return t && t.projectId ? { id:t
    reload (incl. Chrome's desktop/mobile switch, which reloads the page) comes back with
    the same tabs and the same unsaved work. Persisting a tab is not saving a project: a
    tab still needs an explicit Save to become one. Each tab its own (to v517 the active
-   tab's: one tab changed at a time). */
+   tab's: one tab changed at a time). The trailing write, as the page's going (flushTabs), only
+   where the tab is still owed to its record (tabs.js owed: changed since its last write done,
+   v593). */
 const AUTOSAVE_MS = 5000;
 const _autosave = new Map();   // tab id → its trailing write's timer
 function scheduleAutosave(t){
@@ -47,7 +49,7 @@ function scheduleAutosave(t){
   // so an immediate reload is already covered; then debounce the trailing write.
   if (!_autosave.has(t.id)) persistTab(t);
   clearTimeout(_autosave.get(t.id));
-  _autosave.set(t.id, setTimeout(()=>{ _autosave.delete(t.id); persistTab(t); }, AUTOSAVE_MS));
+  _autosave.set(t.id, setTimeout(()=>{ _autosave.delete(t.id); if (owed(t)) persistTab(t); }, AUTOSAVE_MS));
 }
 
 const CHECK_ICON = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
@@ -877,18 +879,18 @@ onDbBlocked(()=>{ renderTabs(); notice('DataTreat is open in another window of a
 onDbClosing(()=>{ try { flushTabs(); persistMoved(true); } catch(e){} });
 onDbClosed(()=> notice('DataTreat was updated in another window: reload this one to go on saving your work.'));
 
-/* Flush the active tab immediately when the page is hidden/unloaded (Chrome's
-   desktop⇄mobile switch reloads the page, tab close, refresh) so changes made in the last few
-   seconds aren't lost to the debounce (and every tab whose trailing write is still to come: a
-   tab hidden changes too). Each record's transaction begun and committed in the event's own
-   task (tabs.js persistTab's `now`, db.js putRecNow: v591; to v590 it began a task or more
-   later, after the page was gone at a reload, whose changes of the last 5 s were lost: GC's
-   integrations, done again), with a file whose hash is not taken yet and a tab just opened
+/* The page hidden or going (Chrome's desktop⇄mobile switch reloads the page, a tab of the
+   browser shown, the window closed, a reload): every tab owed to its record (tabs.js owed:
+   changed in this window since its record was written or read here, the tab on show or not, a
+   tab hidden changing too) written at once, so that what changed in the last few seconds is not
+   lost to the autosave's wait, and those alone (v593: to v592 the tab on show always, and so,
+   with two windows on one database, the record this window read put back over the other's
+   newer one whenever this one was hidden). Each record's transaction begun and committed in the
+   event's own task (tabs.js persistTab's `now`, db.js putRecNow: v591; to v590 it began a task
+   or more later, after the page was gone at a reload, whose changes of the last 5 s were lost:
+   GC's integrations, done again), with a file whose hash is not taken yet and a tab just opened
    too (v592), where the database is open. */
-function flushTabs(){
-  const t = activeTab(); if (t) persistTab(t, true);
-  for (const [id, timer] of _autosave){ clearTimeout(timer); _autosave.delete(id); const u = tabById(id); if (u && u !== t) persistTab(u, true); }
-}
+function flushTabs(){ TABS.forEach(t=>{ if (owed(t)) persistTab(t, true); }); }
 document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState === 'hidden') flushTabs(); });
 window.addEventListener('pagehide', flushTabs);
 // No beforeunload nag: the open tabs come back on the next load, so a reload
