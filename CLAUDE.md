@@ -8,6 +8,10 @@
   explanation. On request, super-saving mode: no updates, only the final explanation. During
   the Italian night (02:00-07:00 Europe/Rome), unless told otherwise, switch to super-saving
   mode on your own.
+- Checkpoints. Every 30 minutes of work, save a checkpoint to the session's scratchpad
+  directory: the uncommitted changes as a patch (tracked and untracked files), and where the
+  work stands (what is done, what is next). A lost container or a rate limit then costs at most
+  30 minutes. Checkpoints stay in the scratchpad, never on a git branch.
 - Write clean code from the first draft, as if the lint rules applied while writing (no unused
   variables, imports or exports, no dead code, no duplicated helpers, consistent style), not
   cleaned up afterwards.
