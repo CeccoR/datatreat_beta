@@ -7,12 +7,13 @@
    v517's form (orders 0, 1, 2…), and two on show or two of one order (two windows of the
    app on one database), read as the bar had them. SEM's files in v517's form in a tab's
    record, awake and asleep, in a project saved and in a project file, so that v517 reads
-   them. */
+   them. Two windows on one database (v594): a tab changed in one, the other holding it
+   unchanged writes no state of it, only its place and its being on show. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
-import { start, openModule, loadFiles, settle, ready, tabLabels, activeLabel, answer, banner, idb, saveAs, switchTab, exportProject, download } from './helpers.mjs';
+import { start, openModule, loadFiles, settle, ready, tabLabels, activeLabel, answer, banner, idb, saveAs, switchTab, exportProject, download, fileRows } from './helpers.mjs';
 
 let env;
 before(async ()=>{ env = await start(); });
@@ -179,6 +180,73 @@ test('records of v517\'s form read as they were; two on show or two of one order
     assert.deepEqual([await bar(page), await onShow(page)], [['a', 'b', 'c'], 'GC · c']);
     assert.deepEqual(await page.evaluate(()=> window.__recs.filter(x=> x[0] === 'put')), []);
     assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
+  } finally { await close(); }
+});
+
+/* Two windows of the app on one database (v594): a tab changed in the first and its record
+   written, the second holding it as it was, saved and unchanged there. The second shows it (a
+   saved tab shown: to v593 its record written whole, sessions.js markSaved, and so at the
+   switch), leaves it, renames another (a change of its own: written), moves it, then chooses it
+   and is reloaded in that task (its place and its being on show kept for its next load, tabs.js
+   WENT_KEY): only those written, the first window's change kept in the record, back in both
+   windows, its files and its "*". Fails on v593 (the second window's copy written over it as
+   it is shown). */
+test('two windows: a tab changed in one; the other, holding it unchanged, shows it, leaves it, renames another, moves it, chooses it and reloads, writing no state of it (v594)', async ()=>{
+  const { ctx, page, errors, csp, close } = await env.page();
+  const [a, b] = env.fx.files.gc, errs2 = [];
+  const recOf = async id => (await idb(page, 'tabs')).find(r=> r.id === id);
+  // (a tab's record but for its place, its being on show, what it shows and its time)
+  const body = ({ order, active, shows, updatedAt, ...rest })=> rest;
+  try {
+    // The first window: a GC project saved (X), and an unsaved tab (Y) on show, written
+    await openModule(page, 'gc'); await loadFiles(page, 'gc', [a]); await saveAs(page, 'X');
+    await openModule(page, 'gc'); await loadFiles(page, 'gc', [b]);
+    await page.waitForTimeout(5600); await drained(page);
+    const [x, y] = await ids(page);
+    // The second window: both as written, X saved and asleep there
+    const p2 = await ctx.newPage();
+    p2.on('pageerror', e=> errs2.push(e.message));
+    p2.on('console', m=>{ if (m.type() === 'error' && !/^Failed to load resource/.test(m.text())) errs2.push(m.text()); });
+    await p2.goto(env.base + '/index.html'); await ready(p2); await settle(p2); await drained(p2);
+    assert.deepEqual([await bar(p2), await onShow(p2)], [['X', 'Untitled project'], 'GC · Untitled project']);
+    // The first window's change: X shown, a file more, its record written by the autosave
+    await switchTab(page, 0); await loadFiles(page, 'gc', [b]);
+    await page.waitForTimeout(5600); await drained(page);
+    const r1 = await recOf(x);
+    assert.deepEqual([r1.state.files.length, r1.dirty], [2, true]);
+    // The second window: X shown (saved and unchanged there: its one file), left, Y renamed, X
+    // moved past Y
+    await switchTab(p2, 0);
+    assert.equal(await fileRows(p2, 'gc'), 1);
+    await p2.waitForSelector('.proj-save.is-saved');
+    await drained(p2);
+    let r = await recOf(x);
+    assert.deepEqual([body(r), r.active], [body(r1), true], 'X shown: on show, its state as the first window wrote it');
+    await switchTab(p2, 1); await drained(p2);
+    r = await recOf(x);
+    assert.deepEqual([body(r), r.active], [body(r1), false], 'X left');
+    await rename(p2, 'Y2'); await drained(p2);
+    assert.equal((await recOf(y)).title, 'Y2', 'Y renamed: written');
+    await drag(p2, 0, 1); await drained(p2);
+    assert.deepEqual(await bar(p2), ['Y2', 'X']);
+    r = await recOf(x);
+    assert.ok(r.order > (await recOf(y)).order, 'X moved past Y');
+    assert.deepEqual(body(r), body(r1), 'X moved');
+    // X chosen and the second window reloaded in that task (chosen as a click does, tabs.js
+    // activateTab: after a drag a click that no press began is taken for the drag's own): X on
+    // show after it, as the first window changed it
+    await Promise.all([p2.waitForEvent('load'), p2.evaluate(async x=>{ const m = await import('./tabs.js'); m.activateTab(x); location.reload(); }, x).catch(()=>{})]);
+    await ready(p2); await settle(p2); await drained(p2);
+    assert.deepEqual([await bar(p2), await onShow(p2)], [['Y2', 'X'], 'GC · X']);
+    assert.equal(await fileRows(p2, 'gc'), 2);
+    r = await recOf(x);
+    assert.deepEqual([body(r), r.active, (await recOf(y)).active], [body(r1), true, false], 'X chosen as the window went');
+    await p2.close();
+    // The first window reloaded: X as it changed it, with its "*", the bar as the second left it
+    await page.reload(); await ready(page); await settle(page);
+    assert.deepEqual([await tabLabels(page), await activeLabel(page)], [['GC · Y2*', 'GC · X*'], 'GC · X*']);
+    assert.equal(await fileRows(page, 'gc'), 2);
+    assert.deepEqual([errors, errs2], [[], []]); assert.deepEqual(await csp(), []);
   } finally { await close(); }
 });
 

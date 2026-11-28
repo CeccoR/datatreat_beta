@@ -24,7 +24,7 @@ import { MODULES, MODULE_LABELS, goTab, getModuleState, restoreModuleState,
          getModuleHistory, setModuleHistory, confirmBanner, moduleHasData, X_SVG,
          onSectionChange, moduleBusy, stopModule, makeInstance, attachInstance,
          detachInstance, dropKey, settings, saveSettings, onBusyChange, onAnyChange, dropsBytes, asleep, vacate, shownOf, showAgain, orderModuleCards } from './utils.js';
-import { allTabStates, putTabRec, putTabRecNow, deleteTabRec, uid, encode, park, decode, unload, load, unread, refsIn } from './db.js';
+import { allTabStates, putTabRec, putTabRecNow, patchTabRec, deleteTabRec, uid, encode, park, decode, unload, load, unread, refsIn } from './db.js';
 
 const UNTITLED = 'Untitled project';
 
@@ -41,7 +41,7 @@ function defaultState(mod){
   return DEFAULT_STATE[mod];
 }
 
-/* A tab: { id, module, title, projectId, dirty, state, hist, inst, hidAt, seenAt, view, changed, order, rec, shows, ver, wrote }
+/* A tab: { id, module, title, projectId, dirty, state, hist, inst, hidAt, seenAt, view, changed, order, rec, shows, ver, wrote, placing }
    `state` / `hist` are only meaningful while the tab is NOT live — a live tab's state is
    its instance's (`inst`). `state` is
    park's form (db.js): its files' bytes the module's own arrays, read back from the store
@@ -57,8 +57,10 @@ function defaultState(mod){
    record holds of its place and of its being on show ({ order, active }: as last written,
    or read; null, to be written), and `recShows` of what it shows (JSON); `shows`, what a
    tab asleep showed beside its state (showsOf), given to the instance that wakes it. `ver`,
-   the changes made in this window to what its record holds, counted (its state's, and each
-   write of it asked for), and `wrote`, the count the last write of it done holds (owed). */
+   the changes made in this window to what its record holds, counted (its state's, its name's,
+   its mark's, its project's, and each write of it whole asked for), and `wrote`, the count the
+   last write of it whole done holds (owed); `placing`, the writes of its place, its being on
+   show and what it shows alone asked for and not done (placeRec). */
 const TABS = [];
 let _activeId = null;      // the tab on show (or that a fixed section came over)
 let _onFixed = true;       // a fixed section (home / projects / settings) is showing
@@ -93,7 +95,8 @@ function untitledName(module){
    with the same tabs and the same unsaved work. A tab awake comes back asleep, woken
    when it is shown (the one on show at once). A record is written when what it holds
    changes, and only then: its state (the autosave), its name, its mark, its being
-   on show (a switch, a close), its place (a move), what it shows (showsOf). The bar's
+   on show (a switch, a close), its place (a move), what it shows (showsOf); its state
+   only where this window changed it, else those three alone (placeRec, v594). The bar's
    order is each record's `order`, a number of its own that the tabs after it in the bar
    exceed: a tab closed leaves a gap, which sorts as before, a tab opened comes after the
    last, one moved takes a number between its new neighbours'; so a close or a move writes
@@ -128,33 +131,69 @@ function writeRec(t, also, now){
   if (now && putTabRecNow(rec, also)){ done(); return Promise.resolve(); }
   return putTabRec(rec, also).then(done, e=>{ if (t.rec === r){ t.rec = null; t.recShows = null; } throw e; });
 }
-function persistTab(t, now){
-  if (_restoring || !t || !tabById(t.id)) return;
-  try { writeRec(t, heldOf(t), now).catch(()=>{}); } catch(e){}
-}
 // (its place or its being on show not as its record holds them, or no record of it written or
 // read here: a tab just opened, one whose write failed)
 const moved = t =>{ const r = t.rec; return !r || r.order !== t.order || r.active !== (t.id === _activeId); };
+/* Its place, its being on show and what it shows, those of them its record does not hold as this
+   window has them, written alone (v594: db.js patchTabRec), on the record as it is stored now: a
+   state another window wrote since is kept, as are its name and its mark (to v593 the whole
+   record was written, the state this window had read put back over the other's newer one at
+   each switch, close, move or view: the other window's work, unsaved too, lost). `also`, the
+   bytes of a tab asleep's history (heldOf, lighten), put and kept in its refs; `must`, written
+   so whatever moved (lighten). The record gone (the tab closed in another window): written
+   whole, as this window holds it, as a write ever did. A write that fails leaves the tab as it
+   was, for the next step to write again. */
+function placeRec(t, also, must){
+  const f = {}, shows = showsOf(t), js = JSON.stringify(shows), was = t.rec, wasShows = t.recShows;
+  if (moved(t)){ f.order = t.order; f.active = t.id === _activeId; }
+  if (js !== t.recShows) f.shows = shows;
+  if (!must && !Object.keys(f).length) return Promise.resolve();
+  const r = t.rec = { order: t.order, active: t.id === _activeId };
+  t.recShows = js; t.placing++;
+  return patchTabRec(t.id, { ...f, updatedAt: Date.now() }, also).then(found =>{
+    t.placing--;
+    if (!found && tabById(t.id)) return writeRec(t, also);
+  }, e =>{
+    t.placing--;
+    if (t.rec === r){ t.rec = was; t.recShows = wasShows; }
+    throw e;
+  });
+}
+/* Its state changed in this window since its record was last written or read here (its state's
+   change, its name, its mark, its project, a write of it whole asked for and not done yet), or
+   no record of it known here (a tab just opened): its record written whole (writeRec); else
+   what moved alone (placeRec), an unchanged state never written from this window, which would
+   put back what it read over what another window wrote since. */
+const stateOwed = t => t.ver > t.wrote || !t.rec;
+const writeTab = (t, also, now, must)=> stateOwed(t) ? writeRec(t, also, now) : placeRec(t, also, must);
+function persistTab(t, now){
+  if (_restoring || !t || !tabById(t.id)) return;
+  try { writeTab(t, heldOf(t), now).catch(()=>{}); } catch(e){}
+}
+// A change of what its record holds made in this window (its name, its mark, its project): owed.
+function persistChange(t){ t.ver++; persistTab(t); }
 /* A tab OWED to its record: changed in this window since its record was last written or read
    here, so that the record lacks what the page holds. Its state changed (utils.js onAnyChange:
-   the autosave's write to come), a write of it asked for and not done yet (a name, a mark, a
-   place, its being on show; one waiting on its files' hashes or on the writes before it), its
-   place or its being on show changed and not written yet (moved: a switch, a move, a close), a
+   the autosave's write to come), a write of it whole asked for and not done yet (its state, a
+   name, a mark; one waiting on its files' hashes or on the writes before it), its place or its
+   being on show changed and not written yet (moved: a switch, a move, a close), a
    tab opened here whose record is not in the store yet (one opened in the background from the
    Projects list too); or what it shows moved and not looked at yet (viewMoved) and differing.
    The autosave's trailing write, and the page going or hidden (sessions.js flushTabs), write
    those alone: a tab read from its record and unchanged is never written then, which, with two
    windows of the app on one database, would put back over the other window's newer record the
    one this window read (v593: from v591 the tab on show was written at once as its page was
-   hidden, from v592 one this window never wrote too, the last window hidden winning). */
-const owed = t => t.ver > t.wrote || moved(t) || (!!t.showsT && JSON.stringify(showsOf(t)) !== t.recShows);
+   hidden, from v592 one this window never wrote too, the last window hidden winning); its
+   state only where that is owed (stateOwed, v594). */
+const owed = t => stateOwed(t) || moved(t) || (!!t.showsT && JSON.stringify(showsOf(t)) !== t.recShows);
 /* The records whose place or being on show changed since they were written (a close, a
    move, a reload, the tabs opened while the records were read), or whose write failed:
-   those alone written, the others holding what they held. `views`: those whose view
-   changed too (the database closing for another window's upgrade: its last write). */
+   those alone written, the others holding what they held. `views(t)`: those of them whose
+   view changed too (the database closing for another window's upgrade: its last write, all;
+   a load, those whose view the window kept as it went). */
 function persistMoved(views){
   if (_restoring) return;
-  TABS.forEach(t=>{ if (moved(t) || (views && JSON.stringify(showsOf(t)) !== t.recShows)) persistTab(t); });
+  TABS.forEach(t=>{ if (moved(t) || (views && views(t) && JSON.stringify(showsOf(t)) !== t.recShows)) persistTab(t); });
 }
 // The order a tab opened last takes: past the last tab's (0, the first).
 const nextOrder = ()=> TABS.length ? TABS[TABS.length - 1].order + 1 : 0;
@@ -174,20 +213,27 @@ function viewMoved(){
 }
 ['pointerup', 'keyup', 'wheel', 'scroll'].forEach(ev=> document.addEventListener(ev, viewMoved, { capture: true, passive: true }));
 /* The page going (a reload, the window closed): what each tab shows that its record does not
-   hold yet, kept at once in this window's sessionStorage (a record's write is not done before
-   the page is: an IndexedDB write waits on its files' hashes), for this window's next load,
-   which takes it over its record's and writes the record (initTabs). Another window has its
+   hold yet, and its place and its being on show where they are not written yet (moved, or a
+   write of them alone not done: a write that reads the record first is not done before the
+   page is, v594), kept at once in this window's sessionStorage (a record's write is not done
+   before the page is: an IndexedDB write waits on its files' hashes), for this window's next
+   load, which takes them over its record's and writes those (initTabs). Another window has its
    own. */
-const SHOWS_KEY = 'datatreat-shows';
+const WENT_KEY = 'datatreat-went';
 let _went = null;    // (what the last load took from it, till the restore has written it)
 window.addEventListener('pagehide', ()=>{
-  if (_restoring){ try { if (_went) window.sessionStorage.setItem(SHOWS_KEY, JSON.stringify(_went)); } catch(e){} return; }
+  if (_restoring){ try { if (_went) window.sessionStorage.setItem(WENT_KEY, JSON.stringify(_went)); } catch(e){} return; }
   const out = {};
-  TABS.forEach(t=>{ const v = showsOf(t); if (JSON.stringify(v) !== t.recShows) out[t.id] = v; });
-  try { if (Object.keys(out).length) window.sessionStorage.setItem(SHOWS_KEY, JSON.stringify(out)); else window.sessionStorage.removeItem(SHOWS_KEY); } catch(e){}
+  TABS.forEach(t=>{
+    const w = {}, v = showsOf(t);
+    if (t.placing || moved(t)){ w.order = t.order; w.active = t.id === _activeId; }
+    if (t.placing || JSON.stringify(v) !== t.recShows) w.shows = v;
+    if (Object.keys(w).length) out[t.id] = w;
+  });
+  try { if (Object.keys(out).length) window.sessionStorage.setItem(WENT_KEY, JSON.stringify(out)); else window.sessionStorage.removeItem(WENT_KEY); } catch(e){}
 });
 // (the page come back as it was, from the browser's back-forward cache: nothing read again)
-window.addEventListener('pageshow', e=>{ if (e.persisted) try { window.sessionStorage.removeItem(SHOWS_KEY); } catch(e2){} });
+window.addEventListener('pageshow', e=>{ if (e.persisted) try { window.sessionStorage.removeItem(WENT_KEY); } catch(e2){} });
 
 /* ---- A tab's instance: shown, hidden, asleep, awake ------------------------ */
 // The tab's state could not be read: its instance empty, and a banner says so.
@@ -362,7 +408,8 @@ const held = t => asleep(t.module, t.id, [t.state, t.hist && t.hist.states]);
 /* A tab asleep of a module whose tabs asleep let go of their files' bytes (utils.js
    dropsBytes: SEM): its record written, holding with its state's the hashes of its
    history's files (their bytes put in the store where it lacks them: db.js putRec's
-   `also`), and then, the tab still asleep as it was, every array of bytes so stored taken
+   `also`; its state not changed here, those hashes alone, placeRec's `must`, v594), and then,
+   the tab still asleep as it was, every array of bytes so stored taken
    out of its state and history, a reference by its hash in its place (db.js unload), read
    back as it wakes (wakeLater). Nothing else holds them then: what SEM keeps by file it
    keeps weakly, or only for the tabs awake. A file whose bytes are not stored (no
@@ -371,7 +418,7 @@ const held = t => asleep(t.module, t.id, [t.state, t.hist && t.hist.states]);
 function lighten(t){
   if (!dropsBytes(t.module) || isLive(t) || !tabById(t.id) || _restoring) return false;
   const st = t.state, h = t.hist;
-  writeRec(t, h && h.states).then(()=>{
+  writeTab(t, h && h.states, false, true).then(()=>{
     if (isLive(t) || t.state !== st || t.hist !== h || !tabById(t.id)) return;
     const [s, states] = unload([st, h && h.states]);
     t.state = s;
@@ -534,7 +581,7 @@ async function openTab({ module, title, projectId, state, dirty, focus = true })
   }
   // (owed till its record is written: rec null)
   const t = { id: uid(), module, title: title || untitledName(module), projectId: projectId || null, dirty: !!dirty,
-              state: state || null, hist: null, inst: null, hidAt: 0, seenAt: 0, order: nextOrder(), rec: null, shows: null, ver: 0, wrote: 0 };
+              state: state || null, hist: null, inst: null, hidAt: 0, seenAt: 0, order: nextOrder(), rec: null, shows: null, ver: 0, wrote: 0, placing: 0 };
   TABS.push(t);
   // focus:false opens the tab in the background — opening a project from the
   // Projects list leaves you on that list. (asleep: woken as it is shown)
@@ -635,17 +682,17 @@ function closeTab(id){
 // Rename / dirty / project-association updates coming from sessions.js.
 function setTabTitle(id, title){
   const t = tabById(id); if (!t) return;
-  t.title = title; renderTabs(); persistTab(t);
+  t.title = title; renderTabs(); persistChange(t);
 }
 function setTabDirty(id, dirty){
   const t = tabById(id); if (!t || t.dirty === !!dirty) return;
-  t.dirty = !!dirty; renderTabs(); persistTab(t);
+  t.dirty = !!dirty; renderTabs(); persistChange(t);
 }
 function setTabProject(id, projectId, title){
   const t = tabById(id); if (!t) return;
   t.projectId = projectId || null;
   if (title != null) t.title = title;
-  renderTabs(); persistTab(t);
+  renderTabs(); persistChange(t);
 }
 
 /* ---- Rendering ------------------------------------------------------------
@@ -868,23 +915,27 @@ async function initTabs(){
   try { ({ recs, states, missing } = await allTabStates(r=> dropsBytes(r.module) && !r.active)); }
   catch(e){ notice('Your open tabs could not be read from this browser\'s storage: they are kept as they are for the next load.'); }
   if (missing) notice(`Your open tabs: ${missing} of their files ${missing > 1 ? 'are' : 'is'} not stored in this browser any more: ${missing > 1 ? 'they come back without their' : 'it comes back without its'} bytes.`);
-  // (each its order and what it showed as its record holds them, or as this window kept it as
-  // it went, newer, and what its record holds of its place, its being on show and what it
-  // shows: rec, recShows, the records written again only where those change, or where they
-  // hold bytes not hashed, written at once as the page went: db.js putRecNow's `inline`, v592)
+  // (each its order, its being on show and what it showed as its record holds them, or as this
+  // window kept them as it went, newer, and what its record holds of its place, its being on
+  // show and what it shows: rec, recShows, the records written again only where those change,
+  // those alone (placeRec, v594), or whole where they hold bytes not hashed, written at once as
+  // the page went: db.js putRecNow's `inline`, v592)
   let went = {};
-  try { went = JSON.parse(window.sessionStorage.getItem(SHOWS_KEY)) || {}; window.sessionStorage.removeItem(SHOWS_KEY); } catch(e){ went = {}; }
+  try { went = JSON.parse(window.sessionStorage.getItem(WENT_KEY)) || {}; window.sessionStorage.removeItem(WENT_KEY); } catch(e){ went = {}; }
   if (!went || typeof went !== 'object') went = {};
   _went = went;
   const made = recs.map((r, i)=>{
     if (!r || !MODULES.includes(r.module)) return null;
-    const own = r.shows === undefined ? null : r.shows, v = Object.prototype.hasOwnProperty.call(went, r.id) ? went[r.id] : own;
-    const shows = v && typeof v === 'object' && !Array.isArray(v) ? v : null, recShows = JSON.stringify(own);
-    return { r, t: { id:r.id, module:r.module, title:r.title || UNTITLED, projectId:r.projectId || null, dirty:!!r.dirty, state:states[i] || null,
-      hist:null, inst:null, hidAt:0, seenAt:0, order: r.order, shows, recShows, ver:0, wrote:0,
-      rec: JSON.stringify(shows) === recShows && !r.inline ? { order: r.order, active: !!r.active } : null } };
+    const k = Object.prototype.hasOwnProperty.call(went, r.id) ? went[r.id] : null, w = k && typeof k === 'object' ? k : {};
+    const own = r.shows === undefined ? null : r.shows, v = 'shows' in w ? w.shows : own;
+    const shows = v && typeof v === 'object' && !Array.isArray(v) ? v : null;
+    return { r, w, t: { id:r.id, module:r.module, title:r.title || UNTITLED, projectId:r.projectId || null, dirty:!!r.dirty, state:states[i] || null,
+      hist:null, inst:null, hidAt:0, seenAt:0, order: Number.isFinite(w.order) ? w.order : r.order, shows, recShows: JSON.stringify(own), ver:0, wrote:0, placing:0,
+      rec: r.inline ? null : { order: r.order, active: !!r.active } } };
   })
-    .filter(x=> x && !tabById(x.r.id)).sort((a,b)=> (a.r.order||0) - (b.r.order||0));
+    .filter(x=> x && !tabById(x.r.id)).sort((a,b)=> (a.t.order||0) - (b.t.order||0));
+  // (those whose view the window kept as it went: written after the restore)
+  const kept = new Set(made.filter(x=> 'shows' in x.w).map(x=> x.t)), keptView = t => kept.has(t);
   if (!made.length){ renderTabs(); afterPaint(revealApp); return; }
   // (an order that does not rise from the tab before it, or is no number: one past that tab's,
   // and written; two windows' tabs opened at once, or a record of another hand: v517's rise
@@ -898,15 +949,16 @@ async function initTabs(){
   if (TABS.length){
     let o = made[made.length - 1].t.order;
     TABS.forEach(t=>{ t.order = ++o; });
-    TABS.unshift(...made.map(x=> x.t)); made.forEach(x=> held(x.t)); renderTabs(); persistMoved(); afterPaint(revealApp); return;
+    TABS.unshift(...made.map(x=> x.t)); made.forEach(x=> held(x.t)); renderTabs(); persistMoved(keptView); afterPaint(revealApp); return;
   }
   _restoring = true;
   made.forEach(x=>{ TABS.push(x.t); held(x.t); });
-  recs = made.map(x=> x.r);
-  // (two records on show, only of two windows of the app on one database (each writes its
-  // own): the one written last, the tab on show last in either; one window keeps one)
-  const wanted = recs.filter(r=> r.active).sort((a, b)=> (b.updatedAt||0) - (a.updatedAt||0))[0] || recs[0];
-  _activeId = wanted.id;
+  // (the one this window had on show as it went, its record not written so then; else, two
+  // records on show, only of two windows of the app on one database (each writes its own): the
+  // one written last, the tab on show last in either; one window keeps one)
+  const wanted = made.find(x=> x.w.active === true)
+    || made.filter(x=> x.w.active !== false && x.r.active).sort((a, b)=> (b.r.updatedAt||0) - (a.r.updatedAt||0))[0] || made[0];
+  _activeId = wanted.t.id;
   const at = tabById(_activeId);
   renderTabs();                          // tab bar + titles
   goTab(at.module);                      // build the (empty) module shell
@@ -918,7 +970,7 @@ async function initTabs(){
   requestAnimationFrame(()=>{
     revealApp();
     // (then the records whose place or being on show the restore changed, those alone)
-    requestAnimationFrame(()=>{ loadTabIfActive(at); _restoring = false; persistMoved(); _went = null; });
+    requestAnimationFrame(()=>{ loadTabIfActive(at); _restoring = false; persistMoved(keptView); _went = null; });
   });
 }
 

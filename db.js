@@ -14,8 +14,9 @@
                 the store lacks. To v516 every record held its files' bytes as base64,
                 written whole at each autosave, tab switch and save: 92 MB, some 550 ms of
                 the page's thread, for eight 2048² 16-bit SEM images.
-   Only putRec and putRecNow write a state holding hashes, its refs with it: a record put any
-   other way with {__t:'u8'|'b64', h} in it and no refs loses those bytes at the next sweep. A tab
+   Only putRec and putRecNow write a state holding hashes, its refs with it (patchRec keeps a
+   record's state and refs as stored, adding to its refs): a record put any other way with
+   {__t:'u8'|'b64', h} in it and no refs loses those bytes at the next sweep. A tab
    asleep may hold such references in the page too, its bytes let go (v518: unload, load). A
    file's bytes are never changed once read (the modules only read them, as utils.js
    bytesKey takes for granted too): their hash is taken once per array and kept.
@@ -129,16 +130,12 @@ const deleteProject = id => deleteRec(STORE, id);
 // A project renamed in the list: its title alone, on the record as stored now (to v516 the
 // list's copy was written back whole, over what another window had saved since). False
 // when it is gone.
-function retitleProject(id, title, updatedAt){
-  return queued(()=> txRun(STORE, 'readwrite', t=> new Promise(res=>{
-    const os = t.objectStore(STORE), q = os.get(id);
-    q.onsuccess = ()=>{ const r = q.result; if (r) os.put({ ...r, title, updatedAt }); res(!!r); };
-  })));
-}
+const retitleProject = (id, title, updatedAt)=> patchRec(STORE, id, { title, updatedAt });
 
 /* ---- Open tabs ---- */
 const putTabRec = (rec, also)=> putRec(TABS_STORE, rec, also);
 const putTabRecNow = (rec, also)=> putRecNow(TABS_STORE, rec, also);
+const patchTabRec = (id, fields, also)=> patchRec(TABS_STORE, id, fields, also);
 const deleteTabRec = id => deleteRec(TABS_STORE, id);
 
 /* A record written with its state as stored (stored), in one transaction with the bytes
@@ -165,21 +162,53 @@ function putRec(store, rec, also){
     // (one made at once since this was asked for holds a newer state)
     if ((_atOnce.get(k) || 0) > n) return;
     await txRun([store, BYTES], 'readwrite', t=>{
-      const bs = t.objectStore(BYTES), todo = [...s.put];
-      const next = ()=>{
-        const it = todo.shift(); if (!it) return;
-        const [h, get] = it, q = bs.getKey(h);
-        q.onsuccess = ()=>{
-          if (q.result !== undefined) return next();
-          const b = get && get();
-          if (b) bs.put(exact(b), h).onsuccess = next;
-          else { console.warn('DataTreat: the bytes ' + h + ' are not stored, and not here to store'); next(); }
-        };
-      };
-      next();
+      putBytes(t, s.put);
       t.objectStore(store).put({ ...rec, state: s.state, refs: s.refs });
     });
     wrote(k, s.refs);
+  });
+}
+// (the bytes of `put`, hash → what gives them, that the store lacks, looked for there and then:
+// put in transaction t one file after the other, each from the callback of the one before)
+function putBytes(t, put){
+  const bs = t.objectStore(BYTES), todo = [...put];
+  const next = ()=>{
+    const it = todo.shift(); if (!it) return;
+    const [h, get] = it, q = bs.getKey(h);
+    q.onsuccess = ()=>{
+      if (q.result !== undefined) return next();
+      const b = get && get();
+      if (b) bs.put(exact(b), h).onsuccess = next;
+      else { console.warn('DataTreat: the bytes ' + h + ' are not stored, and not here to store'); next(); }
+    };
+  };
+  next();
+}
+/* Some fields of a record written on the record as it is stored now, read and written in one
+   transaction (v594), the rest of it as it is there: a project's title (renamed in the list), a
+   tab's place, its being on show and what it shows (tabs.js placeRec: to v593 written with the
+   state this window held, over the one another window wrote since). `also`: a value whose bytes
+   the record holds too (putRec's), those the store lacks put with it, their hashes added to its
+   refs. In the order of the writes; false where there is no record. */
+function patchRec(store, id, fields, also){
+  const k = store + ' ' + id, n = ++_asked;
+  return queued(async ()=>{
+    const x = also ? await stored(also) : null;
+    // (one made at once since this was asked for holds this window's fields as they are, newer)
+    if ((_atOnce.get(k) || 0) > n) return true;
+    const refs = await txRun(x ? [store, BYTES] : store, 'readwrite', t=> new Promise(res=>{
+      const os = t.objectStore(store), q = os.get(id);
+      q.onsuccess = ()=>{
+        const r = q.result;
+        if (!r){ res(null); return; }
+        const rec = { ...r, ...fields };
+        if (x){ putBytes(t, x.put); rec.refs = [...new Set([...(r.refs || []), ...x.refs])]; }
+        os.put(rec);
+        res(rec.refs || []);
+      };
+    }));
+    if (refs && x) wrote(k, refs);
+    return !!refs;
   });
 }
 // A file this record held and holds no more (removed, replaced; or not known, at its first
@@ -206,9 +235,9 @@ function wrote(k, refs){
    take them into the bytes store by their hash, the record then holding the hash alone. To
    v591 neither such record was written at once (a file dropped
    within the 5 s, a tab opened just before a reload, lost). A write asked for before it and not
-   begun yet is not made (its state older). Its caller writes so only a record this window
-   changed (tabs.js owed, v593): one it read and holds unchanged would go over what another
-   window wrote since. */
+   begun yet is not made (its state older). Its caller writes so only a record whose state this
+   window changed (tabs.js stateOwed, v593-v594): one it read and holds unchanged would go over
+   what another window wrote since. */
 function putRecNow(store, rec, also){
   if (!_conn) return false;
   const k = store + ' ' + rec.id;
@@ -730,5 +759,5 @@ async function load(v){
 const unread = v => refsIn(v).size > 0;
 
 export { allProjects, putProject, deleteProject, retitleProject, readProject, exportedProject,
-         allTabStates, putTabRec, putTabRecNow, deleteTabRec, uid, encode, decode, park, stored,
+         allTabStates, putTabRec, putTabRecNow, patchTabRec, deleteTabRec, uid, encode, decode, park, stored,
          hydrate, sweep, sweepSoon, dbBlocked, onDbBlocked, onDbClosing, onDbClosed, unload, load, unread, refsIn, fixed, isFixed, isObj, own, setOwn };

@@ -123,11 +123,13 @@ function recheckDirty(t){
 // only for the tab on show)
 function markSaved(t){
   // The tab record is kept for saved projects too — it is the persistent working
-  // state that comes back on the next load. Re-persist it so it records the saved
-  // (not-dirty) status, and drop the "*" from the tab.
+  // state that comes back on the next load. The "*" dropped from the tab, its record written
+  // where that changes it (tabs.js setTabDirty); a tab already saved and shown, nothing (v594:
+  // to v593 its record was written whole at each activation, a window holding an old copy of it
+  // putting that back over the one another window wrote since, its unsaved changes too).
   // A tab just activated may not be awake yet: onTabLoaded below takes what it holds then.
   if (!t) return;
-  setTabDirty(t.id, false); if (!isRestoring()) persistTab(t); if (t.projectId && isLive(t)) _savedKey.set(t.id, { key: stateKey(t), title: t.title || '' });
+  setTabDirty(t.id, false); if (t.projectId && isLive(t)) _savedKey.set(t.id, { key: stateKey(t), title: t.title || '' });
   if (t !== activeTab()) return;
   const mod = t.module;
   saveBtns(mod).forEach(b=>{
@@ -876,7 +878,7 @@ sweepSoon(30000);
 onDbBlocked(()=>{ renderTabs(); notice('DataTreat is open in another window of an older version: reload or close that window for this one to read and save your projects.'); });
 // (what it holds that its records do not: the tab on show, those with a write to come, those
 // moved, those whose view changed)
-onDbClosing(()=>{ try { flushTabs(); persistMoved(true); } catch(e){} });
+onDbClosing(()=>{ try { flushTabs(); persistMoved(()=> true); } catch(e){} });
 onDbClosed(()=> notice('DataTreat was updated in another window: reload this one to go on saving your work.'));
 
 /* The page hidden or going (Chrome's desktop⇄mobile switch reloads the page, a tab of the
@@ -889,7 +891,10 @@ onDbClosed(()=> notice('DataTreat was updated in another window: reload this one
    event's own task (tabs.js persistTab's `now`, db.js putRecNow: v591; to v590 it began a task
    or more later, after the page was gone at a reload, whose changes of the last 5 s were lost:
    GC's integrations, done again), with a file whose hash is not taken yet and a tab just opened
-   too (v592), where the database is open. */
+   too (v592), where the database is open. Of a tab whose state this window did not change, what
+   moved alone (its place, its being on show, what it shows: tabs.js placeRec, v594), in a write
+   that reads the record first and may not be done before the page is gone: kept for this
+   window's next load too (tabs.js WENT_KEY). */
 function flushTabs(){ TABS.forEach(t=>{ if (owed(t)) persistTab(t, true); }); }
 document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState === 'hidden') flushTabs(); });
 window.addEventListener('pagehide', flushTabs);
