@@ -423,6 +423,7 @@ async function importProjectFile(file){
 let _cache = [];
 let _sortKey = 'updatedAt', _sortDir = -1;
 let _listDraw = 0, _redrawing = false;
+const _csvBusy = new Set();   // the projects whose CSVs are being made (exportProjectCsv)
 function sortRows(rows){
   const k = _sortKey;
   return rows.sort((a,b)=>{
@@ -477,7 +478,7 @@ async function renderList(){
       + '<td style="white-space:nowrap"><span class="pill">'+esc(MODULE_LABELS[r.module]||r.module)+'</span></td>'
       + '<td style="color:var(--muted)">'+fmtDate(r.updatedAt)+'</td>'
       + '<td class="row-acts"><div class="row-acts-inner idle-dim">'
-        + '<button class="row-ic pr-csv" title="Export .csv">'+ROW_CSV+'</button>'
+        + '<button class="row-ic pr-csv'+(_csvBusy.has(r.id) ? ' is-busy' : '')+'" title="Export .csv">'+ROW_CSV+'</button>'
         + '<button class="row-ic pr-json" title="Export .datatreat">'+ROW_JSON+'</button>'
         + '<button class="row-ic pr-del is-danger" title="Delete">'+ROW_TRASH+'</button>'
       + '</div></td></tr>';
@@ -505,14 +506,25 @@ function drawRows(wrap, html, rows){
   inp.value = keep.value; inp.focus(); inp.setSelectionRange(keep.from, keep.to, keep.dir);
 }
 function recById(id){ return _cache.find(s=> s.id === id); }
-// (the record and its files' bytes read first, v517: to v516 the list's copy held them)
+/* (the record and its files' bytes read first, v517: to v516 the list's copy held them; in an
+   instance of its own, the tabs' left as they are, once it has worked out again what an older
+   version saved, its row's button a spinner meanwhile: utils.js withState's settled, v591, to
+   v590 read out at once without the results not computed again yet) */
+function csvBusy(id, on){
+  if (on) _csvBusy.add(id); else _csvBusy.delete(id);
+  const tr = [...document.querySelectorAll('#sessListWrap tr.sess-row')].find(r=> r.dataset.id === id);
+  if (tr) tr.querySelector('.pr-csv').classList.toggle('is-busy', on);
+}
 async function exportProjectCsv(rec){
-  let got;
-  try { got = await readProject(rec.id); }
-  catch(e){ notice('“' + rec.title + '” could not be exported: its files could not be read from this browser\'s storage.'); return; }
-  if (!got){ goneProject(rec); return; }
-  // (in an instance of its own, the tabs' left as they are: utils.js withState)
-  withState(rec.module, decode(got.state), k=> runCsvExport(k));
+  if (_csvBusy.has(rec.id)) return;
+  csvBusy(rec.id, true);
+  try {
+    let got;
+    try { got = await readProject(rec.id); }
+    catch(e){ notice('“' + rec.title + '” could not be exported: its files could not be read from this browser\'s storage.'); return; }
+    if (!got){ goneProject(rec); return; }
+    await withState(rec.module, decode(got.state), k=> runCsvExport(k), true);
+  } finally { csvBusy(rec.id, false); }
 }
 async function renameProject(rec, t){
   t = (t||'').trim();
@@ -865,14 +877,16 @@ onDbBlocked(()=>{ renderTabs(); notice('DataTreat is open in another window of a
 onDbClosing(()=>{ try { flushTabs(); persistMoved(true); } catch(e){} });
 onDbClosed(()=> notice('DataTreat was updated in another window: reload this one to go on saving your work.'));
 
-// Flush the active tab immediately when the page is hidden/unloaded (Chrome's
-// desktop⇄mobile switch reloads the page, tab close, refresh) so changes made in
-// the last few seconds aren't lost to the debounce. Best-effort: visibilitychange
-// (hidden) fires early enough for IndexedDB to commit; pagehide is the backstop.
-// (and every tab whose trailing write is still to come: a tab hidden changes too)
+/* Flush the active tab immediately when the page is hidden/unloaded (Chrome's
+   desktop⇄mobile switch reloads the page, tab close, refresh) so changes made in the last few
+   seconds aren't lost to the debounce (and every tab whose trailing write is still to come: a
+   tab hidden changes too). Each record's transaction begun and committed in the event's own
+   task where it can be (tabs.js persistTab's `now`, db.js putRecNow: v591; to v590 it began a
+   task or more later, after the page was gone at a reload, whose changes of the last 5 s were
+   lost: GC's integrations, done again). */
 function flushTabs(){
-  const t = activeTab(); if (t) persistTab(t);
-  for (const [id, timer] of _autosave){ clearTimeout(timer); _autosave.delete(id); const u = tabById(id); if (u && u !== t) persistTab(u); }
+  const t = activeTab(); if (t) persistTab(t, true);
+  for (const [id, timer] of _autosave){ clearTimeout(timer); _autosave.delete(id); const u = tabById(id); if (u && u !== t) persistTab(u, true); }
 }
 document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState === 'hidden') flushTabs(); });
 window.addEventListener('pagehide', flushTabs);

@@ -129,15 +129,24 @@ export const compact = (U, r)=> r && deNull(U, JSON.parse(JSON.stringify(r, (k, 
    v544–v548) is none, left out with its levels (v588; to v587 kept, its standards named by
    column, which its window said). */
 export const blankLevel = ()=> ({ h2: null, o2: null, on: true });
+// (a file of a calibration as a state holds it: its bytes and its table's there, kept; its names)
+const bytesIn = (U, f)=> U.isObj(f) && f.rawBytes instanceof Uint8Array;
+const calKept = (U, f)=> bytesIn(U, f) && bytesIn(U, f.table);
+const calName = f => typeof f.name === 'string' && f.name ? f.name : 'calibration.csv';
+const tableName = t => typeof t.name === 'string' && t.name ? t.name : 'calibration table.csv';
 export function calIn(U, c){
-  const s = U.isObj(c) ? c : {}, z = U.isObj(s.zero) ? s.zero : {};
-  const lv = v => U.num(v, null), held = f => U.isObj(f) && f.rawBytes instanceof Uint8Array;
-  const files = Array.isArray(s.files) ? s.files.filter(f=> held(f) && held(f.table)).map(f=> ({
-    name: typeof f.name === 'string' && f.name ? f.name : 'calibration.csv', rawBytes: f.rawBytes,
+  const s = U.isObj(c) ? c : {}, z = U.isObj(s.zero) ? s.zero : {}, lv = v => U.num(v, null);
+  const files = Array.isArray(s.files) ? s.files.filter(f=> calKept(U, f)).map(f=> ({
+    name: calName(f), rawBytes: f.rawBytes,
     levels: Array.isArray(f.levels) ? f.levels.map(x=> U.isObj(x) ? { h2: lv(x.h2), o2: lv(x.o2), on: x.on !== false } : blankLevel()) : [],
-    table: { name: typeof f.table.name === 'string' && f.table.name ? f.table.name : 'calibration table.csv', rawBytes: f.table.rawBytes } })) : [];
+    table: { name: tableName(f.table), rawBytes: f.table.rawBytes } })) : [];
   return { unit: U.oneOf(s.unit, UNITS), zero: { h2: z.h2 === true, o2: z.o2 === true }, files };
 }
+/* The files of a calibration a state holds that calIn leaves out, their data not in the project
+   (a table of none, v544–v548's; bytes not stored), named as its window names them: said as the
+   project opens (gc-integ-html.js calLostLine; v591: to v590 left out with no word). */
+export const calLost = (U, c)=> U.isObj(c) && Array.isArray(c.files)
+  ? c.files.filter(f=> U.isObj(f) && !calKept(U, f)).map(f=> U.isObj(f.table) ? `${tableName(f.table)} + ${calName(f)}` : calName(f)) : [];
 export const calCopy = c => ({ unit: c.unit, zero: { ...c.zero }, files: c.files.map(f=> ({ ...f, levels: f.levels.map(l=> ({ ...l })) })) });
 
 /* ---- The raw chromatograms, read once per file (by its bytes) ---- */
@@ -823,13 +832,14 @@ export function levelsOf(L){
 // (and the windows as edited where they are not those applied: `edit`, v578)
 export const snapshotOf = (U, C)=> ({ method: clone(C.method), ...(isPending(U, C) ? { edit: clone(C.edit) } : {}), cal: calCopy(C.cal), ovGas: [C.ovGas], ovY: C.ovY });
 /* A state put back: the method its results come from, the windows as edited (a window an
-   edit lacks, the method's; none, the method's), its calibration, the overview's gas and y;
-   no stop said. */
+   edit lacks, the method's; none, the method's), its calibration (and its files left out:
+   calLost), the overview's gas and y; no stop said. */
 export function restoreCard(U, S, C, s0){
   const s = U.isObj(s0) ? s0 : {};
   C.method = methodIn(U, s.method);
   C.edit = U.isObj(s.edit) ? methodIn(U, s.edit, C.method) : clone(C.method);
   C.cal = calIn(U, s.cal);
+  C.calLost = calLost(U, s.cal);
   C.ovGas = (Array.isArray(s.ovGas) ? Object.keys(S.GAS).find(g=> s.ovGas.includes(g)) : null) || 'h2';
   C.ovY = U.oneOf(s.ovY, ['conc', 'area']);
   C.stopped = false;

@@ -191,8 +191,10 @@ test('an old project: before the cards, arrays read otherwise, no CIFs: a new pr
    no longer read (alerts.js heldLine, U8): why, and its data those the project holds (to v588
    "scan 1 not read: …" as of a scan a drop left out, its data unsaid); a reader that throws, why
    through alerts.js thrownWhy ("could not be read: …"); a file of several scans whose bytes do
-   not read at all, each pattern said so with its why (to v588 the others "no such scan"). */
-test('a file read again from its bytes whatever its name; bytes that do not read, its arrays as held, why and its data the project\'s said (v587, v589)', ()=>{
+   not read at all, each pattern said so with its why (to v588 the others "no such scan"). v591: a
+   pattern whose scan is past those its file holds (a file read into fewer scans, a project edited
+   by hand), how many it holds (to v590 "no such scan"). */
+test('a file read again from its bytes whatever its name; bytes that do not read, its arrays as held, why and its data the project\'s said (v587, v589, v591)', ()=>{
   const b = enc(JSON.stringify({ scans: [scan([1, 2, 3], [5, 6, 7])] })), xy = enc('10 5\n11 6\n');
   read.n = 0;
   for (const name of ['scan.txt', 'scan', 'scan.xy', 'scan.csv', 'scan.raw', 'scan.ras']){
@@ -212,6 +214,11 @@ test('a file read again from its bytes whatever its name; bytes that do not read
   // A file of two scans whose bytes do not read at all: each pattern held, said with the file's why.
   const two = enc('two scans, unread'), pats = [0, 1].map(k=> M.readAgain(U, { name: `w (scan ${k + 1}).xrdml`, label: `W ${k + 1}`, src: 'w.xrdml', scan: k, rawBytes: two, x: [1, 2], y: [k, k] }));
   assert.deepEqual(H.fileNotes(pats, null, M.keptScans, HU).map(n=> [n.what, n.line]), [['opened', `W 1: ${held('not well-formed XML')}.`], ['opened', `W 2: ${held('not well-formed XML')}.`]]);
+  // A pattern whose scan its file does not hold: held, said with how many it holds.
+  const one = enc(JSON.stringify({ scans: [scan([1, 2], [3, 4])] })), three = M.readAgain(U, { name: 'v (scan 3).xrdml', label: 'V', src: 'v.xrdml', scan: 2, rawBytes: one, x: [1, 2], y: [8, 9] });
+  assert.deepEqual([three.y, H.openedNote(three, M.keptScans)], [[8, 9], held('the file holds one scan, not scan 3')]);
+  const pair = enc(JSON.stringify({ scans: [scan([1, 2], [3, 4]), scan([1, 2], [5, 6])] })), five = M.readAgain(U, { name: 'u (scan 5).xrdml', label: 'U', src: 'u.xrdml', scan: 4, rawBytes: pair, x: [1, 2], y: [8, 9] });
+  assert.deepEqual(H.fileNotes([five], null, M.keptScans, HU).map(n=> [n.what, n.line]).filter(([w])=> w === 'opened'), [['opened', `U: ${held('the file holds 2 scans, not scan 5')}.`]]);
   // (a scan of a file read that no pattern holds: said as a drop's, as ever)
   const part = enc(JSON.stringify({ scans: [scan([1, 2], [3, 4]), { error: 'no scan data' }] })), p1 = M.readAgain(U, { name: 'q (scan 1).xrdml', label: 'Q', src: 'q.xrdml', scan: 0, rawBytes: part, x: [1, 2], y: [0, 0] });
   assert.deepEqual(H.fileNotes([p1], null, M.keptScans, HU).map(n=> [n.what, n.line]), [['read', 'q.xrdml: 2 scans, 1 of them loaded, each a pattern of its own.'], ['check', 'q.xrdml: scan 2 not read: no scan data.']]);

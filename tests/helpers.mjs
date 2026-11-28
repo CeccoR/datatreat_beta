@@ -102,10 +102,11 @@ async function openApp(browser, base, { viewport = { width: 1400, height: 900 },
 export const ready = page => page.waitForFunction(()=> !document.documentElement.classList.contains('app-booting') && document.querySelector('#tabBar .ptab-add'));
 
 /* ---- Waiting ----
-   Nothing loading (the dropzone's "Loading…", the tab loader over a restore), then two
-   frames for the plots that draw a frame after. */
+   Nothing loading (the dropzone's "Loading…", the tab loader over a restore, a section busy
+   drawing what a restore put back in parts: XRPD's cards, v591), then two frames for the plots
+   that draw a frame after. */
 export async function settle(page){
-  await page.waitForFunction(()=> !document.querySelector('.dz-loading, .module-loader.show'));
+  await page.waitForFunction(()=> !document.querySelector('.dz-loading, .module-loader.show, .tab[aria-busy="true"]'));
   await page.evaluate(()=> new Promise(r=> requestAnimationFrame(()=> requestAnimationFrame(()=> setTimeout(r, 20)))));
 }
 // Poll fn (in Node) until it gives something truthy.

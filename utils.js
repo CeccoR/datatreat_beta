@@ -1612,18 +1612,24 @@ function dropKey(key){
 const shownKey = ()=> MODULES.includes(_activeTab) ? K(_activeTab) : null;
 /* A state put in a module and read out of it (a saved project's CSVs, its saved key): fn
    given the key to read it by, of an instance made for it, out of the page, its module's
-   name standing for that one meanwhile; the instances of the tabs are left as they are. */
+   name standing for that one while fn runs; the instances of the tabs are left as they are.
+   `settled`: fn once the instance has worked out again what its state holds of an older
+   version (inst.settled: XRPD's Rietveld results computed again, GC's chromatograms integrated
+   again, in their workers), a promise of what it gives (v591: to v590 a project's CSVs read out
+   at once, without those results). */
 let _tmp = 0;
-function withState(mod, state, fn){
-  const inst = makeInstance(mod, 'tmp-' + (++_tmp)), had = Object.prototype.hasOwnProperty.call(_shown, mod), was = _shown[mod];
-  try {
-    restoreModuleState(inst.key, state);
+function withState(mod, state, fn, settled){
+  const inst = makeInstance(mod, 'tmp-' + (++_tmp));
+  const end = ()=>{ try { inst.destroy(); } finally { dropKey(inst.key); } };
+  const read = ()=>{
+    const had = Object.prototype.hasOwnProperty.call(_shown, mod), was = _shown[mod];
     _shown[mod] = inst.key;
-    return fn(inst.key);
-  } finally {
-    if (had) _shown[mod] = was; else delete _shown[mod];
-    try { inst.destroy(); } finally { dropKey(inst.key); }
-  }
+    try { return fn(inst.key); } finally { if (had) _shown[mod] = was; else delete _shown[mod]; }
+  };
+  try { restoreModuleState(inst.key, state); }
+  catch(e){ end(); throw e; }
+  if (!settled || !inst.settled){ try { return read(); } finally { end(); } }
+  return inst.settled().then(read).finally(end);
 }
 
 const _tabRedraw = {};

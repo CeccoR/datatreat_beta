@@ -131,6 +131,10 @@ function createGc({ key, root, layer, shown }){
       return Object.keys(out).length ? { cards: out } : null;
     },
     showNext(v){ S.cardsNext = isObj(v) && isObj(v.cards) ? v.cards : null; },
+    /* Done once nothing is being integrated (gc-integ.js settled): a state read out for its
+       CSVs waits for it, an older version's results integrated again (utils.js withState's
+       settled, v591: to v590 read out at once, the tables' values in their place). */
+    settled: ()=> S.integ.settled(),
   };
 }
 
@@ -168,6 +172,8 @@ function kitHooks(S){
     // A file as a restore takes it (gc-model.js fileIn: tables, raw chromatograms and pairs).
     file: f => M.fileIn(U, f),
     restore: (s, gone)=> restoreState(S, s, gone),
+    // (a project opened: the Integration cards' standards it held whose data are not in it, v591)
+    opened: ()=> S.integ.opened(),
     redrawTab: ()=> redrawTab(S),
     csv: ()=> cards(S).flatMap(a=> S.live.get(a.id).exportEntries(fileSafe(a.name))),
   };

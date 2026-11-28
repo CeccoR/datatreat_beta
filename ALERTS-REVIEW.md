@@ -221,3 +221,13 @@ Compatibilità, fase 4 (Rietveld): un risultato di un altro motore, o salvato pr
 | Risultato non ricalcolabile (fasi o celle cambiate, un parametro che il modello attuale non ha, come l'ellissoide di v420) | mostrato com'era | scartato, il pattern non raffinato (`Not refined yet.`), nessun avviso (decisione del coordinatore) | — |
 | Messaggi salvati come parole sole (≤ v571): di un risultato, di uno strumento di un file senza byte | warn (U4), lo strumento per le parole (INSTR_INFO) | il risultato è ricalcolato coi messaggi del motore; dello strumento non detti | — |
 | Raffinamento dall'ultimo risultato con l'altra divergenza assiale | info `… (by an older version, or for another standard) …` | info `… (for another standard) …` | info |
+
+## Dopo (v591)
+
+| Cosa | Prima (v590) | Dopo (v591) | Tipo |
+|---|---|---|---|
+| Calibrazione GC di un progetto senza i suoi dati (v544–v548, senza tabella; byte non salvati): ancora tolta, non si può rifare | tolta in silenzio (v588) | sotto la drop zone del modulo, `Opened, to check:` `Calibration of {card}, {file}: its data are not in the project, so it could not be computed again: calibrate again.` (più file: `{a}, {b}: their data … so they …`; U8) | warn |
+| Box `Opened, to check:` dei moduli del kit (DRS, GC, EPR, Iodometria, Custom) | i file lasciati fuori in un box a sé, la stessa intestazione due volte accanto alle note della riapertura | un box solo (R2): le note dei file, poi i file lasciati fuori e le calibrazioni, come XRPD; la × li toglie insieme | warn |
+| Risultato Rietveld il cui worker fallisce (non il rifiuto del motore) nel ricalcolo all'apertura | `Being recomputed at its saved parameters by the current engine…` fino alla riapertura | riprovato una volta su un altro worker; fallito ancora, nel box dei risultati del pattern `Its saved result could not be computed again: {why}. Refine again.` (senza motivo: `its workers gave no reason`); il risultato resta nello stato, la riapertura lo ricalcola | warn compatto |
+| Scansione XRPD di un pattern oltre quelle che i byte del file hanno (file letto in meno scansioni, progetto modificato a mano) | `{file}: its bytes no longer read: no such scan: its data are those the project holds.` | `…: its bytes no longer read: the file holds {n} scans, not scan {k}: its data are those the project holds.` (`one scan` per una) | warn |
+| CSV di un progetto dalla lista Projects, un progetto di una versione precedente | letti subito, senza i risultati Rietveld da ricalcolare e le integrazioni GC da rifare | dopo il ricalcolo, nei worker; il bottone CSV della riga una rotella intanto | grigio (stato) |

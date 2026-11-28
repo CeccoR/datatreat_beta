@@ -254,6 +254,16 @@ header h1 {
 .row-ic svg { display: block; }
 .row-ic.pr-csv:hover, .row-ic.pr-json:hover { color: var(--accent); }
 .row-ic.pr-del:hover { color: var(--bad); }
+/* A project's CSVs being made from the Projects list, what an older version saved computed
+   again first (sessions.js exportProjectCsv, v591): a spinner in its button's place, the drop
+   zones' (dz-spin), the button idle meanwhile. */
+.row-ic.pr-csv.is-busy { position: relative; pointer-events: none; }
+.row-ic.pr-csv.is-busy svg { visibility: hidden; }
+.row-ic.pr-csv.is-busy::after {
+  content: ''; position: absolute; left: 50%; top: 50%; box-sizing: border-box; width: 14px; height: 14px;
+  margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent);
+  animation: dz-spin 0.7s linear infinite;
+}
 /* "Saved ✓" confirmation state — green, non-interactive, same box as the button.
    !important so it wins over .primary on the same Save button. */
 button.btn.is-saved,

@@ -241,6 +241,14 @@ test('the method, its key and the results\' with the engine\'s id (v588); a resu
   assert.equal(canon(c), canon({ unit: 'ppm', zero: { h2: false, o2: true }, files: [
     { name: 'calibration.csv', rawBytes: BYTES['lone_TCD.csv'], levels: [{ h2: 0.1, o2: null, on: true }, { h2: null, o2: null, on: true }, { h2: null, o2: null, on: false }], table: { name: 'calibration table.csv', rawBytes: BYTES['run.csv'] } }] }));
   assert.deepEqual(M.calIn(U, 'x'), { unit: '%mol', zero: { h2: false, o2: false }, files: [] });
+  // (those it leaves out, their data not in the project, named as its window names them: said as
+  // the project opens, v591; to v590 left out with no word)
+  const lostOf = { files: [null, { name: 'a_TCD.csv', rawBytes: BYTES['lone_TCD.csv'], table: { name: 'a.csv', rawBytes: BYTES['run.csv'] } }, { rawBytes: [1] },
+    { name: 'n', rawBytes: BYTES['run.csv'], table: { name: 'n.csv', rawBytes: 'no' } }, { name: 'old (1)_TCD.csv', rawBytes: BYTES['old (1)_TCD.csv'] }] };
+  assert.deepEqual([M.calLost(U, lostOf), M.calLost(U, 'x'), M.calLost(U, { files: 5 })], [['calibration.csv', 'n.csv + n', 'old (1)_TCD.csv'], [], []]);
+  assert.deepEqual([H.calLostLine(HU, 'Integration <1>', ['old.csv']), H.calLostLine(HU, 'I', ['a', 'b'])],
+    ['Calibration of Integration &lt;1&gt;, old.csv: its data are not in the project, so it could not be computed again: calibrate again.',
+      'Calibration of I, a, b: their data are not in the project, so they could not be computed again: calibrate again.']);
   const cc = M.calCopy(c); cc.files[0].levels[0].h2 = 9; cc.zero.h2 = true;
   assert.deepEqual([c.files[0].levels[0].h2, c.zero.h2, cc.files[0].rawBytes === c.files[0].rawBytes], [0.1, false, true]);
   // the card's state saved and put back

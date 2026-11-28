@@ -103,6 +103,10 @@ function sampleName(xml){
                           windows: v573, to v572 the drop's words)
      stdPeaks, stdRv      the standard's peak analysis and its Rietveld refinement
      live                 the cards' panels, by id: { inst, el }
+     staging, due         a restore that is no step under way, and the cards it put back not
+     dueT, dueHeld        drawn yet (drawDue: one a task after it, v591); the task to come, the
+     dueWait              draws held while the tab is not on show, and what waits for their
+                          end (drawn)
      cardsNext, patNext, stdNext   what the cards of a tab woken or reloaded showed
                           (showNext), by id; the pattern on show, by its name; the
                           standard's two, its window's (its Scherrer's and its Rietveld's)
@@ -132,7 +136,8 @@ function createXrd(ctx){
 function makeState({ key, root, layer, shown }){
   const $ = id => root.querySelector('#' + id);
   const S = { key, root, layer, shown, $, allFiles: [], files: [], curIdx: 0, stdFile: null, deck: null, loadAlerts: '', leftOut: '', uploadAlerts: '',
-    peaksModal: null, rvModal: null, openModal: null, stdSaid: NO_SAID, stdPeaks: null, stdRv: null, live: new Map(), cardsNext: null, patNext: null, stdNext: null, resList: null, hist: null };
+    peaksModal: null, rvModal: null, openModal: null, stdSaid: NO_SAID, stdPeaks: null, stdRv: null, live: new Map(), cardsNext: null, patNext: null, stdNext: null, resList: null, hist: null,
+    staging: false, due: new Set(), dueT: 0, dueHeld: false, dueWait: [] };
   S.onStdKey = e => onStdKey(S, e);
   return S;
 }
@@ -154,9 +159,17 @@ function apiOf(S){
        change, and its record held the one before till the next (to v517 a reload showed it). */
     shows(){ return shows(S); },
     showNext(v){ const n = M.showNextIn(U, v); S.cardsNext = n.cards; S.patNext = n.pattern; S.stdNext = n.std; },
+    // Its cards drawn after a restore (drawDue): a promise of their end, or none (tabs.js wakeTab
+    // keeps the tab's loader on till then, v591).
+    drawn: ()=> S.dueT ? new Promise(r=> S.dueWait.push(r)) : null,
+    /* Done once its Rietveld cards' results of another engine are computed again (xrd-rv.js
+       settled): a state read out for its CSVs waits for it (utils.js withState's settled,
+       v591: to v590 read out at once, without them). */
+    settled: ()=> Promise.all([...rvCards(S), S.stdRv].map(i=> i.settled())),
   };
 }
 function destroy(S){
+  clearTimeout(S.dueT); S.dueT = 0; dueDone(S);
   [...rvCards(S)].forEach(i=>{ try { i.cancel(false); } catch(e){} });
   try { S.stdRv.cancel(false); } catch(e){}
   closeStd(S);
@@ -503,16 +516,17 @@ const syncCifs = S => eachCard(S, (e, a)=>{ if (a.type === 'scherrer') e.inst.sy
 // A card's panel's host (xrd-peaks.js's and xrd-rv.js's host).
 function cardHost(S, a, el){
   return { files: ()=> S.files, allFiles: ()=> S.allFiles, idx: ()=> S.curIdx, step: d => step(S, d), commit: ()=>{ S.hist.commit(); syncCifs(S); }, cifs: ()=> cifPool(S),
-    instr: ()=> S.stdPeaks.instrModel(), irf: ()=> S.stdRv.irf(), hidden: ()=> S.deck.isFolded(a) || !S.shown(),
-    // (its tab not on show: nothing drawn, the tab's redraw draws it as it is shown; the
-    // card still the one of its deck, not closed)
-    unseen: ()=> !S.shown(), layer: S.layer, placed: ()=> !!S.live.get(a.id) && S.live.get(a.id).el === el,
+    instr: ()=> S.stdPeaks.instrModel(), irf: ()=> S.stdRv.irf(), hidden: ()=> S.deck.isFolded(a) || !seen(S, a),
+    // (its tab not on show: nothing drawn, the tab's redraw draws it as it is shown; nor till its
+    // turn after a restore, drawDue; the card still the one of its deck, not closed)
+    unseen: ()=> !seen(S, a), layer: S.layer, placed: ()=> !!S.live.get(a.id) && S.live.get(a.id).el === el,
     openStd: ()=> openStd(S, a.type === 'rietveld' ? 'rv' : 'peaks'),
     stdLoaded: ()=> !!S.stdFile, refineStd: tell=> S.stdRv.run(tell), stopStd: commit=> S.stdRv.cancel(commit), stdRun: ()=> S.stdRv.progress(),
     blocked: ()=> S.stdRv.running() ? 'The standard is being refined: the samples can be refined once it ends (a batch takes one instrumental profile throughout).' : '',
     onBusy: ()=> syncRv(S), ...holder(S, a.id),
     changed: ()=>{} };
 }
+const seen = (S, a)=> S.shown() && !S.staging && !S.due.has(a.id);
 function dropCard(S, a){
   const e = S.live.get(a.id);
   if (!e) return;
@@ -559,6 +573,12 @@ function snapshot(S){
 // (xrd-rv.js restore). (xrd-model.js: its files read again, the sample on show, the cards'
 // records, a new project's where it has none.)
 function restore(S, s0, step){
+  // (a project opened, a tab woken: its cards drawn after it, drawDue)
+  S.staging = !step;
+  try { putBack(S, s0, step); } finally { S.staging = false; }
+  if (!step){ S.due = new Set(cards(S).map(a=> a.id)); drawDue(S); }
+}
+function putBack(S, s0, step){
   const s = isObj(s0) ? s0 : {}, R = M.readsOf(U, s);
   S.allFiles = R.reads.filter(Boolean);
   S.files = includedOf(S.allFiles);
@@ -592,7 +612,32 @@ function redrawTab(S){
   if (S.files.length) eachCard(S, (e, a)=>{ if (!S.deck.isFolded(a)) e.inst.redraw(); });
   if (S.openModal === S.peaksModal) S.stdPeaks.redraw();
   if (S.openModal === S.rvModal) S.stdRv.redraw();
+  if (S.dueHeld){ S.dueHeld = false; drawDue(S); }
 }
+/* A project opened, a tab woken (a restore that is no step): its state put back, its cards
+   drawn after it, one a task in their order, then the refined patterns still to come in a
+   Rietveld card's Results, one a task (xrd-rv.js drawNext), so that no task of the page's
+   thread is long (v591: to v590 every card at once in the restore, 110–200 ms for three
+   refined patterns). Till its turn a card draws nothing (seen); the tab not on show, the rest
+   as it is shown (redrawTab). Its section is busy meanwhile (aria-busy). */
+function drawDue(S){
+  if (S.dueT) return;
+  S.root.setAttribute('aria-busy', 'true');
+  S.dueT = setTimeout(()=>{
+    S.dueT = 0;
+    if (!S.shown()){ S.dueHeld = true; dueDone(S); }
+    else if (drawOne(S)) drawDue(S);
+    else dueDone(S);
+  }, 0);
+}
+// One card due drawn as a restore draws it, else one pattern still to come: whether there was one.
+function drawOne(S){
+  const a = cards(S).find(x=> S.due.has(x.id));
+  if (a){ S.due.delete(a.id); S.live.get(a.id).inst.refresh(); return true; }
+  S.due.clear();
+  return cards(S).some(x=>{ const i = S.live.get(x.id).inst; return !!i.drawNext && i.drawNext(); });
+}
+function dueDone(S){ S.root.removeAttribute('aria-busy'); S.dueWait.splice(0).forEach(f=> f()); }
 // The CSVs: every card's, named after it, and the standard's.
 function exportXrdZip(S){
   const out = [];

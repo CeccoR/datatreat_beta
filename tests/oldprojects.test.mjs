@@ -18,7 +18,10 @@
    said; an undo, a redo and the page reloaded integrate nothing. v589: a DRS project opened with
    every file left out, its cards waiting for their lines: suggested as a file is taken in. v590:
    Rietveld's results of no engine's id and of another's computed again at their saved
-   parameters, one that cannot be gone (below). */
+   parameters, one that cannot be gone (below). v591: the GC calibration left out said under the
+   drop zone; both old projects' CSVs from the Projects list once their results are worked out
+   again; a project of this engine opened in no long task; a worker failing as a result is
+   computed again (below). */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -32,7 +35,19 @@ before(async ()=>{ env = await start(); });
 after(()=> env && env.close());
 
 // The project bar's CSVs, by name.
-const csvs = async page => Object.fromEntries(readZip((await download(page, ()=> page.click('.proj-csv'))).buf).map(e=> [e.name, e.data.toString('utf8')]));
+const zipped = d => Object.fromEntries(readZip(d.buf).map(e=> [e.name, e.data.toString('utf8')]));
+const csvs = async page => zipped(await download(page, ()=> page.click('.proj-csv')));
+/* A saved project's CSVs from the Projects list (by its name's end), and the main thread's
+   longest task meanwhile: what an older version saved computed again first, its row's button a
+   spinner till then (v591: to v590 read out at once, without them). */
+async function listCsvs(page, nameEnd){
+  await page.click('#nav button[data-tab="projects"]');
+  await page.evaluate(()=>{ window.__long = []; if (!window.__seen){ window.__seen = true; new PerformanceObserver(l=> l.getEntries().forEach(e=> window.__long.push([performance.now(), e.duration]))).observe({ type: 'longtask' }); } });
+  const btn = page.locator('#sessListWrap tr.sess-row').filter({ has: page.locator(`input.proj-rename[value$="${nameEnd}"]`) }).first().locator('.pr-csv');
+  const d = await download(page, async ()=>{ await btn.click(); assert.ok(await btn.evaluate(b=> b.classList.contains('is-busy')), 'its button a spinner meanwhile'); }, 60000);
+  assert.ok(!(await btn.evaluate(b=> b.classList.contains('is-busy'))), 'and no more');
+  return { csv: zipped(d), long: await page.evaluate(()=> Math.max(0, ...window.__long.map(([, t])=> t))) };
+}
 // A file's bytes as an export holds them ({ __t: 'u8', v }), as numbers (a .json of v473–v483).
 const numbers = b => [...Buffer.from(b.v, 'base64')];
 /* `files` loaded into a new tab of `mod`, its CSVs taken, the project exported, reshaped by
@@ -281,7 +296,7 @@ const stateOf = card => card.locator('.gci-status').getAttribute('data-state');
    the same files integrated now, before the standards), the windows edited still pending, the
    calibration none (its window the drop zone alone), nothing said; its results this engine's
    from then on: an undo, a redo and the page reloaded integrate nothing. Fails on v586. */
-test('GC Integration: results of no engine\'s id and of another\'s integrated again with the windows applied, a calibration of no table none; then nothing integrated (v588)', async ()=>{
+test('GC Integration: results of no engine\'s id and of another\'s integrated again with the windows applied, a calibration of no table none, said; the Projects list\'s CSVs after them; then nothing integrated (v588, v591)', async ()=>{
   const { page, errors, close } = await env.page();
   try {
     await openModule(page, 'gc');
@@ -308,23 +323,33 @@ test('GC Integration: results of no engine\'s id and of another\'s integrated ag
     c0.cal.files = c0.cal.files.map(({ table: _t, ...f })=> f);
     assert.ok(c0.cal.files[0].levels.some(l=> l.h2 === 0.1), 'its levels typed');
     await importProject(page, projectFile(env, 'GC integ old.datatreat', { ...obj, title: 'GC integ old', state: st }, { sign: true }));
+    // (its CSVs from the Projects list: its chromatograms integrated again first, v591)
+    const listed = await listCsvs(page, 'GC integ old');
+    console.log(`v591 GC: the longest task of the Projects list's CSVs ${listed.long.toFixed(0)} ms`);
+    // (but the chromatogram on show's, which a project not shown has not)
+    const shownOnly = c => Object.fromEntries(Object.entries(c).filter(([n])=> !n.endsWith(' - chromatogram.csv')));
+    assert.deepEqual([listed.csv, await fitted(page) - n0], [shownOnly(csv), 8], 'the Projects list\'s CSVs those of the files integrated now');
+    assert.ok(listed.long < 100, `a long task of ${listed.long} ms`);
     await openProject(page, 'gc', 'GC integ old');
     const card2 = page.locator('#tab-gc .an-card').nth(0);
-    await until(async ()=> (await fitted(page)) >= n0 + 8, { timeout: 60000, what: 'its chromatograms integrated' });
+    await until(async ()=> (await fitted(page)) >= n0 + 16, { timeout: 60000, what: 'its chromatograms integrated' });
     await page.waitForTimeout(1000); await settle(page);
-    assert.equal(await fitted(page), n0 + 8, 'each chromatogram of its files once, no standard');
+    assert.equal(await fitted(page), n0 + 16, 'each chromatogram of its files once, no standard (as the list\'s CSVs did)');
     const s = await moduleState(page, 'gc'), integ = s.cards.find(c=> c.type === 'integ');
     assert.ok(Object.keys(s.integ).length === 2 && Object.keys(s.integ).every(k=> k.includes(stamp + '[["H2O2",268,328],')), 'this engine\'s, the windows applied: ' + Object.keys(s.integ).join(' '));
     assert.deepEqual([integ.method.windows[0].to, integ.edit.windows[0].to, integ.cal.files, await stateOf(card2)], [328, 330, [], 'pending'], 'the windows edited pending still; the calibration none');
     assert.deepEqual(await csvs(page), csv, 'the CSVs of those files integrated now');
+    // (said under the drop zone, U8: v591, to v590 nothing)
+    assert.deepEqual(await page.$$eval('#gcAlerts .alert', els=> els.map(e=> [e.classList.contains('warn'), e.innerText.replace(/\s+/g, ' ').trim()])),
+      [[true, `⚠ Opened, to check: Calibration of Integration, std_TCD.csv: its data are not in the project, so it could not be computed again: calibrate again.`]], 'the calibration left out said');
     await card2.locator('.gci-cal').click(); await m.waitFor({ state: 'visible' }); await settle(page);
-    assert.deepEqual(await m.evaluate(M=> [M.classList.contains('gci-cal-none'), M.querySelectorAll('.xrd-std-row, .gci-cal-levels tbody tr, .alert').length]), [true, 0], 'the drop zone alone, nothing said');
+    assert.deepEqual(await m.evaluate(M=> [M.classList.contains('gci-cal-none'), M.querySelectorAll('.xrd-std-row, .gci-cal-levels tbody tr, .alert').length]), [true, 0], 'the drop zone alone');
     await m.locator('.xrd-std-x').click(); await settle(page);
     // an undo and a redo (the overview's gas, a step), then the project saved and the page
     // reloaded: nothing integrated
     await card2.locator('.gci-ov-chip[data-g="o2"]').click(); await settle(page);
     await undo(page); await undo(page, true); await page.waitForTimeout(500);
-    assert.equal(await fitted(page), n0 + 8, 'undo and redo: nothing');
+    assert.equal(await fitted(page), n0 + 16, 'undo and redo: nothing');
     await saveAs(page, 'GC integ old');
     await page.reload(); await ready(page);
     await page.waitForSelector('#tab-gc.active'); await page.waitForTimeout(1000); await settle(page);
@@ -343,7 +368,10 @@ test('GC Integration: results of no engine\'s id and of another\'s integrated ag
    the run held the counts of its last refinement's start: the curve drawn is the same); no step
    of the history; an undo, a redo, the page reloaded and a project of this engine compute
    nothing; the results' boxes' top on the plot's frame. The main thread's long tasks meanwhile
-   measured (none over 100 ms as the results come). */
+   measured (none over 100 ms as the results come). v591: the old project's CSVs from the
+   Projects list, its results computed again first, those of the project bar then, in no long
+   task; the project of this engine put back in no long task, its cards drawn one a task after
+   the restore and its refined patterns in the Results one a task (to v590 110–200 ms). */
 const RV = '#xrdR2';
 // The workers' messages counted by kind, the answers to 'evaluate' held while __hold (delivered by
 // __next(), the earliest posted first), the main thread's long tasks kept: on every load.
@@ -372,23 +400,33 @@ const GREY = 'Recomputed at its saved parameters by the current engine: refine a
 // The largest relative difference of b's numbers from a's, by name (a name missing: Infinity).
 const relOff = (a, b)=> Math.max(0, ...Object.keys(a).filter(k=> Number.isFinite(a[k])).map(k=> Math.abs(b[k] - a[k])/Math.max(Math.abs(a[k]), 1e-300)));
 
-test('XRPD Rietveld: results of no engine\'s id and of another\'s computed again at their parameters as the project opens, shown as each comes; one that cannot be gone; then nothing computed (v590)', async ()=>{
+// The fixtures' three patterns refined from the CIF in a new tab: their results, the project
+// exported (kept for the tests after the first: REFINED).
+let REFINED = null;
+async function refined(page){
+  if (REFINED) return REFINED;
+  await openModule(page, 'xrd');
+  await loadFiles(page, 'xrd', env.fx.files.xrd);
+  await page.setInputFiles(RV + 'CifInput', env.fx.cif);
+  await page.waitForSelector(RV + 'PhaseList input[data-on]');
+  await page.waitForTimeout(700);
+  await page.click(RV + 'RefineAll');
+  await page.waitForSelector('.confirm-modal');
+  await page.click('.confirm-modal .btn:not(.primary)');
+  await page.waitForFunction(p=> document.querySelector(p + 'Refine').textContent === 'Cancel', RV);
+  await page.waitForFunction(p=> document.querySelector(p + 'Refine').textContent === 'Refine', RV, { timeout: 180000 });
+  await settle(page);
+  const fresh = await rvResults(page), { obj } = await exportProject(page);
+  return (REFINED = { fresh, obj });
+}
+
+test('XRPD Rietveld: results of no engine\'s id and of another\'s computed again at their parameters as the project opens, shown as each comes; one that cannot be gone; then nothing computed; the Projects list\'s CSVs after them; a project of this engine opened in no long task (v590, v591)', async ()=>{
   const { page, errors, close } = await env.page();
   try {
     await page.addInitScript(WATCH);
     await page.evaluate(WATCH);
-    await openModule(page, 'xrd');
-    await loadFiles(page, 'xrd', env.fx.files.xrd);
-    await page.setInputFiles(RV + 'CifInput', env.fx.cif);
-    await page.waitForSelector(RV + 'PhaseList input[data-on]');
-    await page.waitForTimeout(700);
-    await page.click(RV + 'RefineAll');
-    await page.waitForSelector('.confirm-modal');
-    await page.click('.confirm-modal .btn:not(.primary)');
-    await page.waitForFunction(p=> document.querySelector(p + 'Refine').textContent === 'Cancel', RV);
-    await page.waitForFunction(p=> document.querySelector(p + 'Refine').textContent === 'Refine', RV, { timeout: 180000 });
-    await settle(page);
-    const fresh = await rvResults(page), { obj } = await exportProject(page);
+    REFINED = null;
+    const { fresh, obj } = await refined(page);
     assert.deepEqual(Object.keys(fresh), ['s00.xrdml', 's01.xrdml', 's02.xrdml']);
     assert.ok(Object.values(fresh).every(r=> r.engine === 'rv-1' && !r.recomputed && Array.isArray(r.stages)), 'stamped, not recomputed');
     // As older versions saved them: no id (an older engine's numbers, its warnings as words), another id, v420's ellipsoid.
@@ -452,12 +490,80 @@ test('XRPD Rietveld: results of no engine\'s id and of another\'s computed again
     await page.waitForSelector('#tab-xrd.active'); await page.waitForTimeout(1500); await settle(page);
     assert.deepEqual([(await posts(page)).evaluate, await rvResults(page)], [0, done], 'reloaded: nothing');
     assert.ok((await page.textContent(RV + 'Results')).includes(GREY));
-    // a project of this engine: nothing, its run's record kept
+    // its CSVs (as computed again) those of the old project from the Projects list, its results
+    // computed again first, in no long task (v591: to v590 without them)
+    const barCsv = await csvs(page);
+    await importProject(page, projectFile(env, 'XRPD rv csv.datatreat', { ...obj, title: 'XRPD rv csv', state: st }, { sign: true }));
+    const listed = await listCsvs(page, 'XRPD rv csv');
+    console.log(`v591 XRPD: the longest task of the Projects list's CSVs ${listed.long.toFixed(0)} ms`);
+    assert.deepEqual([listed.csv, (await posts(page)).evaluate], [barCsv, 3], 'the Projects list\'s CSVs, computed again (the third refused, as above)');
+    assert.ok(listed.long < 100, `a long task of ${listed.long} ms`);
+    // a project of this engine: nothing, its run's record kept; put back in no long task, its
+    // cards drawn one a task after it, its refined patterns in the Results one a task (v591:
+    // to v590 all in the restore, 110–200 ms)
     await importProject(page, projectFile(env, 'XRPD rv now.datatreat', { ...obj, title: 'XRPD rv now' }, { sign: true }));
+    await page.evaluate(()=>{ window.__posts.evaluate = 0; window.__long = []; });
     await openProject(page, 'xrd', 'XRPD rv now');
+    const nowLong = await page.evaluate(()=> Math.max(0, ...window.__long.map(([, d])=> d)));
+    console.log(`v591 long tasks (ms): a project of this engine opened ${nowLong.toFixed(0)}`);
+    assert.ok(nowLong < 100, `a long task of ${nowLong} ms as it opened`);
+    assert.equal(await page.locator('#xrdR2ResLegend span').count(), 3, 'every refined pattern in the Results');
     await page.waitForTimeout(1500); await settle(page);
     assert.deepEqual([(await posts(page)).evaluate, await rvResults(page)], [0, fresh], 'this engine\'s: nothing');
     assert.ok(!(await page.textContent(RV + 'Results')).includes(GREY));
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+/* v591: a worker that fails (its own failure, not the engine's refusal) as a saved result is
+   computed again: once more, on another worker (the pool terminates the one that failed); failed
+   again, its pattern says so in a warning, with why, the result kept in the state (not shown,
+   nothing written), so that the project opened again computes it (to v590 not tried again, said
+   to be being recomputed till the project was opened again). The failure forced: the workers'
+   'evaluate' messages answered by an error event, `window.__crash` times (localStorage's
+   count at each load). */
+const CRASH = ()=>{
+  const W = window.Worker; window.__crash = +localStorage.getItem('dt-crash') || 0; window.__crashed = 0;
+  window.Worker = class extends W {
+    postMessage(m, ...a){
+      if (m && m.type === 'evaluate' && window.__crash > 0){ window.__crash--; window.__crashed++; setTimeout(()=> this.dispatchEvent(Object.assign(new Event('error'), { message: 'out of memory' })), 20); return; }
+      return super.postMessage(m, ...a);
+    }
+  };
+};
+test('XRPD Rietveld: a worker that fails as a saved result is computed again: once more on another; failed again, said on its pattern, the result kept, computed at the next opening (v591)', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    await page.addInitScript(WATCH); await page.addInitScript(CRASH);
+    await page.evaluate(WATCH); await page.evaluate(CRASH);
+    const { obj } = await refined(page);
+    const st = JSON.parse(JSON.stringify(obj.state)), res = st.cards.find(c=> c.id === 2).states.rietveld.results;
+    res['s01.xrdml'] = { ...res['s01.xrdml'], engine: 'rv-0' };
+    await importProject(page, projectFile(env, 'XRPD rv crash.datatreat', { ...obj, title: 'XRPD rv crash', state: st }, { sign: true }));
+    // Its worker failing twice: said on its pattern, kept.
+    await page.evaluate(()=>{ window.__crash = 2; window.__crashed = 0; window.__posts.evaluate = 0; });
+    await openProject(page, 'xrd', 'XRPD rv crash');
+    await toPattern(page, 1);
+    await page.waitForFunction(p=> /could not be computed again/.test(document.querySelector(p + 'Results').textContent), RV, { timeout: 30000 });
+    await settle(page);
+    assert.deepEqual((await page.$$eval(RV + 'Results .alert', els=> els.map(e=> [e.className, e.textContent])))[0],
+      ['alert warn compact rv-wide', '⚠ Its saved result could not be computed again: out of memory. Refine again.'], 'said, a warning (its CIF\'s boxes under it)');
+    assert.deepEqual([await page.evaluate(()=> window.__crashed), (await posts(page)).evaluate], [2, 0], 'tried twice, both failed');
+    assert.equal(await page.textContent(RV + 'Status'), '', 'the status said no more');
+    assert.equal(await page.locator(RV + 'Legend').textContent(), 'observedSrTiO3', 'drawn as not refined');
+    const kept = await rvResults(page);
+    assert.deepEqual([kept['s01.xrdml'].engine, kept['s01.xrdml'].params], ['rv-0', res['s01.xrdml'].params], 'its result kept as it was');
+    assert.ok(kept['s00.xrdml'].engine === 'rv-1' && !kept['s00.xrdml'].recomputed, 'the others as they were');
+    // Saved, the page reloaded, its worker failing once: tried again on another, computed.
+    await saveAs(page, 'XRPD rv crash');
+    await page.evaluate(()=> localStorage.setItem('dt-crash', '1'));
+    await page.reload(); await ready(page);
+    await page.waitForSelector('#tab-xrd.active');
+    await until(async ()=> (await moduleState(page, 'xrd')) && ((await rvResults(page))['s01.xrdml'] || {}).engine === 'rv-1', { timeout: 60000, what: 'computed again at the next opening' });
+    await page.evaluate(()=> localStorage.removeItem('dt-crash'));
+    await toPattern(page, 1);
+    assert.deepEqual([await page.evaluate(()=> window.__crashed), (await posts(page)).evaluate, (await rvResults(page))['s01.xrdml'].recomputed], [1, 1, true], 'failed once, then computed on another worker');
+    assert.ok((await page.textContent(RV + 'Results')).includes(GREY) && !(await page.textContent(RV + 'Results')).includes('could not be computed'));
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });

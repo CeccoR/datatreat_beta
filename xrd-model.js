@@ -31,9 +31,14 @@ export const keepScans = (bytes, scans)=>{ reread.set(bytes, scans); };
 // xrd-html.js fileNotes); null where none are (no bytes).
 export const keptScans = f => f.rawBytes && typeof f.rawBytes === 'object' ? reread.get(f.rawBytes) || null : null;
 /* A pattern's scan among those its file was read into (`all`): its own (f.scan; the first,
-   none given), or why it has none (its file not read at all: why; v589: to v588 every pattern
-   but the first of such a file "no such scan"). */
-export const scanOf = (all, f)=> all[Number.isInteger(f.scan) && f.scan >= 0 ? f.scan : 0] || (all.length === 1 && all[0].error ? all[0] : { error: 'no such scan' });
+   none given), or why it has none: its file not read at all, why (v589: to v588 every pattern
+   but the first of such a file "no such scan"); its scan past those the file holds, how many
+   it holds (v591: to v590 "no such scan"). */
+export function scanOf(all, f){
+  const k = Number.isInteger(f.scan) && f.scan >= 0 ? f.scan : 0;
+  if (all[k]) return all[k];
+  return all.length === 1 && all[0].error ? all[0] : { error: `the file holds ${all.length === 1 ? 'one scan' : all.length + ' scans'}, not scan ${k + 1}` };
+}
 
 /* ---- A file read, and a state put back (pure: the module's, for every instance) ---- */
 // A scan run downwards (start above end) turned round: the plots, the peak search and

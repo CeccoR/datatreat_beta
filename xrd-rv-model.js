@@ -867,6 +867,9 @@ function failText(msg){
   if (/^(the )?refinement (worker )?failed\b/i.test(m)) return m.charAt(0).toUpperCase() + m.slice(1) + '.';
   return `Refinement failed: ${lowerFirst(m)}.`;
 }
+// A result of another engine its workers failed to compute again, twice (xrd-rv.js recJob): a
+// warning in its pattern's results, with why (v591).
+const recFailText = why => `Its saved result could not be computed again: ${lowerFirst(bareWhy(why)) || 'its workers gave no reason'}. Refine again.`;
 // The CIFs a drop could not add ([file, its reader's message] each), an error in the status's
 // place: "Not added: {file}: {why}." (several: a line each under "Not added:").
 function notAddedLines(errs){
@@ -1080,6 +1083,6 @@ export { PHASE_COLORS, prepPhase, textKey, prepOf, readCifs, cellKey, MODES, MOD
   resultPhases, curvesFrom, evalPayload, exactJson, scanRange, phaseReflections, tickRows, groupTicks,
   sizesOf, sizeKinds, sizeMarks, fitUsed, csvTables, rowsFor, fitShown, naOf, autoInvOf, fitRefusal, stateOf, readState, resultsOf,
   idOf, resKey, curveKey, allPhases, stdPhase, phasesFor, locked, newPhase, dropPhase, keepLoaded, holdWith, fitNoteText, modeTitle, settingsKeyOf, fitEntry,
-  runOf, NO_TICK, nothingText, failText, notAddedLines, msgOf, instrMsgs, NO_INSTR, runEndText, progressStatus, progressTell, waitStopText, stoppedText, stdQuestion, stdFailText, refineTitle, stdRunView, ROW_TITLES, rowLock,
+  runOf, NO_TICK, nothingText, failText, recFailText, notAddedLines, msgOf, instrMsgs, NO_INSTR, runEndText, progressStatus, progressTell, waitStopText, stoppedText, stdQuestion, stdFailText, refineTitle, stdRunView, ROW_TITLES, rowLock,
   plotKeyOf, patternFrame, tickSegs, stackKeyOf, stackOf, sizeNoteOf, pointGroups, solidsKeyOf, turnKeyOf, solidPngName, widthsKeyOf, pkOf, samePk, markedOf,
   whPoints, whRange, fitSetTitle, cellKeyOf, snapshotOf, restoreInto, showsOf, nextInto };

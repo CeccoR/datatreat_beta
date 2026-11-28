@@ -338,10 +338,12 @@ const cifBoxesHtml = shown => shown.map(q=> ['bad', 'warn', 'info'].map(k=> boxH
    changed since). pending (v590): the pattern's result of another engine, being computed again
    at its parameters (shown once it is: r null meanwhile); a result computed so (recomputed)
    says it has no record of its run, in grey (the run's stages, its own messages, the free
-   shape's search). */
-function resultsHtml({ r, std, shown, n, any, irf, stale, lost, pending }){
+   shape's search). failed (v591): why it could not be computed so, its workers failing twice
+   (xrd-rv-model.js recFailText), a warning. */
+function resultsHtml({ r, std, shown, n, any, irf, stale, lost, pending, failed }){
   const cifWarn = cifBoxesHtml(shown);
   if (pending) return `<div class="rv-note rv-wide">${RECOMPUTING}</div>` + cifWarn;
+  if (failed) return boxHtml('warn', esc(failed), 'rv-wide') + cifWarn;
   if (!r || !r.params) return (n ? `<div class="rv-note rv-wide">Not refined yet. <b>Refine</b> starts from the CIF's cell${std ? ' (the certified one, held fixed)' : ''}, finds where the pattern's peaks are, and refines step by step.</div>`
     : `<div class="rv-note rv-wide">${any ? NO_TICK : 'No phase: add one from a CIF, dropped on Phases beside the pattern or selected with a click there.'}</div>`) + cifWarn;
   // (a number missing — a NaN or ∞ come back from JSON as null, a project's result without

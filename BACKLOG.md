@@ -377,12 +377,18 @@ was proposed; nothing here is in the code yet.
   label, the widths' 5 % overlap rule of v427–v428, a result's line inferred from its models where
   its settings had no shapeLine, the curves of a result of no phases named or no cells. Fixed beside
   it: a pattern whose file gives its Sollers refined with a standard of FCJ's was drawn with the
-  Soller model (curvesFrom; the run used FCJ's). Left: a saved project's CSVs taken from the
-  Projects list (utils.js withState, read out at once) hold no Rietveld result not yet computed
-  again, as GC Integration's results not yet integrated; computed again, R and χ² come within
-  10⁻⁵ and the esds within 1 % of the run's where the axial divergence is drawn (FCJ's or the
-  Sollers: the run holds the quadrature's node counts of its last refinement's start, the
-  computation counts them at the values, as the curve drawn always has), exact where it is not.
+  Soller model (curvesFrom; the run used FCJ's). Done in v591, what v588 and v590 left: a saved
+  project's CSVs taken from the Projects list wait for its Rietveld results to be computed again
+  and its GC chromatograms integrated again (utils.js withState's `settled`, each instance's
+  `settled`: to v590 read out at once, without them), the row's button a spinner meanwhile; a
+  calibration a project holds of no data (v544–v548's, no table; bytes not stored), still left
+  out, is said as the project opens (Opened, to check, U8: to v590 nothing); a worker that fails
+  as a result is computed again (its own failure, not the engine's refusal) is tried once more,
+  then said on its pattern, the result kept for the next opening (to v590 said to be being
+  recomputed till then). Left: computed again, R and χ² come within 10⁻⁵ and the esds within
+  1 % of the run's where the axial divergence is drawn (FCJ's or the Sollers: the run holds the
+  quadrature's node counts of its last refinement's start, the computation counts them at the
+  values, as the curve drawn always has), exact where it is not.
   Kept by decision: a DRS card's lines saved without the `suggested` flag are the user's, not
   suggested again.
 

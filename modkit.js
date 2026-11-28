@@ -73,6 +73,9 @@ import { dropPart } from './filelist-model.js';
      restore(s, gone)  the module's own state put back (its files are in place); `gone`
                        the places among the included of the files left out, whose entries
                        its per-sample arrays drop (without)
+     opened()          what that state held and the module left out besides its files, as a
+                       project opens: lines (markup) of the box Opened, to check, after what it
+                       found in the files (GC's calibrations of no data, v591); none, nothing
      redrawTab()       the tab shown or resized
      csv()             the CSV export's files, [{ name, text }]
      sample(f)         whether a record is a sample of the analysis at all, included or not
@@ -98,30 +101,35 @@ export function moduleKit(mod, o){
 
   /* ---- Alerts: each dismiss button (data-action "<mod>-dismiss-<part>") empties its part
      (a drop's: invalid, upload), or marks the files of its notes seen (check, opened,
-     read: alerts.js markSeen). ---- */
+     read: alerts.js markSeen), the box Opened, to check what a project opened left out with
+     them (`opened`, lines after its notes: v591, to v590 a box of their own, one heading
+     twice beside the notes'). ---- */
   const pre = mod + '-dismiss-';
-  kit.drawAlerts = ()=>{ $(mod + 'Alerts').innerHTML = parts.invalid + notesHtml(notes(), w=> pre + w) + parts.upload; };
-  const clearAlerts = ()=>{ for (const k in parts) parts[k] = ''; };
+  let opened = [];
+  kit.drawAlerts = ()=>{ $(mod + 'Alerts').innerHTML = parts.invalid + notesHtml(notes(), w=> pre + w, { opened }) + parts.upload; };
+  const clearAlerts = ()=>{ for (const k in parts) parts[k] = ''; opened = []; };
   root.addEventListener('click', e=>{
     const btn = e.target.closest('[data-action]'), act = btn && root.contains(btn) ? btn.dataset.action : '';
     if (!act.startsWith(pre)) return;
     const part = act.slice(pre.length);
-    if (part in parts) parts[part] = ''; else markSeen(hist, notes(), part, { put: o.markIn });
+    if (part in parts) parts[part] = '';
+    else { markSeen(hist, notes(), part, { put: o.markIn }); if (part === 'opened') opened = []; }
     kit.drawAlerts();
   });
   /* A drop's files not loaded, each its line (utils.js fileLine: the file and why), and
      those already loaded (by name): each drop's replace the last drop's, whatever it
-     loaded (utils.js FILE ALERTS). */
+     loaded, and what a project opened left out (utils.js FILE ALERTS). */
   kit.said = (bad, dup)=>{
     parts.invalid = fileAlertHtml('bad', bad.map(esc), pre + 'invalid');
     parts.upload = fileAlertHtml('dup', dup.map(esc), pre + 'upload');
+    opened = [];
   };
 
   /* ---- The file list. With no file left, the alert of the files that could not be read
      goes with them. ---- */
   const changed = op =>{ if (o.listed) o.listed(op); o.refresh(); };
   const cb = {
-    onRemove(i){ removeFileAt(all, i, slots(), isSample); if (!all.length) parts.invalid = ''; changed('remove'); },
+    onRemove(i){ removeFileAt(all, i, slots(), isSample); if (!all.length){ parts.invalid = ''; opened = []; } changed('remove'); },
     onReorder(from, to){ moveFileTo(all, from, to, slots(), isSample); changed('reorder'); },
     onInclude(i, on){ setIncluded(all, i, on, slots(), isSample); changed('include'); },
     onIncludeAll(on){ all.forEach((_, j)=> setIncluded(all, j, on, slots(), isSample)); changed('include'); },
@@ -226,7 +234,7 @@ export function moduleKit(mod, o){
     o.refresh();
     clearAlerts();
     const lost = raw.length - all.length;
-    if (lost) parts.invalid = fileAlertHtml('opened', [leftOut(lost, 'no data in the project')], pre + 'invalid');
+    opened = [...(lost ? [leftOut(lost, 'no data in the project')] : []), ...(o.opened ? o.opened() : [])];
     kit.drawAlerts();
   }, { view: o.view });
   kit.commit = ()=> hist.commit();

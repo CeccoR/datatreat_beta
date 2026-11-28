@@ -781,6 +781,12 @@ test('the card\'s markup: its frame, its section of the Results, its settings wi
   const rec = H.resultsHtml({ r: { ...r, recomputed: true }, std: false, shown: [], n: 1, any: 1, irf: irf({ U: 1 }), stale: stale(false) });
   assert.ok(rec.includes('</div></div><div class="rv-note rv-wide">Recomputed at its saved parameters by the current engine: refine again to see the run\'s stages and checks.</div><div class="alert warn'), rec);
   assert.ok(!done.includes('Recomputed') && !/[!—]|v\d{3}/.test(pend + rec.split('rv-group').pop()), 'only where computed again; facts alone (ALERTS-REVIEW.md R4)');
+  // One its workers failed to compute again, twice (v591): why, in a warning, its CIFs' boxes under
+  // it; a worker's message of no words, that its workers gave none; the engine's capital not kept.
+  const fail = H.resultsHtml({ r: null, std: false, shown: [q], n: 1, any: 1, irf: irf(null), stale: stale(false), failed: M.recFailText('The refinement worker failed.') });
+  assert.equal(fail, '<div class="alert warn compact rv-wide">⚠ Its saved result could not be computed again: the refinement worker failed. Refine again.</div>' + `<div class="alert warn compact rv-wide">⚠ ${esc}: ${esc}</div>`);
+  assert.deepEqual([M.recFailText(undefined), M.recFailText('out of <memory>')], ['Its saved result could not be computed again: its workers gave no reason. Refine again.', 'Its saved result could not be computed again: out of <memory>. Refine again.']);
+  assert.ok(H.resultsHtml({ r: null, std: false, shown: [], n: 1, any: 1, failed: M.recFailText('<b>') }).includes('again: &lt;b&gt;. Refine'), 'escaped');
   // A curve that cannot be drawn, its phases changed since: said (v571, X14: to v570 gone with no word).
   assert.ok(H.resultsHtml({ r, std: false, shown: [], n: 1, any: 1, irf: irf({ U: 1 }), stale: stale(false), lost: true })
     .includes('<div class="alert warn compact rv-wide">⚠ This result\'s curve cannot be drawn: its phases changed since. Refine it again.</div>'));

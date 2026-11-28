@@ -717,19 +717,11 @@ function suggestCards(S, which){
 function filesDropped(S, had){
   S.allFiles.slice(had).forEach(fixedSpectrum);
   afterFilesChange(S, !had);
-  // Once, when the first data lands: propose optimal interval-line positions, every card's (a
-  // step of its own, after the files').
-  if (!had && S.files.length){
-    quietly(S, ()=> suggestCards(S, ()=> true).forEach(a=>{ const P = panelOf(S, a); P.writeStoreToInputs(); P.update(); }));
-    cards(S).forEach(a=> see(S, a));
-    S.deck.refreshNames();
-    renderResView(S);
-    S.kit.commit();
-  }
 }
 
 const SHOWN = ['taucAnalyses','taucResults'];
-// (`first`: the first files dropped, every card's lines suggested after them: filesDropped)
+/* (`first`: the first files dropped: every card's lines suggested on them, in the files' step,
+   setupAnalysis; v591: to v590 a step of their own after it, so that the drop was two steps) */
 function afterFilesChange(S, first){
   S.kit.showFiles();
   if (S.files.length) setupAnalysis(S, first);
@@ -744,11 +736,12 @@ function setupAnalysis(S, first){
   if (S.currIndex < 0) S.currIndex = 0;
   SHOWN.forEach(id=> S.$(id).style.display='block');
   // Every panel fitted to the files before any is drawn: an Urbach card's band is
-  // read off its reference, which may sit below it. A card waiting for its lines (a card added,
-  // or a project opened, with every file left out: tauc-model.js awaiting) has them suggested
-  // as soon as there is a file, as a card added with files has (v589: to v588 the default lines).
+  // read off its reference, which may sit below it. Every card's lines suggested on the first
+  // files dropped (`first`); else those of a card waiting for them (a card added, or a project
+  // opened, with every file left out: tauc-model.js awaiting) as soon as there is a file, as a
+  // card added with files has them (v589: to v588 the default lines).
   livePanels(S).forEach(p=> p.fit());
-  if (!first) suggestCards(S, P => M.awaiting(U, P));
+  suggestCards(S, first ? ()=> true : P => M.awaiting(U, P));
   quietly(S, ()=> livePanels(S).forEach(p=>{
     p.writeStoreToInputs();      // reflect the current sample's params in the inputs
     p.syncModeButton();

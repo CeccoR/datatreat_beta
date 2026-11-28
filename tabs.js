@@ -24,7 +24,7 @@ import { MODULES, MODULE_LABELS, goTab, getModuleState, restoreModuleState,
          getModuleHistory, setModuleHistory, confirmBanner, moduleHasData, X_SVG,
          onSectionChange, moduleBusy, stopModule, makeInstance, attachInstance,
          detachInstance, dropKey, settings, saveSettings, onBusyChange, onAnyChange, dropsBytes, asleep, vacate, shownOf, showAgain, orderModuleCards } from './utils.js';
-import { allTabStates, putTabRec, deleteTabRec, uid, encode, park, decode, unload, load, unread, refsIn } from './db.js';
+import { allTabStates, putTabRec, putTabRecNow, deleteTabRec, uid, encode, park, decode, unload, load, unread, refsIn } from './db.js';
 
 const UNTITLED = 'Untitled project';
 
@@ -116,15 +116,17 @@ function tabRec(t){
 // (a tab asleep whose files' bytes are let go: its record holds its history's too, lighten)
 const heldOf = t => !isLive(t) && t.hist && dropsBytes(t.module) ? t.hist.states : null;
 /* A tab's record written as it is now; its place and its being on show kept as written
-   (rec), or forgotten should the write fail, for the next step to write it again. */
-function writeRec(t, also){
+   (rec), or forgotten should the write fail, for the next step to write it again. `now`: the
+   page going, written in this task where it can be (db.js putTabRecNow, v591), else as ever. */
+function writeRec(t, also, now){
   const rec = tabRec(t), r = t.rec = { order: rec.order, active: rec.active };
   t.recShows = JSON.stringify(rec.shows);
+  if (now && putTabRecNow(rec, also)) return Promise.resolve();
   return putTabRec(rec, also).catch(e=>{ if (t.rec === r){ t.rec = null; t.recShows = null; } throw e; });
 }
-function persistTab(t){
+function persistTab(t, now){
   if (_restoring || !t || !tabById(t.id)) return;
-  try { writeRec(t, heldOf(t)).catch(()=>{}); } catch(e){}
+  try { writeRec(t, heldOf(t), now).catch(()=>{}); } catch(e){}
 }
 /* The records whose place or being on show changed since they were written (a close, a
    move, a reload, the tabs opened while the records were read), or whose write failed:
@@ -260,12 +262,15 @@ function wakeTab(t, stay){
   asleep(mod, key, null);
   return loaded(t);
 }
-// sessions.js told a tab is live (what it was saved as); a promise where that is read still
-// (a project changed and reloaded: its saved record), the load's loader on till then.
+/* sessions.js told a tab is live (what it was saved as); a promise where that is read still
+   (a project changed and reloaded: its saved record), or where its instance draws after its
+   restore (inst.drawn: XRPD's cards one a task, v591), the load's loader on till then. */
 function loaded(t){
-  let p;
+  let p, d = null;
   if (_onLoaded){ try { p = _onLoaded(t); } catch(e){} }
-  return p && typeof p.then === 'function' ? p : undefined;
+  try { d = t.inst && t.inst.drawn ? t.inst.drawn() : null; } catch(e){}
+  const ps = [p, d].filter(x=> x && typeof x.then === 'function');
+  return ps.length ? Promise.all(ps) : undefined;
 }
 /* A tab asleep whose files' bytes were let go wakes once they are read back (db.js load:
    an array another tab holds of them, else the store's), the loader on show meanwhile and

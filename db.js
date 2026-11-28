@@ -138,6 +138,7 @@ function retitleProject(id, title, updatedAt){
 
 /* ---- Open tabs ---- */
 const putTabRec = (rec, also)=> putRec(TABS_STORE, rec, also);
+const putTabRecNow = (rec, also)=> putRecNow(TABS_STORE, rec, also);
 const deleteTabRec = id => deleteRec(TABS_STORE, id);
 
 /* A record written with its state as stored (stored), in one transaction with the bytes
@@ -148,14 +149,21 @@ const deleteTabRec = id => deleteRec(TABS_STORE, id);
    whose bytes the record holds too without holding the value (a tab asleep: its undo
    history's), stored with it and kept from the sweep by its refs while it holds them. */
 const _wrote = new Map();   // store + id → the hashes this window last wrote in that record
+// (a record's stored state with the bytes of `x`'s too: a tab asleep's history, `also`)
+function withAlso(s, x){
+  const put = new Map(s.put);
+  x.put.forEach((get, h)=>{ if (!put.get(h)) put.set(h, get); });
+  return { state: s.state, refs: [...new Set([...s.refs, ...x.refs])], put };
+}
+let _asked = 0;              // the writes asked for so far, each its number
+const _atOnce = new Map();   // store + id → the number of the write of it made at once last (putRecNow)
 function putRec(store, rec, also){
+  const k = store + ' ' + rec.id, n = ++_asked;
   return queued(async ()=>{
     let s = await stored(rec.state);
-    if (also){
-      const x = await stored(also), put = new Map(s.put);
-      x.put.forEach((get, h)=>{ if (!put.get(h)) put.set(h, get); });
-      s = { state: s.state, refs: [...new Set([...s.refs, ...x.refs])], put };
-    }
+    if (also) s = withAlso(s, await stored(also));
+    // (one made at once since this was asked for holds a newer state)
+    if ((_atOnce.get(k) || 0) > n) return;
     await txRun([store, BYTES], 'readwrite', t=>{
       const bs = t.objectStore(BYTES), todo = [...s.put];
       const next = ()=>{
@@ -171,13 +179,41 @@ function putRec(store, rec, also){
       next();
       t.objectStore(store).put({ ...rec, state: s.state, refs: s.refs });
     });
-    // A file this record held and holds no more (removed, replaced; or not known, at its
-    // first write here): its bytes may be no record's now, swept a while after (to v516
-    // they went with the record's next write).
-    const k = store + ' ' + rec.id, was = _wrote.get(k);
-    _wrote.set(k, s.refs);
-    if (!was || was.some(h=> !s.refs.includes(h))) sweepSoon(30000);
+    wrote(k, s.refs);
   });
+}
+// A file this record held and holds no more (removed, replaced; or not known, at its first
+// write here): its bytes may be no record's now, swept a while after (to v516 they went with
+// the record's next write).
+function wrote(k, refs){
+  const was = _wrote.get(k);
+  _wrote.set(k, refs);
+  if (!was || was.some(h=> !refs.includes(h))) sweepSoon(30000);
+}
+/* A record written at once, as the page goes (pagehide, or hidden): its transaction begun in
+   the task of that event and committed then, a write that waits on the queue or on a hash
+   never beginning once the page is gone (v591: to v590 a reload within the autosave's 5 s lost
+   what changed since its last write, GC's integrations then done again). Only for a record
+   this window has written, every one of its bytes hashed, the database open: else false, the
+   caller's ordinary write to be made. The bytes it holds that this window has not written in
+   it go with it, not looked for (written again where the store has them: the same bytes, by
+   their hash). A write asked for before it and not begun yet is not made (its state older). */
+function putRecNow(store, rec, also){
+  const k = store + ' ' + rec.id, done = _wrote.get(k);
+  let s = done && _conn && storedNow(rec.state);
+  const x = s && also ? storedNow(also) : null;
+  if (!s || (also && !x)) return false;
+  if (x) s = withAlso(s, x);
+  const was = new Set(done);
+  try {
+    const t = _conn.transaction([store, BYTES], 'readwrite'), bs = t.objectStore(BYTES);
+    s.put.forEach((get, h)=>{ const b = !was.has(h) && get && get(); if (b) bs.put(exact(b), h); });
+    t.objectStore(store).put({ ...rec, state: s.state, refs: s.refs });
+    if (t.commit) t.commit();
+  } catch(e){ return false; }
+  _atOnce.set(k, ++_asked);
+  wrote(k, s.refs);
+  return true;
 }
 function deleteRec(store, id){
   _wrote.delete(store + ' ' + id);
@@ -398,19 +434,32 @@ async function hashOf(x){
    parked state). Cached by the parked state. It never fails: should anything, the state
    is the record of v516, its bytes in it. */
 const _stored = new WeakMap();
+// (its bytes and text holders not hashed yet: none, nothing to wait for)
+function unhashed(v){
+  const todo = new Set();
+  (function scan(x){
+    if (!x || typeof x !== 'object') return;
+    if (x instanceof Uint8Array || isText(x)){ if (!_hash.has(x)) todo.add(x); return; }
+    if (Array.isArray(x)){ if (x.some(isObj)) x.forEach(scan); return; }
+    for (const k in x) scan(x[k]);
+  })(v);
+  return todo;
+}
 async function stored(v){
+  if (!v || typeof v !== 'object') return { state: v, refs: [], put: new Map() };
+  if (_stored.has(v)) return _stored.get(v);
+  try { for (const x of unhashed(v)) await hashOf(x); }
+  catch(e){ return failed(e, v); }
+  return storedNow(v);
+}
+/* The same at once, where every one of its bytes is hashed already (putRecNow): null where one
+   is not. */
+function storedNow(v){
   if (!v || typeof v !== 'object') return { state: v, refs: [], put: new Map() };
   if (_stored.has(v)) return _stored.get(v);
   let out;
   try {
-    const todo = new Set();
-    (function scan(x){
-      if (!x || typeof x !== 'object') return;
-      if (x instanceof Uint8Array || isText(x)){ if (!_hash.has(x)) todo.add(x); return; }
-      if (Array.isArray(x)){ if (x.some(isObj)) x.forEach(scan); return; }
-      for (const k in x) scan(x[k]);
-    })(v);
-    for (const x of todo) await hashOf(x);
+    if (unhashed(v).size) return null;
     const refs = new Set(), put = new Map(), met = new Map();
     const want = (h, get)=>{ refs.add(h); if (!put.get(h)) put.set(h, get); };
     let ids = 0;
@@ -450,13 +499,11 @@ async function stored(v){
       return x;
     };
     out = { state: enc(v), refs: [...refs], put };
-  } catch(e){
-    console.warn('DataTreat: the files kept in the record, as before:', e);
-    return { state: encode(v), refs: [], put: new Map() };
-  }
+  } catch(e){ return failed(e, v); }
   _stored.set(v, out);
   return out;
 }
+const failed = (e, v)=>{ console.warn('DataTreat: the files kept in the record, as before:', e); return { state: encode(v), refs: [], put: new Map() }; };
 
 /* ---- Reading the bytes back ----
    A hash the store lacks, or whose value cannot be read (a large value's file lost), gives
@@ -667,5 +714,5 @@ async function load(v){
 const unread = v => refsIn(v).size > 0;
 
 export { allProjects, putProject, deleteProject, retitleProject, readProject, exportedProject,
-         allTabStates, putTabRec, deleteTabRec, uid, encode, decode, park, stored,
+         allTabStates, putTabRec, putTabRecNow, deleteTabRec, uid, encode, decode, park, stored,
          hydrate, sweep, sweepSoon, dbBlocked, onDbBlocked, onDbClosing, onDbClosed, unload, load, unread, refsIn, fixed, isFixed, isObj, own, setOwn };

@@ -57,13 +57,14 @@
      again (its results this engine's: v588); a method changed (a step) and undone, nothing
      fitted again; results coming in no step. (A project of v544, or any whose results are of
      no engine's id or another's, is integrated again as it opens from v588:
-     oldprojects.test.mjs.) */
+     oldprojects.test.mjs.) v591: a reload within the autosave's 5 s of the last result keeps
+     every result, nothing integrated again. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { start, openModule, settle, moduleState, history, undo, download, readZip, parseCsv, tabLabels, saveAs, ready, ROOT, exportProject, projectFile, importProject, openProject, firstTop, until } from './helpers.mjs';
+import { start, openModule, settle, moduleState, history, undo, download, readZip, parseCsv, tabLabels, saveAs, ready, ROOT, exportProject, projectFile, importProject, openProject, firstTop, until, idb } from './helpers.mjs';
 
 const G = await import(pathToFileURL(path.join(ROOT, 'gc-tcd.js')).href);
 
@@ -170,6 +171,15 @@ const slow = (page, ms)=> page.evaluate(ms=>{
   window.Worker = class extends W { postMessage(d){ window.__posts.push(Array.from(d.y.slice(0, 4))); if (ms) setTimeout(()=> super.postMessage(d), ms); else super.postMessage(d); } };
 }, ms);
 async function pressAfterTurn(page, btn){ await page.waitForTimeout(650); await btn.click(); await settle(page); }
+/* A Stop pressed while another card's run goes on: the chromatograms integrated at the press,
+   counted in the click's task before the card's own listener holds what there is then (read
+   after the press, the other card's run had brought more meanwhile: v591, the count raced with
+   it, 17 said against 15 counted under load). */
+async function stopAt(page, btn){
+  await page.evaluate(async ()=>{ const { kept } = await import('./utils.js'); document.addEventListener('click', ()=>{ window.__atStop = kept.made['gc-tcd'] || 0; }, { capture: true, once: true }); });
+  await pressAfterTurn(page, btn);
+  return page.evaluate(()=> window.__atStop);
+}
 const chroms = n => `${n} chromatogram${n === 1 ? '' : 's'}`;
 const fitted = page => page.evaluate(async ()=> (await import('./utils.js')).kept.made['gc-tcd'] || 0);
 const alerts = (page, sel = '#gcAlerts')=> page.$$eval(`${sel} .alert`, els=> els.map(e=> e.innerText.replace(/\s+/g, ' ').trim()));
@@ -1197,6 +1207,28 @@ const AB = ()=> [table('a.csv', tableRows()), tcd('a_TCD.csv', areas()), table('
 const integCard = async page => (await moduleState(page, 'gc')).cards.find(c=> c.type === 'integ');
 const applied = (keys, to)=> keys.every(k=> k.includes(`[["H2O2",268,${to}],`));
 
+/* v591: the tab's record written as the page goes, in that task (db.js putRecNow): a reload
+   within the autosave's 5 s of the last result keeps every result, nothing integrated again (to
+   v590 the record's write began after the page was gone: the results that came since its last
+   write were lost, integrated again as the tab came back). */
+test('a reload within the autosave\'s 5 s of the last result: every result kept, nothing integrated again (v591)', async ()=>{
+  const { page, errors, csp, close } = await env.page();
+  try {
+    await openModule(page, 'gc');
+    await load(page, AB(), 2);
+    await integrated(page);
+    assert.equal(await fitted(page), 2*N);
+    // (the record as the autosave last wrote it: the files' drop, none of the results yet)
+    assert.deepEqual((await idb(page, 'tabs')).map(r=> Object.keys(r.state.integ || {}).length), [0], 'within the autosave\'s 5 s');
+    await page.reload(); await ready(page);
+    await page.waitForSelector('#tab-gc.active'); await integrated(page);
+    await page.waitForTimeout(1000);
+    assert.equal(await fitted(page), 0, 'nothing integrated again');
+    assert.equal(Object.keys((await moduleState(page, 'gc')).integ || {}).length, 2, 'both files\' results');
+    assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
+  } finally { await close(); }
+});
+
 test('a window edited (v578): not integrated, pending, said in grey, Integrate highlighted; the results, plots, rates and CSVs the windows applied; a file added integrated with them', async ()=>{
   const { page, errors, csp, close } = await env.page();
   try {
@@ -1385,8 +1417,7 @@ test('Stop (v581, v582): a card\'s Stop holds its own files alone, applying noth
     assert.equal(await c2.locator('.gci-body').count(), 1, 'a second Integration card');
     await running(page);
     await until(async ()=> (await fitted(page)) > 0, { what: 'a chromatogram done' });
-    await pressAfterTurn(page, c1.locator('.gci-integ'));
-    const n1 = await fitted(page);
+    const n1 = await stopAt(page, c1.locator('.gci-integ'));
     assert.ok(n1 < 2*N, `stopped part way: ${n1}`);
     assert.deepEqual([await c1.locator('.gci-status').getAttribute('data-state'), await c2.locator('.gci-status').getAttribute('data-state')], ['stopped', 'running'], 'the first stopped, the second running');
     const said = await c1.locator('.gci-status').textContent(), csv1 = await cardCsv(page, 'integration.csv'), rate = await cs.nth(1).locator('.gc-src').textContent();
@@ -1427,8 +1458,7 @@ test('Stop (v584): a file an undo brings back to a stopped card applies nothing 
     await page.locator('#gcFileTableWrap tr.file-row').nth(1).locator('.row-del').click(); await settle(page);
     assert.deepEqual((await rowsOf(page)).map(r=> r.files), [['a.csv', 'a_TCD.csv']], 'the second file removed');
     await until(async ()=> (await fitted(page)) > 0, { what: 'a chromatogram done' });
-    await pressAfterTurn(page, c1.locator('.gci-integ'));
-    const n1 = await fitted(page);
+    const n1 = await stopAt(page, c1.locator('.gci-integ'));
     assert.ok(n1 < N, `stopped part way through the first file: ${n1}`);
     await undo(page);
     assert.equal((await rowsOf(page)).length, 2, 'the second file back');

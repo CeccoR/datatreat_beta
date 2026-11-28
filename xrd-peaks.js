@@ -75,6 +75,8 @@ export const STD_INFO = H.STD_INFO;
                       a card's, its Results section is redrawn by itself
      openStd()        open the standard's modal (samples)
      hidden()         the card is folded: nothing is drawn
+     unseen()         its module's instance not on show (a card's; the standard's none): its
+                      table and Results not drawn either, the tab's redraw draws them
      cifs()           the tab's CIFs, { file, cif } (samples: every Rietveld card's phases'
                       and every Scherrer card's samples', v575)
    }
@@ -427,6 +429,9 @@ function refresh(S, preserveView){
   writeStoreToInputs(S);
   syncModeButtons(S);
   updateView(S, preserveView);
+  // (its tab not on show, or its turn after a project opened not come: its table and Results
+  // drawn as it is, redraw; v591, to v590 drawn unseen)
+  if (S.host.unseen && S.host.unseen()) return;
   renderTable(S);
   renderResults(S);
 }

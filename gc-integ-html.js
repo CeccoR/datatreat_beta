@@ -275,6 +275,9 @@ export const calHtml = (u, p)=> `
         </div>
       </div>`;
 // What a drop did not load, and why; what it held loaded already (utils.js FILE ALERTS).
+/* A card's calibration files a project opened left out, their data not in it (gc-integ-model.js
+   calLost): a line of the module's box Opened, to check (ALERTS-REVIEW.md U8, v591). */
+export const calLostLine = (u, card, files)=> u.esc(`Calibration of ${card}, ${files.join(', ')}: ${files.length > 1 ? 'their data are not in the project, so they' : 'its data are not in the project, so it'} could not be computed again: calibrate again.`);
 export const dropAlertHtml = (u, bad, dup = [])=> u.fileAlertHtml('bad', bad.map(u.esc)) + u.fileAlertHtml('dup', dup.map(u.esc));
 // The standards' files, each removable; a menu of that × (v585: utils.js STD_ROWS).
 export const calFilesHtml = (u, files)=> files.map((f, i)=> `<div class="xrd-std-row" tabindex="-1" aria-haspopup="menu"><span class="txt-mini">Standards</span><span class="xrd-std-name">${u.esc(f.table.name)} + ${u.esc(f.name)}</span><button type="button" class="peak-del is-danger idle-dim" data-cal-del="${i}" title="Remove these standards and their levels">${u.X_SVG(13)}</button></div>`).join('');
