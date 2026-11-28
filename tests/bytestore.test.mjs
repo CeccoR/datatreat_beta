@@ -10,12 +10,13 @@
    bytes missing or unreadable; no WebCrypto; a newer version opened elsewhere; the upgrade
    held back by an older window while a tab is opened; no hashing again after a GC; a save
    that waits on the database (a second press, Save as twice, a tab shown, an edit or a name
-   typed, a close that saves, meanwhile). */
+   typed, a close that saves, meanwhile); v592, the record written as the page goes with a file
+   not hashed yet and a tab just opened. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
-import { start, ready, settle, openModule, loadFiles, saveAs, switchTab, tabLabels, download, banner, answer, moduleState,
+import { start, ready, settle, openModule, loadFiles, saveAs, switchTab, tabLabels, activeLabel, fileRows, download, banner, answer, moduleState,
   exportProject, signature, projectFile, importProject, openProject, readZip } from './helpers.mjs';
 import { xrdml } from './fixtures.mjs';
 
@@ -522,6 +523,74 @@ test('no hashing again: a GC, a switch there and back, a reload; the record writ
     await count(); await gc();
     assert.ok(await flush() < 1000);
     assert.equal(await digests(), 0, 'after a reload');
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+/* v592: the record written at once as the page goes (db.js putRecNow) holds what it could not
+   before. A file dropped within the autosave's 5 s, whose hash is not taken yet: its bytes in
+   the record as encode writes them, the record marked inline, then taken into the bytes store
+   by their hash, by the ordinary write asked for after it where the page stays (hidden), by the
+   record written again as the page loads after a reload. A tab just opened, never written: its
+   record. Fails on v591 (the file, the tab, lost at the reload; the record as the autosave last
+   wrote it when hidden). */
+const zipOf = async page => readZip((await download(page, ()=> page.click('.proj-csv'))).buf).map(e=> [e.name, e.data.toString('utf8')]);
+const filesIn = r => ({ module: r.module, files: r.state.files.length, inline: !!r.inline, b64: /"v":"/.test(JSON.stringify(r.state)), refs: (r.refs || []).length });
+test('a file dropped within the autosave\'s 5 s: back after a reload with its results, its bytes then stored by their hash; the page hidden, its record written at once (v592)', async ()=>{
+  const { page, errors, close } = await env.page();
+  const [a, b] = env.fx.files.gc, X = env.fx.files.xrd;
+  try {
+    await openModule(page, 'gc'); await loadFiles(page, 'gc', [a]); await drain(page);
+    await loadFiles(page, 'gc', [b]);
+    const zip = await zipOf(page);
+    assert.deepEqual((await dumpDb(page)).tabs.map(filesIn), [{ module: 'gc', files: 1, inline: false, b64: false, refs: 1 }], 'as the autosave last wrote it');
+    await page.reload(); await ready(page); await settle(page);
+    assert.equal(await fileRows(page, 'gc'), 2);
+    await same(page, 'gc', [a, b]);
+    assert.deepEqual(await zipOf(page), zip, 'its results');
+    await drain(page);
+    let D = await dumpDb(page);
+    assert.deepEqual(D.tabs.map(filesIn), [{ module: 'gc', files: 2, inline: false, b64: false, refs: 2 }], 'written again as the page loaded, by its hashes');
+    assert.deepEqual(D.bytes, Object.fromEntries([a, b].map(p=> [shaOf(p), fs.statSync(p).size])), 'each file once, no other bytes');
+    assert.deepEqual(unheld(D), []);
+    // The page hidden (another tab of the browser shown): read in the task that hid it, the record
+    // holds the file not hashed yet inline; then its ordinary write, by its hash.
+    await openModule(page, 'xrd'); await loadFiles(page, 'xrd', [X[0]]); await drain(page);
+    await loadFiles(page, 'xrd', [X[1]]);
+    const hidden = await page.evaluate(()=> new Promise((res, rej)=>{
+      const q = indexedDB.open('datatreat');
+      q.onerror = ()=> rej(q.error);
+      q.onsuccess = ()=>{
+        const d = q.result;
+        Object.defineProperty(document, 'visibilityState', { get: ()=> 'hidden', configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+        delete document.visibilityState;
+        const r = d.transaction('tabs').objectStore('tabs').getAll();
+        r.onsuccess = ()=>{ d.close(); res(r.result.filter(x=> x.module === 'xrd')); };
+        r.onerror = ()=> rej(r.error);
+      };
+    }));
+    assert.deepEqual(hidden.map(filesIn), [{ module: 'xrd', files: 2, inline: true, b64: true, refs: 1 }], 'written at once, the file not hashed inline');
+    await drain(page);
+    D = await dumpDb(page);
+    assert.deepEqual(D.tabs.filter(r=> r.module === 'xrd').map(filesIn), [{ module: 'xrd', files: 2, inline: false, b64: false, refs: 2 }], 'then by its hashes');
+    assert.equal(Object.keys(D.bytes).length, 4);
+    assert.deepEqual(unheld(D), []);
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+test('a tab just opened, the page reloaded at once: it comes back (v592)', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    await openModule(page, 'xrd'); await loadFiles(page, 'xrd', env.fx.files.xrd.slice(0, 1)); await drain(page);
+    await page.click('#nav button[data-tab="home"]');
+    // (opened and the page reloaded in one task: no write of its record but the one as the page goes)
+    await Promise.all([page.waitForEvent('load'), page.evaluate(()=>{ document.querySelector('.home-card[data-go="gc"]').click(); location.reload(); }).catch(()=>{})]);
+    await ready(page); await settle(page);
+    assert.deepEqual(await tabLabels(page), ['XRPD · Untitled project*', 'GC · Untitled project']);
+    assert.equal(await activeLabel(page), 'GC · Untitled project');
+    await page.waitForSelector('#tab-gc.active');
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });

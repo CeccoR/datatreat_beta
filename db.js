@@ -14,8 +14,8 @@
                 the store lacks. To v516 every record held its files' bytes as base64,
                 written whole at each autosave, tab switch and save: 92 MB, some 550 ms of
                 the page's thread, for eight 2048² 16-bit SEM images.
-   Only putRec writes a state holding hashes, its refs with it: a record put any other way
-   with {__t:'u8'|'b64', h} in it and no refs loses those bytes at the next sweep. A tab
+   Only putRec and putRecNow write a state holding hashes, its refs with it: a record put any
+   other way with {__t:'u8'|'b64', h} in it and no refs loses those bytes at the next sweep. A tab
    asleep may hold such references in the page too, its bytes let go (v518: unload, load). A
    file's bytes are never changed once read (the modules only read them, as utils.js
    bytesKey takes for granted too): their hash is taken once per array and kept.
@@ -148,12 +148,12 @@ const deleteTabRec = id => deleteRec(TABS_STORE, id);
    callback of the one before: a task each, not megabytes copied in one. `also`: a value
    whose bytes the record holds too without holding the value (a tab asleep: its undo
    history's), stored with it and kept from the sweep by its refs while it holds them. */
-const _wrote = new Map();   // store + id → the hashes this window last wrote in that record
+const _wrote = new Map();   // store + id → the hashes this window last wrote in that record, or read in it (allTabStates)
 // (a record's stored state with the bytes of `x`'s too: a tab asleep's history, `also`)
 function withAlso(s, x){
   const put = new Map(s.put);
   x.put.forEach((get, h)=>{ if (!put.get(h)) put.set(h, get); });
-  return { state: s.state, refs: [...new Set([...s.refs, ...x.refs])], put };
+  return { state: s.state, refs: [...new Set([...s.refs, ...x.refs])], put, inline: s.inline || x.inline };
 }
 let _asked = 0;              // the writes asked for so far, each its number
 const _atOnce = new Map();   // store + id → the number of the write of it made at once last (putRecNow)
@@ -193,26 +193,35 @@ function wrote(k, refs){
 /* A record written at once, as the page goes (pagehide, or hidden): its transaction begun in
    the task of that event and committed then, a write that waits on the queue or on a hash
    never beginning once the page is gone (v591: to v590 a reload within the autosave's 5 s lost
-   what changed since its last write, GC's integrations then done again). Only for a record
-   this window has written, every one of its bytes hashed, the database open: else false, the
-   caller's ordinary write to be made. The bytes it holds that this window has not written in
-   it go with it, not looked for (written again where the store has them: the same bytes, by
-   their hash). A write asked for before it and not begun yet is not made (its state older). */
+   what changed since its last write, GC's integrations then done again). Any record, the
+   database open: else false, the caller's ordinary write to be made. The bytes it holds that
+   this window has not written or read in it go with it, not looked for (written again where
+   the store has them: the same bytes, by their hash), every one for a record this window
+   never wrote nor read (a tab just opened). Bytes not hashed yet (a file dropped within the
+   autosave's 5 s: its hash is taken by the write the autosave asks for) are written in the
+   record itself, as encode writes them (as with no WebCrypto; an `also`'s not at all: the page
+   holds them still), the record marked `inline`: the ordinary write of it asked for after
+   (made if the page stays: its `also`'s too, which a tab asleep lets go of once a write of
+   them is done, lighten) and the record written again as the page loads (tabs.js initTabs)
+   take them into the bytes store by their hash, the record then holding the hash alone. To
+   v591 neither such record was written at once (a file dropped
+   within the 5 s, a tab opened just before a reload, lost). A write asked for before it and not
+   begun yet is not made (its state older). */
 function putRecNow(store, rec, also){
-  const k = store + ' ' + rec.id, done = _wrote.get(k);
-  let s = done && _conn && storedNow(rec.state);
-  const x = s && also ? storedNow(also) : null;
-  if (!s || (also && !x)) return false;
-  if (x) s = withAlso(s, x);
-  const was = new Set(done);
+  if (!_conn) return false;
+  const k = store + ' ' + rec.id;
+  let s = storedNow(rec.state, true);
+  if (also) s = withAlso(s, storedNow(also, true));
+  const was = new Set(_wrote.get(k));
   try {
     const t = _conn.transaction([store, BYTES], 'readwrite'), bs = t.objectStore(BYTES);
     s.put.forEach((get, h)=>{ const b = !was.has(h) && get && get(); if (b) bs.put(exact(b), h); });
-    t.objectStore(store).put({ ...rec, state: s.state, refs: s.refs });
+    t.objectStore(store).put({ ...rec, state: s.state, refs: s.refs, ...(s.inline ? { inline: true } : {}) });
     if (t.commit) t.commit();
   } catch(e){ return false; }
   _atOnce.set(k, ++_asked);
   wrote(k, s.refs);
+  if (s.inline) putRec(store, rec, also).catch(()=>{});
   return true;
 }
 function deleteRec(store, id){
@@ -452,14 +461,16 @@ async function stored(v){
   catch(e){ return failed(e, v); }
   return storedNow(v);
 }
-/* The same at once, where every one of its bytes is hashed already (putRecNow): null where one
-   is not. */
-function storedNow(v){
+/* The same at once, where every one of its bytes is hashed already: null where one is not;
+   `inline` (putRecNow), those not hashed yet as encode writes them, `inline` true in what it
+   gives, which is not kept (the next is made with their hashes). */
+function storedNow(v, inline){
   if (!v || typeof v !== 'object') return { state: v, refs: [], put: new Map() };
   if (_stored.has(v)) return _stored.get(v);
-  let out;
+  let out, open;
   try {
-    if (unhashed(v).size) return null;
+    open = unhashed(v).size > 0;
+    if (open && !inline) return null;
     const refs = new Set(), put = new Map(), met = new Map();
     const want = (h, get)=>{ refs.add(h); if (!put.get(h)) put.set(h, get); };
     let ids = 0;
@@ -500,7 +511,8 @@ function storedNow(v){
     };
     out = { state: enc(v), refs: [...refs], put };
   } catch(e){ return failed(e, v); }
-  _stored.set(v, out);
+  if (open) out.inline = true;
+  else _stored.set(v, out);
   return out;
 }
 const failed = (e, v)=>{ console.warn('DataTreat: the files kept in the record, as before:', e); return { state: encode(v), refs: [], put: new Map() }; };
@@ -560,9 +572,11 @@ async function hydrate(states, fromFile){
 }
 // Every open tab's record, with its state as park gives it ({ recs, states, missing: the
 // files whose bytes could not be read }); those lazy(rec) names as stored, their bytes not
-// read (references load reads).
+// read (references load reads). (the hashes each holds whose bytes were read, as this
+// window's own: its write at once puts none of them again, putRecNow)
 async function allTabStates(lazy){
   const { recs, got, lost } = await readRecs(TABS_STORE, null, lazy);
+  recs.forEach(r=>{ if (Array.isArray(r.refs)) _wrote.set(TABS_STORE + ' ' + r.id, r.refs.filter(h=> got.get(h))); });
   return { recs, states: recs.map(r=> lazy && lazy(r) ? r.state || null : fill(r.state || null, got)), missing: lost };
 }
 // A saved project's record, its state as park gives it ({ rec, state, missing }), or null

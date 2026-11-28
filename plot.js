@@ -27,6 +27,11 @@ function niceRun(min, max, n){
   return { ticks, cut: false };
 }
 function niceTicks(min, max, n){ return niceRun(min, max, n).ticks; }
+/* A log axis's range (the log10 of its ends) ticked at its whole decades: 1000 of them at most,
+   which no finite numbers span (632), and none 2^52 out, where n++ stops moving n (no logarithm
+   of a number either: v592, as the composer's since v580, figure-layout.js axisPlan; to v591
+   such a range counted its decades for ever). */
+function byDecades(lo, hi){ return hi - lo <= 1000 && Math.max(Math.abs(lo), Math.abs(hi)) < 2 ** 52; }
 function fixedTicks(min, max, step){
   // Past 1000 ticks the step does not fit the range (a malformed project's 1e308 nm, say):
   // the nice ticks instead. To v496 the loop ran on until the array ran out of memory.
@@ -815,12 +820,12 @@ class Plot{
   /* A log y-axis (opts.yLog): the values drawn are the log10 of the data, ticked at
      the whole decades in view and labelled as powers of ten. Less than two decades in
      view, it falls back to nice steps of the exponent, labelled with the value; so too
-     over 1000 decades, which no finite numbers span (to v565 a range with no end counted
-     its decades for ever). */
+     where it cannot be ticked by its decades (byDecades: to v565 a range with no end, to
+     v591 one 2^52 decades out, counted its decades for ever). */
   yTicksIn(lo, hi){
     if (!this._opts.yLog) return niceTicks(lo, hi, 5);
     const dec = [];
-    if (hi - lo <= 1000) for (let n = Math.ceil(lo - 1e-9); n <= Math.floor(hi + 1e-9); n++) dec.push(n);
+    if (byDecades(lo, hi)) for (let n = Math.ceil(lo - 1e-9); n <= Math.floor(hi + 1e-9); n++) dec.push(n);
     return dec.length >= 2 ? dec : niceTicks(lo, hi, 5);
   }
   yTickText(t, yv){
@@ -1258,7 +1263,7 @@ function cleanCopy(svgNode, currentView){
         addLine(w-m.r+PO, py, w-m.r-PI, py, 1.2); // right
       }
       // On a log axis ticked by decades the minor ticks are the 2…9 of each.
-      const decades = plotObj._opts.yLog && ry2 - ry1 <= 1000 && yTicks.every(v=> Number.isInteger(v));
+      const decades = plotObj._opts.yLog && byDecades(ry1, ry2) && yTicks.every(v=> Number.isInteger(v));
       if (decades){
         for (let n = Math.floor(ry1); n <= Math.ceil(ry2); n++) for (let k = 2; k <= 9; k++){
           const py = toSvgY(n + Math.log10(k));

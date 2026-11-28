@@ -106,7 +106,7 @@ function sampleName(xml){
      staging, due         a restore that is no step under way, and the cards it put back not
      dueT, dueHeld        drawn yet (drawDue: one a task after it, v591); the task to come, the
      dueWait              draws held while the tab is not on show, and what waits for their
-                          end (drawn)
+                          end (restore's promise)
      cardsNext, patNext, stdNext   what the cards of a tab woken or reloaded showed
                           (showNext), by id; the pattern on show, by its name; the
                           standard's two, its window's (its Scherrer's and its Rietveld's)
@@ -159,9 +159,6 @@ function apiOf(S){
        change, and its record held the one before till the next (to v517 a reload showed it). */
     shows(){ return shows(S); },
     showNext(v){ const n = M.showNextIn(U, v); S.cardsNext = n.cards; S.patNext = n.pattern; S.stdNext = n.std; },
-    // Its cards drawn after a restore (drawDue): a promise of their end, or none (tabs.js wakeTab
-    // keeps the tab's loader on till then, v591).
-    drawn: ()=> S.dueT ? new Promise(r=> S.dueWait.push(r)) : null,
     /* Done once its Rietveld cards' results of another engine are computed again (xrd-rv.js
        settled): a state read out for its CSVs waits for it (utils.js withState's settled,
        v591: to v590 read out at once, without them). */
@@ -571,12 +568,15 @@ function snapshot(S){
 }
 // step: an undo or a redo (UndoStack), which a run going on keeps its own panel through
 // (xrd-rv.js restore). (xrd-model.js: its files read again, the sample on show, the cards'
-// records, a new project's where it has none.)
+// records, a new project's where it has none.) A project opened, a tab woken: its cards drawn
+// after it (drawDue), a promise of their end (utils.js restoreModuleState gives it: tabs.js
+// wakeTab keeps the tab's loader on till then, v591).
 function restore(S, s0, step){
-  // (a project opened, a tab woken: its cards drawn after it, drawDue)
   S.staging = !step;
   try { putBack(S, s0, step); } finally { S.staging = false; }
-  if (!step){ S.due = new Set(cards(S).map(a=> a.id)); drawDue(S); }
+  if (step) return;
+  S.due = new Set(cards(S).map(a=> a.id)); drawDue(S);
+  return new Promise(r=> S.dueWait.push(r));
 }
 function putBack(S, s0, step){
   const s = isObj(s0) ? s0 : {}, R = M.readsOf(U, s);

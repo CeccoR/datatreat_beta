@@ -22,10 +22,10 @@
    the chromatogram over its residuals (ranges off the panels' shared edge, curves, peaks,
    the points left out, the legend), the run overview (its points, axes and what a point
    says), the point nearest the pointer, the status line in every state, the alerts' facts,
-   integration.csv and chromatogram.csv; the calibration window's files told by what they
-   hold and paired (waiting, refused, already loaded), a level as
-   typed, the thumbnails, a gas's line and its levels; the card's state saved and put back;
-   every name in the markup escaped. Then 60 cases (random rows of every kind, a state of
+   integration.csv and chromatogram.csv (v592: the chromatogram on show's, drawn or not); the
+   calibration window's files told by what they hold and paired (waiting, refused, already
+   loaded), a level as typed, the thumbnails, a gas's line and its levels; the card's state
+   saved and put back; every name in the markup escaped. Then 60 cases (random rows of every kind, a state of
    every version and malformed, results real and made up, v544's and malformed, then eight
    steps each: a file or a chromatogram chosen or stepped, the overview's gas and y, a
    window's edge typed or reset, the calibration window opened and closed, files dropped in
@@ -716,6 +716,28 @@ test('the status, the alerts\' facts, the CSVs; the calibration window\'s files 
   assert.deepEqual(M.calGasOf(U, S, C, 'co2'), { L: null, pts: [] });
 });
 
+/* v592: the chromatogram on show as its CSV takes it (shownChrom), worked out from the card,
+   drawn or not: as the card draws it (chromOf, drawnOf) for the file and chromatogram chosen,
+   the first file's first where none is (a card never drawn: a project's CSVs from the Projects
+   list), the file's last for one past it; none for a file not read or no file. Fails on v591
+   (no such function: chromatogram.csv was the card's last drawing, none for a card not drawn). */
+test('the chromatogram on show for its CSV, drawn or not: the one chosen, the first where none is, the last for one past it; none for a file not read (v592)', ()=>{
+  const cards = [{ id: 1, type: 'integ' }], { S, card } = instance([ROWS[2](), ROWS[7]()], cards), C = card(cards[0]);
+  M.loadResults(U, S.store, { [M.keyOf(U, S.ctx.all[0].mate, DEF)]: MINI_RES });
+  const [e, broken] = M.entriesOf(S), at = k => M.drawnOf(M.chromOf(U, { d: e.d, k, R: M.resOf(U, S, C, e.tcd) }, DEF));
+  assert.deepEqual([C.selName, C.selK], [null, 0], 'none chosen');
+  const first = M.shownChrom(U, S, C);
+  assert.deepEqual(first, at(0));
+  assert.ok(first.curves.length > 0 && first.t.length === 451, 'the whole chromatogram, its model');
+  C.selName = e.name; C.selK = 2;
+  assert.deepEqual(M.shownChrom(U, S, C), at(2), 'the one chosen');
+  C.selK = 7;
+  assert.deepEqual(M.shownChrom(U, S, C), at(2), 'past the last: the last, as the card draws it');
+  C.selName = broken.name; C.selK = 0;
+  assert.equal(M.shownChrom(U, S, C), null, 'a file not read');
+  assert.equal(M.shownChrom(U, instance([], cards).S, C), null, 'no file');
+});
+
 test('the markup: the instructions, the card\'s and the window\'s bodies, Windows, Peaks, the status, the alerts, the legends, the window\'s rows and lines, every name escaped', ()=>{
   const info = H.integInfo(PAGE.cardInfo(false, false));
   assert.ok(info.startsWith('The <b>Integration</b> card integrates again') && info.includes('<h4 class="instr-math-head">From the area to the concentration</h4>') && info.endsWith(PAGE.cardInfo(false, false)));
@@ -1001,8 +1023,7 @@ export function outputs(E){
     re.push(callOf('setRange', [D.lo, D.hi, rs.r0, rs.r1]));
     M.bandsOf(D.curves).forEach(z=> re.push(callOf('vband', [z[0], z[1], M.C_BAD, 0.14])));
     if (rs.rx.length) re.push(callOf('line', [[rs.rx[0], rs.rx[rs.rx.length - 1]], [0, 0], M.C_TABLE, 1, '3,3', 'zero', 'zero']), callOf('line', [rs.rx, rs.ry, M.C_MODEL, 1, 'undefined', 'residual', 'residual']));
-    C.drawn = { e, k: D.k, t: D.tt, y: D.yy, curves: D.curves, m: D.R.m };
-  } else C.drawn = null;
+  }
   o.chrom = [ch, re, H.pairNotice(HU, pc, D)];
   // the run overview (gc-integ.js drawOverview)
   if (!e || e.d.error || !e.n) o.over = ['', '', ''];
@@ -1018,7 +1039,8 @@ export function outputs(E){
   if (W.open) o.cal = calOutputs(E);
   // what it gives gc.js: its CSVs, state, sig, Analysis's values, the results saved
   const n = 'Card', out = !es.length ? (W.open && C.calDrawn ? [[`${n} - standard_chromatogram.csv`, M.chromCsv(U, S.gasOf, C.calDrawn)]] : []) : [[`${n} - integration.csv`, M.integrationCsv(U, S, C, es)]];
-  if (es.length && C.drawn && C.drawn.e && es.some(y=> y.name === C.drawn.e.name)) out.push([`${n} - chromatogram.csv`, M.chromCsv(U, S.gasOf, C.drawn)]);
+  const d = es.length ? M.shownChrom(U, S, C) : null;
+  if (d) out.push([`${n} - chromatogram.csv`, M.chromCsv(U, S.gasOf, d)]);
   if (es.length && W.open && C.calDrawn) out.push([`${n} - standard_chromatogram.csv`, M.chromCsv(U, S.gasOf, C.calDrawn)]);
   o.csv = out.map(([k, t])=> [k, sha(t)]);
   o.state = M.snapshotOf(U, C);
@@ -1041,7 +1063,7 @@ function calOutputs(E){
   o.rows = H.levelRowsHtml(HU, S.gasOf, rows, C.calSel, lo, hi);
   const x = rows[C.calSel] || null, pc = { d: x ? x.d : null, k: x ? x.j : 0, R: x ? M.resOf(U, S, C, x.f) : null, file: x ? x.f.name : '', what: x ? x.name : '' };
   const D = M.chromOf(U, pc, C.method);
-  C.calDrawn = x && !D.fail ? { x, k: D.k, t: D.tt, y: D.yy, curves: D.curves, m: D.R.m } : null;
+  C.calDrawn = x && !D.fail ? { x, ...M.drawnOf(D) } : null;
   o.notice = H.pairNotice(HU, pc, D);
   o.fit = H.calFitHtml(HU, S.gasOf, Object.keys(S.GAS), x);
   o.stats = Object.keys(S.GAS).map(g=> H.calStatsHtml(HU, S.gasOf, g, M.calGasOf(U, S, C, g), C.cal.unit, C.cal.zero[g]));

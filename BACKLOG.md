@@ -238,8 +238,9 @@ was proposed; nothing here is in the code yet.
   the m column's header, the card's choice beside m and A: no normalisation, the plots and the
   bars in µmol h⁻¹ and µmol, the column's cells — and taking nothing (disabled, nothing wired,
   nothing refused: v585's required value applies with m or A alone), its all/one pill not
-  pressed; the masses and the areas kept, with their all/one, given back as m or A is chosen
-  again; one step, saved, a project of none m. And the rates as measured always in the CSVs:
+  pressed (disabled, showing m's mode: confirmed by the user as it is, v592); the masses and
+  the areas kept, with their all/one, given back as m or A is chosen again; one step, saved, a
+  project of none m. And the rates as measured always in the CSVs:
   `gc_raw.csv` and `gc_results.csv` each gas's `Production Rate (umol h^-1)` and `Production
   (umol)` (gc_raw.csv's flow column, `H2 (umol h^-1)` to v588, renamed so), `mean_rates.csv` each
   mean as measured (and its SD with replicates), the normalised columns beside them with m or A;
@@ -385,10 +386,13 @@ was proposed; nothing here is in the code yet.
   out, is said as the project opens (Opened, to check, U8: to v590 nothing); a worker that fails
   as a result is computed again (its own failure, not the engine's refusal) is tried once more,
   then said on its pattern, the result kept for the next opening (to v590 said to be being
-  recomputed till then). Left: computed again, R and χ² come within 10⁻⁵ and the esds within
-  1 % of the run's where the axial divergence is drawn (FCJ's or the Sollers: the run holds the
-  quadrature's node counts of its last refinement's start, the computation counts them at the
-  values, as the curve drawn always has), exact where it is not.
+  recomputed till then). Done in v592: those CSVs hold GC's chromatogram on show too
+  (chromatogram.csv, the first file's first, as the project opened shows it: gc-integ-model.js
+  `shownChrom`; to v591 left out, the card of no tab never drawn). Left: computed again, R and
+  χ² come within 10⁻⁵ and the esds within 1 % of the run's where the axial divergence is drawn
+  (FCJ's or the Sollers: the run holds the quadrature's node counts of its last refinement's
+  start, the computation counts them at the values, as the curve drawn always has), exact
+  where it is not.
   Kept by decision: a DRS card's lines saved without the `suggested` flag are the user's, not
   suggested again.
 
@@ -425,13 +429,17 @@ was proposed; nothing here is in the code yet.
   figure composer's), the golden outputs changed in those words alone (gcmodel, integmodel,
   rvmodel, stages). Nothing of the review is left.
 
-- **The composer's ticks and the settings by hand (v580, done; what is left).** v566 drew the
-  automatic ticks where a step by hand did not fit; from v580 an edit that would leave a
-  setting by hand out of the ticks is refused, the field back to what it was, a preset applied
-  but for such settings, and one the data alone stop fitting kept, with a note under the Ticks
-  (figure-layout.js `tickFaults`). Left: plot.js's own log axis (`yTicksIn`, DRS's log plot)
-  counts its decades as v579's composer did: a range 2^52 decades out, which no data can give,
-  would never end there.
+- **The composer's ticks and the settings by hand (v580, done; plot.js's log axis, v592, done).**
+  v566 drew the automatic ticks where a step by hand did not fit; from v580 an edit that would
+  leave a setting by hand out of the ticks is refused, the field back to what it was, a preset
+  applied but for such settings, and one the data alone stop fitting kept, with a note under
+  the Ticks (figure-layout.js `tickFaults`). Left to v591: plot.js's own log axis (`yTicksIn`,
+  DRS's log plot) counted its decades as v579's composer did: a range 2^52 decades out, which no
+  data can give, never ended there. From v592 it is bounded as the composer is (plot.js
+  `byDecades`: 1000 decades at most and none 2^52 out), its ticks then the nice values of the
+  exponent, and so are the exported plot's minor ticks (`cleanCopy`, which counted the decades
+  the same way); tested with a range 2^52 and 2^53 decades out, drawn and exported against a
+  clock (tests/plots.test.mjs). Nothing is left.
 
 - **Long functions.** A handful of functions run to hundreds of lines: `createRietveld`
   (xrd-rv.js, ~1300), `createPeakAnalysis` (xrd-peaks.js, ~1100), `autoRefine`
@@ -1088,7 +1096,8 @@ was proposed; nothing here is in the code yet.
   IndexedDB (the saved projects and open tabs) and localStorage (settings, palettes,
   presets). Nothing in the app can wall them apart. Proposed: serve DataTreat from an
   origin of its own (a custom domain for the Pages site, or a dedicated host), and until
-  then publish nothing else under `ceccor.github.io` that runs untrusted code.
+  then publish nothing else under `ceccor.github.io` that runs untrusted code. The user
+  decided (v592) not to address it: it stays as it is.
 - **Number arrays as typed arrays.** The patterns, spectra and curves are plain arrays of
   numbers. Chromium stores a frozen one at 16 bytes an element against 8 (measured for
   v518 in Chromium 141: 400 arrays of 5000 doubles, the heap after a GC; the prototype's

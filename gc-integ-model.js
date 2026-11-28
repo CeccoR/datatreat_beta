@@ -526,6 +526,18 @@ export function chromOf(U, o, method){
   const [c0, c1] = offEdge(U, ymin - pad5, ymax + pad5, -1, 0.03);
   return { k, tt, yy, lo, hi, c0, c1, R, r, curves };
 }
+// A chromatogram drawn (chromOf's), as its CSV takes it (chromCsv): { k, t, y, curves, m (their method) }.
+export const drawnOf = D => ({ k: D.k, t: D.tt, y: D.yy, curves: D.curves, m: D.R.m });
+/* The chromatogram on show (curOf's entry, its chromatogram selK) as the card draws it
+   (drawnOf), or null where none is drawn (no entry, one not read, no point in its windows).
+   Worked out from the card, drawn or not: a card folded, a project's CSVs from the Projects
+   list (v592: to v591 the card's last drawing, so none for those). */
+export function shownChrom(U, S, C){
+  const e = curOf(S, C);
+  if (!e || e.d.error) return null;
+  const D = chromOf(U, { d: e.d, k: Math.max(0, Math.min(C.selK, e.n - 1)), R: resOf(U, S, C, e.tcd) }, C.method);
+  return D.fail ? null : drawnOf(D);
+}
 /* A window's peaks as drawn, each on the baseline (`name`, the engine's, `label` as shown
    (peakName), `y`, its colour `col`: a gas's, another's the next of PEAK_COLORS, `pc.ci`
    counting them, dotted), the legend's entries ([colour, label, mark]) taken into `items` as
@@ -719,7 +731,7 @@ export function integrationCsv(U, S, C, es){
   });
   return t;
 }
-// A chromatogram drawn (drawPair's `drawn`, its method `m`): the whole of it, its model and
+// A chromatogram drawn (drawnOf, its method `m`): the whole of it, its model and
 // parts and its residuals, these blank outside the fit window; each window's named in ASCII,
 // as the legend names it ("model (H2-O2)": v582, to v581 "model H2O2").
 export function chromCsv(U, gasOf, d){

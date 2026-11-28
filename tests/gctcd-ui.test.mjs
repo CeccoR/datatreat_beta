@@ -58,7 +58,8 @@
      fitted again; results coming in no step. (A project of v544, or any whose results are of
      no engine's id or another's, is integrated again as it opens from v588:
      oldprojects.test.mjs.) v591: a reload within the autosave's 5 s of the last result keeps
-     every result, nothing integrated again. */
+     every result, nothing integrated again. v592: a saved project's CSVs from the Projects
+     list the project bar's, chromatogram.csv among them. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -185,10 +186,9 @@ const fitted = page => page.evaluate(async ()=> (await import('./utils.js')).kep
 const alerts = (page, sel = '#gcAlerts')=> page.$$eval(`${sel} .alert`, els=> els.map(e=> e.innerText.replace(/\s+/g, ' ').trim()));
 const starred = async page => (await tabLabels(page))[0].endsWith('*');
 const steps = async page => (await history(page, 'gc')).index;
-async function zip(page){
-  const z = await download(page, ()=> page.click('.proj-csv'));
-  return Object.fromEntries(readZip(z.buf).map(e=> [e.name.replace(/^.* - /, ''), parseCsv(e.data.toString('utf8').replace(/^﻿/, ''), ';')]));
-}
+// A zip of CSVs, each by its name without its card's, read as rows; the project bar's.
+const zipped = buf => Object.fromEntries(readZip(buf).map(e=> [e.name.replace(/^.* - /, ''), parseCsv(e.data.toString('utf8').replace(/^﻿/, ''), ';')]));
+const zip = async page => zipped((await download(page, ()=> page.click('.proj-csv'))).buf);
 const column = (rows, h)=>{ const j = rows[0].indexOf(h); assert.ok(j >= 0, `no column ${h} in ${rows[0].join(' | ')}`); return rows.slice(1).map(r=> r[j]); };
 const num = s => parseFloat(String(s).replace(',', '.'));
 // A file's own grip dragged onto another file (`to`: its name), or off every file (null).
@@ -1225,6 +1225,27 @@ test('a reload within the autosave\'s 5 s of the last result: every result kept,
     await page.waitForTimeout(1000);
     assert.equal(await fitted(page), 0, 'nothing integrated again');
     assert.equal(Object.keys((await moduleState(page, 'gc')).integ || {}).length, 2, 'both files\' results');
+    assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
+  } finally { await close(); }
+});
+
+/* v592: a saved project's CSVs from the Projects list are its open tab's, the chromatogram on
+   show's among them (chromatogram.csv): the first file's first, as the project opened shows it
+   (gc-integ-model.js shownChrom; to v591 none, the card of no tab never drawn). Fails on v591. */
+test('the Projects list\'s CSVs of a saved project: the open tab\'s, the chromatogram on show\'s among them (v592)', async ()=>{
+  const { page, errors, csp, close } = await env.page();
+  try {
+    await openModule(page, 'gc');
+    await load(page, AB(), 2);
+    await integrated(page);
+    await saveAs(page, 'Chrom list');
+    const bar = await zip(page);
+    assert.ok(bar['chromatogram.csv'].length > 400, 'the open tab\'s: the whole chromatogram');
+    await page.click('#nav button[data-tab="projects"]');
+    const row = page.locator('#sessListWrap tr.sess-row').filter({ has: page.locator('input.proj-rename[value="Chrom list"]') });
+    const listed = zipped((await download(page, ()=> row.locator('.pr-csv').click(), 60000)).buf);
+    assert.deepEqual(Object.keys(listed).sort(), Object.keys(bar).sort());
+    assert.deepEqual(listed, bar);
     assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
   } finally { await close(); }
 });

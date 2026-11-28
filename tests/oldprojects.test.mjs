@@ -21,7 +21,8 @@
    parameters, one that cannot be gone (below). v591: the GC calibration left out said under the
    drop zone; both old projects' CSVs from the Projects list once their results are worked out
    again; a project of this engine opened in no long task; a worker failing as a result is
-   computed again (below). */
+   computed again (below). v592: the GC one's from the Projects list hold the chromatogram on
+   show's too (chromatogram.csv), as the project bar's. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -296,7 +297,7 @@ const stateOf = card => card.locator('.gci-status').getAttribute('data-state');
    the same files integrated now, before the standards), the windows edited still pending, the
    calibration none (its window the drop zone alone), nothing said; its results this engine's
    from then on: an undo, a redo and the page reloaded integrate nothing. Fails on v586. */
-test('GC Integration: results of no engine\'s id and of another\'s integrated again with the windows applied, a calibration of no table none, said; the Projects list\'s CSVs after them; then nothing integrated (v588, v591)', async ()=>{
+test('GC Integration: results of no engine\'s id and of another\'s integrated again with the windows applied, a calibration of no table none, said; the Projects list\'s CSVs after them, the chromatogram on show\'s among them; then nothing integrated (v588, v591, v592)', async ()=>{
   const { page, errors, close } = await env.page();
   try {
     await openModule(page, 'gc');
@@ -326,9 +327,9 @@ test('GC Integration: results of no engine\'s id and of another\'s integrated ag
     // (its CSVs from the Projects list: its chromatograms integrated again first, v591)
     const listed = await listCsvs(page, 'GC integ old');
     console.log(`v591 GC: the longest task of the Projects list's CSVs ${listed.long.toFixed(0)} ms`);
-    // (but the chromatogram on show's, which a project not shown has not)
-    const shownOnly = c => Object.fromEntries(Object.entries(c).filter(([n])=> !n.endsWith(' - chromatogram.csv')));
-    assert.deepEqual([listed.csv, await fitted(page) - n0], [shownOnly(csv), 8], 'the Projects list\'s CSVs those of the files integrated now');
+    // (the chromatogram on show's too, the first file's first, as the project opened shows it:
+    // v592, to v591 none)
+    assert.deepEqual([listed.csv, await fitted(page) - n0], [csv, 8], 'the Projects list\'s CSVs those of the files integrated now');
     assert.ok(listed.long < 100, `a long task of ${listed.long} ms`);
     await openProject(page, 'gc', 'GC integ old');
     const card2 = page.locator('#tab-gc .an-card').nth(0);

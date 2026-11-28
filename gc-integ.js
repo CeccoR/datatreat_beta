@@ -227,7 +227,6 @@ function paint(S, all){
      ovGas, ovY             the run overview's gas and y (view keys of the state)
      selName, selK          what it shows (no state): the file, by its name, and its chromatogram
      chrom, resid, over     its plots: the chromatogram, its residuals, the run overview
-     drawn                  what the chromatogram's CSV gives: { e, k, t, y, curves, m }
      drag                   a window's edge being dragged: { m } the method as it would be
      ovPts, ovLook, hovK    the overview's points, what a point says, the one hovered (−1: none)
      shownJ                 the judge of the entry on show (renderSel)
@@ -245,7 +244,7 @@ function makeCard(S, a, el){
     method: M.methodIn(U, null), edit: M.methodIn(U, null), run: null, stopped: false, halted: false, stopRes: null, pressT: -Infinity, turnT: -Infinity,
     cal: M.calIn(U, null), calLost: [], ovGas: 'h2', ovY: 'conc', selName: null, selK: 0, chrom: null, resid: null, over: null, ovPts: [],
     calSel: 0, calPlots: { chrom: null, resid: null }, calDrawn: null,
-    W: null, valuesKept: new Map(), shownJ: null, fileNav: null, injNav: null, drawn: null, drag: null, hovK: -1, ovLook: null,
+    W: null, valuesKept: new Map(), shownJ: null, fileNav: null, injNav: null, drag: null, hovK: -1, ovLook: null,
   };
   C.W = calWindow(S, C);
   el.querySelector('.gci-body').innerHTML = H.cardHtml(HU, p);
@@ -424,7 +423,6 @@ function drawChrom(S, C, e, keep){
     d: e ? e.d : null, k: C.selK, R: e && !e.d.error ? M.resOf(U, S, C, e.tcd) : null, key: e ? e.name + '#' + C.selK : '',
     file: e ? e.tcd.name : '', what: e ? `${e.label}, chromatogram ${C.selK + 1}` : '', overlay: P => overlayOn(S, C, P, C.drag ? C.drag.m : C.edit, true) });
   C.chrom = o.chrom; C.resid = o.resid;
-  C.drawn = o.drawn ? { e, ...o.drawn } : null;
   C.$('Notice').innerHTML = o.notice;
 }
 /* One chromatogram over its residuals, drawn into a pair of svgs: the card's (the
@@ -433,7 +431,7 @@ function drawChrom(S, C, e, keep){
    resid }: the plots before, their zoom kept with `keep` on the same data), d (readTcd's
    read), k (its chromatogram), R (resOf's), key (the data's, for the zoom), file, what
    (the notices' names), overlay(P) (drawn over the chromatogram, again at each zoom) }.
-   → { chrom, resid, drawn ({ k, t, y, curves, m (their method) }, the CSV's; null: nothing drawn),
+   → { chrom, resid, drawn (gc-integ-model.js drawnOf, the CSV's; null: nothing drawn),
    notice (an alert's markup, or '') }. */
 function drawPair(S, C, o){
   const vc = o.keep && o.was.chrom ? viewOf(o.was.chrom) : null, vr = o.keep && o.was.resid ? viewOf(o.was.resid) : null;
@@ -444,7 +442,7 @@ function drawPair(S, C, o){
   o.leg.innerHTML = '';
   const D = M.chromOf(U, o, C.method);
   if (D.fail){ chrom.attachTools(o.wrap, tools); out.notice = H.pairNotice(HU, o, D); return out; }
-  out.drawn = { k: D.k, t: D.tt, y: D.yy, curves: D.curves, m: D.R.m };
+  out.drawn = M.drawnOf(D);
   o.leg.innerHTML = H.chromLegendHtml(HU, drawChromPanel(S, chrom, D, vc, o.key));
   // The windows' edges, the peaks' places and the neighbours, drawn over the data, again
   // at each zoom.
@@ -687,13 +685,13 @@ function paintAlerts(S, C){ C.$('Alerts').innerHTML = H.alertsHtml(HU, S.gasOf, 
 /* ---- Its CSVs: every chromatogram's values (integration.csv, the run overview's); the
    chromatogram on show, its model and parts and its residuals (chromatogram.csv, the
    chromatogram's plot's: the whole chromatogram, the model's columns blank outside the
-   fit window) ---- */
+   fit window; worked out, drawn or not: gc-integ-model.js shownChrom, v592) ---- */
 function exportEntries(S, C, n){
   const es = M.entriesOf(S), W = C.W;
   if (!es.length) return W.isOpen && C.calDrawn ? [{ name: `${n} - standard_chromatogram.csv`, text: M.chromCsv(U, S.gasOf, C.calDrawn) }] : [];
   const out = [{ name: `${n} - integration.csv`, text: M.integrationCsv(U, S, C, es) }];
-  const d = C.drawn;
-  if (d && d.e && es.some(x=> x.name === d.e.name)) out.push({ name: `${n} - chromatogram.csv`, text: M.chromCsv(U, S.gasOf, d) });
+  const d = M.shownChrom(U, S, C);
+  if (d) out.push({ name: `${n} - chromatogram.csv`, text: M.chromCsv(U, S.gasOf, d) });
   // (the standard on show in the calibration's window, while it is open: its plot's)
   if (W.isOpen && C.calDrawn) out.push({ name: `${n} - standard_chromatogram.csv`, text: M.chromCsv(U, S.gasOf, C.calDrawn) });
   return out;

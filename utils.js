@@ -2345,15 +2345,20 @@ function getModuleState(k){
   const st = _histories[K(k)];
   return st ? st._snap() : null;
 }
+/* A state put in an instance, its history begun anew from it. A promise where the instance
+   draws it after (XRPD: its cards one a task, v591), done once it has (v592: to v591 nothing
+   said when, a caller reading the page at once found it drawn in part); else nothing. */
 function restoreModuleState(k, state){
   const key = K(k), st = _histories[key];
   if (!st) return;
+  let drawn;
   st._busy = true;
-  try { st._restore(state); } finally { st._busy = false; }
+  try { drawn = st._restore(state); } finally { st._busy = false; }
   st.reset();
   st.commit(true); // fresh baseline (silent: a restore is not a user edit → no autosave)
   // (an instance on show drawn again a frame on; a hidden one draws as it is shown: goTab)
   if (shownKey() === key && _tabRedraw[key]) requestAnimationFrame(()=>{ const f = _tabRedraw[key]; if (f) try { f(); } catch(e){} });
+  return drawn;
 }
 // Undo/redo stack contents: an instance's history, parked so as its tab sleeps and put
 // back as it wakes (tabs.js). The history parked (park) or put back ends the marks

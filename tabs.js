@@ -246,7 +246,8 @@ function wakeTab(t, stay){
   const st = t.state != null ? t.state : DEFAULT_STATE[mod];
   // (what it showed: its module's to its restore, the rest as it is drawn, utils.js showAgain)
   if (t.shows){ if (inst.showNext){ try { inst.showNext(t.shows.own); } catch(e){} } showAgain(inst, t.shows); }
-  try { if (st != null) restoreModuleState(key, decode(st)); }
+  let drawn;
+  try { if (st != null) drawn = restoreModuleState(key, decode(st)); }
   catch(e){
     hist = null;
     t.inst = null; detachInstance(inst);
@@ -254,22 +255,22 @@ function wakeTab(t, stay){
     dropKey(key);
     t.inst = makeInstance(mod, key);
     if (t.id === _activeId) showTab(t, stay);
-    try { restoreModuleState(key, decode(DEFAULT_STATE[mod])); } catch(e2){}
+    try { drawn = restoreModuleState(key, decode(DEFAULT_STATE[mod])); } catch(e2){}
     damaged(t, e);
   }
   if (hist) setModuleHistory(key, hist);
   t.state = null; t.hist = null; t.shows = null;
   asleep(mod, key, null);
-  return loaded(t);
+  return loaded(t, drawn);
 }
 /* sessions.js told a tab is live (what it was saved as); a promise where that is read still
    (a project changed and reloaded: its saved record), or where its instance draws after its
-   restore (inst.drawn: XRPD's cards one a task, v591), the load's loader on till then. */
-function loaded(t){
-  let p, d = null;
+   restore (`drawn`, utils.js restoreModuleState's: XRPD's cards one a task, v591), the load's
+   loader on till then. */
+function loaded(t, drawn){
+  let p;
   if (_onLoaded){ try { p = _onLoaded(t); } catch(e){} }
-  try { d = t.inst && t.inst.drawn ? t.inst.drawn() : null; } catch(e){}
-  const ps = [p, d].filter(x=> x && typeof x.then === 'function');
+  const ps = [p, drawn].filter(x=> x && typeof x.then === 'function');
   return ps.length ? Promise.all(ps) : undefined;
 }
 /* A tab asleep whose files' bytes were let go wakes once they are read back (db.js load:
@@ -842,7 +843,8 @@ async function initTabs(){
   if (missing) notice(`Your open tabs: ${missing} of their files ${missing > 1 ? 'are' : 'is'} not stored in this browser any more: ${missing > 1 ? 'they come back without their' : 'it comes back without its'} bytes.`);
   // (each its order and what it showed as its record holds them, or as this window kept it as
   // it went, newer, and what its record holds of its place, its being on show and what it
-  // shows: rec, recShows, the records written again only where those change)
+  // shows: rec, recShows, the records written again only where those change, or where they
+  // hold bytes not hashed, written at once as the page went: db.js putRecNow's `inline`, v592)
   let went = {};
   try { went = JSON.parse(window.sessionStorage.getItem(SHOWS_KEY)) || {}; window.sessionStorage.removeItem(SHOWS_KEY); } catch(e){ went = {}; }
   if (!went || typeof went !== 'object') went = {};
@@ -853,7 +855,7 @@ async function initTabs(){
     const shows = v && typeof v === 'object' && !Array.isArray(v) ? v : null, recShows = JSON.stringify(own);
     return { r, t: { id:r.id, module:r.module, title:r.title || UNTITLED, projectId:r.projectId || null, dirty:!!r.dirty, state:states[i] || null,
       hist:null, inst:null, hidAt:0, seenAt:0, order: r.order, shows, recShows,
-      rec: JSON.stringify(shows) === recShows ? { order: r.order, active: !!r.active } : null } };
+      rec: JSON.stringify(shows) === recShows && !r.inline ? { order: r.order, active: !!r.active } : null } };
   })
     .filter(x=> x && !tabById(x.r.id)).sort((a,b)=> (a.r.order||0) - (b.r.order||0));
   if (!made.length){ renderTabs(); afterPaint(revealApp); return; }

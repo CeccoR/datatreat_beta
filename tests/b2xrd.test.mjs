@@ -7,7 +7,9 @@
    one busy not until its job's end, the one shown least lately asleep beyond the tabs
    awake allowed, woken with its whole history; a hidden tab saved as
    it is closed, reopened from Projects; a reload, the tab on show awake and the others
-   asleep until shown. The workers' answers held where a run must go on (window.__hold). */
+   asleep until shown. The workers' answers held where a run must go on (window.__hold). v592:
+   a state restored into a tab drawn, restoreModuleState's promise done once its cards are
+   drawn again. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { start, openModule, loadFiles, switchTab, settle, undo, moduleState, history, idb, banner, answer, saveAs,
@@ -211,6 +213,29 @@ test('a hidden tab saved as it is closed, reopened from Projects; a reload: the 
     await switchTab(page, 0);
     assert.deepEqual(await labels(page), ['s02']);
     assert.deepEqual(await awake(page), [true, true]);
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+/* v592: a state restored into an XRPD instance already drawn (by a caller of its own, as the
+   tests are) draws its cards one a task after it (v591): utils.js restoreModuleState gives a
+   promise of their end, the section busy till then, every card drawn as before once it is done.
+   Fails on v591 (nothing given: read once the restore returned, the section still busy). */
+test('a state restored into an XRPD tab drawn: restoreModuleState\'s promise done once its cards are drawn again (v592)', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    await xrdTab(page, 2);
+    const r = await page.evaluate(async ()=>{
+      const u = await import('./utils.js'), db = await import('./db.js'), root = document.getElementById('tab-xrd');
+      const lines = ()=> [...root.querySelectorAll('.an-card')].map(c=> c.querySelectorAll('.plot-gdata path').length);
+      const before = lines(), p = u.restoreModuleState('xrd', db.decode(db.encode(u.getModuleState('xrd'))));
+      const busy = root.getAttribute('aria-busy');
+      await p;
+      return { before, busy, promise: !!p && typeof p.then === 'function', after: [root.hasAttribute('aria-busy'), lines()] };
+    });
+    assert.ok(r.before.length === 2 && r.before.every(n=> n > 0), 'its two cards drawn first: ' + r.before);
+    assert.deepEqual([r.busy, r.promise], ['true', true], 'drawn after the restore, a promise of it');
+    assert.deepEqual(r.after, [false, r.before], 'done: every card drawn again, the section no more busy');
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });

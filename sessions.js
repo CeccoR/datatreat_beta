@@ -881,9 +881,10 @@ onDbClosed(()=> notice('DataTreat was updated in another window: reload this one
    desktop⇄mobile switch reloads the page, tab close, refresh) so changes made in the last few
    seconds aren't lost to the debounce (and every tab whose trailing write is still to come: a
    tab hidden changes too). Each record's transaction begun and committed in the event's own
-   task where it can be (tabs.js persistTab's `now`, db.js putRecNow: v591; to v590 it began a
-   task or more later, after the page was gone at a reload, whose changes of the last 5 s were
-   lost: GC's integrations, done again). */
+   task (tabs.js persistTab's `now`, db.js putRecNow: v591; to v590 it began a task or more
+   later, after the page was gone at a reload, whose changes of the last 5 s were lost: GC's
+   integrations, done again), with a file whose hash is not taken yet and a tab just opened
+   too (v592), where the database is open. */
 function flushTabs(){
   const t = activeTab(); if (t) persistTab(t, true);
   for (const [id, timer] of _autosave){ clearTimeout(timer); _autosave.delete(id); const u = tabById(id); if (u && u !== t) persistTab(u, true); }
