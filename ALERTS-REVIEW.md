@@ -231,3 +231,11 @@ Compatibilità, fase 4 (Rietveld): un risultato di un altro motore, o salvato pr
 | Risultato Rietveld il cui worker fallisce (non il rifiuto del motore) nel ricalcolo all'apertura | `Being recomputed at its saved parameters by the current engine…` fino alla riapertura | riprovato una volta su un altro worker; fallito ancora, nel box dei risultati del pattern `Its saved result could not be computed again: {why}. Refine again.` (senza motivo: `its workers gave no reason`); il risultato resta nello stato, la riapertura lo ricalcola | warn compatto |
 | Scansione XRPD di un pattern oltre quelle che i byte del file hanno (file letto in meno scansioni, progetto modificato a mano) | `{file}: its bytes no longer read: no such scan: its data are those the project holds.` | `…: its bytes no longer read: the file holds {n} scans, not scan {k}: its data are those the project holds.` (`one scan` per una) | warn |
 | CSV di un progetto dalla lista Projects, un progetto di una versione precedente | letti subito, senza i risultati Rietveld da ricalcolare e le integrazioni GC da rifare | dopo il ricalcolo, nei worker; il bottone CSV della riga una rotella intanto | grigio (stato) |
+
+## Dopo (v597)
+
+| Cosa | Prima (v596) | Dopo (v597) | Tipo |
+|---|---|---|---|
+| Cancellazione di un progetto rifiutata dalla memoria del browser (dalla lista, dalla barra, Delete selected) | muta, una promessa rifiutata senza gestione; la scheda chiusa, le sue modifiche non salvate perse, il progetto rimasto | banner `“{project}” was not deleted: this browser's storage refused it.` (piena: `this browser's storage is full`), la scheda di nuovo al suo posto com'era: `… Its tab is back as it was.` | error (banner) |
+| Rinomina dalla lista Projects rifiutata | muta, una promessa rifiutata senza gestione | banner `“{project}” was not renamed: {why}.`, la scheda col nome di prima | error (banner) |
+| Import di un progetto rifiutato | muto, una promessa rifiutata senza gestione | banner `“{file}” was not imported: {why}.` | error (banner) |

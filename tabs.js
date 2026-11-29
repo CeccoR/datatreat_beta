@@ -24,7 +24,7 @@ import { MODULES, MODULE_LABELS, goTab, getModuleState, restoreModuleState,
          getModuleHistory, setModuleHistory, confirmBanner, moduleHasData, X_SVG,
          onSectionChange, moduleBusy, stopModule, makeInstance, attachInstance,
          detachInstance, dropKey, settings, saveSettings, onBusyChange, onAnyChange, dropsBytes, asleep, vacate, shownOf, showAgain, orderModuleCards } from './utils.js';
-import { allTabStates, putTabRec, putTabRecNow, patchTabRec, deleteTabRec, deleteTabRecsNow, uid, encode, park, decode, unload, load, unread, refsIn } from './db.js';
+import { allTabStates, putTabRec, putTabRecNow, patchTabRec, deleteTabRec, deleteTabRecsNow, keepTabRec, uid, encode, park, decode, unload, load, unread, refsIn } from './db.js';
 
 const UNTITLED = 'Untitled project';
 
@@ -690,6 +690,44 @@ function closeTab(id){
   afterPaint(()=> loadTabIfActive(next));
 }
 
+/* A tab closed with its project's delete (sessions.js), kept as it was till that delete is done:
+   its state, its history and what it shows parked in it, as a tab asleep holds them (sleepTab), its
+   job stopped; given back by reopenTab should the delete be refused (v597: to v596 the tab and its
+   unsaved changes were lost with the project kept). */
+function closeKept(id){
+  const t = tabById(id);
+  if (!t) return null;
+  const k = { t, shown: t.id === _activeId };
+  if (isLive(t)){
+    if (moduleBusy(t.id)) stopModule(t.id);
+    try { t.state = park(getModuleState(t.id)); t.hist = getModuleHistory(t.id, true); t.shows = showsOf(t); }
+    catch(e){ closeTab(id); return null; }
+  }
+  closeTab(id);
+  // (what the close put on show: the tab given back is shown again only where nothing is chosen since)
+  k.next = _activeId; k.fixed = _toFixed;
+  return k;
+}
+/* A tab closeKept closed given back as it was, its project's delete refused (sessions.js): in its
+   place in the bar, asleep with its state, its history and what it showed, its name and its mark;
+   on show again where it was and nothing has been chosen since; its record written whole again
+   (the close's delete called off where it has not begun: db.js keepTabRec). */
+function reopenTab(k){
+  const t = k.t;
+  if (tabById(t.id)) return;
+  keepTabRec(t.id);
+  let i = TABS.findIndex(x=> x.order > t.order);
+  if (i < 0) i = TABS.length;
+  TABS.splice(i, 0, t);
+  // (its order taken since by a tab opened after the close: the bar numbered again, as a move does)
+  if (i && !(TABS[i-1].order < t.order)) TABS.forEach((x, n)=>{ x.order = n; });
+  t.rec = null; t.recShows = null;
+  held(t);
+  if (k.shown && _activeId === k.next && _toFixed === k.fixed) activateTab(t.id);
+  else { renderTabs(); lighten(t); }
+  persistMoved();
+}
+
 // Rename / dirty / project-association updates coming from sessions.js.
 function setTabTitle(id, title){
   const t = tabById(id); if (!t) return;
@@ -1012,7 +1050,7 @@ async function initTabs(){
 })();
 
 export { TABS, UNTITLED, activeTab, tabById, tabByProject, openTab, activateTab,
-         closeTab, setTabTitle, setTabDirty, setTabProject, renderTabs,
+         closeTab, closeKept, reopenTab, setTabTitle, setTabDirty, setTabProject, renderTabs,
          onTabActivated, onTabLoaded, onCloseSave, initTabs, persistTab, persistMoved, owed, isRestoring,
          isLive, ensureLive, notice, notStored, tabOf, stateOf, isEmpty,
          keepLimits as sleepTick, tabsNow, underLoader };

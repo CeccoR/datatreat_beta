@@ -15,7 +15,8 @@
    pages on one database), a project opened in the background from the Projects list among them;
    v595, a tab closed just before the page goes or is hidden stays closed; v596, a project deleted
    so too, its tab with it, and what the window kept as it went kept again where it goes while its
-   next load reads the records. */
+   next load reads the records; v597, a project whose delete is refused kept, said so, its tab back
+   as it was, and a save, a rename from the list and an import just before the page goes kept. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -1041,6 +1042,192 @@ test('the page gone while its load reads the records: what the window kept as it
     assert.equal(await page.evaluate(()=> window.sessionStorage.getItem('datatreat-went')), null, 'let go once written');
     await page.reload(); await ready(page); await settle(page);
     assert.equal(await activeLabel(page), XR);
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+/* v597: a project whose delete the browser's storage refuses (forced: its transaction aborted, as by
+   a disk error) stays, said so, and its tab, closed in the task the delete is asked in (v596), comes
+   back as it was: in its place in the bar, with its state and its unsaved mark, on show again where
+   it was. Deleted from the Projects list, from its bar, and with Delete selected beside another
+   project, which is deleted. Nothing deletes it after (the page going, the next load), and no
+   rejection goes unhandled. Fails on v596 (the tab lost, an unhandled rejection, nothing said). */
+test('a project whose delete is refused: kept and said so, its tab back as it was; from the list, from its bar, with Delete selected (v597)', async ()=>{
+  const { page, errors, close } = await env.page();
+  const [a, b] = env.fx.files.gc, [x] = env.fx.files.xrd;
+  const P = 'GC · P*', bar = ['XRPD · Untitled project*', P, 'GC · Untitled project*'];
+  const label = ()=> page.locator('#gcFileTableWrap .file-label').first().inputValue();
+  // (P's delete refused, said; then the bar as it was, `shown` on show (null: the Projects list),
+  // P's tab holding its file and its label, P among the projects stored, `names` in the list)
+  const asItWas = async (shown, names, what)=>{
+    await page.waitForSelector('.pwa-confirm.show');
+    assert.equal((await banner(page)).text, '“P” was not deleted: this browser\'s storage refused it. Its tab is back as it was.', what);
+    await answer(page, 'ok');
+    assert.deepEqual([await tabLabels(page), await activeLabel(page)], [bar, shown], what);
+    if (!shown) await page.waitForFunction(n=> [...document.querySelectorAll('#sessListWrap input.proj-rename')].map(e=> e.value).sort().join() === n, names.join());
+    await switchTab(page, 1);
+    assert.deepEqual([await fileRows(page, 'gc'), await label(), await activeLabel(page)], [1, 'L1', P], what + ': its state');
+    await drain(page);
+    const D = await dumpDb(page);
+    assert.deepEqual(D.sessions.map(r=> r.title).sort(), names, what + ': stored');
+    assert.deepEqual(D.tabs.filter(r=> r.title === 'P').map(r=> [r.dirty, r.order]), [[true, 1]], what + ': its record');
+    assert.deepEqual(unheld(D), []);
+  };
+  try {
+    await openModule(page, 'xrd'); await loadFiles(page, 'xrd', [x]);
+    await openModule(page, 'gc'); await loadFiles(page, 'gc', [a]); await saveAs(page, 'P');
+    await relabel(page, 'gc', 'L1');
+    await openModule(page, 'gc'); await loadFiles(page, 'gc', [b]);
+    const pid = await page.evaluate(async ()=> (await import('./tabs.js')).TABS[1].projectId);
+    // (every delete of P's record refused: its transaction aborted)
+    await page.evaluate(pid=>{
+      const del = IDBObjectStore.prototype.delete;
+      IDBObjectStore.prototype.delete = function(k){ if (this.name === 'sessions' && k === pid) throw new DOMException('refused (test)', 'UnknownError'); return del.apply(this, arguments); };
+    }, pid);
+    // From the list (P not on show).
+    await page.click('#nav button[data-tab="projects"]'); await row(page, 'P').locator('.pr-del').click();
+    await answer(page, 'ok');
+    await asItWas(null, ['P'], 'from the list');
+    // From its bar (P on show: on show again).
+    await page.click('.proj-del'); await answer(page, 'ok');
+    await asItWas(P, ['P'], 'from its bar');
+    // Delete selected, P and Q: Q deleted, P kept (P not on show).
+    await page.evaluate(async ()=>{ const db = await import('./db.js'); await db.putProject({ id: 'q', module: 'gc', title: 'Q', state: db.park({ files: [] }), createdAt: 1, updatedAt: 1 }); });
+    await switchTab(page, 2); await page.click('#nav button[data-tab="projects"]');
+    for (const n of ['P', 'Q']) await row(page, n).locator('.sess-check').click();
+    await page.click('#sessDeleteSelected'); await answer(page, 'ok');
+    await asItWas(null, ['P'], 'Delete selected');
+    // Nothing deletes it after: the page gone (its deletes at once) and the next load.
+    await page.reload(); await ready(page); await settle(page);
+    assert.deepEqual(await tabLabels(page), bar);
+    await page.waitForFunction(()=> document.querySelectorAll('#sessListWrap input.proj-rename').length);
+    await switchTab(page, 1);
+    assert.deepEqual([await fileRows(page, 'gc'), await label()], [1, 'L1'], 'after a reload');
+    await drain(page);
+    assert.deepEqual((await dumpDb(page)).sessions.map(r=> r.title), ['P'], 'after a reload: stored');
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+/* v597: a project's save, a rename from the Projects list and an import, each waiting on a file's
+   hash (held, as above), the page reloaded or hidden then: written at once as the page goes or is
+   hidden (db.js putProjectsNow), a file not hashed yet in the record itself, written again by its
+   hash as the next page reads the projects (rehashProject); the save's tab saved with it (its
+   project, no "*"); a rename alone (it reads the record first) kept in the window's sessionStorage
+   and made by the next load before it draws the list, its tab renamed in the task it is asked in;
+   a rename asked for after a save not done yet made with that save, the save's name not put back.
+   An older write never made after: the save's own, held, not made once the hash is taken. Each fails
+   on v596 (the save, the name, the import lost; the tab back unsaved). */
+test('a save, a rename from the list and an import waiting on a file\'s hash, the page reloaded or hidden then: kept, the save\'s tab saved (v597)', async ()=>{
+  const { page, errors, close } = await env.page();
+  const [a, b] = env.fx.files.gc, [x, y, z] = env.fx.files.xrd;
+  const reload = async ()=>{ await Promise.all([page.waitForEvent('load'), page.evaluate(()=> location.reload())]); await ready(page); await settle(page); };
+  // (the next read of the projects ended, a task on: a save's, its write asked for by then)
+  const pressRead = async ()=>{
+    await page.evaluate(()=>{
+      const tx = IDBDatabase.prototype.transaction;
+      window.__read = false;
+      IDBDatabase.prototype.transaction = function(stores, mode){
+        const t = tx.apply(this, arguments);
+        if (stores === 'sessions' && mode === 'readonly'){ IDBDatabase.prototype.transaction = tx; t.addEventListener('complete', ()=> setTimeout(()=>{ window.__read = true; }, 0)); }
+        return t;
+      };
+    });
+    await press(page); await page.waitForFunction(()=> window.__read);
+  };
+  // (a project of the list renamed and the page reloaded in that task)
+  const renameReload = async (from, to)=>{
+    await page.click('#nav button[data-tab="projects"]'); await row(page, from).waitFor();
+    await Promise.all([page.waitForEvent('load'), page.evaluate(([from, to])=>{
+      const inp = [...document.querySelectorAll('#sessListWrap input.proj-rename')].find(e=> e.value === from);
+      inp.focus(); inp.value = to; inp.blur(); location.reload();
+    }, [from, to])]);
+    await ready(page); await settle(page);
+  };
+  const by = (D, title)=> D.sessions.filter(r=> r.title === title);
+  const hashed = { module: 'gc', files: 1, inline: false, b64: false, refs: 1 };
+  try {
+    await page.addInitScript(()=>{ window.__named = window.sessionStorage.getItem('datatreat-renamed'); });
+    // Saved, its own file's hash held, the page reloaded: S written inline as the page went, then by
+    // its hash; its tab back saved, S's.
+    await openModule(page, 'gc'); await hold(page); await loadFiles(page, 'gc', [a]); await page.fill('.project-name-input', 'S');
+    await pressRead();
+    await reload();
+    assert.deepEqual(await tabLabels(page), ['GC · S'], 'the save\'s tab saved');
+    await page.waitForSelector('.proj-save.is-saved');
+    await page.waitForFunction(()=> document.querySelectorAll('#sessListWrap input.proj-rename').length);
+    await drain(page);
+    let D = await dumpDb(page);
+    assert.deepEqual(D.sessions.map(r=> [r.title, filesIn(r)]), [['S', hashed]], 'S stored, by its hash');
+    const sid = D.sessions[0].id;
+    assert.deepEqual(D.tabs.map(r=> [r.projectId, r.dirty]), [[sid, false]]);
+    assert.deepEqual(D.bytes, { [shaOf(a)]: fs.statSync(a).size });
+    assert.deepEqual(unheld(D), []);
+    await same(page, 'gc', [a]);
+
+    // Saved, the page hidden: S2 written in the task that hid it, inline, its tab saved; the hash
+    // then taken, the save's own write, asked for before, not made (one write after, by its hash).
+    await openModule(page, 'gc'); await hold(page); await loadFiles(page, 'gc', [b]); await page.fill('.project-name-input', 'S2');
+    await pressRead();
+    const H = (await hidden(page, false, 'sessions')).filter(r=> r.title === 'S2');
+    assert.deepEqual(H.map(filesIn), [{ module: 'gc', files: 1, inline: true, b64: true, refs: 0 }], 'written in the task that hid the page');
+    assert.deepEqual(await tabLabels(page), ['GC · S', 'GC · S2'], 'its tab saved');
+    await page.evaluate(()=>{
+      const put = IDBObjectStore.prototype.put;
+      window.__puts = [];
+      IDBObjectStore.prototype.put = function(v){ if (this.name === 'sessions') window.__puts.push(v.title); return put.apply(this, arguments); };
+    });
+    await release(page); await drain(page);
+    assert.deepEqual(await page.evaluate(()=> window.__puts), ['S2'], 'one write after, the one asked for after it');
+    D = await dumpDb(page);
+    assert.deepEqual(by(D, 'S2').map(filesIn), [hashed], 'then by its hash');
+    assert.equal(D.tabs.find(r=> r.title === 'S2').projectId, H[0].id);
+
+    // S renamed in the list, a write held: kept in sessionStorage as the page went, made by the next
+    // load before it draws the list; its tab renamed, saved.
+    await openModule(page, 'xrd'); await hold(page); await loadFiles(page, 'xrd', [x]);
+    await renameReload('S', 'S3');
+    assert.deepEqual(Object.entries(JSON.parse(await page.evaluate(()=> window.__named))).map(([id, f])=> [id, f.title]), [[sid, 'S3']], 'kept in sessionStorage');
+    await page.waitForFunction(()=> document.querySelectorAll('#sessListWrap input.proj-rename').length);
+    assert.deepEqual(await page.$$eval('#sessListWrap input.proj-rename', s=> s.map(e=> e.value).sort()), ['S2', 'S3'], 'the list as the load drew it');
+    assert.deepEqual(await tabLabels(page), ['GC · S3', 'GC · S2', 'XRPD · Untitled project*']);
+    await drain(page);
+    assert.deepEqual((await dumpDb(page)).sessions.map(r=> r.title).sort(), ['S2', 'S3']);
+    assert.equal(await page.evaluate(()=> window.sessionStorage.getItem('datatreat-renamed')), null, 'let go once made');
+
+    // S3 changed and saved, then renamed in the list, both waiting: one write as the page went, its
+    // state the save's, its name the rename's; nothing kept for the next load; its tab S4, saved.
+    await hold(page); await loadFiles(page, 'xrd', [y]);
+    await switchTab(page, 0); await relabel(page, 'gc', 'L2');
+    await pressRead();
+    await renameReload('S3', 'S4');
+    assert.equal(await page.evaluate(()=> window.__named), null, 'nothing kept: made with the save');
+    assert.deepEqual(await tabLabels(page), ['GC · S4', 'GC · S2', 'XRPD · Untitled project*']);
+    await drain(page);
+    D = await dumpDb(page);
+    assert.deepEqual(by(D, 'S4').map(r=> [r.id, /"L2"/.test(JSON.stringify(r.state))]), [[sid, true]], 'the save\'s state, the rename\'s name');
+    assert.deepEqual(D.tabs.filter(r=> r.projectId === sid).map(r=> [r.title, r.dirty]), [['S4', false]]);
+    await switchTab(page, 0);
+    await page.waitForSelector('.proj-save.is-saved');
+    assert.equal(await page.locator('#gcFileTableWrap .file-label').first().inputValue(), 'L2');
+
+    // An import, a write held, the page reloaded in the task its question is answered in: written
+    // inline as the page went, then by its hash; its file back, byte for byte.
+    const { signature: _sig, ...o } = (await exportProject(page)).obj;
+    const file = projectFile(env, 'I.json', { ...o, title: 'Imported' });
+    await switchTab(page, 2); await hold(page); await loadFiles(page, 'xrd', [z]);
+    await page.click('#nav button[data-tab="projects"]');
+    await page.setInputFiles('#sessImportFile', file); await page.waitForSelector('.pwa-confirm.show');
+    await Promise.all([page.waitForEvent('load'), page.evaluate(()=>{ document.querySelector('.pwa-confirm.show .btn.primary').click(); location.reload(); })]);
+    await ready(page); await settle(page);
+    await page.waitForFunction(()=> document.querySelectorAll('#sessListWrap input.proj-rename').length);
+    assert.deepEqual(await page.$$eval('#sessListWrap input.proj-rename', s=> s.map(e=> e.value).sort()), ['Imported', 'S2', 'S4']);
+    await drain(page);
+    D = await dumpDb(page);
+    assert.deepEqual(by(D, 'Imported').map(filesIn), [hashed], 'imported, by its hash');
+    assert.deepEqual(unheld(D), []);
+    await openProject(page, 'gc', 'Imported');
+    await same(page, 'gc', [a]);
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });

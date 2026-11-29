@@ -14,7 +14,7 @@
                 the store lacks. To v516 every record held its files' bytes as base64,
                 written whole at each autosave, tab switch and save: 92 MB, some 550 ms of
                 the page's thread, for eight 2048² 16-bit SEM images.
-   Only putRec and putRecNow write a state holding hashes, its refs with it (patchRec keeps a
+   Only putRec, putRecNow and rehashProject write a state holding hashes, its refs with it (patchRec keeps a
    record's state and refs as stored, adding to its refs): a record put any other way with
    {__t:'u8'|'b64', h} in it and no refs loses those bytes at the next sweep. A tab
    asleep may hold such references in the page too, its bytes let go (v518: unload, load). A
@@ -125,13 +125,27 @@ function queued(fn){ const p = _queue.then(fn); _queue = p.catch(()=>{}); return
 
 /* ---- Saved projects ---- */
 async function allProjects(){ return txRun(STORE, 'readonly', t=> reqP(t.objectStore(STORE).getAll())); }
-const putProject = rec => putRec(STORE, rec);
-const deleteProject = id => deleteRec(STORE, id);
+/* A project's writes asked for and not done yet (a save, an import, a rename in the list: each
+   waiting on the writes asked for before it, a file's bytes being hashed), by its id, in the order
+   asked: { n, rec }, its record written whole, or { n, fields }, some of its fields (patchRec); made
+   at once as the page goes or is hidden (putProjectsNow, v597). */
+const _owed = new Map();
+// (w: the write putRec or patchRec has just been asked for, numbered so: _asked)
+function owe(id, w, p){
+  const l = _owed.get(id) || [];
+  w.n = _asked; l.push(w); _owed.set(id, l);
+  const done = ()=>{ l.splice(l.indexOf(w), 1); if (!l.length && _owed.get(id) === l) _owed.delete(id); };
+  p.then(done, done);
+  return p;
+}
+const putProject = rec => owe(rec.id, { rec }, putRec(STORE, rec));
+// (a delete refused leaves the project as it is: said, its tab back, sessions.js)
+const deleteProject = id => deleteRec(STORE, id, true);
 const deleteProjectsNow = ()=> deleteNow(STORE);
 // A project renamed in the list: its title alone, on the record as stored now (to v516 the
 // list's copy was written back whole, over what another window had saved since). False
 // when it is gone.
-const retitleProject = (id, title, updatedAt)=> patchRec(STORE, id, { title, updatedAt });
+const retitleProject = (id, title, updatedAt)=>{ const fields = { title, updatedAt }; return owe(id, { fields }, patchRec(STORE, id, fields)); };
 
 /* ---- Open tabs ---- */
 const putTabRec = (rec, also)=> putRec(TABS_STORE, rec, also);
@@ -139,6 +153,10 @@ const putTabRecNow = (rec, also)=> putRecNow(TABS_STORE, rec, also);
 const patchTabRec = (id, fields, also)=> patchRec(TABS_STORE, id, fields, also);
 const deleteTabRec = id => deleteRec(TABS_STORE, id);
 const deleteTabRecsNow = ()=> deleteNow(TABS_STORE);
+// A tab's record whose delete is asked and not done kept: that delete not made where it has not
+// begun, nor at once as the page goes (the tab given back, its project's delete refused: tabs.js
+// reopenTab, v597).
+const keepTabRec = id =>{ _gone[TABS_STORE].delete(id); };
 
 /* A record written with its state as stored (stored), in one transaction with the bytes
    it holds that the store lacks, looked for there and then (a sweep, here or in another
@@ -156,6 +174,8 @@ function withAlso(s, x){
 }
 let _asked = 0;              // the writes and deletes asked for so far, each its number
 const _atOnce = new Map();   // store + id → the number of the write or delete of it made at once last (putRecNow, deleteNow)
+// (a record as it is written: one read and given back keeps no mark of a write at once, putRecNow's `inline`)
+const unmarked = ({ inline, ...r })=> r;
 function putRec(store, rec, also){
   const k = store + ' ' + rec.id, n = ++_asked;
   return queued(async ()=>{
@@ -165,7 +185,7 @@ function putRec(store, rec, also){
     if ((_atOnce.get(k) || 0) > n) return;
     await txRun([store, BYTES], 'readwrite', t=>{
       putBytes(t, s.put);
-      t.objectStore(store).put({ ...rec, state: s.state, refs: s.refs });
+      t.objectStore(store).put({ ...unmarked(rec), state: s.state, refs: s.refs });
     });
     wrote(k, s.refs);
   });
@@ -231,10 +251,12 @@ function wrote(k, refs){
    never wrote nor read (a tab just opened). Bytes not hashed yet (a file dropped within the
    autosave's 5 s: its hash is taken by the write the autosave asks for) are written in the
    record itself, as encode writes them (as with no WebCrypto; an `also`'s not at all: the page
-   holds them still), the record marked `inline`: the ordinary write of it asked for after
+   holds them still), the record marked `inline` (a mark of that write's own, v597: rehashProject
+   tells by it a record not written since): the ordinary write of it asked for after
    (made if the page stays: its `also`'s too, which a tab asleep lets go of once a write of
-   them is done, lighten) and the record written again as the page loads (tabs.js initTabs)
-   take them into the bytes store by their hash, the record then holding the hash alone. To
+   them is done, lighten) and the record written again as the page loads (tabs.js initTabs, a
+   project's rehashProject) take them into the bytes store by their hash, the record then
+   holding the hash alone. To
    v591 neither such record was written at once (a file dropped
    within the 5 s, a tab opened just before a reload, lost). A write asked for before it and not
    begun yet is not made (its state older). Its caller writes so only a record whose state this
@@ -249,7 +271,7 @@ function putRecNow(store, rec, also){
   try {
     const t = _conn.transaction([store, BYTES], 'readwrite'), bs = t.objectStore(BYTES);
     s.put.forEach((get, h)=>{ const b = !was.has(h) && get && get(); if (b) bs.put(exact(b), h); });
-    t.objectStore(store).put({ ...rec, state: s.state, refs: s.refs, ...(s.inline ? { inline: true } : {}) });
+    t.objectStore(store).put({ ...unmarked(rec), state: s.state, refs: s.refs, ...(s.inline ? { inline: uid() } : {}) });
     if (t.commit) t.commit();
   } catch(e){ return false; }
   _atOnce.set(k, ++_asked);
@@ -259,14 +281,18 @@ function putRecNow(store, rec, also){
 }
 /* A record deleted (a project, a tab closed): in the order of the writes, behind those asked for
    before it (a tab's last one among them); till that is done, deleted at once as the page goes or
-   is hidden (deleteNow). */
+   is hidden (deleteNow). One called off before it begins (keepTabRec) is not made. `stays`: a
+   delete that fails leaves the record for good (a project's: said so, its tab given back,
+   sessions.js, v597), not deleted as the page goes after; one made at once since (the page hidden)
+   is done. */
 const _gone = { [STORE]: new Map(), [TABS_STORE]: new Map() };   // store → id → the number of its delete asked and not done yet
-function deleteRec(store, id){
-  const gone = _gone[store], n = ++_asked;
-  _wrote.delete(store + ' ' + id);
+function deleteRec(store, id, stays){
+  const gone = _gone[store], k = store + ' ' + id, n = ++_asked;
+  _wrote.delete(k);
   gone.set(id, n);
-  const p = queued(()=> txRun(store, 'readwrite', t=>{ t.objectStore(store).delete(id); }))
-    .then(()=>{ if (gone.get(id) === n) gone.delete(id); });
+  const settle = ()=>{ if (gone.get(id) === n) gone.delete(id); };
+  const p = queued(()=> txRun(store, 'readwrite', t=>{ if (gone.has(id)) t.objectStore(store).delete(id); }))
+    .then(settle, e=>{ if ((_atOnce.get(k) || 0) >= n) return settle(); if (stays) settle(); throw e; });
   sweepSoon(3000);
   return p;
 }
@@ -291,6 +317,55 @@ function deleteNow(store){
   } catch(e){ return ids; }
   gone.forEach((n, id)=>{ const k = store + ' ' + id; _atOnce.set(k, Math.max(_atOnce.get(k) || 0, n)); });
   return [];
+}
+/* The projects' writes not done yet (_owed) made at once as the page goes or is hidden (v597: to
+   v596 a reload within a few milliseconds of a save, of a rename in the list or of an import, its
+   write waiting on a file's hash, lost it, the tab of a save back unsaved), after their deletes
+   (deleteNow): of each project, the last record asked for with the fields asked for after it,
+   written as putRecNow writes (its bytes not hashed yet in it: written again by their hashes as
+   the next page loads, rehashProject); what was asked for before a write or a delete made at once
+   since not made (a write of it asked for before not made after: _atOnce). The records so written,
+   as they were given (for the caller to make what their writes do: the tab of a save saved,
+   sessions.js), and, by id, the fields of those with no record to write (a rename alone, which
+   reads the record first), for the caller to keep for this window's next load. */
+function putProjectsNow(){
+  const recs = [], named = {};
+  _owed.forEach((l, id)=>{
+    const past = Math.max(_atOnce.get(STORE + ' ' + id) || 0, _gone[STORE].get(id) || 0);
+    const todo = l.filter(w=> w.n > past), at = todo.findLastIndex(w=> w.rec);
+    const fields = Object.assign({}, ...todo.slice(at + 1).map(w=> w.fields));
+    if (at < 0){ if (todo.length) named[id] = fields; }
+    else if (putRecNow(STORE, { ...todo[at].rec, ...fields })) recs.push(todo[at].rec);
+  });
+  return { recs, named };
+}
+/* A project written at once as the page went with bytes not hashed yet (putProjectsNow: marked
+   `inline`) written again by their hashes as the next page reads the projects (sessions.js), as a
+   tab so written is as it loads (tabs.js initTabs): in the order of the writes, read with its
+   bytes, hashed, and written in one transaction where the record stored is still the one so
+   written (its mark that write's own: one made since, here or in another window, is newer). One
+   asked for once till it is done. */
+const _rehash = new Set();
+function rehashProject(id){
+  if (_rehash.has(id)) return;
+  _rehash.add(id);
+  queued(async ()=>{
+    // (one holding a file whose bytes are not stored any more left as it is: written so, it would hold none)
+    const { recs: [r], got, lost } = await readRecs(STORE, id);
+    if (!r || !r.inline || lost) return;
+    const s = await stored(fill(r.state, got));
+    const done = await txRun([STORE, BYTES], 'readwrite', t=> new Promise(res=>{
+      const os = t.objectStore(STORE), q = os.get(id);
+      q.onsuccess = ()=>{
+        const now = q.result;
+        if (!now || now.inline !== r.inline){ res(false); return; }
+        putBytes(t, s.put);
+        os.put({ ...unmarked(now), state: s.state, refs: s.refs });
+        res(true);
+      };
+    }));
+    if (done) wrote(STORE + ' ' + id, s.refs);
+  }).catch(()=>{}).then(()=> _rehash.delete(id));
 }
 // (the bytes alone, not the whole buffer a view may stand on)
 const exact = b => b.byteOffset === 0 && b.byteLength === b.buffer.byteLength ? b : b.slice();
@@ -789,6 +864,6 @@ async function load(v){
 // A value holds references to bytes, to be read before it is restored.
 const unread = v => refsIn(v).size > 0;
 
-export { allProjects, putProject, deleteProject, deleteProjectsNow, retitleProject, readProject, exportedProject,
-         allTabStates, putTabRec, putTabRecNow, patchTabRec, deleteTabRec, deleteTabRecsNow, uid, encode, decode, park, stored,
+export { allProjects, putProject, deleteProject, deleteProjectsNow, putProjectsNow, rehashProject, retitleProject, readProject, exportedProject,
+         allTabStates, putTabRec, putTabRecNow, patchTabRec, deleteTabRec, deleteTabRecsNow, keepTabRec, uid, encode, decode, park, stored,
          hydrate, sweep, sweepSoon, dbBlocked, onDbBlocked, onDbClosing, onDbClosed, unload, load, unread, refsIn, fixed, isFixed, isObj, own, setOwn };
