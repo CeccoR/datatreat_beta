@@ -1954,21 +1954,22 @@ class UndoStack {
     this.viewOnly = was === this._ck;
     this._hear();
   }
-  _hear(){ heard(this); }
+  _hear(derived){ heard(this, derived); }
   /* What a job worked out that is a pure function of what the states hold (GC's
      integrations, v544: a chromatogram's fit under a method), written into every state
      kept and every redo branch set aside, as no step of its own: `patch(state)` gives the
      state with it, or the state itself where it has nothing to add (a copy, never the state
      changed). An undo or a redo then finds it there, and a tab put to sleep keeps it. The
-     listeners hear it as a change (the autosave, the unsaved marker). */
-  patch(patch){
+     listeners hear it as a change (the autosave, the unsaved marker), one worked out (derived,
+     v599: no revision of its own, tabs.js) but where `user` (a box's × pressed). */
+  patch(patch, user){
     let moved = false;
     const take = s =>{ const t = patch(s); if (t !== s) moved = true; return t; };
     this.states = this.states.map(take);
     this._marks.forEach(m=>{ m.redo = m.redo.map(take); });
     if (!moved) return;
     this._key = null; this._ck = null; this.viewOnly = false;
-    this._hear();
+    this._hear(!user);
   }
   // (no undo below the state the latest job holding the history started from)
   performUndo(){ if (this.index <= Math.max(0, ...this._marks.map(m=> m.i))) return false; this._apply(this.index - 1); return true; }
@@ -1999,7 +2000,8 @@ class UndoStack {
      began from it, whose step follows this one, as their results came. A mark whose state
      went to the limit: the job's results written into every state kept, no step. The
      change listeners hear it as an undo (quiet: a commit follows that they hear), so the
-     job's own commit at its end, the state on show the one written, adds nothing. */
+     job's own commit at its end, the state on show the one written, adds nothing; as one
+     worked out (derived, patch's). */
   hold(){
     const h = { i: this.index, redo: this.states.splice(this.index + 1) };
     this._marks.push(h);
@@ -2038,7 +2040,7 @@ class UndoStack {
     }
     if (!moved) return;
     this._key = null; this._ck = null; this.viewOnly = false;
-    if (!quiet) this._hear();
+    if (!quiet) this._hear(true);
   }
 }
 const _histories = {};
@@ -2050,10 +2052,11 @@ function registerHistory(key, snapshot, restore, opts){
   return st;
 }
 // Listeners of every history's changes, given its key (sessions.js: the autosave and the
-// unsaved marker of the tab whose instance changed, on show or not).
+// unsaved marker of the tab whose instance changed, on show or not) and whether it is one
+// worked out by a job (derived: a patch, a job's release), not made by the user (v599).
 const _heard = [];
 function onAnyChange(fn){ _heard.push(fn); }
-function heard(st){ if (st.key != null) _heard.forEach(fn=>{ try { fn(st.key); } catch(e){} }); }
+function heard(st, derived){ if (st.key != null) _heard.forEach(fn=>{ try { fn(st.key, !!derived); } catch(e){} }); }
 document.addEventListener('keydown', e=>{
   if (!(e.ctrlKey || e.metaKey)) return;
   const k = e.key.toLowerCase();

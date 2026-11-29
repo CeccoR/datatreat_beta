@@ -253,3 +253,14 @@ Due finestre sullo stesso database che scrivono lo stesso record (scheda aperta 
 | Chiusura o ricarica della finestra con una scheda in conflitto | nessuna domanda | la domanda del browser (`beforeunload`, solo con un conflitto); restando, un banner per scheda `“{title}”: the changes made here are not saved: {it was changed in another window after them \| it was saved by a newer version of DataTreat}. Save them as a new project, or discard them, to close this window.`, bottoni `Discard and close anyway`, `Save as and close`, ×; se il browser non lascia chiudere la finestra: `Nothing is left unsaved here: this window can now be closed.` | warn (banner, domanda); info |
 | Cancellazione di un progetto cambiato dopo in un'altra finestra | il progetto cancellato | `“{project}” was not deleted: it was changed in another window since.` (e `Its tab is back as it was.` se la sua scheda era aperta) | error (banner) |
 | Rinomina dalla lista Projects di un progetto cambiato dopo in un'altra finestra | il nome scritto sopra | `“{project}” was not renamed: it was changed in another window since.`, la scheda col nome di prima | error (banner) |
+
+## Dopo (v599)
+
+Due finestre: vince il primo salvataggio, non più la modifica più recente (decisione dell'utente). Ogni finestra ricorda la revisione da cui è partita; una scrittura su una copia superata da un salvataggio dell'altra va in conflitto. I banner del conflitto restano quelli di v598, con due motivi: versione più nuova, o modifica in un'altra finestra.
+
+| Cosa | Prima (v598) | Dopo (v599) | Tipo |
+|---|---|---|---|
+| Motivo "tempo" dei banner del conflitto (Save, chiusura della scheda, chiusura della finestra) | `… it was changed in another window after them.` | `… it was changed in another window since this one opened it.` (stessi bottoni: `Discard and load most recent save`, `Save as`; alla chiusura della finestra `Discard and close anyway`, `Save as and close`) | warn (banner, domanda) |
+| Rinomina dalla lista di un progetto rinominato intanto in un'altra finestra | fatta se più recente | `“{project}” was not renamed: it was changed in another window since.` (solo se il nome stesso è cambiato; un salvataggio dell'altra finestra non la blocca e non la disfa) | error (banner) |
+| Uscita dalla pagina con la memoria del browser chiusa (WebKit in background) e una scheda troppo grande per sessionStorage | modifiche perse in silenzio | al caricamento seguente: `“{title}”: its latest changes were lost as the page went: too large to keep while this browser's storage was closed.` | warn (banner) |
+| Nuova versione dell'app all'apertura o al reload di una finestra | banner "nuova versione" qualche secondo dopo il caricamento | controllata per prima cosa, prima di leggere o scrivere: se è pronta (e nessun'altra finestra dell'app è aperta), presa e la pagina ricaricata subito, niente detto; altrimenti il banner di sempre | — |

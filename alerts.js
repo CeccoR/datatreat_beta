@@ -69,7 +69,7 @@ export const inKeys = keys => (s, mark)=> s && typeof s === 'object' ? keys.redu
 /* A box's ×: the files of the notes it shows (`notes`, all of them as drawn) marked for them,
    in the list (the live records, in place) and in every state of the history that holds them
    (utils.js UndoStack.patch, as no step of its own): an undo or a redo keeps the marks, and
-   the project saves them (a change to save, as a label's). o: { same, how a live record and
+   the project saves them (a change to save, as a label's, the user's: v599). o: { same, how a live record and
    one of a state are told the same file (sameFile); put(state, mark), the state with its
    records marked, where `mark` gives a record or a list of them marked (the same where none
    is): inKeys(['files']), XRPD's inKeys(['files', 'std']), its standard's window
@@ -85,5 +85,5 @@ export function markSeen(hist, notes, what, { same = sameFile, put = inKeys(['fi
     return m.length ? withMarks(g, m) : g;
   };
   const mark = v =>{ if (!Array.isArray(v)) return one(v); const w = v.map(one); return w.some((g, i)=> g !== v[i]) ? w : v; };
-  hist.patch(s => put(s, mark));
+  hist.patch(s => put(s, mark), true);
 }

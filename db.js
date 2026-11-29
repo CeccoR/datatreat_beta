@@ -26,28 +26,40 @@
    asleep may hold such references in the page too, its bytes let go (v518: unload, load). A
    file's bytes are never changed once read (the modules only read them, as utils.js
    bytesKey takes for granted too): their hash is taken once per array and kept.
-   Two windows writing one record (v598, the user's rule): each record carries the time of the
-   latest change it holds, taken as the change is made (changedAt), and the version of the app that
-   wrote it (appVer). A write or a delete that meets a stored record is made only where it wins: the
-   newer app version always (its time not looked at), else the later change (a tie made); a record of
-   an older DataTreat, with neither, is of version 0, time 0. One that loses is not made, and its
-   window is told (onTabLost, onProjectLost). A write that meets no record is made (no delete is kept).
+   Two windows writing one record (v599, the user's rule): each record carries its revision (rev),
+   a new one at each change the user makes to what it holds (not at a write of what a job worked
+   out, of the same by its hashes, of a tab's place or of what it shows), and the version of the app
+   that wrote it (appVer). A window remembers of each record the revision it is based on, the one it
+   read or its own last write made, and writes or deletes only on that revision (or where there is no
+   record: a creation): the first to save wins, the window that started from a copy superseded since
+   is told (onTabLost, onProjectLost: its tab in conflict). A record a newer version of the app wrote
+   is never written over by an older one. A name has a revision of its own (trev), written alone (a
+   rename), which a write of the rest keeps; a tab's mark, its project and the save it is based on
+   (dirty, projectId, pbase) go with the revision they were set on (to v598 the later change won,
+   whatever copy it was made on). A record of an older DataTreat, with none, is of revision null,
+   version 0.
 ========================================================= */
 const DB_NAME = 'datatreat', STORE = 'sessions', TABS_STORE = 'tabs', BYTES = 'bytes', JOURNAL = 'journal', HELD = 'held', DB_VER = 5;
 const inPage = typeof document !== 'undefined';
 // The app's version, its footer's number (v598: 598); 0 where there is none (Node).
 const APP_VER = (()=>{ try { return +/\d+/.exec(document.querySelector('.app-version').textContent)[0] || 0; } catch(e){ return 0; } })();
 const uid = ()=> Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-/* A write's mark ({ appVer, changedAt }) against the record as stored: whether it wins. One of no
-   time (a tab's place, what it shows) by the version alone. */
-function wins(m, r){
-  if (!r) return true;
-  const v = +r.appVer || 0;
-  if (m.appVer !== v) return m.appVer > v;
-  return m.changedAt == null || m.changedAt >= (+r.changedAt || 0);
+/* A write's footing on the record as stored, op { rev, base } (a delete's of no rev; base: the
+   revision it is made on, or those this window asked to write since the one it read, any of them):
+   'newer' (the record written by a newer version of the app: never written over), 'made' (no record,
+   or one of its bases, or this very revision: made), 'kept' (a write of no change of the user's, its
+   rev the one it read, its first base, on a record changed since: not made, nothing lost), 'lost' (a change made on a
+   copy superseded since: not made, its window in conflict). `ver`: the version it is written by. */
+const basesOf = op => (Array.isArray(op.base) ? op.base : [op.base]).map(b=> b == null ? null : b);
+function footing(op, r, ver = APP_VER){
+  if (!r) return 'made';
+  if ((+r.appVer || 0) > ver) return 'newer';
+  const now = r.rev == null ? null : r.rev, bases = basesOf(op);
+  if (bases.includes(now) || (op.rev != null && now === op.rev)) return 'made';
+  return op.rev !== undefined && (op.rev == null ? null : op.rev) === bases[0] ? 'kept' : 'lost';
 }
-// (what a record that won did it by: a newer version of the app, or a later change)
-const byWhat = (r, v = APP_VER)=> (+r.appVer || 0) > v ? 'version' : 'time';
+// (what a record that won did it by: a newer version of the app, or a change of another window's)
+const byWhat = r => (+r.appVer || 0) > APP_VER ? 'version' : 'changed';
 
 /* The origin's storage asked to be kept (v518), once a load, as this module loads, where it
    is not so already: without it a browser short of disk space may clear the origin's
@@ -157,30 +169,36 @@ let _queue = Promise.resolve();
 function queued(fn){ const p = _queue.then(fn); _queue = p.catch(()=>{}); return p; }
 
 /* ---- This window, the others (v598) ----
-   WIN, this page's id; PREV, that of the page this window showed before it (a reload): its conflicts
-   are this one's (sessionStorage). Each page holds a Web Lock of its id while it is open, let go by
-   the browser as it goes however it goes, or by the page as it is about to (unlock): the sweep tells
-   by them the windows open now (liveWindows), whose held hashes it keeps; a browser without Web
-   Locks writes no held entry. A BroadcastChannel tells the other windows of the journal's entries
-   written (applied there: reconcile) and of the bytes swept (no longer stored: _have). */
+   WIN, this page's id; PREV, that of the page this window showed before it (a reload, the browser's
+   restore): its conflicts and what it kept as it went are this one's (sessionStorage), but where that
+   page's window is still open (a window duplicated, its sessionStorage copied: dup, v599). Each page
+   holds a Web Lock of its id while it is open, let go by the browser as it goes however it goes, or by
+   the page as it is about to (unlock): the sweep tells by them the windows open now (liveWindows),
+   whose held hashes it keeps; a browser without Web Locks writes no held entry. A BroadcastChannel
+   tells the other windows of the journal's entries written (applied there: reconcile) and of the
+   bytes swept (no longer stored: _have). Nothing is read or written before the app's version is
+   checked (boot-body.js dtFresh: a newer one taken first, the page reloaded into it, v599). */
 const WIN = uid(), WIN_KEY = 'datatreat-window', LOCK = 'datatreat-window ', CONFLICT = 'conflict';
 const PREV = (()=>{
   if (!inPage) return null;
   try { const p = window.sessionStorage.getItem(WIN_KEY); window.sessionStorage.setItem(WIN_KEY, WIN); return p; } catch(e){ return null; }
 })();
+const fresh = inPage && window.dtFresh && typeof window.dtFresh.then === 'function' ? window.dtFresh : Promise.resolve();
 const lockable = (()=>{ try { return !!(inPage && navigator.locks && typeof navigator.locks.request === 'function'); } catch(e){ return false; } })();
 let _unlock = null;
 // (this page's lock asked for: true once held)
-const lockOn = ()=> lockable ? new Promise(ok=>{ navigator.locks.request(LOCK + WIN, ()=>{ ok(true); return new Promise(r=>{ _unlock = r; }); }).catch(()=> ok(false)); }) : null;
-let _alive = lockOn();
+const lockOn = ()=> new Promise(ok=>{ navigator.locks.request(LOCK + WIN, ()=>{ ok(true); return new Promise(r=>{ _unlock = r; }); }).catch(()=> ok(false)); });
+let _alive = lockable ? fresh.then(lockOn) : null;
 /* The lock let go as the page is about to go (beforeunload): Chromium ends then the writes a page that
    holds one makes at once as it goes, a tab just opened lost at a reload one time in three (measured
-   for v598). Taken again should it stay (its next press or key, or back from the back-forward cache);
-   till then it writes no held entry, and the sweep of another window may take it for one closed. */
+   for v598). Taken again three seconds on should the page still be there (the user stayed, or the
+   navigation was given up: v599, to v598 at its next press or key), or back from the back-forward
+   cache; till then it writes no held entry, and the sweep of another window may take it for closed. */
+const RELOCK_MS = 3000;
 function unlock(){
   if (!_unlock) return;
   _unlock(); _unlock = null; _alive = null;
-  ['pointerdown', 'keydown'].forEach(ev=> window.addEventListener(ev, relock, { once: true, capture: true }));
+  setTimeout(relock, RELOCK_MS);
 }
 function relock(){ if (!_alive) _alive = lockOn(); }
 if (lockable){ window.addEventListener('beforeunload', unlock); window.addEventListener('pageshow', e=>{ if (e.persisted) relock(); }); }
@@ -194,6 +212,17 @@ async function liveWindows(){
     return out.add(WIN);
   } catch(e){ return null; }
 }
+// (the window this one was before still open, a second on: this one a duplicate of it)
+async function prevOpen(){
+  if (!PREV || !lockable) return false;
+  for (let i = 0; i < 20; i++){
+    const live = await liveWindows();
+    if (!live || !live.has(PREV)) return false;
+    await new Promise(r=> setTimeout(r, 50));
+  }
+  return true;
+}
+let dup = false;
 const _bc = (()=>{ try { return inPage && typeof BroadcastChannel === 'function' ? new BroadcastChannel('datatreat') : null; } catch(e){ return null; } })();
 const tellOthers = m =>{ try { if (_bc) _bc.postMessage(m); } catch(e){} };
 if (_bc) _bc.onmessage = e =>{
@@ -210,57 +239,116 @@ const _have = new Set();
 // (a tab's hashes held by this window in the page, kept from the sweep while it is open: written with its record)
 const holdIn = (t, id, refs)=> t.objectStore(HELD).put({ id: WIN + ' ' + id, win: WIN, refs, at: Date.now() });
 
-/* What this window could not put in the journal as its page went (no connection: the database closed
-   for another window's upgrade, or by WebKit in the background), kept in its sessionStorage: a delete
-   or some fields (a whole record is too large for it, not kept, as to v597). Applied by its next load
-   with the journal's entries before the records are read, kept till then (the page going again
-   before that keeps it again). */
-const CARRY_KEY = 'datatreat-journal';
+/* What this window writes at once as its page goes, kept in its sessionStorage too, in that task
+   (v599: to v598 only where the database could not be written, a delete or some fields): its next load
+   applies it with the journal's entries, one entry once (by its key), so that a reload no longer
+   depends on the database's transaction being done in time (a page going under a busy CPU), nor a
+   database closed as it went (WebKit in the background) on the fields alone. Within about 3 MB of the
+   window's own storage: an entry past it is the journal's alone, and, where that could not be written
+   either, its tab's name kept, for the next load to say its latest changes were lost (lostAsWent).
+   Let go as the write asked for after each is made, or as the next load has applied them. */
+const CARRY_KEY = 'datatreat-journal', LOST_KEY = 'datatreat-lost', CARRY_MAX = 3e6;
+const keyOf = k => JSON.stringify(k);
 let _carry = (()=>{
   if (!inPage) return [];
   try {
     const v = JSON.parse(window.sessionStorage.getItem(CARRY_KEY));
-    return Array.isArray(v) ? v.filter(e=> e && (e.store === STORE || e.store === TABS_STORE) && (e.op === 'patch' || e.op === 'delete')
-      && typeof e.id === 'string' && typeof e.win === 'string' && Number.isFinite(e.n)) : [];
+    return Array.isArray(v) ? v.filter(c=> c && Array.isArray(c.k) && c.e && (c.e.store === STORE || c.e.store === TABS_STORE) && typeof c.e.id === 'string'
+      && ['put', 'patch', 'delete', 'conflict'].includes(c.e.op)) : [];
   } catch(e){ return []; }
 })();
-function keepCarry(){ try { if (_carry.length) window.sessionStorage.setItem(CARRY_KEY, JSON.stringify(_carry)); else window.sessionStorage.removeItem(CARRY_KEY); } catch(e){} }
-// (one carried already, as the page was hidden before it went, carried once)
-function carry(es){ if (es.length){ _carry = _carry.filter(c=> !es.some(e=> e.win === c.win && e.n === c.n)).concat(es); keepCarry(); } }
-// (those applied let go)
-function uncarry(es){ _carry = _carry.filter(e=> !es.includes(e)); keepCarry(); }
+function keepCarry(){
+  try { if (_carry.length) window.sessionStorage.setItem(CARRY_KEY, JSON.stringify(_carry)); else window.sessionStorage.removeItem(CARRY_KEY); return true; }
+  catch(e){ return false; }
+}
+function carry(es, journaled){
+  if (!es.length) return true;
+  const ks = new Set(es.map(([k])=> keyOf(k)));
+  _carry = _carry.filter(c=> !ks.has(keyOf(c.k)));
+  let size = _carry.reduce((n, c)=> n + JSON.stringify(c).length, 0), all = true;
+  const lost = [];
+  es.forEach(([k, e])=>{
+    const c = { k, e }, n = JSON.stringify(c).length;
+    if (size + n <= CARRY_MAX){ _carry.push(c); size += n; }
+    else { all = false; if (!journaled && e.rec && e.op !== 'patch') lost.push(e.rec.title || ''); }
+  });
+  if (!keepCarry()){ _carry = _carry.filter(c=> !ks.has(keyOf(c.k))); keepCarry(); all = false; if (!journaled) es.forEach(([, e])=>{ if (e.rec) lost.push(e.rec.title || ''); }); }
+  if (lost.length) try { window.sessionStorage.setItem(LOST_KEY, JSON.stringify([...lostKept(), ...lost])); } catch(e){}
+  return all;
+}
+const lostKept = ()=>{ try { const v = JSON.parse(window.sessionStorage.getItem(LOST_KEY)); return Array.isArray(v) ? v.filter(x=> typeof x === 'string') : []; } catch(e){ return []; } };
+// (those applied, or written after: let go)
+function uncarry(ks){
+  if (!ks.length || !_carry.length) return;
+  const s = new Set(ks.map(keyOf)), n = _carry.length;
+  _carry = _carry.filter(c=> !s.has(keyOf(c.k)));
+  if (_carry.length !== n) keepCarry();
+}
+// The names of the tabs and projects whose latest changes this window's last page lost as it went (said once), let go.
+async function lostAsWent(){
+  await _loaded;
+  const l = dup ? [] : lostKept();
+  try { window.sessionStorage.removeItem(LOST_KEY); } catch(e){}
+  return l;
+}
 // (the page come back as it was, from the browser's back-forward cache: what it kept is its own to make still)
-if (inPage) window.addEventListener('pageshow', e=>{ if (e.persisted) uncarry(_carry); });
+if (inPage) window.addEventListener('pageshow', e=>{ if (e.persisted) uncarry(_carry.map(c=> c.k)); });
 
 /* Entries written at once as the page goes or is hidden (v598): in the journal, each under a key of its
    own ([this window's id, its number]; a conflict under its tab's), never over a record, so that nothing
    is read first (a read's answer would come after a page gone) and nothing another window wrote since
    is put over; their bytes that the store is not known to hold (_have) in them, as encode writes them
    (storedNow's `have`), written by their hashes after, as a record's not hashed yet. In one transaction
-   of the journal alone, begun and committed in the event's task; the other windows told. Applied by the
-   rule as the next page loads, as another window hears of them, or by the write asked for after each
-   (made if the page stays), which takes it out after (reconcile; unjournal). Where there is no
-   connection, kept in sessionStorage (carry). True where they are written.
+   of the journal alone, begun and committed in the event's task, and in sessionStorage (carry); the
+   other windows told. Applied by the rule as the next page loads, as another window hears of them, or
+   by the write asked for after each (made if the page stays), which takes it out after (reconcile;
+   unjournal). True where they are kept so, either way.
    A transaction of the journal is ever made whole as it begins (its requests asked for there, and
    committed: journalTx), never one that waits on a request's answer: a page that goes ends those
    (forced closed, aborted), and one of the journal's waiting behind it would end with it, a write
    made at once as the page went lost (seen with the bytes store in it, to a first draft of v598). */
 function journalTx(mode, fn){ return txRun(JOURNAL, mode, t=>{ const out = fn(t.objectStore(JOURNAL)); if (t.commit) t.commit(); return out; }); }
 function journalNow(es){
+  let put = false;
   try {
-    if (!_conn) throw new Error('no connection');
-    const t = _conn.transaction(JOURNAL, 'readwrite'), j = t.objectStore(JOURNAL);
-    es.forEach(([k, e])=> j.put(e, k));
-    if (t.commit) t.commit();
-  } catch(e){ carry(es.map(([, e])=> e).filter(e=> e.op === 'patch' || e.op === 'delete')); return false; }
-  tellOthers({ k: 'journal' });
-  return true;
+    if (_conn){
+      const t = _conn.transaction(JOURNAL, 'readwrite'), j = t.objectStore(JOURNAL);
+      es.forEach(([k, e])=> j.put(e, k));
+      if (t.commit) t.commit();
+      put = true;
+    }
+  } catch(e){}
+  const kept = carry(es, put);
+  if (put) tellOthers({ k: 'journal' });
+  return put || kept;
 }
 // (an entry of the journal: its key, and what it holds)
 const entry = (store, id, op, n, o)=> [[WIN, n], { win: WIN, n, store, id, op, appVer: APP_VER, ...o }];
 // (entries taken out, and others put: conflicts; in the order of the writes, or from one of them: unjournalTx)
 const unjournalTx = (ks, puts)=> journalTx('readwrite', j=>{ ks.forEach(k=> j.delete(k)); puts.forEach(([k, e])=> j.put(e, k)); });
-const unjournal = (ks, puts = [])=> queued(()=> unjournalTx(ks, puts)).catch(()=>{});
+const unjournal = (ks, puts = [])=>{ uncarry(ks); return queued(()=> unjournalTx(ks, puts)).catch(()=>{}); };
+
+/* A record as a write made on `r` (the record as stored, made: footing) writes it: its version this
+   app's (`ver`), but where it changes nothing of the user's (that of the record, v599: a newer window's
+   write by hashes does not keep an older one from writing it); its name the stored one, a rename being
+   its own write, but a save's (o.retitle) where the name it was saved over (o.was) is still stored. */
+function merged(w, r, o, ver = APP_VER){
+  const out = { ...w, appVer: r && (w.rev == null ? null : w.rev) === basesOf(o)[0] ? (+r.appVer || 0) : ver };
+  if (r && !(o.retitle && r.title === o.was)){ out.title = r.title; out.trev = r.trev; }
+  return out;
+}
+/* Some fields put on `r` (o.kind): a name ('title': where its own revision is still the one it was
+   renamed from, o.tbase, else 'lost'), a tab's mark, its project and the save it is based on ('link':
+   where the record is still of the revision they were set on, o.rev, else 'kept'), a tab's place and
+   what it shows (none asked). A record of a newer version: not written ('lost' for a rename, said).
+   The record so, or why not. */
+function patched(r, fields, o, ver = APP_VER){
+  if ((+r.appVer || 0) > ver) return o.kind === 'title' ? 'lost' : 'kept';
+  const now = k => r[k] == null ? null : r[k];
+  if (o.kind === 'title' && now('trev') !== (o.tbase == null ? null : o.tbase) && now('trev') !== fields.trev) return 'lost';
+  if (o.kind === 'link' && now('rev') !== (o.rev == null ? null : o.rev)) return 'kept';
+  return { ...r, ...fields };
+}
 
 /* The journal's entries applied to the records (v598), each by the rule as its write would be, in the
    order each window made them: a whole record written, some fields put on the record as stored, a
@@ -268,62 +356,74 @@ const unjournal = (ks, puts = [])=> queued(()=> unjournalTx(ks, puts)).catch(()=
    tab it was saved from, is kept as that tab's conflict instead, its changes for its window to save as
    a new project or discard (takeConflicts). Read, applied in one transaction of both stores, then taken
    out (journalTx); applied again should the page go between (the same, by the rule). `extra`: what this
-   window kept in sessionStorage as its last page went. As this module loads (the records read after
-   it: _loaded, with the keys of the bytes stored, _have), and as another window says it wrote some. */
-const order = (a, b)=> a.win < b.win ? -1 : a.win > b.win ? 1 : a.n - b.n;
-function reconcile(extra = []){
-  return queued(async ()=>{
-    const got = [];
-    await journalTx('readonly', j=>{ const q = j.getAll(), k = j.getAllKeys(); q.onsuccess = ()=>{ k.onsuccess = ()=> q.result.forEach((e, i)=> got.push([k.result[i], e])); }; });
-    const es = [...extra.map(e=> [null, e]), ...got.filter(([, e])=> e.op !== 'conflict')].sort(([, a], [, b])=> order(a, b));
-    if (!es.length) return;
-    const kept = [];
-    await txRun([STORE, TABS_STORE], 'readwrite', t=>{
-      const next = i =>{
-        if (i === es.length) return;
-        const e = es[i][1], os = t.objectStore(e.store), g = os.get(e.id);
-        g.onsuccess = step(t, ()=>{
-          const r = g.result;
-          if (wins(e, r)){
-            if (e.op === 'put') os.put(e.rec);
-            else if (r && e.op === 'patch') os.put({ ...r, ...e.fields, appVer: e.appVer });
-            else if (r && e.op === 'delete') os.delete(e.id);
-          } else if (e.op === 'put' && !e.quiet){
-            const k = keptOf(e, r);
-            if (k) kept.push([[CONFLICT, k.tab], k]);
-          }
-          next(i + 1);
-        });
-      };
-      next(0);
-    });
-    await unjournalTx(got.filter(([, e])=> e.op !== 'conflict').map(([k])=> k), kept);
+   window kept in sessionStorage as its last page went, one entry once with the journal's. Those of
+   that page written as by this one (its version: a page that went for a newer version, v599). As this
+   module loads (the records read after it: _loaded, with the keys of the bytes stored, _have), and as
+   another window says it wrote some. */
+const order = ([, a], [, b])=> a.win < b.win ? -1 : a.win > b.win ? 1 : a.n - b.n;
+async function reconcileIn(extra){
+  const got = [];
+  await journalTx('readonly', j=>{ const q = j.getAll(), k = j.getAllKeys(); q.onsuccess = ()=>{ k.onsuccess = ()=> q.result.forEach((e, i)=> got.push([k.result[i], e])); }; });
+  const seen = new Set(got.map(([k])=> keyOf(k)));
+  const add = extra.filter(c=> !seen.has(keyOf(c.k))).map(c=> [c.k, c.e]);
+  const es = [...got, ...add].filter(([, e])=> e.op !== 'conflict').sort(order);
+  const kept = add.filter(([, e])=> e.op === 'conflict');
+  if (es.length) await txRun([STORE, TABS_STORE], 'readwrite', t=>{
+    const next = i =>{
+      if (i === es.length) return;
+      const e = es[i][1], ver = e.win === PREV && !dup ? Math.max(APP_VER, +e.appVer || 0) : +e.appVer || 0;
+      const os = t.objectStore(e.store), g = os.get(e.id);
+      g.onsuccess = step(t, ()=>{
+        const r = g.result;
+        if (e.op === 'put'){
+          const f = footing({ rev: e.rec.rev, base: e.base }, r, ver);
+          if (f === 'made') os.put(merged(e.rec, r, e, ver));
+          else if ((f === 'lost' || f === 'newer') && !e.quiet){ const k = keptOf(e, r); if (k) kept.push([[CONFLICT, k.tab], k]); }
+        } else if (r && e.op === 'patch'){
+          const p = patched(r, e.fields, e, ver);
+          if (typeof p === 'object') os.put(p);
+        } else if (r && e.op === 'delete' && footing({ base: e.base }, r, ver) === 'made') os.delete(e.id);
+        next(i + 1);
+      });
+    };
+    next(0);
   });
+  await unjournalTx(got.filter(([, e])=> e.op !== 'conflict').map(([k])=> k), kept);
 }
+const reconcile = ()=> queued(()=> reconcileIn([]));
 // (a whole record of the journal beaten by r, as the conflict of its tab: that tab's record, or a project saved from it)
 function keptOf(e, r){
-  const k = { op: 'conflict', win: e.win, appVer: e.appVer, changedAt: e.changedAt, by: byWhat(r, e.appVer), store: e.store, id: e.id, refs: e.refs || [] };
+  const k = { op: 'conflict', win: e.win, appVer: e.appVer, at: Date.now(), by: (+r.appVer || 0) > (+e.appVer || 0) ? 'version' : 'changed', store: e.store, id: e.id, refs: e.refs || [] };
   if (e.store === TABS_STORE) return { ...k, tab: e.id, rec: e.rec };
   if (!e.tab) return null;
   const { module, title, state } = e.rec;
   return { ...k, tab: e.tab, rec: { id: e.tab, module, title, projectId: e.id, dirty: true, state } };
 }
-// The journal applied as this module loads, with what this window kept as it went (the records read after it), and the bytes stored known.
-const _loaded = (()=>{
-  if (!inPage) return Promise.resolve();
-  const was = _carry;
-  return Promise.all([reconcile(was).then(()=> uncarry(was)), txRun(BYTES, 'readonly', t=>{ const k = t.objectStore(BYTES).getAllKeys(); k.onsuccess = ()=> k.result.forEach(h=> _have.add(h)); })]).catch(()=>{});
-})();
+/* As this module loads, once the app's version is checked (fresh), first of all the writes: whether
+   this window is a duplicate of one still open (prevOpen: what it inherited of it let go, not made);
+   the journal applied, with what this window kept as it went (the records read after it); the bytes
+   stored known. */
+const _loaded = inPage ? queued(async ()=>{
+  await fresh;
+  dup = await prevOpen();
+  const was = dup ? [] : _carry;
+  if (dup) uncarry(_carry.map(c=> c.k));
+  await reconcileIn(was);
+  uncarry(was.map(c=> c.k));
+  await txRun(BYTES, 'readonly', t=>{ const k = t.objectStore(BYTES).getAllKeys(); k.onsuccess = ()=> k.result.forEach(h=> _have.add(h)); });
+}).catch(()=>{}) : Promise.resolve();
 
 /* ---- Conflicts (v598) ----
    A tab's changes that its window could not save: a write of its record that lost (its autosave, or a
-   write made at once as the page went, applied after another window's later change), or a project's
-   save made from it that lost. Kept in the journal under its tab's id as long as the conflict lasts,
+   write made at once as the page went, applied after another window's change), or a project's save
+   made from it that lost. Kept in the journal under its tab's id as long as the conflict lasts,
    written as the tab is (tabs.js writeRec, in place of its record, which keeps what won), so that none
-   is lost before its user saves them as a new project or discards them, a reload or a window closed in
-   between too. c: { store, id, by } of the write that lost (by 'version': the record was written by a
-   newer version of the app; 'time': changed in another window after these changes). */
-const conflictRec = (rec, c, s)=> ({ op: 'conflict', win: WIN, appVer: APP_VER, changedAt: rec.changedAt, by: c.by, store: c.store, id: c.id, tab: rec.id,
+   is lost before its user saves them as a new project or discards them, a reload of the window in
+   between too; a window closed leaves them, let go a minute on by the sweep (v599: to v598 taken by the
+   next window to load). c: { store, id, by } of the write that lost (by 'version': the record was
+   written by a newer version of the app; 'changed': changed in another window since this one read
+   it). */
+const conflictRec = (rec, c, s)=> ({ op: 'conflict', win: WIN, appVer: APP_VER, at: Date.now(), by: c.by, store: c.store, id: c.id, tab: rec.id,
   rec: { ...unmarked(rec), state: s.state, refs: s.refs }, refs: s.refs });
 // (its bytes put first, then the conflict: journalTx)
 function putConflict(rec, c, also){
@@ -334,6 +434,7 @@ function putConflict(rec, c, also){
     if ((_atOnce.get(k) || 0) > n) return;
     (await txRun(BYTES, 'readwrite', t=> putBytes(t, s.put))).forEach(h=> _have.add(h));
     await journalTx('readwrite', j=>{ j.put(conflictRec(rec, c, s), [CONFLICT, rec.id]); });
+    uncarry([[CONFLICT, rec.id]]);
   });
 }
 // (as the page goes or is hidden: at once, as putRecNow)
@@ -346,17 +447,16 @@ function putConflictNow(rec, c, also){
 }
 // (saved as a new project, or discarded)
 const dropConflict = id => unjournal([[CONFLICT, id]]);
-/* The conflicts this page shows: its own, those of the page this window showed before (a reload), and
-   those of a window closed since, marked this page's (another window's load leaves them); each its tab's
-   record with its changes, its state as park gives it: { tab, store, id, by, rec, state, appVer, changedAt }. */
+/* The conflicts this page shows: its own, and those of the page this window showed before (a reload,
+   the browser's restore; not of a window still open, duplicated), marked this page's; each its tab's
+   record with its changes, its state as park gives it: { tab, store, id, by, rec, state, appVer }. */
 async function takeConflicts(){
   await _loaded;
-  const live = await liveWindows(), all = [];
-  const mine = e => e.win === WIN || e.win === PREV || !(live && live.has(e.win));
+  const all = [];
   await journalTx('readonly', j=>{ const q = j.getAll(IDBKeyRange.bound([CONFLICT], [CONFLICT, []])); q.onsuccess = ()=> all.push(...q.result); });
-  const out = all.filter(mine);
+  const out = all.filter(e=> e.win === WIN || (e.win === PREV && !dup));
   if (!out.length) return [];
-  await unjournal([], out.map(e=> [[CONFLICT, e.tab], { ...e, win: WIN }]));
+  await unjournal([], out.map(e=> [[CONFLICT, e.tab], { ...e, win: WIN, at: Date.now() }]));
   const hs = new Set();
   out.forEach(e=> refsIn(e.rec.state, hs));
   const got = await readBytes(hs);
@@ -367,8 +467,8 @@ async function takeConflicts(){
 async function allProjects(){ await _loaded; return txRun(STORE, 'readonly', t=> reqP(t.objectStore(STORE).getAll())); }
 /* A project's writes asked for and not done yet (a save, an import, a rename in the list: each
    waiting on the writes asked for before it, a file's bytes being hashed), by its id, in the order
-   asked: { n, rec, tab }, its record written whole (from that tab), or { n, fields }, some of its
-   fields (patchRec); made at once as the page goes or is hidden (putProjectsNow, v597). */
+   asked: { n, rec, o }, its record written whole (o: putRec's), or { n, fields, o }, its name
+   (patchRec's); made at once as the page goes or is hidden (putProjectsNow, v597). */
 const _owed = new Map();
 // (w: the write putRec or patchRec has just been asked for, numbered so: _asked)
 function owe(id, w, p){
@@ -378,32 +478,38 @@ function owe(id, w, p){
   p.then(done, done);
   return p;
 }
-// (a project's change is its save, its rename or its import, made at its press: its updatedAt)
-const projectRec = rec => ({ ...rec, changedAt: rec.updatedAt });
-// Whether it is written (false: it lost, its tab told, onProjectLost). `tab`: the tab it is saved from.
-const putProject = (rec, tab)=> owe(rec.id, { rec, tab }, putRec(STORE, projectRec(rec), { tab }));
-// (a delete refused leaves the project as it is: said, its tab back, sessions.js)
-const deleteProject = id => deleteRec(STORE, id, true);
+/* A project saved (rec, its revision a new one), on the revision o.base (none: a new one, or one
+   written over by the user's choice: its revision as read), from the tab o.tab; o.retitle, o.was: its
+   name given by the save, over the one saved before (merged). The record as written, or false where
+   it lost (its tab told, onProjectLost). */
+const putProject = (rec, o)=> owe(rec.id, { rec, o }, putRec(STORE, rec, o));
+// (on the revision `base`; a delete refused leaves the project as it is: said, its tab back, sessions.js)
+const deleteProject = (id, base)=> deleteRec(STORE, id, base, true);
 const deleteProjectsNow = ()=> deleteNow(STORE);
-// A project renamed in the list: its title alone, on the record as stored now (to v516 the
-// list's copy was written back whole, over what another window had saved since). True where it
-// is written, false where it lost (v598), null where it is gone.
-const retitleProject = (id, title, updatedAt)=>{ const fields = { title, updatedAt, changedAt: updatedAt }; return owe(id, { fields }, patchRec(STORE, id, fields)); };
+/* A project renamed in the list: its name alone, a revision of its own (trev), on the record as
+   stored now (to v516 the list's copy was written back whole, over what another window had saved
+   since), where its name is still of the revision it was renamed from (tbase; v599). 'made', 'lost'
+   (renamed since in another window, or a newer version's), 'gone'. */
+const retitleProject = (id, title, updatedAt, tbase)=>{
+  const fields = { title, updatedAt, trev: uid() }, o = { kind: 'title', tbase };
+  return owe(id, { fields, o }, patchRec(STORE, id, fields, o));
+};
 
 /* ---- Open tabs ---- */
-const putTabRec = (rec, also, quiet)=> putRec(TABS_STORE, rec, { also, quiet });
-const putTabRecNow = (rec, also, quiet)=> putRecNow(TABS_STORE, rec, also, { quiet });
-const patchTabRec = (id, fields, also)=> patchRec(TABS_STORE, id, fields, { also });
-const patchTabRecNow = (id, fields)=> patchNow(TABS_STORE, id, fields);
-const deleteTabRec = id => deleteRec(TABS_STORE, id);
+const putTabRec = (rec, o)=> putRec(TABS_STORE, rec, o);
+const putTabRecNow = (rec, o)=> putRecNow(TABS_STORE, rec, o);
+const patchTabRec = (id, fields, o)=> patchRec(TABS_STORE, id, fields, o);
+const patchTabRecNow = (id, fields, o)=> patchNow(TABS_STORE, id, fields, o);
+const deleteTabRec = (id, base)=> deleteRec(TABS_STORE, id, base);
 const deleteTabRecsNow = ()=> deleteNow(TABS_STORE);
 // A tab's record whose delete is asked and not done kept: that delete not made where it has not
 // begun, nor at once as the page goes (the tab given back, its project's delete refused: tabs.js
 // reopenTab, v597).
 const keepTabRec = id =>{ _gone[TABS_STORE].delete(id); };
 
-/* What a window does with a write of its that lost (tabs.js, sessions.js): (id, the record that won,
-   { tab, quiet, conflict: { store, id, by } for the tab whose changes it held }). */
+/* What a window does with a write of its that was not made (tabs.js, sessions.js): (id, the record
+   stored, { tab, quiet, kept: one of no change on a record changed since, else the conflict:
+   { store, id, by } for the tab whose changes it held }). */
 const _lost = {};
 const onTabLost = fn =>{ _lost[TABS_STORE] = fn; };
 const onProjectLost = fn =>{ _lost[STORE] = fn; };
@@ -417,13 +523,15 @@ function tellLost(store, id, r, o){
    window, may have taken them since): no record is ever left holding bytes not written,
    and a failure writes neither. The bytes go one file after the other, each from the
    callback of the one before: a task each, not megabytes copied in one. The record as stored is
-   read first in that transaction: written only where this write wins (v598, the rule above), else
-   not, false, its window told (tellLost; `o.quiet`, a write of what won elsewhere: not). `o.also`: a
-   value whose bytes the record holds too without holding the value (a tab asleep: its state and its
-   undo history), stored with it and kept from the sweep by its refs while it holds them, and by this
-   window's held entry while it is open. `o.j`: the journal's entry of the write made at once it
-   follows, taken out once it is made or has lost (journalTx). `o.tab`: a project's, the tab it is
-   saved from. */
+   read first in that transaction: written only on the revision this window's write is based on
+   (o.base; v599, the rule above: footing, merged), else not, false, its window told (tellLost; null
+   for a write of no change of the user's on a record changed since: o.quiet's told too). `rec.rev`:
+   its revision, a new one for a change of the user's, else o.base. `o.also`: a value whose bytes the
+   record holds too without holding the value (a tab asleep: its state and its undo history), stored
+   with it and kept from the sweep by its refs while it holds them, and by this window's held entry
+   while it is open. `o.j`: the journal's entry of the write made at once it follows, taken out once
+   it is made or has not been (journalTx). `o.tab`: a project's, the tab it is saved from. The record
+   as written. */
 const _wrote = new Map();   // store + id → the hashes this window last wrote in that record, or read in it (allTabStates)
 // (a record's stored state with the bytes of `x`'s too: a tab asleep's history, `also`)
 function withAlso(s, x){
@@ -432,7 +540,7 @@ function withAlso(s, x){
   return { state: s.state, refs: [...new Set([...s.refs, ...x.refs])], put, inline: s.inline || x.inline };
 }
 let _asked = 0;              // the writes and deletes asked for so far, each its number
-const _atOnce = new Map();   // store + id → the number of the write or delete of it made at once last (putRecNow, deleteNow)
+const _atOnce = new Map();   // store + id → the number of the write or delete of it made at once last (putRecNow, deleteNow); + ' ' + a kind of fields, of those (patchNow)
 // (a record as it is written: one read and given back keeps no mark of a write at once, putRecNow's `inline`)
 const unmarked = ({ inline, ...r })=> r;
 function putRec(store, rec, o = {}){
@@ -443,23 +551,26 @@ function putRec(store, rec, o = {}){
     // (one made at once since this was asked for holds a newer state, its own write asked for after it)
     if ((_atOnce.get(k) || 0) > n) return true;
     const hold = !!o.also && await holding();
-    let won = null;
+    let foot = null, out = null;
     const hs = await txRun([store, BYTES, ...(hold ? [HELD] : [])], 'readwrite', t=> new Promise(res=>{
       const os = t.objectStore(store), q = os.get(rec.id);
       q.onsuccess = step(t, ()=>{
         const r = q.result;
-        if (!wins({ appVer: APP_VER, changedAt: rec.changedAt }, r)){ won = r; res([]); return; }
+        foot = footing({ rev: rec.rev, base: o.base }, r);
+        if (foot !== 'made'){ out = r; res([]); return; }
         const got = putBytes(t, s.put);
-        os.put({ ...unmarked(rec), appVer: APP_VER, state: s.state, refs: s.refs });
+        out = merged({ ...unmarked(rec), state: s.state, refs: s.refs }, r, o);
+        os.put(out);
         if (hold) holdIn(t, rec.id, s.refs);
         res(got);
       });
     }));
     if (o.j) unjournal([o.j]);
-    if (won){ tellLost(store, rec.id, won, o); return false; }
+    if (foot === 'kept'){ if (o.quiet) tellLost(store, rec.id, out, { ...o, kept: true }); return null; }
+    if (foot !== 'made'){ tellLost(store, rec.id, out, o); return false; }
     hs.forEach(h=> _have.add(h));
     wrote(k, s.refs);
-    return true;
+    return out;
   });
 }
 // (the bytes of `put`, hash → what gives them, that the store lacks, looked for there and then:
@@ -481,38 +592,37 @@ function putBytes(t, put){
   return got;
 }
 /* Some fields of a record written on the record as it is stored now, read and written in one
-   transaction (v594), the rest of it as it is there: a project's title (renamed in the list), a
-   tab's place, its being on show and what it shows (tabs.js placeRec: to v593 written with the
-   state this window held, over the one another window wrote since). By the rule (v598): a rename
-   carries its time (changedAt), a tab's place none (by the app's version alone). `o.also`: a value
-   whose bytes the record holds too (putRec's), those the store lacks put with it, their hashes added
-   to its refs and held. `o.j`, putRec's. In the order of the writes; true where it is written, false
-   where it lost, null where there is no record. */
+   transaction (v594), the rest of it as it is there (patched, o.kind: a name, a tab's mark, its
+   project and the save it is based on, a tab's place, its being on show and what it shows: tabs.js
+   placeRec, to v593 written with the state this window held, over the one another window wrote
+   since); its revision and its version kept (v599). `o.also`: a value whose bytes the record holds
+   too (putRec's), those the store lacks put with it, their hashes added to its refs and held. `o.j`,
+   putRec's. In the order of the writes: 'made', 'lost', 'kept' (patched), 'gone' (no record). */
 function patchRec(store, id, fields, o = {}){
   const k = store + ' ' + id, n = ++_asked;
   return queued(async ()=>{
     const x = o.also ? await stored(o.also) : null;
     // (one made at once since this was asked for holds this window's fields as they are, newer)
-    if ((_atOnce.get(k) || 0) > n) return true;
+    if ((_atOnce.get(k + ' ' + (o.kind || 'place')) || 0) > n) return 'made';
     const hold = !!x && await holding();
-    let out = null, refs = null;
+    let out = 'gone', refs = null;
     const hs = await txRun([store, ...(x ? [BYTES] : []), ...(hold ? [HELD] : [])], 'readwrite', t=> new Promise(res=>{
       const os = t.objectStore(store), q = os.get(id);
       q.onsuccess = step(t, ()=>{
         const r = q.result;
         if (!r){ res([]); return; }
-        if (!wins({ appVer: APP_VER, changedAt: fields.changedAt }, r)){ out = false; res([]); return; }
-        const rec = { ...r, ...fields, appVer: APP_VER };
+        const rec = patched(r, fields, o);
+        if (typeof rec !== 'object'){ out = rec; res([]); return; }
         let got = [];
         if (x){ got = putBytes(t, x.put); rec.refs = [...new Set([...(r.refs || []), ...x.refs])]; if (hold) holdIn(t, id, x.refs); }
         os.put(rec);
-        out = true; refs = rec.refs || [];
+        out = 'made'; refs = rec.refs || [];
         res(got);
       });
     }));
     if (o.j) unjournal([o.j]);
     hs.forEach(h=> _have.add(h));
-    if (out && x) wrote(k, refs);
+    if (out === 'made' && x) wrote(k, refs);
     return out;
   });
 }
@@ -524,56 +634,59 @@ function wrote(k, refs){
   _wrote.set(k, refs);
   if (!was || was.some(h=> !refs.includes(h))) sweepSoon(30000);
 }
-/* A record written at once, as the page goes (pagehide, or hidden): in the journal (journalNow, v598:
-   to v597 put over the record whatever another window had written in it since), its transaction begun
-   in the task of that event and committed then, a write that waits on the queue or on a hash never
-   beginning once the page is gone (v591: to v590 a reload within the autosave's 5 s lost what changed
-   since its last write, GC's integrations then done again). Any record, the database open: else false,
-   the caller's ordinary write to be made. The bytes it holds that the store is not known to hold go
-   with it, not looked for. Bytes not hashed yet (a file dropped within the autosave's 5 s: its hash is
-   taken by the write the autosave asks for) are written in the record itself, as encode writes them
-   (as with no WebCrypto; an `also`'s not at all: the page holds them still), the record marked
-   `inline` (a mark of that write's own, v597: rehashProject tells by it a record not written since):
-   the ordinary write of it asked for after (made if the page stays, by the rule, its entry taken out
-   with it; its `also`'s too, which a tab asleep lets go of once a write of them is done, lighten) and
-   the record written again as the page loads (tabs.js initTabs, a project's rehashProject) take them
-   into the bytes store by their hash, the record then holding the hash alone. A write asked for before
-   it and not begun yet is not made (its state older). Its caller writes so only a record whose state
-   this window changed (tabs.js stateOwed, v593-v594). `o`: putRec's (tab, quiet). */
-function putRecNow(store, rec, also, o = {}){
+/* A record written at once, as the page goes (beforeunload, pagehide, or hidden): in the journal and
+   in this window's sessionStorage (journalNow, v598-v599: to v597 put over the record whatever another
+   window had written in it since), its transaction begun in the task of that event and committed
+   then, a write that waits on the queue or on a hash never beginning once the page is gone (v591: to
+   v590 a reload within the autosave's 5 s lost what changed since its last write, GC's integrations
+   then done again). Any record: else false, the caller's ordinary write to be made. The bytes it holds
+   that the store is not known to hold go with it, not looked for, as encode writes them, as do bytes
+   not hashed yet (a file dropped within the autosave's 5 s: its hash is taken by the write the
+   autosave asks for; an `also`'s not at all: the page holds them still), the record marked `inline`
+   (a mark of that write's own, v597: rehashProject tells by it a record not written since): the
+   ordinary write of it asked for after (made if the page stays, by the rule, its entry taken out with
+   it; its `also`'s too, which a tab asleep lets go of once a write of them is done, lighten) and the
+   record written again as the page loads (tabs.js initTabs, a project's rehashProject) take them into
+   the bytes store by their hash, the record then holding the hash alone. A write asked for before it
+   and not begun yet is not made (its state older). Its caller writes so only a record whose state
+   this window changed (tabs.js stateOwed, v593-v594). `o`: putRec's (base, tab, quiet, retitle, was).
+   That write's promise (putRec's), or false. */
+function putRecNow(store, rec, o = {}){
   const k = store + ' ' + rec.id, n = ++_asked;
   let s = storedNow(rec.state, true, _have);
-  if (also) s = withAlso(s, storedNow(also, true, _have));
-  const r = { ...unmarked(rec), appVer: APP_VER, state: s.state, refs: s.refs, ...(s.inline ? { inline: uid() } : {}) };
-  const e = entry(store, rec.id, 'put', n, { changedAt: rec.changedAt, rec: r, refs: s.refs, ...(o.tab ? { tab: o.tab } : {}), ...(o.quiet ? { quiet: true } : {}) });
+  if (o.also) s = withAlso(s, storedNow(o.also, true, _have));
+  const r = { ...unmarked(rec), state: s.state, refs: s.refs, ...(s.inline ? { inline: uid() } : {}) };
+  const { also: _a, j: _j, ...meta } = o;
+  const e = entry(store, rec.id, 'put', n, { ...meta, rec: r, refs: s.refs });
   if (!journalNow([e])) return false;
   _atOnce.set(k, n);
   wrote(k, s.refs);
-  putRec(store, rec, { ...o, also, j: e[0] }).catch(()=>{});
-  return true;
+  const p = putRec(store, rec, { ...o, j: e[0] });
+  p.catch(()=>{});
+  return p;
 }
-// Some fields of a record so (a tab's place, its being on show, what it shows; a project's rename):
-// in the journal, then on the record as stored by the write asked for after it (patchRec). False with no connection.
-function patchNow(store, id, fields){
-  const k = store + ' ' + id, n = ++_asked, e = entry(store, id, 'patch', n, { changedAt: fields.changedAt, fields });
+// Some fields of a record so (patchRec's, o: its kind and what it is based on): in the journal, then
+// on the record as stored by the write asked for after it. False with no connection.
+function patchNow(store, id, fields, o = {}){
+  const k = store + ' ' + id + ' ' + (o.kind || 'place'), n = ++_asked, e = entry(store, id, 'patch', n, { ...o, fields });
   if (!journalNow([e])) return false;
   _atOnce.set(k, n);
-  patchRec(store, id, fields, { j: e[0] }).catch(()=>{});
+  patchRec(store, id, fields, { ...o, j: e[0] }).catch(()=>{});
   return true;
 }
 /* A record deleted (a project, a tab closed): in the order of the writes, behind those asked for
-   before it (a tab's last one among them), by the rule, the time it is asked its mark (v598: one that
-   another window changed since, with a later change, stays; the delete true where made, false where
-   not); till that is done, put in the journal at once as the page goes or is hidden (deleteNow). One
-   called off before it begins (keepTabRec) is not made. `stays`: a delete that fails leaves the record
-   for good (a project's: said so, its tab given back, sessions.js, v597), its entry in the journal
-   taken out; one of another put in the journal is done there. A tab's: this window's held entry for it
-   let go too. */
-const _gone = { [STORE]: new Map(), [TABS_STORE]: new Map() };   // store → id → its delete asked and not done yet: { n, at }
-function deleteRec(store, id, stays){
-  const gone = _gone[store], k = store + ' ' + id, n = ++_asked, at = Date.now(), j = [WIN, n];
+   before it (a tab's last one among them), on the revision this window holds of it (`base`; v599: one
+   another window changed since stays, the delete true where made, false where not; v598 by the time);
+   till that is done, put in the journal at once as the page goes or is hidden (deleteNow). One called
+   off before it begins (keepTabRec) is not made. `stays`: a delete that fails leaves the record for
+   good (a project's: said so, its tab given back, sessions.js, v597), its entry in the journal taken
+   out; one of another put in the journal is done there. A tab's: this window's held entry for it let
+   go too. */
+const _gone = { [STORE]: new Map(), [TABS_STORE]: new Map() };   // store → id → its delete asked and not done yet: { n, base }
+function deleteRec(store, id, base, stays){
+  const gone = _gone[store], k = store + ' ' + id, n = ++_asked, j = [WIN, n];
   _wrote.delete(k);
-  gone.set(id, { n, at });
+  gone.set(id, { n, base });
   const mine = ()=>{ const g = gone.get(id); return !!g && g.n === n; };
   const settle = ()=>{ if (mine()) gone.delete(id); };
   const p = queued(async ()=>{
@@ -584,7 +697,7 @@ function deleteRec(store, id, stays){
       const os = t.objectStore(store), q = os.get(id);
       q.onsuccess = step(t, ()=>{
         const r = q.result;
-        if (!wins({ appVer: APP_VER, changedAt: at }, r)){ res(false); return; }
+        if (footing({ base }, r) !== 'made'){ res(false); return; }
         if (r) os.delete(id);
         res(true);
       });
@@ -609,26 +722,24 @@ function deleteRec(store, id, stays){
    page stays, its entry taken out. Their bytes swept as after any delete. */
 function deleteNow(store){
   const gone = _gone[store];
-  if (!gone.size || !journalNow([...gone].map(([id, g])=> entry(store, id, 'delete', g.n, { changedAt: g.at })))) return;
+  if (!gone.size || !journalNow([...gone].map(([id, g])=> entry(store, id, 'delete', g.n, { base: g.base })))) return;
   gone.forEach((g, id)=>{ const k = store + ' ' + id; _atOnce.set(k, Math.max(_atOnce.get(k) || 0, g.n)); });
 }
 /* The projects' writes not done yet (_owed) made at once as the page goes or is hidden (v597: to
    v596 a reload within a few milliseconds of a save, of a rename in the list or of an import, its
    write waiting on a file's hash, lost it, the tab of a save back unsaved), after their deletes
-   (deleteNow): of each project, the last record asked for with the fields asked for after it,
-   written as putRecNow writes (its bytes not hashed yet in it: written again by their hashes as
-   the next page loads, rehashProject), or the fields alone (a rename: patchNow); what was asked for
-   before a write or a delete made at once since not made (_atOnce). The records so written, as they
-   were given (for the caller to make what their writes do: the tab of a save saved, sessions.js). */
+   (deleteNow), in the order asked: of each project, the last record asked for, written as putRecNow
+   writes (its bytes not hashed yet in it: written again by their hashes as the next page loads,
+   rehashProject), and the renames asked after it (patchNow); what was asked for before a write or a
+   delete made at once since not made (_atOnce). The records so written, as they were given (for the
+   caller to make what their writes do: the tab of a save saved, sessions.js). */
 function putProjectsNow(){
   const recs = [];
   _owed.forEach((l, id)=>{
-    const g = _gone[STORE].get(id);
-    const past = Math.max(_atOnce.get(STORE + ' ' + id) || 0, g ? g.n : 0);
-    const todo = l.filter(w=> w.n > past), at = todo.findLastIndex(w=> w.rec);
-    const fields = Object.assign({}, ...todo.slice(at + 1).map(w=> w.fields));
-    if (at < 0){ if (todo.length) patchNow(STORE, id, fields); }
-    else if (putRecNow(STORE, projectRec({ ...todo[at].rec, ...fields }), null, { tab: todo[at].tab })) recs.push(todo[at].rec);
+    const g = _gone[STORE].get(id), k = STORE + ' ' + id, past = w => Math.max(_atOnce.get(w.rec ? k : k + ' title') || 0, g ? g.n : 0);
+    const todo = l.filter(w=> w.n > past(w)), at = todo.findLastIndex(w=> w.rec);
+    if (at >= 0 && putRecNow(STORE, todo[at].rec, todo[at].o)) recs.push(todo[at].rec);
+    todo.slice(at + 1).forEach(w=> patchNow(STORE, id, w.fields, w.o));
   });
   return recs;
 }
@@ -637,7 +748,8 @@ function putProjectsNow(){
    tab so written is as it loads (tabs.js initTabs): in the order of the writes, read with its
    bytes, hashed, and written in one transaction where the record stored is still the one so
    written (its mark that write's own: one made since, here or in another window, is newer), its
-   marks as they are, by no older version of the app than its own. One asked for once till it is done. */
+   revision and version as they are (no change of the user's: v599), by no older version of the app
+   than its own. One asked for once till it is done. */
 const _rehash = new Set();
 function rehashProject(id){
   if (_rehash.has(id)) return;
@@ -667,13 +779,15 @@ const exact = b => b.byteOffset === 0 && b.byteLength === b.buffer.byteLength ? 
    saved) deleted, in one transaction with both stores' refs indexes and the held hashes' (no
    record read), the journal's hashes read just before: a record written meanwhile, here or in
    another window, comes either before, and keeps its bytes, or after, and writes again those it
-   holds (putRec). The bytes a window
-   open now holds in its page, their bytes let go (a SEM tab asleep: its undo history's), are kept
-   while it is open whatever the records hold (v598: to v597 a record written whole in another window
-   took them out of its refs, and the sweep their bytes, its undo then without them); the held entries
-   of the windows closed since let go first (one written since the windows were looked at kept). A
+   holds (putRec). The bytes a window open now holds in its page, their bytes let go (a SEM tab
+   asleep: its undo history's), are kept while it is open whatever the records hold (v598: to v597 a
+   record written whole in another window took them out of its refs, and the sweep their bytes, its
+   undo then without them); the held entries of the windows closed since let go first (one written
+   since the windows were looked at kept), and their conflicts a minute on (v599: the window's own to
+   save, not another's; one reloaded, or brought back by the browser, has taken them by then). A
    while after the page loads, after a delete, and after a write that let go of a file; the other
    windows told of the bytes deleted. */
+const STALE_MS = 60000;
 let _sweepTimer = 0, _sweepAt = 0;
 function sweepSoon(ms = 3000){
   const at = Date.now() + ms;
@@ -684,9 +798,12 @@ function sweepSoon(ms = 3000){
 async function sweep(){
   const at = Date.now(), live = await liveWindows();
   return queued(async ()=>{
-    // (the journal's hashes read first, as the journal is ever read: journalTx)
-    const kept = new Set();
-    await journalTx('readonly', j=>{ const q = j.getAll(); q.onsuccess = ()=> q.result.forEach(e=> (e.refs || []).forEach(h=> kept.add(h))); });
+    // (the journal's hashes read first, as the journal is ever read: journalTx; a closed window's conflicts let go)
+    const got = [], kept = new Set();
+    await journalTx('readonly', j=>{ const q = j.getAll(), k = j.getAllKeys(); q.onsuccess = ()=>{ k.onsuccess = ()=> q.result.forEach((e, i)=> got.push([k.result[i], e])); }; });
+    const stale = got.filter(([, e])=> e.op === 'conflict' && live && !live.has(e.win) && !(e.at > at - STALE_MS));
+    got.filter(x=> !stale.includes(x)).forEach(([, e])=> (e.refs || []).forEach(h=> kept.add(h)));
+    if (stale.length) await unjournalTx(stale.map(([k])=> k), []);
     return txRun([STORE, TABS_STORE, HELD, BYTES], 'readwrite', t=> sweepIn(t, kept, live, at));
   }).then(gone=>{ gone.forEach(h=> _have.delete(h)); if (gone.length) tellOthers({ k: 'swept', hs: gone }); }).catch(()=>{});   // (a later one tries again)
 }
@@ -1199,5 +1316,5 @@ const unread = v => refsIn(v).size > 0;
 
 export { allProjects, putProject, deleteProject, deleteProjectsNow, putProjectsNow, rehashProject, retitleProject, readProject, exportedProject,
          allTabStates, readTabRec, putTabRec, putTabRecNow, patchTabRec, patchTabRecNow, deleteTabRec, deleteTabRecsNow, keepTabRec,
-         putConflict, putConflictNow, dropConflict, takeConflicts, onTabLost, onProjectLost, wins, APP_VER, uid, encode, decode, park, stored,
+         putConflict, putConflictNow, dropConflict, takeConflicts, onTabLost, onProjectLost, lostAsWent, uid, encode, decode, park, stored,
          hydrate, sweep, sweepSoon, dbBlocked, onDbBlocked, onDbClosing, onDbClosed, unload, load, unread, refsIn, fixed, isFixed, isObj, own, setOwn };

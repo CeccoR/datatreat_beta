@@ -25,7 +25,7 @@ import { MODULES, MODULE_LABELS, goTab, getModuleState, restoreModuleState,
          onSectionChange, moduleBusy, stopModule, makeInstance, attachInstance,
          detachInstance, dropKey, settings, saveSettings, onBusyChange, onAnyChange, dropsBytes, asleep, vacate, shownOf, showAgain, orderModuleCards } from './utils.js';
 import { allTabStates, readTabRec, readProject, putTabRec, putTabRecNow, patchTabRec, patchTabRecNow, deleteTabRec, deleteTabRecsNow, keepTabRec,
-         putConflict, putConflictNow, dropConflict, takeConflicts, onTabLost, wins, APP_VER, uid, encode, park, decode, unload, load, unread, refsIn } from './db.js';
+         putConflict, putConflictNow, dropConflict, takeConflicts, onTabLost, uid, encode, park, decode, unload, load, unread, refsIn } from './db.js';
 
 const UNTITLED = 'Untitled project';
 
@@ -43,7 +43,7 @@ function defaultState(mod){
 }
 
 /* A tab: { id, module, title, projectId, dirty, state, hist, inst, hidAt, seenAt, view, changed, order, rec, shows, ver, wrote, placing,
-   appVer, changedAt, conflict, quiet }
+   sbase, chain, fresh, trev, pbase, naming, nameBase, nameNow, linking, linkNow, settling, conflict, quiet }
    `state` / `hist` are only meaningful while the tab is NOT live — a live tab's state is
    its instance's (`inst`). `state` is
    park's form (db.js): its files' bytes the module's own arrays, read back from the store
@@ -62,11 +62,19 @@ function defaultState(mod){
    the changes made in this window to what its record holds, counted (its state's, its name's,
    its mark's, its project's, and each write of it whole asked for), and `wrote`, the count the
    last write of it whole done holds (owed); `placing`, the writes of its place, its being on
-   show and what it shows alone asked for and not done (placeRec). `changedAt`, when what its record
-   holds was last changed (here: as the change is made; else as the record it was read from has it),
-   and `appVer`, the version of the app that made that change: its record's marks (db.js, v598).
-   `conflict`, { store, id, by }: a write of its record, or a project's save made from it, lost to
-   another window's (conflictOn); `quiet`, a write of what won elsewhere to come (take). */
+   show and what it shows alone asked for and not done (placeRec). Its record's revisions (db.js,
+   v599): `sbase`, the one this window knows stored (read, or of its own last write made), `chain`,
+   those of its writes asked for since and not made yet (any of them a base of the next: bases; the
+   last, the one it holds: latest), and `fresh`, a change of the user's made since, the next write of
+   it whole a new revision (changed: not
+   a job's working out while the tab settles as it wakes, `settling`); `trev`, its name's (nameRec:
+   `naming` writes of it asked for and not done, the first on `nameBase`); `pbase`, the revision of its
+   project its state was saved as or opened from (sessions.js's saves are made on it); `linking`, the
+   writes of its mark, its project and pbase alone asked for and not done (linkRec); `nameNow`,
+   `linkNow`, those of them written at once as the page went (tabsGoing: once). `conflict`,
+   { store, id, by }: a write of its record, or a project's save made from it, not made, another
+   window's change made first (conflictOn); `quiet`, a write of what is stored elsewhere to come
+   (take, reopenTab): where it is not made, the tab takes what is stored. */
 const TABS = [];
 let _activeId = null;      // the tab on show (or that a fixed section came over)
 let _onFixed = true;       // a fixed section (home / projects / settings) is showing
@@ -74,6 +82,8 @@ let _toFixed = 0;          // the fixed sections put on show so far (showLater)
 let _restoring = false;    // true while replaying persisted tabs at startup
 
 const tabById = id => TABS.find(t=> t.id === id) || null;
+// (a revision as a record holds it: none, null)
+const nul = v => v == null ? null : v;
 const activeTab = ()=> tabById(_activeId);
 const tabIndex = id => TABS.findIndex(t=> t.id === id);
 const tabByProject = pid => (pid ? TABS.find(t=> t.projectId === pid) || null : null);
@@ -120,30 +130,45 @@ function showsOf(t){
   return Object.keys(v).length ? v : null;
 }
 function tabRec(t){
-  return { id:t.id, module:t.module, title:t.title, projectId:t.projectId || null,
+  return { id:t.id, module:t.module, title:t.title, trev: t.trev, projectId:t.projectId || null, pbase: t.pbase,
            dirty:!!t.dirty, order: t.order, active: t.id===_activeId,
-           state: stateOf(t), shows: showsOf(t), updatedAt: Date.now(), changedAt: t.changedAt };
+           state: stateOf(t), shows: showsOf(t), updatedAt: Date.now() };
 }
 // (a tab asleep whose files' bytes are let go: its record holds its history's too, and this window
 // holds both, lighten)
 const heldOf = t => !isLive(t) && dropsBytes(t.module) ? [t.state, t.hist && t.hist.states] : null;
 /* A tab's record written as it is now; its place and its being on show kept as written
    (rec), or forgotten should the write fail, for the next step to write it again; the tab
-   owed till it is done (ver, wrote). `now`: the page going, written in this task where it can
-   be (db.js putTabRecNow, v591: in the journal, v598), else as ever. A tab in conflict writes its
-   conflict instead (v598: its changes kept, its record left as another window's write that won). */
+   owed till it is done (ver, wrote). On the revision it holds (base), a new one where the user
+   changed it since (fresh; v599), this window then based on it, or on the one before should the
+   write fail. `now`: the page going, written in this task where it can be (db.js putTabRecNow,
+   v591: in the journal, v598), else as ever. A tab in conflict writes its conflict instead (v598:
+   its changes kept, its record left as the other window's change made first). */
 function writeRec(t, also, now){
-  const rec = tabRec(t), v = ++t.ver, quiet = !!t.quiet;
+  const rec = tabRec(t), v = ++t.ver, quiet = !!t.quiet, fresh = t.fresh, base = bases(t);
   const done = ()=>{ t.wrote = Math.max(t.wrote, v); t.quiet = false; };
   if (t.conflict){
     if (now && putConflictNow(rec, t.conflict, also)){ done(); return Promise.resolve(); }
     return putConflict(rec, t.conflict, also).then(done);
   }
-  const r = t.rec = { order: rec.order, active: rec.active };
+  rec.rev = fresh ? uid() : latest(t);
+  if (fresh) t.chain.push(rec.rev);
+  t.fresh = false;
+  const r = t.rec = { order: rec.order, active: rec.active }, o = { base, also, quiet };
   t.recShows = JSON.stringify(rec.shows);
-  if (now && putTabRecNow(rec, also, quiet)){ done(); return Promise.resolve(); }
-  return putTabRec(rec, also, quiet).then(done, e=>{ if (t.rec === r){ t.rec = null; t.recShows = null; } throw e; });
+  // (made: this window's revision stored, those asked for before it with it)
+  const made = w =>{ if (w && t.chain.includes(rec.rev)){ t.sbase = rec.rev; t.chain = t.chain.slice(t.chain.indexOf(rec.rev) + 1); } };
+  const p = now && putTabRecNow(rec, o);
+  if (p){ done(); p.then(made, ()=>{}); return Promise.resolve(); }
+  return putTabRec(rec, o).then(w =>{ made(w); done(); }, e=>{
+    if (fresh){ t.chain = t.chain.filter(x=> x !== rec.rev); t.fresh = true; }
+    if (t.rec === r){ t.rec = null; t.recShows = null; }
+    throw e;
+  });
 }
+// (the revisions a write of it is made on: the one known stored, or any this window asked for since; the last of them)
+const bases = t => [t.sbase, ...t.chain];
+const latest = t => t.chain.length ? t.chain[t.chain.length - 1] : t.sbase;
 // (its place or its being on show not as its record holds them, or no record of it written or
 // read here: a tab just opened, one whose write failed)
 const moved = t =>{ const r = t.rec; return !r || r.order !== t.order || r.active !== (t.id === _activeId); };
@@ -165,9 +190,9 @@ function placeRec(t, also, must){
   if (!must && !Object.keys(f).length) return Promise.resolve();
   const r = t.rec = { order: t.order, active: t.id === _activeId };
   t.recShows = js; t.placing++;
-  return patchTabRec(t.id, { ...f, updatedAt: Date.now() }, also).then(found =>{
+  return patchTabRec(t.id, { ...f, updatedAt: Date.now() }, { also }).then(found =>{
     t.placing--;
-    if (found === null && tabById(t.id)) return writeRec(t, also);
+    if (found === 'gone' && tabById(t.id)) return writeRec(t, also);
   }, e =>{
     t.placing--;
     if (t.rec === r){ t.rec = was; t.recShows = wasShows; }
@@ -186,10 +211,42 @@ function persistTab(t){
   if (_restoring || !t || !tabById(t.id)) return;
   try { writeTab(t, heldOf(t)).catch(()=>{}); } catch(e){}
 }
-// A change of what its record holds made in this window (its state, its name, its mark, its project):
-// owed, its marks now's (v598).
-function changed(t){ t.ver++; t.changedAt = Date.now(); t.appVer = APP_VER; t.quiet = false; }
-function persistChange(t){ changed(t); persistTab(t); }
+// A change of its state made in this window: owed; one of the user's (not a job's working out while
+// the tab settles as it wakes: derived), a new revision at its next write (v599).
+function changed(t, derived){ t.ver++; if (!derived || !t.settling) t.fresh = true; t.quiet = false; }
+/* Its name given in this window (typed, its project renamed in the list): written alone, on its
+   name's revision (db.js, v599: to v598 the record whole); not made where another window renamed it
+   since, the tab given the stored name; none of its record yet (one opened just now), written with
+   it. A tab in conflict keeps it in its conflict. */
+function nameRec(t){
+  if (_restoring || !tabById(t.id)) return;
+  if (t.conflict){ t.ver++; persistTab(t); return; }
+  const tbase = t.trev, trev = t.trev = uid();
+  if (!t.naming++) t.nameBase = tbase;
+  patchTabRec(t.id, { title: t.title, trev }, { kind: 'title', tbase }).then(res =>{
+    t.naming--;
+    if (res === 'lost' && t.trev === trev) readTabRec(t.id).then(got =>{
+      if (!got || t.trev !== trev || !tabById(t.id)) return;
+      t.title = got.rec.title || UNTITLED; t.trev = got.rec.trev == null ? null : got.rec.trev;
+      renderTabs(); if (t.id === _activeId) syncProjectBar(t);
+    }).catch(()=>{});
+  }, ()=>{ t.naming--; });
+}
+/* Its mark, its project and the save it is based on (pbase) changed in this window: written alone
+   where its state is as its record holds it, on that revision (not made where another window changed
+   it since: what it holds is that window's); else with its state, whole (a change of its state to be
+   written, a record not written yet, a conflict). The record gone (the tab closed in another window):
+   written whole. */
+function linkRec(t){
+  if (_restoring || !tabById(t.id)) return;
+  if (t.conflict || t.fresh || !t.rec){ t.ver++; persistTab(t); return; }
+  t.linking++;
+  patchTabRec(t.id, linkOf(t), { kind: 'link', rev: latest(t) }).then(res =>{
+    t.linking--;
+    if (res === 'gone' && tabById(t.id)){ t.ver++; persistTab(t); }
+  }, ()=>{ t.linking--; });
+}
+const linkOf = t => ({ dirty: !!t.dirty, projectId: t.projectId || null, pbase: t.pbase == null ? null : t.pbase });
 /* A tab OWED to its record: changed in this window since its record was last written or read
    here, so that the record lacks what the page holds. Its state changed (utils.js onAnyChange:
    the autosave's write to come), a write of it whole asked for and not done yet (its state, a
@@ -203,7 +260,7 @@ function persistChange(t){ changed(t); persistTab(t); }
    one this window read (v593: from v591 the tab on show was written at once as its page was
    hidden, from v592 one this window never wrote too, the last window hidden winning); its
    state only where that is owed (stateOwed, v594). */
-const owed = t => stateOwed(t) || moved(t) || (!!t.showsT && JSON.stringify(showsOf(t)) !== t.recShows);
+const owed = t => stateOwed(t) || moved(t) || t.naming > 0 || t.linking > 0 || (!!t.showsT && JSON.stringify(showsOf(t)) !== t.recShows);
 /* The records whose place or being on show changed since they were written (a close, a
    move, a reload, the tabs opened while the records were read), or whose write failed:
    those alone written, the others holding what they held. `views(t)`: those of them whose
@@ -242,7 +299,11 @@ function tabsGoing(){
   if (_restoring) return;
   TABS.forEach(t=>{
     if (!owed(t) && !t.placing) return;
+    // (its name and its mark written alone and not done: so, at once, once, v599)
+    if (t.naming && t.nameNow !== t.trev && patchTabRecNow(t.id, { title: t.title, trev: t.trev }, { kind: 'title', tbase: t.nameBase })) t.nameNow = t.trev;
     if (stateOwed(t)){ try { writeRec(t, heldOf(t), true).catch(()=>{}); } catch(e){} return; }
+    const link = JSON.stringify([linkOf(t), latest(t)]);
+    if (t.linking && t.linkNow !== link && patchTabRecNow(t.id, linkOf(t), { kind: 'link', rev: latest(t) })) t.linkNow = link;
     if (t.conflict && !t.rec) return;
     const shows = showsOf(t), active = t.id === _activeId;
     if (patchTabRecNow(t.id, { order: t.order, active, shows, updatedAt: Date.now() })){ t.rec = { order: t.order, active }; t.recShows = JSON.stringify(shows); }
@@ -293,10 +354,10 @@ function hideTab(t){
 const viewNow = ()=> innerWidth + '@' + devicePixelRatio;
 const redrawn = t => !!t.inst && (t.changed || (t.view != null && t.view !== viewNow()));
 // (a change of its state: the tab owed to its record till a write after it is done)
-onAnyChange(k =>{
+onAnyChange((k, derived)=>{
   const t = tabById(k);
   if (!t) return;
-  changed(t);
+  changed(t, derived);
   if (t.inst && (t.id !== _activeId || _onFixed)) t.changed = true;
 });
 function showLater(t, done){
@@ -332,6 +393,9 @@ function wakeTab(t, stay){
   const st = t.state != null ? t.state : DEFAULT_STATE[mod];
   // (what it showed: its module's to its restore, the rest as it is drawn, utils.js showAgain)
   if (t.shows){ if (inst.showNext){ try { inst.showNext(t.shows.own); } catch(e){} } showAgain(inst, t.shows); }
+  // (what its jobs work out as it settles, drawn and an older version's results computed again: no
+  // change of the user's, no revision of its own, v599)
+  t.settling = true;
   let drawn;
   try { if (st != null) drawn = restoreModuleState(key, decode(st)); }
   catch(e){
@@ -347,6 +411,8 @@ function wakeTab(t, stay){
   if (hist) setModuleHistory(key, hist);
   t.state = null; t.hist = null; t.shows = null;
   asleep(mod, key, null);
+  const settled = t.inst;
+  Promise.resolve(drawn).then(()=> settled.settled ? settled.settled() : null).catch(()=>{}).then(()=>{ if (t.inst === settled) t.settling = false; });
   return loaded(t, drawn);
 }
 /* sessions.js told a tab is live (what it was saved as); a promise where that is read still
@@ -591,7 +657,7 @@ setTimeout(revealApp, 2500);
 // Any number may be open: only the tabs awake are limited (keepLimits), and one opened in
 // the background is asleep. A tab left is left as it is: its job goes on, hidden (to v517
 // leaving a tab asked to stop its job). (async: its callers await it)
-async function openTab({ module, title, projectId, state, dirty, focus = true }){
+async function openTab({ module, title, projectId, pbase, state, dirty, focus = true }){
   if (!MODULES.includes(module)) return null;
   if (projectId){
     const existing = tabByProject(projectId);
@@ -600,7 +666,7 @@ async function openTab({ module, title, projectId, state, dirty, focus = true })
   // (owed till its record is written: rec null)
   const t = { id: uid(), module, title: title || untitledName(module), projectId: projectId || null, dirty: !!dirty,
               state: state || null, hist: null, inst: null, hidAt: 0, seenAt: 0, order: nextOrder(), rec: null, shows: null, ver: 0, wrote: 0, placing: 0,
-              appVer: APP_VER, changedAt: Date.now(), conflict: null, quiet: false };
+              sbase: null, chain: [], fresh: true, trev: null, pbase: pbase == null ? null : pbase, naming: 0, nameBase: null, linking: 0, settling: false, conflict: null, quiet: false };
   TABS.push(t);
   // focus:false opens the tab in the background — opening a project from the
   // Projects list leaves you on that list. (asleep: woken as it is shown)
@@ -676,7 +742,7 @@ function closeTab(id){
   // Its job goes with it (a deleted project, a close the user agreed to).
   if (isLive(t) && moduleBusy(t.id)) stopModule(t.id);
   TABS.splice(i, 1);
-  deleteTabRec(id).catch(()=>{});
+  deleteTabRec(id, bases(t)).catch(()=>{});
   // (closed: its changes in conflict, kept for it, let go)
   if (t.conflict){ t.conflict = null; dropConflict(id); }
   asleep(t.module, t.id, null);
@@ -748,20 +814,21 @@ function reopenTab(k){
   persistMoved();
 }
 
-// Rename / dirty / project-association updates coming from sessions.js.
+// Rename / dirty / project-association updates coming from sessions.js (pbase: the revision of the
+// project it is saved as).
 function setTabTitle(id, title){
   const t = tabById(id); if (!t) return;
-  t.title = title; renderTabs(); persistChange(t);
+  t.title = title; renderTabs(); nameRec(t);
 }
 function setTabDirty(id, dirty){
   const t = tabById(id); if (!t || t.dirty === !!dirty) return;
-  t.dirty = !!dirty; renderTabs(); persistChange(t);
+  t.dirty = !!dirty; renderTabs(); linkRec(t);
 }
-function setTabProject(id, projectId, title){
+function setTabProject(id, projectId, title, pbase){
   const t = tabById(id); if (!t) return;
-  t.projectId = projectId || null;
-  if (title != null) t.title = title;
-  renderTabs(); persistChange(t);
+  t.projectId = projectId || null; t.pbase = pbase == null ? null : pbase;
+  if (title != null && title !== t.title){ t.title = title; nameRec(t); }
+  renderTabs(); linkRec(t);
 }
 
 /* ---- Rendering ------------------------------------------------------------
@@ -1002,7 +1069,8 @@ async function initTabs(){
   const tabOfRec = (r, state)=>{
     const own = r.shows === undefined ? null : r.shows, shows = own && typeof own === 'object' && !Array.isArray(own) ? own : null;
     return { id:r.id, module:r.module, title:r.title || UNTITLED, projectId:r.projectId || null, dirty:!!r.dirty, state, hist:null, inst:null, hidAt:0, seenAt:0,
-      order: r.order, shows, recShows: JSON.stringify(own), ver:0, wrote:0, placing:0, appVer: +r.appVer || 0, changedAt: +r.changedAt || 0, conflict: null, quiet: false,
+      order: r.order, shows, recShows: JSON.stringify(own), ver:0, wrote:0, placing:0, conflict: null, quiet: false,
+      sbase: nul(r.rev), chain: [], fresh: false, trev: nul(r.trev), pbase: nul(r.pbase), naming: 0, nameBase: null, linking: 0, settling: false,
       rec: r.inline ? null : { order: r.order, active: !!r.active } };
   };
   const made = recs.map((r, i)=> r && MODULES.includes(r.module) ? { r, t: tabOfRec(r, states[i] || null) } : null).filter(Boolean);
@@ -1013,7 +1081,7 @@ async function initTabs(){
     let x = made.find(x=> x.t.id === k.tab);
     if (!x){ x = { r: { id: k.tab, module: k.rec.module, active: false }, t: { ...tabOfRec({ ...k.rec, id: k.tab }, null), order: Infinity, rec: null } }; made.push(x); }
     Object.assign(x.t, { title: k.rec.title || UNTITLED, projectId: k.rec.projectId || null, dirty: !!k.rec.dirty, state: k.state,
-      appVer: +k.appVer || 0, changedAt: +k.changedAt || 0, conflict: { store: k.store, id: k.id, by: k.by } });
+      conflict: { store: k.store, id: k.id, by: k.by } });
   });
   const rest = made.filter(x=> !tabById(x.r.id)).sort((a,b)=> (a.t.order||0) - (b.t.order||0));
   if (!rest.length){ renderTabs(); afterPaint(revealApp); return; }
@@ -1054,9 +1122,10 @@ async function initTabs(){
 }
 
 /* ---- Conflicts (v598) ----
-   Two windows of the app on one database writing one record (db.js: the newer app version wins, else
-   the later change): a write of a tab's record that lost (its autosave, or one made at once as the page
-   went), or a project's save made from it that lost, puts the tab in conflict, saying nothing then: a
+   Two windows of the app on one database writing one record (db.js: a record a newer version of the
+   app wrote is never written over; else the first change saved wins, v599): a write of a tab's
+   record not made, another window's change made since it was read here (its autosave, or one made at
+   once as the page went), or a project's save made from it so, puts the tab in conflict, saying nothing then: a
    small mark on the tab, its reason in the tab's tooltip; its changes kept, written as its conflict
    in place of its record from then on (writeRec), at a reload too (initTabs). Its next Save, its close
    and the window's close say so (sessions.js), and a Save as or a discard alone ends it. */
@@ -1068,44 +1137,45 @@ function conflictOn(t, c){
   renderTabs();
   persistTab(t);
 }
-// A write of a tab's record lost: in conflict, but where it held what won (its marks the record's),
-// or where a change made here since, to be written next, wins; a write of what won elsewhere (quiet)
-// takes the record as it is instead. (its place as the record holds it)
+// A write of a tab's record not made: in conflict; a write of what is stored elsewhere (quiet), the
+// tab takes the record as it is instead, where the user changed nothing since. (its place as the record holds it)
 onTabLost((id, r, o)=>{
   const t = tabById(id);
   if (!t) return;
   t.rec = { order: r.order, active: !!r.active }; t.recShows = JSON.stringify(r.shows === undefined ? null : r.shows);
-  if (o.quiet){ readTabRec(id).then(got=>{ if (got && tabById(id) && !t.conflict) take(t, got.state, got.rec, false); }).catch(()=>{}); return; }
-  if (t.changedAt === (+r.changedAt || 0) || wins({ appVer: APP_VER, changedAt: t.changedAt }, r)) return;
+  if (o.quiet){ readTabRec(id).then(got=>{ if (got && tabById(id) && !t.conflict && !t.fresh) take(t, got.state, got.rec, false); }).catch(()=>{}); return; }
   conflictOn(t, o.conflict);
 });
 /* A tab given what is stored elsewhere (its conflict's changes discarded: discardTab): its state as
-   park gives it, and r's name, mark, project and marks; its history let go (it held these changes),
-   its job stopped. `owed`: its record written so, quietly (a project's save taken: a loss of that write
-   takes what won instead, db.js's quiet); else what its record holds (its place too). Woken again
-   where it is on show. */
+   park gives it, and r's name, mark, project and the save it is based on; its history let go (it held
+   these changes), its job stopped. `owed`: its record written so, quietly, a change of the user's (a
+   project's save taken: where that write is not made, the tab takes the record instead), its name so
+   too; else what its record holds, its revisions and its place too. Woken again where it is on show. */
 let _onTaken = null;
 const onTabTaken = fn =>{ _onTaken = fn; };
 function take(t, state, r, owed){
   if (t.inst && moduleBusy(t.id)) stopModule(t.id);
   const shown = t.id === _activeId && !_onFixed && !!t.inst;
   dropInst(t);
+  const named = t.title !== (r.title || UNTITLED);
   t.state = state; t.hist = null; t.waking = null;
-  t.title = r.title || UNTITLED; t.dirty = !!r.dirty; t.projectId = r.projectId || null;
-  t.appVer = +r.appVer || 0; t.changedAt = +r.changedAt || 0;
-  if (owed){ t.ver++; t.quiet = true; }
-  else { t.wrote = t.ver; t.rec = { order: r.order, active: !!r.active }; t.recShows = JSON.stringify(r.shows === undefined ? null : r.shows); }
+  t.title = r.title || UNTITLED; t.dirty = !!r.dirty; t.projectId = r.projectId || null; t.pbase = nul(r.pbase);
+  if (owed){ t.ver++; t.fresh = true; t.quiet = true; }
+  else {
+    t.wrote = t.ver; t.sbase = nul(r.rev); t.chain = []; t.trev = nul(r.trev); t.fresh = false;
+    t.rec = { order: r.order, active: !!r.active }; t.recShows = JSON.stringify(r.shows === undefined ? null : r.shows);
+  }
   held(t);
   if (_onTaken){ try { _onTaken(t); } catch(e){} }
   renderTabs();
   if (t.id === _activeId) syncProjectBar(t);
-  if (owed) persistTab(t);
+  if (owed){ persistTab(t); if (named) nameRec(t); }
   if (shown){ showModuleLoader(); afterPaint(()=> loadTabIfActive(t)); }
   else lighten(t);
 }
-/* A tab's conflict ended, its changes discarded (sessions.js): the tab takes what won, as it is stored
-   now: its record (a write of its record lost), or the project's save (a save made from it lost:
-   saved and unchanged, its record written so, as a change made now). Where that is gone (closed, or
+/* A tab's conflict ended, its changes discarded (sessions.js): the tab takes what is stored now: its
+   record (a write of its record not made), or the project's save (a save made from it not made: saved
+   and unchanged, its record written so, a change of the user's). Where that is gone (closed, or
    the project deleted, in another window), the tab closes. A promise. */
 async function discardTab(t){
   const c = t.conflict;
@@ -1118,7 +1188,7 @@ async function discardTab(t){
   dropConflict(t.id);
   if (!got) closeTab(t.id);
   else if (tab) take(t, got.state, got.rec, false);
-  else take(t, got.state, { title: got.rec.title, dirty: false, projectId: c.id, appVer: APP_VER, changedAt: Date.now() }, true);
+  else take(t, got.state, { title: got.rec.title, dirty: false, projectId: c.id, pbase: got.rec.rev }, true);
 }
 
 /* ---- Settings › Tabs in the background ---------------------------------------

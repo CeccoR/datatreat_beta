@@ -27,7 +27,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { start, openModule, loadFiles, settle, moduleState, history, exportProject, projectFile, importProject, openProject, download, readZip, banner, answer, undo, ready, until, saveAs, firstTop, ROOT } from './helpers.mjs';
+import { start, openModule, loadFiles, settle, moduleState, history, exportProject, projectFile, importProject, openProject, download, readZip, banner, answer, undo, ready, until, saveAs, firstTop, ROOT,
+  switchTab, drain, hold, release } from './helpers.mjs';
 
 const TCD = await import(pathToFileURL(path.join(ROOT, 'gc-tcd.js')).href);
 
@@ -356,6 +357,46 @@ test('GC Integration: results of no engine\'s id and of another\'s integrated ag
     await page.waitForSelector('#tab-gc.active'); await page.waitForTimeout(1000); await settle(page);
     assert.deepEqual([await fitted(page), Object.keys((await moduleState(page, 'gc')).integ)], [0, Object.keys(s.integ)], 'reloaded: nothing');
     assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+/* v599: results of an older version worked out again as a tab wakes (GC's integrations, as above) are
+   no change of the user's: written, they keep the record's revision (tabs.js settling, utils.js
+   derived). Two windows hold the project's tab, read on one revision: the first works its results
+   out as it shows it, then a label changed there, its write held behind a file's hash; the second
+   shows it, works the same out and writes it; the first's write let go: made on the revision both
+   read, no conflict. Fails on v598 (the second's write, later in time, won: the first in conflict). */
+test('GC Integration: results worked out again as a tab wakes write no revision of their own: a change made meanwhile in another window, on the revision both read, saved with no conflict (v599)', async ()=>{
+  const { ctx, page: A, errors, close } = await env.page();
+  const card = p => p.locator('#tab-gc .an-card').nth(0), label = p => p.locator('#gcFileTableWrap .file-label').first();
+  const done = p => until(async ()=> await stateOf(card(p)) === 'done', { timeout: 60000, what: 'integrated' });
+  try {
+    await openModule(A, 'gc');
+    await loadFiles(A, 'gc', [gcTable('a.csv', gcRuns(0, 4)), tcdFile('a_TCD.csv', gcRuns(0, 4))], 1);
+    await done(A);
+    const { obj } = await exportProject(A), st = obj.state, stamp = `|${TCD.ENGINE_ID}|`;
+    st.integ = Object.fromEntries(Object.entries(st.integ).map(([k, v])=> [k.replace(stamp, '|'), v]));
+    await importProject(A, projectFile(env, 'GC woken.datatreat', { ...obj, title: 'GC woken', state: st }, { sign: true }));
+    // (opened in the background: its tab asleep, its record of its results as an older version saved them)
+    await A.click('#nav button[data-tab="projects"]');
+    await A.locator('#sessListWrap tr.sess-row').filter({ has: A.locator('input.proj-rename[value="GC woken"]') }).locator('td').nth(3).click();
+    await A.waitForFunction(()=> document.querySelectorAll('#tabBar .ptab').length === 2);
+    await drain(A);
+    const B = await ctx.newPage(), errs2 = [];
+    B.on('pageerror', e=> errs2.push(e.message));
+    await B.goto(env.base + '/index.html'); await ready(B); await settle(B);
+    // A shows it (worked out again), then changes a label, its write held behind a file's hash in another tab
+    await switchTab(A, 1); await done(A); await drain(A);
+    await openModule(A, 'xrd'); await hold(A); await loadFiles(A, 'xrd', [env.fx.files.xrd[0]]);
+    await switchTab(A, 1); await label(A).fill('A1'); await label(A).press('Enter'); await settle(A);
+    await A.evaluate(async ()=>{ const T = await import('./tabs.js'); T.persistTab(T.activeTab()); });
+    // B shows it: worked out again, written
+    await switchTab(B, 1); await done(B); await B.waitForTimeout(500); await drain(B);
+    await release(A); await drain(A);
+    assert.equal(await A.locator('#tabBar .ptab-conflict').count(), 0, 'no conflict');
+    const recs = await A.evaluate(()=> new Promise(res=>{ const q = indexedDB.open('datatreat'); q.onsuccess = ()=>{ const r = q.result.transaction('tabs').objectStore('tabs').getAll(); r.onsuccess = ()=>{ q.result.close(); res(r.result); }; }; }));
+    assert.ok(JSON.stringify(recs.find(r=> r.title === 'GC woken').state).includes('"A1"'), 'A\'s change saved');
+    assert.deepEqual([errors, errs2], [[], []]);
   } finally { await close(); }
 });
 

@@ -24,8 +24,10 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
 import { start, ready, settle, openModule, loadFiles, saveAs, switchTab, tabLabels, activeLabel, fileRows, download, banner, answer, moduleState, undo, until,
-  exportProject, signature, projectFile, importProject, openProject, readZip } from './helpers.mjs';
+  exportProject, signature, projectFile, importProject, openProject, readZip, serve, ROOT, drain, hold, release } from './helpers.mjs';
 import { xrdml } from './fixtures.mjs';
 
 globalThis.btoa ??= s => Buffer.from(s, 'binary').toString('base64');
@@ -122,7 +124,6 @@ const dumpDb = page => page.evaluate(()=> new Promise((res, rej)=>{
   };
 }));
 // Every write and delete asked so far done (a sweep is queued behind them), and swept.
-const drain = page => page.evaluate(async ()=>{ await (await import('./db.js')).sweep(); });
 // What a record holds that is not where it should be: a hash of its state not in its
 // refs, one of its refs not in the bytes store.
 function unheld(D){
@@ -561,9 +562,11 @@ const hidden = (page, going, store = 'tabs')=> page.evaluate(([going, store])=> 
     r.onerror = ()=> rej(r.error);
   };
 }), [going, store]);
-// (v598: what the page wrote at once is in the journal: its whole records of a store, its deletes' ids)
-const putsIn = (J, store)=> J.filter(e=> e.op === 'put' && e.store === store).map(e=> e.rec);
-const deletesIn = (J, store)=> J.filter(e=> e.op === 'delete' && e.store === store).map(e=> e.id);
+// (v598: what the page wrote at once is in the journal, and, v599, in sessionStorage ({ k, e }): its
+// whole records of a store, its deletes' ids)
+const entries = J => J.map(x=> x.e || x);
+const putsIn = (J, store)=> entries(J).filter(e=> e.op === 'put' && e.store === store).map(e=> e.rec);
+const deletesIn = (J, store)=> entries(J).filter(e=> e.op === 'delete' && e.store === store).map(e=> e.id);
 test('a file dropped within the autosave\'s 5 s: back after a reload with its results, its bytes then stored by their hash; the page hidden, its record written at once (v592)', async ()=>{
   const { page, errors, close } = await env.page();
   const [a, b] = env.fx.files.gc, X = env.fx.files.xrd;
@@ -674,16 +677,9 @@ test('a rename from the list writes the title alone, and brings back no project 
 });
 
 /* ---- A save that waits on the database ----
-   The database's writes held: the next file hashed waits for release(), as the autosave of
-   files just dropped holds them a second or so for eight big SEM images, the page answering
-   meanwhile (v517; to v516 the encoding held the page). */
-const hold = page => page.evaluate(()=>{
-  const d = SubtleCrypto.prototype.digest; let go;
-  const gate = new Promise(r=> go = r);
-  window.__release = ()=>{ SubtleCrypto.prototype.digest = d; go(); };
-  SubtleCrypto.prototype.digest = async function(...a){ await gate; return d.apply(this, a); };
-});
-const release = page => page.evaluate(()=> window.__release());
+   The database's writes held (helpers.mjs hold): the next file hashed waits for release(), as
+   the autosave of files just dropped holds them a second or so for eight big SEM images, the page
+   answering meanwhile (v517; to v516 the encoding held the page). */
 const press = page => page.evaluate(()=> document.querySelector('.proj-save').click());
 const records = async (page, title)=> (await dumpDb(page)).sessions.filter(r=> r.title === title);
 
@@ -1206,13 +1202,14 @@ test('a save, a rename from the list and an import waiting on a file\'s hash, th
     assert.deepEqual((await dumpDb(page)).sessions.map(r=> r.title).sort(), ['S2', 'S3']);
     assert.deepEqual((await dumpDb(page)).journal, [], 'let go once made');
 
-    // S3 changed and saved, then renamed in the list, both waiting: one write as the page went, its
-    // state the save's, its name the rename's; nothing kept for the next load; its tab S4, saved.
+    // S3 changed and saved, then renamed in the list, both waiting: written as the page went, the
+    // save then the rename (v599: its own write, to v598 merged into the save's); its state the
+    // save's, its name the rename's; its tab S4, saved.
     await hold(page); await loadFiles(page, 'xrd', [y]);
     await switchTab(page, 0); await relabel(page, 'gc', 'L2');
     await pressRead();
     await renameReload('S3', 'S4');
-    assert.deepEqual(await named(), [], 'no rename of its own: made with the save');
+    assert.deepEqual(await named(), [[sid, 'S4']], 'the rename, after the save');
     assert.deepEqual(await tabLabels(page), ['GC · S4', 'GC · S2', 'XRPD · Untitled project*']);
     await drain(page);
     D = await dumpDb(page);
@@ -1260,6 +1257,8 @@ async function second(ctx){
   await page.goto(env.base + '/index.html'); await ready(page); await settle(page);
   return { page, errors };
 }
+// (the app's version, its footer's number)
+const versionOf = page => page.evaluate(()=> +document.querySelector('.app-version').textContent.slice(1));
 let _fresh = 0;
 const fresh = ()=> env.fx.put('fresh' + (++_fresh) + '.xrdml', xrdml(30 + _fresh));
 const gcLabel = page => page.locator('#gcFileTableWrap .file-label').first().inputValue();
@@ -1278,7 +1277,7 @@ async function lose(A, iA, B, iB, la, lb){
   await switchTab(A, iA); await change(A, 'gc', la);
   await release(B); await drain(B);
 }
-const TIME = name => `“${name}”: the changes made here are not saved: it was changed in another window after them. Save them as a new project to keep them.`;
+const TIME = name => `“${name}”: the changes made here are not saved: it was changed in another window since this one opened it. Save them as a new project to keep them.`;
 const TIME_BTNS = ['Discard and load most recent save', 'Save as', 'Cancel'];
 // (a Save as of the banner's: its name, OK, the copy's tab opened)
 async function saveCopy(page, name){
@@ -1288,18 +1287,24 @@ async function saveCopy(page, name){
   await settle(page);
 }
 
-test('two windows, one tab: the later change wins, written last or first; the window that lost keeps its changes in conflict, said at its Save: ×, every Save again, Discard and load most recent save, Save as (v598)', async ()=>{
+test('two windows, one tab: the first change saved wins; the window that started from the copy it superseded keeps its changes in conflict, said at its Save: ×, every Save again, Discard and load most recent save, Save as (v598-v599)', async ()=>{
   const { ctx, page: A, errors, close } = await env.page();
   const recX = async ()=> (await dumpDb(A)).tabs.find(r=> r.module === 'gc');
   try {
     await openModule(A, 'gc'); await loadFiles(A, 'gc', [env.fx.files.gc[0]]); await saveAs(A, 'P');
     await openModule(A, 'xrd'); await drain(A);
     const { page: B, errors: errs2 } = await second(ctx);
-    // The later change written last: it wins (as ever).
+    // B's change saved first, A's, on the copy read before it, after: B's kept (v599: to v598 the
+    // later change won), A in conflict; discarded, A has B's.
     await switchTab(B, 0); await change(B, 'gc', 'B0');
     await switchTab(A, 0); await change(A, 'gc', 'A0');
-    assert.ok(holds(await recX(), 'A0'));
-    // The later change written first: it wins, B's not written over it; B keeps its changes, its tab
+    assert.ok(holds(await recX(), 'B0'), 'the first saved kept');
+    assert.deepEqual([await gcLabel(A), await dot(A, 0)], ['A0', 1]);
+    await A.click('.proj-save'); await answer(A, 'alt');
+    await A.waitForFunction(()=> !document.querySelector('#tabBar .ptab-conflict'));
+    await settle(A);
+    assert.equal(await gcLabel(A), 'B0');
+    // B's change, its write held, A's after, written first: A's kept; B keeps its changes, its tab
     // marked, nothing said.
     await lose(A, 0, B, 0, 'A1', 'B1');
     assert.ok(holds(await recX(), 'A1'), 'the later change kept');
@@ -1376,28 +1381,29 @@ test('a window in conflict reloaded: the browser asks first, its changes and its
   } finally { await close(); }
 });
 
-test('a record a newer version of the app wrote is never written over, whatever its time; an older version\'s is, whatever its time: Discard, update, and load most recent save; Save as and update (v598)', async ()=>{
+test('a record a newer version of the app wrote is never written over, of the revision read too; an older version\'s is: Discard, update, and load most recent save; Save as and update (v598)', async ()=>{
   const { page, errors, close } = await env.page();
   const rec = async ()=> (await dumpDb(page)).tabs.find(r=> r.module === 'gc');
-  // (the GC tab's record as another version of the app wrote it: its version, its time, a label)
-  const another = async (appVer, changedAt, label)=>{
+  // (the GC tab's record as another version of the app wrote it, of the revision the page read: its version, a label)
+  const another = async (appVer, label)=>{
     const r = await rec();
     r.state.files[0].label = label;
     await page.evaluate(r=> new Promise((res, rej)=>{
       const q = indexedDB.open('datatreat');
       q.onsuccess = ()=>{ const t = q.result.transaction('tabs', 'readwrite'); t.objectStore('tabs').put(r); t.oncomplete = ()=>{ q.result.close(); res(); }; t.onerror = ()=> rej(t.error); };
-    }), { ...r, appVer, changedAt });
+    }), { ...r, appVer });
   };
   const V = '“P”: the changes made here are not saved: it was saved by a newer version of DataTreat. Save them as a new project to keep them.';
   try {
     await openModule(page, 'gc'); await loadFiles(page, 'gc', [env.fx.files.gc[0]]); await saveAs(page, 'P');
     await drain(page);
-    // An older version's, of a later time: written over.
-    await another(597, Date.now() + 1e9, 'OLD');
+    const ver = await versionOf(page);
+    // An older version's: written over.
+    await another(ver - 2, 'OLD');
     await change(page, 'gc', 'mine1');
-    assert.deepEqual([holds(await rec(), 'mine1'), (await rec()).appVer], [true, 598]);
-    // A newer version's, of an earlier time: kept; the tab in conflict, by version.
-    await another(599, 1, 'NEW');
+    assert.deepEqual([holds(await rec(), 'mine1'), (await rec()).appVer], [true, ver]);
+    // A newer version's: kept; the tab in conflict, by version.
+    await another(ver + 1, 'NEW');
     await change(page, 'gc', 'mine2');
     assert.ok(holds(await rec(), 'NEW'));
     assert.equal(await dot(page, 0), 1);
@@ -1462,7 +1468,7 @@ test('the window closed while a tab is in conflict: held by the browser\'s quest
   const { ctx, page: A, errors, close } = await env.page();
   // (whether the page holds its going: a beforeunload of its own dispatched)
   const holdsGoing = p => p.evaluate(()=>{ const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
-  const W = '“P”: the changes made here are not saved: it was changed in another window after them. Save them as a new project, or discard them, to close this window.';
+  const W = '“P”: the changes made here are not saved: it was changed in another window since this one opened it. Save them as a new project, or discard them, to close this window.';
   // (closed by its banner's button: the window closed, or, where the browser keeps it, said it can be)
   const closed = async p =>{
     const r = await Promise.race([p.waitForEvent('close').then(()=> 'closed'), p.waitForFunction(()=> /this window can now be closed/.test(document.querySelector('.pwa-confirm.show span')?.textContent || '')).then(()=> 'said')]);
@@ -1503,7 +1509,7 @@ test('the window closed while a tab is in conflict: held by the browser\'s quest
   } finally { await close(); }
 });
 
-test('a delete loses to a later change: a tab closed, a project deleted, in one window, changed after in another (v598)', async ()=>{
+test('a delete not made on a record changed since: a tab closed, a project deleted, in one window, changed after in another (v598-v599)', async ()=>{
   const { ctx, page: A, errors, close } = await env.page();
   try {
     await openModule(A, 'gc'); await loadFiles(A, 'gc', [env.fx.files.gc[0]]); await saveAs(A, 'P');
@@ -1546,8 +1552,10 @@ test('the sweep keeps the bytes a window open holds: a SEM tab asleep in one win
     await B.evaluate(async ()=> (await import('./tabs.js')).sleepTick(Date.now() + 1e9));
     await B.waitForFunction(async ()=>{ const T = await import('./tabs.js'), db = await import('./db.js'); return !T.TABS[0].inst && db.unread(T.TABS[0].hist.states); });
     await drain(B);
-    // A: the same file removed, later, written; swept: its bytes kept, B open.
-    await A.locator('#semFileTableWrap .row-del[data-i="2"]').click(); await settle(A); await written(A);
+    // A, reloaded (B's record read: v599, a write on an older copy is not made), a label changed, its
+    // record written whole, without that file; swept: its bytes kept, B open.
+    await A.reload(); await ready(A); await settle(A); await switchTab(A, 0); await thumbs(A, 2);
+    await relabel(A, 'sem', 'a'); await written(A);
     const D = await dumpDb(A);
     assert.ok(!D.tabs.find(r=> r.module === 'sem').refs.includes(h2), 'no record holds it');
     assert.ok(h2 in D.bytes, 'its bytes kept');
@@ -1555,10 +1563,11 @@ test('the sweep keeps the bytes a window open holds: a SEM tab asleep in one win
     await switchTab(B, 0); await thumbs(B, 2);
     await undo(B); await thumbs(B, 3);
     await same(B, 'sem', S);
-    // B gone (its lock let go by the browser): what it held let go by the next sweep.
-    assert.equal((await dumpDb(A)).held.length, 1);
+    // B gone (its lock let go by the browser): what it held let go by the next sweep, A's kept.
+    const wins = async ()=> new Set((await dumpDb(A)).held.map(e=> e.win)).size;
+    assert.equal(await wins(), 2);
     await B.close();
-    await until(async ()=>{ await drain(A); return !(await dumpDb(A)).held.length; }, { what: 'what the window closed held let go' });
+    await until(async ()=>{ await drain(A); return await wins() === 1; }, { what: 'what the window closed held let go' });
     assert.deepEqual([errors, errs2], [[], []]);
   } finally { await close(); }
 });
@@ -1618,4 +1627,227 @@ test('a project another window saved, opened here and written at once as the pag
     await same(B, 'sem', env.fx.files.sem);
     assert.deepEqual([errors, errs2], [[], []]);
   } finally { await close(); }
+});
+
+/* ---- v599: the revision a window is based on ----
+   Each record's revision, a new one at each change of the user's alone (db.js); a window writes or
+   deletes only on the one it read or last wrote: the first saved wins (the v598 tests above, rewritten
+   so). A name its own revision: renamed in one window, saved in the other on the revision read, the
+   name kept; a rename on a name renamed since not made. A write of no change of the user's (a tab
+   shown or moved, by its hashes) keeps the revision and the version: a newer version's window puts no
+   older one in conflict. A window duplicated takes none of its original's; a window closed leaves its
+   conflicts, let go a minute on; the lock taken again after a beforeunload stayed; what is written at
+   once as the page goes kept in sessionStorage too, whole records with the database closed, a
+   transaction not done; the version checked first at a load. Each fails on v598. */
+const sessionOf = page => page.evaluate(()=> Object.fromEntries(Object.keys(window.sessionStorage).map(k=> [k, window.sessionStorage.getItem(k)])));
+
+test('a project renamed in one window and saved in the other on the revision it read: saved, the name kept; renamed again on a name renamed since: not made, said (v599)', async ()=>{
+  const { ctx, page: A, errors, close } = await env.page();
+  const rename = async (page, from, to)=>{ const i = row(page, from).locator('input.proj-rename'); await i.fill(to); await i.press('Enter'); };
+  try {
+    await openModule(A, 'gc'); await loadFiles(A, 'gc', [env.fx.files.gc[0]]); await saveAs(A, 'P'); await drain(A);
+    const { page: B, errors: errs2 } = await second(ctx);
+    await B.click('#nav button[data-tab="projects"]'); await rename(B, 'P', 'Q'); await row(B, 'Q').waitFor(); await drain(B);
+    // A, its tab named P still, changes it and saves it: made, B's name kept (to v598 the later save's name)
+    await relabel(A, 'gc', 'A1'); await A.click('.proj-save'); await A.waitForSelector('.proj-save.is-saved'); await drain(A);
+    assert.deepEqual((await dumpDb(A)).sessions.map(r=> [r.title, holds(r, 'A1')]), [['Q', true]], 'saved, its name kept');
+    assert.deepEqual(await tabLabels(A), ['GC · Q'], 'its tab named as stored');
+    // A's list drawn, B renames it again, A renames it from its list: not made, said
+    await A.click('#nav button[data-tab="projects"]'); await row(A, 'Q').waitFor();
+    await B.click('#nav button[data-tab="projects"]'); await row(B, 'Q').waitFor(); await rename(B, 'Q', 'R'); await row(B, 'R').waitFor(); await drain(B);
+    await rename(A, 'Q', 'S');
+    await A.waitForSelector('.pwa-confirm.show');
+    assert.equal((await banner(A)).text, '“Q” was not renamed: it was changed in another window since.');
+    await answer(A, 'ok'); await drain(A);
+    assert.deepEqual((await dumpDb(A)).sessions.map(r=> r.title), ['R']);
+    assert.deepEqual([errors, errs2], [[], []]);
+  } finally { await close(); }
+});
+
+test('writes of no change of the user\'s keep the revision and the version: a newer version\'s window opening, showing the tabs, writing one by its hashes, puts no older window in conflict (v599)', async ()=>{
+  const { ctx, page: A, errors, close } = await env.page();
+  const [a, b] = env.fx.files.gc;
+  try {
+    await openModule(A, 'gc'); await loadFiles(A, 'gc', [a]); await openModule(A, 'xrd'); await loadFiles(A, 'xrd', [env.fx.files.xrd[0]]); await drain(A);
+    // (the GC tab's file dropped, its hash held, A hidden: its record in the journal by its bytes, inline)
+    await switchTab(A, 0); await hold(A); await loadFiles(A, 'gc', [b]); await hidden(A);
+    const revs = async ()=> (await dumpDb(A)).tabs.map(r=> [r.module, r.rev, r.appVer]).sort();
+    // B, of a newer version (its footer's), opening (A's entry applied, its record written again by its hashes), showing each tab
+    const B = await ctx.newPage(), errs2 = [];
+    B.on('pageerror', e=> errs2.push(e.message));
+    await B.route('**/index.html', async route=>{ const r = await route.fetch(); route.fulfill({ response: r, body: (await r.text()).replace(/>v\d+<\/span>/, '>v9999</span>') }); });
+    await B.goto(env.base + '/index.html'); await ready(B); await settle(B);
+    const r0 = await revs();
+    await switchTab(B, 0); await switchTab(B, 1); await switchTab(B, 0); await drain(B);
+    assert.deepEqual(await revs(), r0, 'its revisions and versions as they were');
+    assert.ok(r0.every(([, , v])=> v < 9999), 'no record of the newer version');
+    assert.ok((await dumpDb(A)).tabs.every(r=> !r.inline), 'written by its hashes');
+    // A, its write held let go, then a change: made, no conflict
+    await release(A); await drain(A);
+    await switchTab(A, 0); await change(A, 'gc', 'mine');
+    assert.ok(holds((await dumpDb(A)).tabs.find(r=> r.module === 'gc'), 'mine'), 'A\'s change written');
+    assert.deepEqual([await dot(A, 0), await dot(A, 1)], [0, 0]);
+    assert.deepEqual([errors, errs2], [[], []]);
+  } finally { await close(); }
+});
+
+test('a window duplicated, its sessionStorage copied, its original open: a new window, its original\'s conflicts and what it kept as it went not taken, let go in it (v599)', async ()=>{
+  const { ctx, page: A, errors, close } = await env.page();
+  try {
+    await openModule(A, 'gc'); await loadFiles(A, 'gc', [env.fx.files.gc[0]]); await saveAs(A, 'P');
+    await openModule(A, 'xrd'); await drain(A);
+    const { page: B } = await second(ctx);
+    await lose(A, 0, B, 0, 'A1', 'B1');
+    assert.equal(await dot(B, 0), 1);
+    await B.evaluate(()=> window.dispatchEvent(new Event('pagehide')));   // (its conflict written in the journal)
+    const x = (await dumpDb(A)).tabs.find(r=> r.module === 'gc');
+    // C: B duplicated (its sessionStorage, and a delete of the GC tab's record kept as by B's last page)
+    const kept = await sessionOf(B);
+    kept['datatreat-journal'] = JSON.stringify([{ k: [kept['datatreat-window'], 1e9], e: { win: kept['datatreat-window'], n: 1e9, store: 'tabs', id: x.id, op: 'delete', appVer: await versionOf(B), base: x.rev } }]);
+    const C = await ctx.newPage(), errs3 = [];
+    C.on('pageerror', e=> errs3.push(e.message));
+    await C.addInitScript(kept=>{ if (!window.sessionStorage.getItem('test-dup')){ window.sessionStorage.setItem('test-dup', '1'); Object.entries(kept).forEach(([k, v])=> window.sessionStorage.setItem(k, v)); } }, kept);
+    await C.goto(env.base + '/index.html'); await ready(C); await settle(C);
+    await switchTab(C, 0);
+    assert.deepEqual([await gcLabel(C), await dot(C, 0)], ['A1', 0], 'the record\'s, no conflict of B\'s');
+    assert.ok((await dumpDb(A)).tabs.some(r=> r.id === x.id), 'what B kept not made');
+    assert.equal((await sessionOf(C))['datatreat-journal'], undefined, 'let go');
+    assert.deepEqual((await conflicts(A)).map(e=> e.win), [kept['datatreat-window']], 'B\'s still');
+    assert.equal(await dot(B, 0), 1);
+    assert.deepEqual([errors, errs3], [[], []]);
+  } finally { await close(); }
+});
+
+test('a window closed in conflict: its conflict not taken by another window, which opens what was saved; let go a minute on by the sweep (v599)', async ()=>{
+  const { ctx, page: A, errors, close } = await env.page();
+  try {
+    await openModule(A, 'gc'); await loadFiles(A, 'gc', [env.fx.files.gc[0]]); await saveAs(A, 'P');
+    await openModule(A, 'xrd'); await drain(A);
+    const { page: B } = await second(ctx);
+    await lose(A, 0, B, 0, 'A1', 'B1');
+    await B.evaluate(()=> window.dispatchEvent(new Event('pagehide')));
+    assert.equal((await conflicts(A)).length, 1);
+    await B.close();
+    const { page: C, errors: errs3 } = await second(ctx);
+    await switchTab(C, 0);
+    assert.deepEqual([await gcLabel(C), await dot(C, 0)], ['A1', 0], 'what was saved, no conflict');
+    // (B's conflict a minute old: let go by the next sweep)
+    await C.evaluate(()=> new Promise(res=>{ const q = indexedDB.open('datatreat'); q.onsuccess = ()=>{ const t = q.result.transaction('journal', 'readwrite'), j = t.objectStore('journal');
+      const g = j.openCursor(); g.onsuccess = ()=>{ const c = g.result; if (!c) return; if (c.value.op === 'conflict') c.update({ ...c.value, at: Date.now() - 61000 }); c.continue(); }; t.oncomplete = ()=>{ q.result.close(); res(); }; }; }));
+    await drain(C);
+    assert.deepEqual(await conflicts(A), [], 'let go');
+    assert.deepEqual([errors, errs3], [[], []]);
+  } finally { await close(); }
+});
+
+test('the window\'s lock let go at beforeunload, taken again by itself three seconds on where the page stays (v599)', async ()=>{
+  const { page, errors, close } = await env.page();
+  const held = ()=> page.evaluate(async ()=>{ const w = window.sessionStorage.getItem('datatreat-window'); return (await navigator.locks.query()).held.some(l=> l.name === 'datatreat-window ' + w); });
+  try {
+    await openModule(page, 'gc'); await settle(page);
+    assert.equal(await held(), true);
+    await page.evaluate(()=> window.dispatchEvent(new Event('beforeunload')));
+    assert.equal(await held(), false, 'let go');
+    await until(held, { timeout: 6000, what: 'the lock taken again, no press nor key' });
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+test('what is written at once as the page goes kept in its sessionStorage too: a reload whose transaction is not done keeps it; the database closed then, a whole record kept; one too large said lost; begun at beforeunload (v599)', async ()=>{
+  const { page, errors, close } = await env.page();
+  const [a, b] = env.fx.files.gc;
+  const reload = async how =>{ await Promise.all([page.waitForEvent('load'), page.evaluate(how)]); await ready(page); await settle(page); await switchTab(page, 0); };
+  // (the GC tab's label changed, its write held behind a file's hash in the XRPD tab)
+  const pending = async label =>{ await drain(page); await switchTab(page, 1); await hold(page); await loadFiles(page, 'xrd', [fresh()]); await switchTab(page, 0); await relabel(page, 'gc', label); };
+  try {
+    await openModule(page, 'gc'); await loadFiles(page, 'gc', [a]); await openModule(page, 'xrd'); await switchTab(page, 0); await drain(page);
+    // Begun at beforeunload: the record in the journal in that task.
+    await hold(page); await loadFiles(page, 'gc', [b]);
+    const J = await page.evaluate(()=> new Promise(res=>{ const q = indexedDB.open('datatreat'); q.onsuccess = ()=>{ const d = q.result;
+      window.dispatchEvent(new Event('beforeunload'));
+      const r = d.transaction('journal').objectStore('journal').getAll(); r.onsuccess = ()=>{ d.close(); res(r.result); }; }; }));
+    assert.deepEqual(putsIn(J, 'tabs').map(r=> r.state.files.length), [2], 'written at beforeunload');
+    await release(page); await drain(page);
+    // A reload whose journal's transaction writes nothing (as one not done in time): kept by sessionStorage.
+    await pending('L1');
+    await reload(()=>{ const put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function(){ if (this.name === 'journal') return {}; return put.apply(this, arguments); }; location.reload(); });
+    assert.equal(await gcLabel(page), 'L1', 'kept');
+    // The database closed as the page goes: the whole record kept so.
+    await pending('L2');
+    await reload(()=>{ IDBDatabase.prototype.transaction = ()=>{ throw new DOMException('The database connection is closing.', 'InvalidStateError'); }; location.reload(); });
+    assert.equal(await gcLabel(page), 'L2', 'kept with the database closed');
+    // One too large for sessionStorage (a file of some 4 MB not hashed yet, inline: a long note on each row), the database closed: said.
+    await drain(page);
+    const big = env.fx.put('big.csv', 'Injection Date,H2 (A) [%Mol],O2 (A) [%Mol],Note\n' + Array.from({ length: 2000 }, (_, k)=> `11/${String(1 + Math.floor(k/144)).padStart(2, '0')}/2026 ${Math.floor(k % 144/6)}:${k % 6}0:00,0.05,0.03,${'n'.repeat(2000)}\n`).join(''));
+    await hold(page); await loadFiles(page, 'gc', [big]);
+    await reload(()=>{ IDBDatabase.prototype.transaction = ()=>{ throw new DOMException('The database connection is closing.', 'InvalidStateError'); }; location.reload(); });
+    await page.waitForSelector('.pwa-confirm.show');
+    assert.equal((await banner(page)).text, '“Untitled project”: its latest changes were lost as the page went: too large to keep while this browser\'s storage was closed.');
+    await answer(page, 'ok');
+    assert.equal(await fileRows(page, 'gc'), 2, 'as last written');
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+test('the app\'s version checked first as a page loads: a newer one taken and the page reloaded into it, nothing written by the older; a slow network held 3 s at most, its prompt after; offline not held; no polling (v599)', async ()=>{
+  // (a copy of the app served apart, made newer on the disk: its worker and its footer)
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-sw-'));
+  for (const f of fs.readdirSync(ROOT)) if (/\.(js|html|css|webmanifest|png|svg|woff2)$/.test(f)) fs.copyFileSync(path.join(ROOT, f), path.join(dir, f));
+  let slow = 0;
+  const srv = await serve(dir, p => p === '/sw.js' ? slow : 0), ctx = await env.browser.newContext({ viewport: { width: 1400, height: 900 }, serviceWorkers: 'allow' });
+  const page = await ctx.newPage(), errors = [], swAsked = [];
+  page.on('pageerror', e=> errors.push(e.message));
+  ctx.on('request', r=>{ if (r.url().endsWith('/sw.js')) swAsked.push(Date.now()); });
+  const footer = ()=> page.evaluate(()=> document.querySelector('.app-version').textContent);
+  try {
+    await page.goto(srv.base + '/index.html');
+    await page.waitForFunction(()=> navigator.serviceWorker.controller, null, { timeout: 20000 });
+    // (its first install reloads the page as it takes it over)
+    await page.waitForTimeout(1500); await ready(page); await settle(page);
+    await openModule(page, 'gc'); await loadFiles(page, 'gc', [env.fx.files.gc[0]]); await drain(page);
+    const v = await footer();
+    // (each store's write logged by the version of the page that made it)
+    await ctx.addInitScript(()=>{
+      const log = (op, store)=>{ const f = document.querySelector('.app-version'), a = JSON.parse(window.sessionStorage.getItem('test-writes') || '[]'); a.push([f ? f.textContent : '?', op, store]); window.sessionStorage.setItem('test-writes', JSON.stringify(a)); };
+      for (const op of ['put', 'add', 'delete', 'clear']){ const f = IDBObjectStore.prototype[op]; IDBObjectStore.prototype[op] = function(){ log(op, this.name); return f.apply(this, arguments); }; }
+    });
+    const newer = v => ['sw.js', 'index.html'].forEach(f=> fs.writeFileSync(path.join(dir, f), fs.readFileSync(path.join(dir, f), 'utf8').replace(/v\d+(['<])/g, v + '$1')));
+    newer('v9999');
+    await page.reload();
+    await page.waitForFunction(()=> document.querySelector('.app-version') && document.querySelector('.app-version').textContent === 'v9999', null, { timeout: 30000 });
+    await ready(page); await settle(page);
+    const writes = JSON.parse(await page.evaluate(()=> window.sessionStorage.getItem('test-writes') || '[]'));
+    assert.deepEqual(writes.filter(([w])=> w === v), [], 'nothing written by the older version');
+    assert.equal(await fileRows(page, 'gc'), 1, 'its tab back');
+    // A slow network (the worker's script answered in 5 s): the start held 3 s, the page then not
+    // reloaded by the newer version once it is ready, its prompt shown (with no Web Locks either,
+    // which would tell it of its own window).
+    await ctx.addInitScript(()=>{ if (window.sessionStorage.getItem('test-nolocks')) delete Navigator.prototype.locks; });
+    newer('v10000'); slow = 5000;
+    await page.evaluate(()=> window.sessionStorage.setItem('test-nolocks', '1'));
+    await page.reload(); await ready(page);
+    assert.ok(Math.abs(await page.evaluate(()=> window.dtFreshMs) - 3000) < 500, 'held 3 s');
+    await page.waitForSelector('#pwaUpdateToast.show', { timeout: 15000 });
+    assert.equal(await footer(), 'v9999', 'not reloaded');
+    slow = 0;
+    await page.evaluate(()=> window.sessionStorage.removeItem('test-nolocks'));
+    await Promise.all([page.waitForEvent('load'), page.click('#pwaUpdateBtn')]);
+    await page.waitForFunction(()=> document.querySelector('.app-version') && document.querySelector('.app-version').textContent === 'v10000');
+    await ready(page); await settle(page);
+    // Online, nothing newer: the check's time; then no polling.
+    const ms = [];
+    for (let i = 0; i < 3; i++){ await page.reload(); await ready(page); await settle(page); ms.push(await page.evaluate(()=> window.dtFreshMs)); }
+    console.log(`v599: the version check held the start ${ms.map(x=> x.toFixed(0)).join(', ')} ms (online, nothing newer)`);
+    const n = swAsked.length;
+    await page.waitForTimeout(5000);
+    assert.equal(swAsked.length, n, 'no polling');
+    // Offline: not held.
+    await ctx.setOffline(true);
+    await page.reload(); await ready(page); await settle(page);
+    const off = await page.evaluate(()=> window.dtFreshMs);
+    console.log(`v599: offline, ${off.toFixed(0)} ms`);
+    assert.ok(off < 1000, off + ' ms');
+    assert.equal(await fileRows(page, 'gc'), 1);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); await srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

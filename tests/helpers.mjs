@@ -30,18 +30,20 @@ export const UPDATE = !!process.env.UPDATE_GOLDEN || process.env.npm_lifecycle_e
 /* ---- The static server ---- */
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
   json: 'application/json', webmanifest: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', ico: 'image/x-icon', md: 'text/plain; charset=utf-8' };
-function serve(root = ROOT){
+// (exported: a copy of the app served apart, a test that changes it, bytestore.test.mjs; wait(path): the ms
+// a file's answer is held, a slow network)
+export function serve(root = ROOT, wait = ()=> 0){
   const server = http.createServer((req, res)=>{
     let p;
     try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch(e){ res.writeHead(400).end(); return; }
     if (p.endsWith('/')) p += 'index.html';
     const file = path.join(root, path.normalize(p));
     if (!file.startsWith(root + path.sep) || /[\\/](node_modules|\.git)[\\/]/.test(file)){ res.writeHead(403).end(); return; }
-    fs.readFile(file, (err, buf)=>{
+    setTimeout(()=> fs.readFile(file, (err, buf)=>{
       if (err){ res.writeHead(404, { 'Content-Type': 'text/plain' }).end('not found'); return; }
       res.writeHead(200, { 'Content-Type': TYPES[path.extname(file).slice(1)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
       res.end(buf);
-    });
+    }), wait(p));
   });
   return new Promise(ok=> server.listen(0, '127.0.0.1', ()=> ok({ base: 'http://127.0.0.1:' + server.address().port, close: ()=> new Promise(r=> server.close(r)) })));
 }
@@ -272,6 +274,18 @@ export async function openProject(page, mod, nameEnd){
   await page.waitForSelector(`#tab-${mod}.active`);
   await settle(page);
 }
+/* ---- The database's writes ----
+   drain: every write and delete asked so far done (a sweep is queued behind them), and swept.
+   hold: the next file hashed waits for release(), and with it the writes asked for after it (as
+   the autosave of files just dropped holds them a second or so for eight big SEM images). */
+export const drain = page => page.evaluate(async ()=>{ await (await import('./db.js')).sweep(); });
+export const hold = page => page.evaluate(()=>{
+  const d = SubtleCrypto.prototype.digest; let go;
+  const gate = new Promise(r=> go = r);
+  window.__release = ()=>{ SubtleCrypto.prototype.digest = d; go(); };
+  SubtleCrypto.prototype.digest = async function(...a){ await gate; return d.apply(this, a); };
+});
+export const release = page => page.evaluate(()=> window.__release());
 // Keep a file the tests made, for a look after a failure.
 export function keep(name, data){ fs.mkdirSync(path.dirname(path.join(OUT, name)), { recursive: true }); fs.writeFileSync(path.join(OUT, name), data); return path.join(OUT, name); }
 
