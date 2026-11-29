@@ -18,7 +18,7 @@ const page = {
   devicePixelRatio:'readonly', innerWidth:'readonly', innerHeight:'readonly', scrollY:'readonly', SVGElement:'readonly', Path2D:'readonly', CSS:'readonly',
   getSelection:'readonly', btoa:'readonly', atob:'readonly', encodeURIComponent:'readonly', decodeURIComponent:'readonly', importScripts:'readonly',
   addEventListener:'readonly', ClipboardItem:'readonly', HTMLCanvasElement:'readonly', DOMMatrix:'readonly', AbortController:'readonly', MessageChannel:'readonly',
-  Option:'readonly', screen:'readonly', crypto:'readonly',
+  Option:'readonly', screen:'readonly', crypto:'readonly', BroadcastChannel:'readonly', IDBKeyRange:'readonly',
 };
 // What the tests' page.evaluate functions use besides.
 const probe = { DataTransfer:'readonly', File:'readonly', DragEvent:'readonly', PerformanceObserver:'readonly', IDBDatabase:'readonly',

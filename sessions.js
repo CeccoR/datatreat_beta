@@ -11,11 +11,11 @@ import { MODULES, MODULE_LABELS, esc, moduleStateKey, getModuleState,
          moduleHasData, runCsvExport, confirmBanner, normalizeProjIcons, refreshProjBar, onSectionChange,
          moduleBusy, onAnyChange, withState, viewOnlyChange, saveBlob, wireRowMenu, ctlMenu } from './utils.js';
 import { allProjects, putProject, deleteProject, deleteProjectsNow, putProjectsNow, rehashProject, retitleProject, readProject, exportedProject, uid, encode, decode,
-         hydrate, sweepSoon, dbBlocked, onDbBlocked, onDbClosing, onDbClosed } from './db.js';
+         hydrate, sweepSoon, dbBlocked, onDbBlocked, onDbClosing, onDbClosed, onProjectLost } from './db.js';
 import { TABS, activeTab, tabById, tabByProject, openTab, closeTab, closeKept, reopenTab, setTabTitle,
-         setTabDirty, setTabProject, onTabActivated, onTabLoaded, onCloseSave, initTabs,
+         setTabDirty, setTabProject, onTabActivated, onTabLoaded, onTabTaken, onCloseSave, onCloseConflict, initTabs,
          persistTab, persistMoved, owed, isRestoring, isLive, ensureLive, notice, notStored, renderTabs,
-         stateOf, isEmpty, UNTITLED, underLoader } from './tabs.js';
+         stateOf, isEmpty, UNTITLED, underLoader, tabsGoing, conflictOn, discardTab, ask } from './tabs.js';
 
 // Row action icons: the exact CSV/JSON glyphs used in the module toolbars
 // (text over a right-pointing arrow).
@@ -38,7 +38,7 @@ const curProject = ()=>{ const t = activeTab(); return t && t.projectId ? { id:t
    reload (incl. Chrome's desktop/mobile switch, which reloads the page) comes back with
    the same tabs and the same unsaved work. Persisting a tab is not saving a project: a
    tab still needs an explicit Save to become one. Each tab its own (to v517 the active
-   tab's: one tab changed at a time). The trailing write, as the page's going (flushTabs), only
+   tab's: one tab changed at a time). The trailing write, as the page's going (tabs.js tabsGoing), only
    where the tab is still owed to its record (tabs.js owed: changed since its last write done,
    v593). */
 const AUTOSAVE_MS = 5000;
@@ -183,6 +183,8 @@ async function doSave(t, asNew){
   const mod = t.module, shown = t === activeTab();
   // (a wake reading its files' bytes waited for: SEM, tabs.js wakeLater)
   if (shown){ const w = ensureLive(); if (w) await w; }
+  // (in conflict: its Save says so again, writing nothing; a Save as or a discard alone ends it, v598)
+  if (t.conflict && !asNew){ askConflict(t, 'save'); return false; }
   if (!hasData(t)){ await confirmBanner('No data loaded in ' + (MODULE_LABELS[mod]||mod) + '.', 'OK'); return false; }
   if (asNew){ openSaveAsModal(t); return false; }
 
@@ -212,7 +214,11 @@ async function doSave(t, asNew){
     }
     // (the tab saved as what was written; a name given it meanwhile, typed or its project's renamed
     // in the list, is the tab's, not set back to the one saved)
-    if (!await written(title, rec, ()=>{ setTabProject(t.id, rec.id, t.title === was ? title : null); markWritten(t, key, title, n); })) return false;
+    if (!await written(title, rec, ()=>{ setTabProject(t.id, rec.id, t.title === was ? title : null); markWritten(t, key, title, n); }, t.id)){
+      // (lost to another window's save: in conflict, said, onProjectLost)
+      if (t.conflict) askConflict(t, 'save');
+      return false;
+    }
     renderList();
     return true;
   });
@@ -222,16 +228,19 @@ async function doSave(t, asNew){
    To v566 the refusal went unsaid, an unhandled rejection. `then(now)`: what its write does to the
    page (the tab saved, the copy opened), made once: as the write is done, or as it is made at once
    as the page goes or is hidden (`now`: projectsNow, v597: to v596 a reload within a few
-   milliseconds of a save, its write waiting on a file's hash, lost it, the tab back unsaved). */
+   milliseconds of a save, its write waiting on a file's hash, lost it, the tab back unsaved). A
+   write that loses to another window's (v598) does nothing of it, its tab (`tab`) in conflict. */
 const _then = new Map();   // a record being written → what its write does to the page
-async function written(title, rec, then){
+async function written(title, rec, then, tab){
   _then.set(rec, then);
-  try { await putProject(rec); }
+  let ok;
+  try { ok = await putProject(rec, tab); }
   catch(e){
     _then.delete(rec);
     notice('“' + title + '” could not be saved (' + refusal(e) + '): your work is still in its tab.');
     return false;
   }
+  if (!ok){ _then.delete(rec); return false; }
   wrought(rec, false);
   return true;
 }
@@ -335,10 +344,13 @@ async function exportJson(t){
   await underLoader(()=> downloadProject({ module: mod, title, createdAt: now, updatedAt: now, state: encode(getModuleState(t.id)) }));
 }
 
-/* ---- Save as… — custom in-page modal (no browser prompt) ---- */
-let _saveAsTab = null;
-function openSaveAsModal(t){
-  _saveAsTab = t;
+/* ---- Save as… — custom in-page modal (no browser prompt) ----
+   Of a tab in conflict (v598), it ends the conflict once the copy is written: `then`, what its
+   banner's button does after (the tab given what won, closed, the window closed, the app updated);
+   else the tab given what won (tabs.js discardTab). */
+let _saveAsTab = null, _saveAsThen = null;
+function openSaveAsModal(t, then){
+  _saveAsTab = t; _saveAsThen = then || null;
   const modal = document.getElementById('projSaveAsModal');
   const inp = document.getElementById('projSaveAsInput');
   const src = t === activeTab() ? nameInput(t.module) : null;
@@ -347,7 +359,7 @@ function openSaveAsModal(t){
   modal.style.display = 'flex';
   setTimeout(()=>{ inp.focus(); inp.select(); }, 0);
 }
-function closeSaveAsModal(){ document.getElementById('projSaveAsModal').style.display = 'none'; _saveAsTab = null; }
+function closeSaveAsModal(){ document.getElementById('projSaveAsModal').style.display = 'none'; _saveAsTab = null; _saveAsThen = null; }
 // (a second press of OK, or Enter, while the copy is written does nothing: v517)
 let _saveAsBusy = false;
 async function commitSaveAs(){
@@ -358,7 +370,7 @@ async function commitSaveAs(){
   if (!title){ flashInvalid(inp); return; }
   if (await saveHeld()) return;
   const now = Date.now();
-  const state = stateOf(t);
+  const state = stateOf(t), c = t.conflict, then = _saveAsThen;
   _saveAsBusy = true;
   let id;
   try {
@@ -379,6 +391,7 @@ async function commitSaveAs(){
   if (!id) return;
   renderList();
   closeSaveAsModal();
+  if (c && t.conflict === c) await (then ? then() : discardTab(t));
 }
 
 /* ---- Open projects (from the Projects tab) ----
@@ -444,36 +457,17 @@ async function importProjectFile(file){
    (a file's bytes being hashed: the autosave of a file just dropped): as the page goes or is
    hidden, made at once (db.js deleteProjectsNow, v596: to v595 a reload within a few milliseconds
    of a delete brought the project back; putProjectsNow, v597: to v596 such a reload lost a save, a
-   rename or an import), and what a save's write does to its tab with it (written), before the tabs
-   are written (flushTabs); what it cannot make so as the page goes (a delete with no connection:
-   closed for another window's upgrade, or by WebKit in the background; a rename alone, which reads
-   the record first) kept in this window's sessionStorage, made by its next load before it reads
-   the projects, the keys kept till they are. */
-const GONE_KEY = 'datatreat-gone', NAMED_KEY = 'datatreat-renamed';
-const kept = k =>{ try { return JSON.parse(window.sessionStorage.getItem(k)); } catch(e){ return null; } };
-const keep = (k, v)=>{ try { if (v) window.sessionStorage.setItem(k, JSON.stringify(v)); else window.sessionStorage.removeItem(k); } catch(e){} };
-const _keptDone = (()=>{
-  const ids = kept(GONE_KEY), named = kept(NAMED_KEY);
-  const asks = [...(Array.isArray(ids) ? ids.map(deleteProject) : []),
-    ...Object.entries(named && typeof named === 'object' ? named : {}).filter(([, f])=> f && typeof f.title === 'string')
-      .map(([id, f])=> retitleProject(id, f.title, f.updatedAt))];
-  return Promise.all(asks.map(p=> p.catch(()=>{}))).then(()=>{ keep(GONE_KEY, null); keep(NAMED_KEY, null); });
-})();
+   rename or an import), in the journal (v598: applied by the rule as the next page loads, by the
+   write asked for after it, or by another window; to v597 a rename alone, which read the record
+   first, and those made with no connection, kept in sessionStorage, GONE_KEY and NAMED_KEY), and
+   what a save's write does to its tab with it (written), before the tabs are written (tabsGoing). */
 function projectsNow(){
-  const gone = deleteProjectsNow(), { recs, named } = putProjectsNow();
-  recs.forEach(r=> wrought(r, true));
-  return { gone, named };
+  deleteProjectsNow();
+  putProjectsNow().forEach(r=> wrought(r, true));
 }
-document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState === 'hidden') projectsNow(); });
-window.addEventListener('pagehide', ()=>{
-  const { gone, named } = projectsNow();
-  keep(GONE_KEY, gone.length ? gone : null); keep(NAMED_KEY, Object.keys(named).length ? named : null);
-});
-// (the page come back as it was, from the browser's back-forward cache: its deletes and renames still its own)
-window.addEventListener('pageshow', e=>{ if (e.persisted){ keep(GONE_KEY, null); keep(NAMED_KEY, null); } });
-// The saved projects, read once those this window kept as it went are deleted and renamed; those
-// written at once as the page went, with bytes not hashed yet, written again by their hashes.
-const projects = ()=> _keptDone.then(allProjects).then(all=>{ all.forEach(r=>{ if (r.inline) rehashProject(r.id); }); return all; });
+// The saved projects; those written at once as the page went, with bytes not hashed yet, written
+// again by their hashes.
+const projects = ()=> allProjects().then(all=>{ all.forEach(r=>{ if (r.inline) rehashProject(r.id); }); return all; });
 
 /* ---- Projects list rendering ---- */
 let _cache = [];
@@ -606,7 +600,9 @@ async function renameProject(rec, t){
   let found;
   try { found = await retitleProject(rec.id, t, Date.now()); }
   catch(e){ name(rec.title, t); notice('“' + rec.title + '” was not renamed: ' + refusal(e) + '.'); renderList(); return; }
-  if (!found){ name(rec.title, t); goneProject(rec); return; }
+  if (found === null){ name(rec.title, t); goneProject(rec); return; }
+  // (another window's change of it, later than the rename: kept, v598)
+  if (!found){ name(rec.title, t); notice('“' + rec.title + '” was not renamed: it was changed in another window since.'); renderList(); return; }
   name(t, t);
   renderList();
 }
@@ -619,11 +615,13 @@ async function renameProject(rec, t){
    the tab was lost with its unsaved changes, the refusal an unhandled rejection, unsaid). */
 async function deleteProjectRec(rec){
   const done = deleteProject(rec.id), open = tabByProject(rec.id), k = open && closeKept(open.id);
-  try { await done; }
-  catch(e){
-    if (k) reopenTab(k);
-    notice('“' + rec.title + '” was not deleted: ' + refusal(e) + '.' + (k ? ' Its tab is back as it was.' : ''));
-  }
+  let why = null;
+  // (another window's change of it, later than the delete: kept, v598)
+  try { if (!await done) why = 'it was changed in another window since'; }
+  catch(e){ why = refusal(e); }
+  if (!why) return;
+  if (k) reopenTab(k);
+  notice('“' + rec.title + '” was not deleted: ' + why + '.' + (k ? ' Its tab is back as it was.' : ''));
 }
 
 // Project-bar trash button: delete the project this tab holds, and close the tab.
@@ -883,10 +881,10 @@ onTabActivated(tab=>{
     restoreSaveBtns(mod); setSaveDirtyIcon(mod, !!tab.projectId && tab.dirty);
     // A tab that came back with unsaved changes (a reload): what was saved is the
     // project's record, read into an instance of its own and out again (the read going on,
-    // _savedReading: the tab's load waits for it under the loader, onTabLoaded), once what the
-    // window kept as it went is made (a rename: v597).
+    // _savedReading: the tab's load waits for it under the loader, onTabLoaded), once the journal
+    // is applied (a rename made as the window went: v597, v598).
     if (tab.projectId && !_savedKey.has(tab.id) && !_savedRead.has(tab.id) && !_savedReading.has(tab.id)){
-      const p = _keptDone.then(()=> readProject(tab.projectId)).then(got=>{
+      const p = readProject(tab.projectId).then(got=>{
         if (!got || !got.rec.state || _savedKey.has(tab.id) || activeTab() !== tab) return;
         _savedRead.set(tab.id, { state: got.state, title: got.rec.title || '' });
         takeSavedKey(tab);
@@ -945,25 +943,101 @@ sweepSoon(30000);
 onDbBlocked(()=>{ renderTabs(); notice('DataTreat is open in another window of an older version: reload or close that window for this one to read and save your projects.'); });
 // (what it holds that its records do not: the tab on show, those with a write to come, those
 // moved, those whose view changed)
-onDbClosing(()=>{ try { flushTabs(); persistMoved(()=> true); } catch(e){} });
+onDbClosing(()=>{ try { tabsGoing(); persistMoved(()=> true); } catch(e){} });
 onDbClosed(()=> notice('DataTreat was updated in another window: reload this one to go on saving your work.'));
 
 /* The page hidden or going (Chrome's desktop⇄mobile switch reloads the page, a tab of the
-   browser shown, the window closed, a reload): every tab owed to its record (tabs.js owed:
-   changed in this window since its record was written or read here, the tab on show or not, a
-   tab hidden changing too) written at once, so that what changed in the last few seconds is not
-   lost to the autosave's wait, and those alone (v593: to v592 the tab on show always, and so,
-   with two windows on one database, the record this window read put back over the other's
-   newer one whenever this one was hidden). Each record's transaction begun and committed in the
-   event's own task (tabs.js persistTab's `now`, db.js putRecNow: v591; to v590 it began a task
-   or more later, after the page was gone at a reload, whose changes of the last 5 s were lost:
-   GC's integrations, done again), with a file whose hash is not taken yet and a tab just opened
-   too (v592), where the database is open. Of a tab whose state this window did not change, what
-   moved alone (its place, its being on show, what it shows: tabs.js placeRec, v594), in a write
-   that reads the record first and may not be done before the page is gone: kept for this
-   window's next load too (tabs.js WENT_KEY). */
-function flushTabs(){ TABS.forEach(t=>{ if (owed(t)) persistTab(t, true); }); }
-document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState === 'hidden') flushTabs(); });
-window.addEventListener('pagehide', flushTabs);
-// No beforeunload nag: the open tabs come back on the next load, so a reload
-// never loses work.
+   browser shown, the window closed, a reload): the projects' deletes and writes not done yet, then
+   every tab owed to its record (tabs.js owed: changed in this window since its record was written
+   or read here, the tab on show or not, a tab hidden changing too), written at once, so that what
+   changed in the last few seconds is not lost to the autosave's wait, and those alone (v593: to
+   v592 the tab on show always, and so, with two windows on one database, the record this window
+   read put back over the other's newer one whenever this one was hidden). Each in a transaction
+   begun and committed in the event's own task (v591; to v590 it began a task or more later, after
+   the page was gone at a reload, whose changes of the last 5 s were lost: GC's integrations, done
+   again), with a file whose hash is not taken yet and a tab just opened too (v592), where the
+   database is open; in the journal (db.js, v598), applied by the rule after, never put over a
+   record another window changed since. */
+function going(){ projectsNow(); tabsGoing(); }
+document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState === 'hidden') going(); });
+window.addEventListener('pagehide', going);
+
+/* ---- Conflicts (v598) ----
+   A tab in conflict (tabs.js conflictOn: a write of its record, or a project's save made from it,
+   lost to another window's, by the newer app version or by the later change) is said so by a
+   banner as the user saves it, closes it, or closes the window (an autosave that loses says
+   nothing: the tab's mark alone), its reason always, and ×, which keeps its changes here, unsaved.
+   Saved: "Save as" (its changes a new project, the tab then given what won) or "Discard and load
+   most recent save" (given what won); by version, each updates the app after (reloaded into the
+   newer version: updateApp). Every Save of it asks again: a Save as or a discard alone ends it.
+   Closed: the same, the tab closing after either. The window closed or reloaded: held by the
+   browser's own question (beforeunload, only while a tab is in conflict); stayed, a banner a tab,
+   "Save as and close" or "Discard and close anyway", the window closed once none is left (or, where
+   the browser keeps a window it did not open by a script, said that it can be closed). */
+const conflictText = t => '“' + (t.title || UNTITLED) + '”: the changes made here are not saved: '
+  + (t.conflict.by === 'version' ? 'it was saved by a newer version of DataTreat.' : 'it was changed in another window after them.');
+const _asking = new Set();   // the tabs whose banner is on show or waits
+async function askConflict(t, on){
+  if (_asking.has(t) || !t.conflict) return;
+  _asking.add(t);
+  try {
+    const v = t.conflict.by === 'version', after = ()=> on === 'close' ? closeTab(t.id) : discardTab(t);
+    const a = await ask(conflictText(t) + ' Save them as a new project to keep them.', v ? 'Save as and update' : 'Save as',
+      v ? 'Discard, update, and load most recent save' : 'Discard and load most recent save');
+    if (!tabById(t.id) || !t.conflict) return;
+    if (a === true) openSaveAsModal(t, async ()=>{ await after(); if (v) updateApp(); });
+    else if (a === 'alt'){ await after(); if (v) updateApp(); }
+  } finally { _asking.delete(t); }
+}
+// A project's save lost to another window's: its tab in conflict, its "*" back (v598).
+onProjectLost((id, r, o)=>{
+  const t = o.tab && tabById(o.tab);
+  if (!t) return;
+  conflictOn(t, o.conflict);
+  markDirty(t);
+});
+// (a tab given what won: what it was saved as read again)
+onTabTaken(t=>{ _savedKey.delete(t.id); _savedRead.delete(t.id); });
+onCloseConflict(t=> askConflict(t, 'close'));
+// The window closed or reloaded with a tab in conflict: the browser's own question, then, stayed, the banners.
+window.addEventListener('beforeunload', e=>{
+  if (!TABS.some(t=> t.conflict)) return;
+  e.preventDefault(); e.returnValue = '';
+  setTimeout(leaving, 0);
+});
+async function leaving(){
+  const t = TABS.find(t=> t.conflict);
+  if (!t){ closeWindow(); return; }
+  if (_asking.has(t)) return;
+  _asking.add(t);
+  let a;
+  try { a = await ask(conflictText(t) + ' Save them as a new project, or discard them, to close this window.', 'Save as and close', 'Discard and close anyway'); }
+  finally { _asking.delete(t); }
+  if (!tabById(t.id) || !t.conflict) return;
+  if (a === true) openSaveAsModal(t, async ()=>{ await discardTab(t); leaving(); });
+  else if (a === 'alt'){ await discardTab(t); leaving(); }
+}
+// (nothing left in conflict: closed where the browser lets a page close its window, else said)
+function closeWindow(){
+  window.close();
+  setTimeout(()=>{ if (!window.closed) notice('Nothing is left unsaved here: this window can now be closed.'); }, 500);
+}
+/* The app updated to the newer version another window saved with: the service worker's waiting
+   version taken (boot-body.js reloads as it takes over), asked for first where none waits; with
+   none (no service worker, or none newer to wait), the page reloaded, its files the newest. */
+async function updateApp(){
+  try {
+    const sw = navigator.serviceWorker, reg = sw && sw.controller ? await sw.getRegistration() : null;
+    if (reg){
+      if (!reg.waiting) await reg.update().catch(()=>{});
+      const w = reg.waiting || reg.installing;
+      if (w){
+        const go = ()=>{ if (w.state === 'installed') w.postMessage('SKIP_WAITING'); };
+        w.addEventListener('statechange', go); go();
+        setTimeout(()=> location.reload(), 10000);
+        return;
+      }
+    }
+  } catch(e){}
+  location.reload();
+}

@@ -2698,6 +2698,9 @@ html:has(.modal-backdrop:not([style*="none"])) { overflow: hidden; scrollbar-gut
 .ptab-tech { flex: 0 0 auto; white-space: pre; }   /* keep the space around the "·" */
 .ptab-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ptab-star { flex: 0 0 auto; color: var(--bad); }
+/* A tab in conflict (v598: its changes not saved, another window's write won): a small dot in the
+   warning's colour, its reason in the tab's tooltip; said at its next Save or close. */
+.ptab-conflict { flex: 0 0 auto; align-self: center; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: var(--warn); }
 /* Close button: a bare X — half-visible at rest, full on tab hover, accent on its
    own hover. No background of its own at any point. */
 .ptab-x {

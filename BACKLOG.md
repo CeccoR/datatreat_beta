@@ -441,7 +441,7 @@ was proposed; nothing here is in the code yet.
   the same way); tested with a range 2^52 and 2^53 decades out, drawn and exported against a
   clock (tests/plots.test.mjs). Nothing is left.
 
-- **Long functions.** A handful of functions run to hundreds of lines: `createRietveld`
+- **Long functions (done in v513–v564).** A handful of functions run to hundreds of lines: `createRietveld`
   (xrd-rv.js, ~1300), `createPeakAnalysis` (xrd-peaks.js, ~1100), `autoRefine`
   (xrd-rietveld.js, ~800), `shapeView` (xrd-shape3d.js, ~750), `drawFigure` (figure.js,
   ~560), and the modules that were one closure each (tauc.js to v555, gc.js to v556,
@@ -1106,4 +1106,4 @@ was proposed; nothing here is in the code yet.
   at 8 bytes, contiguous, and hand them to the workers without conversion. Against: map,
   filter and slice return typed arrays, JSON writes them as objects, so the code that
   builds them and every saved format would change. To take only if memory comes to need
-  it.
+  it. The user decided (v598) to leave it for now.
