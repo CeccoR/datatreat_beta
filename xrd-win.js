@@ -75,25 +75,28 @@ export const rangeOf = v => Array.isArray(v) && v.length === 2 && fin(v[0]) && f
 
 /* ---- The markup: its rows in a .param-grid (the Scherrer card's parameters, the Rietveld
    card's side). p: the ids' prefix; chip: what follows its title (the Scherrer card's all /
-   one). Whole and Partial, the fields under them while it is Partial. ---- */
-const PICK_TITLE = 'Whole: the whole pattern. Partial: the part between two 2θ, set by dragging its two lines on the plot or typed here';
+   one). Whole or Partial in a list (v602, the user's request: to v601 a pair of chips), and
+   under it its two ends, always there: typed while it is Partial, disabled while it is Whole
+   and showing the pattern's range then (to v601 hidden while Whole). ---- */
+const PICK_TITLE = 'Whole: the whole pattern, its range in the fields below. Partial: the part between two 2θ, set by dragging its two lines on the plot or typed in the fields below';
+const endTitle = end => `The window's ${end} end (°2θ), typed while it is Partial; while Whole, the pattern's`;
 export const winHtml = (p, chip = '')=> `
               <div class="txt-label pg-title">Window (&#176;2&#952;)${chip ? ' ' + chip : ''}</div>
-              <div class="pg-field win-pick" role="group" aria-label="Window" title="${PICK_TITLE}">
-                <button type="button" class="mode-chip win-chip is-on" id="${p}WinWhole" aria-pressed="true">Whole</button>
-                <button type="button" class="mode-chip win-chip" id="${p}WinPart" aria-pressed="false">Partial</button>
-              </div>
-              <div class="pg-field win-lims" id="${p}WinLims" hidden>
-                <input type="text" inputmode="decimal" id="${p}WinLo" autocomplete="off" aria-label="Window from (°2θ)" title="The window's low end (°2θ)">
+              <select class="pg-field" id="${p}Win" aria-label="Window" title="${PICK_TITLE}">
+                <option value="whole">Whole</option>
+                <option value="part">Partial</option>
+              </select>
+              <div class="pg-field win-lims">
+                <input type="text" inputmode="decimal" id="${p}WinLo" autocomplete="off" aria-label="Window from (°2θ)" title="${endTitle('low')}" disabled>
                 <span class="win-dash" aria-hidden="true">&#8211;</span>
-                <input type="text" inputmode="decimal" id="${p}WinHi" autocomplete="off" aria-label="Window to (°2θ)" title="The window's high end (°2θ)">
+                <input type="text" inputmode="decimal" id="${p}WinHi" autocomplete="off" aria-label="Window to (°2θ)" title="${endTitle('high')}" disabled>
               </div>`;
 // A value typed and clamped (the pattern's range, the least span from the other end), said
 // under its field as it flashes (utils.js flashFieldInvalid).
 const clampRule = (x, v)=>{ const [a, b] = xRange(x); return `Within the pattern's ${winNum(a)}–${winNum(b)}°, at least ${winNum(spanOf(a, b))}° from the other end: ${winNum(v)} taken.`; };
 
 /* ---- The page ---- */
-/* The controls (winHtml's, found by $): Whole and Partial, the two fields. o: { get() → { w,
+/* The controls (winHtml's, found by $): Whole or Partial, the two fields. o: { get() → { w,
    x }: the window on show and its pattern's 2θ (x null: no pattern), set(w): a window chosen,
    a step }. u: utils.js's guardNumericInput (a value that is no number shaken and set back)
    and flashFieldInvalid, which need a page to load. Partial chosen opens the window
@@ -101,14 +104,14 @@ const clampRule = (x, v)=>{ const [a, b] = xRange(x); return `Within the pattern
    show(w) }: the controls as the window on show is (lock: a run going on, or no pattern),
    the fields alone (a line being dragged). */
 export function winControls($, o, u){
-  const whole = $('WinWhole'), part = $('WinPart'), lims = $('WinLims'), ends = { lo: $('WinLo'), hi: $('WinHi') };
+  const pick = $('Win'), ends = { lo: $('WinLo'), hi: $('WinHi') };
   const show = w =>{ for (const k in ends){ const t = winNum(w[k]); if (ends[k].value !== t) ends[k].value = t; } };
-  const pick = on =>{
-    const { w, x } = o.get();
+  // (Partial with no pattern opens nothing: the list back as the window is)
+  pick.addEventListener('change', ()=>{
+    const { w, x } = o.get(), on = pick.value === 'part';
     if (x && w.on !== on) o.set(on ? winOpened(w, x) : Object.freeze({ ...w, on: false }));
-  };
-  whole.addEventListener('click', ()=> pick(false));
-  part.addEventListener('click', ()=> pick(true));
+    else pick.value = w.on ? 'part' : 'whole';
+  });
   for (const side in ends){
     const el = ends[side];
     u.guardNumericInput(el, {});
@@ -125,11 +128,12 @@ export function winControls($, o, u){
   return {
     show,
     sync(lock){
-      const { w } = o.get();
-      [[whole, !w.on], [part, w.on]].forEach(([b, on])=>{ b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); b.disabled = lock; });
-      lims.hidden = !w.on;
-      // (its ends kept while it is Whole, hidden; a field being typed in left as it is)
-      for (const k in ends){ ends[k].disabled = lock; if (ends[k] !== document.activeElement) ends[k].value = winNum(w[k]); }
+      const { w, x } = o.get(), v = w.on ? 'part' : 'whole';
+      if (pick.value !== v) pick.value = v;
+      pick.disabled = lock;
+      // (Whole: the pattern's range, its ends kept; a field being typed in left as it is)
+      const at = w.on ? [w.lo, w.hi] : x ? xRange(x) : [];
+      ['lo', 'hi'].forEach((k, i)=>{ const el = ends[k]; el.disabled = lock || !w.on; if (el !== document.activeElement) el.value = winNum(at[i]); });
     },
   };
 }

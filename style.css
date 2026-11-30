@@ -714,11 +714,11 @@ input[type="checkbox"] { accent-color: var(--accent); }
    --on-accent text, lightening on hover and darkening on press. The tokens are the
    ones .btn.primary uses, so the pair stays in step and each theme gets the text
    colour it needs on top of its own accent. */
-.gc-gas-chip.is-on,        .plot-chip.is-on,        .rvs-chip.is-on,        .win-chip.is-on        { background: var(--accent);        border-color: var(--accent);        color: var(--on-accent); }
-.gc-gas-chip.is-on:hover,  .plot-chip.is-on:hover,  .rvs-chip.is-on:hover,  .win-chip.is-on:hover  { background: var(--accent-hover);  border-color: var(--accent-hover);  color: var(--on-accent); }
-.gc-gas-chip.is-on:active, .plot-chip.is-on:active, .rvs-chip.is-on:active, .win-chip.is-on:active { background: var(--accent-active); border-color: var(--accent-active); color: var(--on-accent); }
-.gc-gas-chip:disabled, .plot-chip:disabled, .rvs-chip:disabled, .win-chip:disabled { opacity: 0.35; cursor: default; }
-.gc-gas-chip:disabled:hover, .plot-chip:disabled:hover, .rvs-chip:disabled:hover, .win-chip:disabled:hover { color: var(--muted); }
+.gc-gas-chip.is-on,        .plot-chip.is-on,        .rvs-chip.is-on        { background: var(--accent);        border-color: var(--accent);        color: var(--on-accent); }
+.gc-gas-chip.is-on:hover,  .plot-chip.is-on:hover,  .rvs-chip.is-on:hover  { background: var(--accent-hover);  border-color: var(--accent-hover);  color: var(--on-accent); }
+.gc-gas-chip.is-on:active, .plot-chip.is-on:active, .rvs-chip.is-on:active { background: var(--accent-active); border-color: var(--accent-active); color: var(--on-accent); }
+.gc-gas-chip:disabled, .plot-chip:disabled, .rvs-chip:disabled { opacity: 0.35; cursor: default; }
+.gc-gas-chip:disabled:hover, .plot-chip:disabled:hover, .rvs-chip:disabled:hover { color: var(--muted); }
 /* "x-axis" and "baseline" are names, not labels to shout: lower case as written. */
 .mode-chip.plot-chip { text-transform: none; }
 
@@ -2020,12 +2020,13 @@ button.btn.plot-dl-btn.is-on:active:not(:disabled) {
 .param-grid > .pg-field:disabled { opacity: 0.45; cursor: not-allowed; }
 /* A plot's legend entry for a curve switched off (no baseline): struck through, dimmed. */
 .legend .lg-bl.is-off { text-decoration: line-through; opacity: .5; }
-/* An XRPD card's window (xrd-win.js, v600): Whole and Partial, a pair of chips one at a time
-   (as the settings' start), and under them while it is Partial its two ends side by side; on
-   the Rietveld card a grid of its own over the buttons. Its line in the legend while Partial. */
-.win-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.win-lims:not([hidden]) { display: flex; align-items: center; gap: 6px; }
+/* An XRPD card's window (xrd-win.js, v600): Whole or Partial in a list (v602; to v601 a pair
+   of chips), and under it its two ends side by side, always there, disabled while it is Whole
+   (as a field of the grid is); on the Rietveld card a grid of its own over the buttons. Its
+   line in the legend while Partial. */
+.win-lims { display: flex; align-items: center; gap: 6px; }
 .win-lims > input { flex: 1 1 0; min-width: 0; }
+.win-lims > input:disabled { opacity: 0.45; cursor: not-allowed; }
 .win-dash { flex: none; color: var(--muted); }
 .legend .lg-win[hidden] { display: none; }
 .rv-side > .rv-win { flex: none; }
