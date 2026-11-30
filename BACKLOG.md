@@ -35,14 +35,15 @@ was proposed; nothing here is in the code yet.
   named "(hkl) Kα2" and left out of the sizes) are gone (v603, the user's decision: the peaks
   are the user's to choose, a Kα2 one too, removed by its ×): among dense reflections the rule
   took peaks on their own lines for another's Kα2, and samples alike but for their
-  intensities had a peak named so in some and not in others. Left behind with the next engine
-  id: xrd-instr.js still exports ANODE_LINES for the rule's kAlpha2Of, its v576 note with it
-  (the file is among those hashed beside the Rietveld engine's id: a change there wants a new
-  one, every saved result computed again). Open, for the user: with λ the
-  Kα mean (Cu Kα, 1.541838 Å) the reflections sit at that λ, while a resolved Kα1 peak sits at
-  Kα1's, 0.0922·tanθ degrees below (0.11° at 100°, 0.16° at 120°, 0.25° at 140°): beyond
-  about 95° to 110° a narrow peak on its Rietveld tick lies beyond its tolerance (0.1°, or
-  half its FWHM) and is unassigned, or not, as noise moves its top and width. And the CIFs'
+  intensities had a peak named so in some and not in others. With λ the Kα mean (Cu Kα,
+  1.541838 Å) the reflections sat at that λ, while a resolved Kα1 peak sits at Kα1's,
+  0.0922·tanθ degrees below (0.11° at 100°, 0.16° at 120°, 0.25° at 140°): beyond about 95°
+  to 110° a narrow peak on its Rietveld tick lay beyond its tolerance, unassigned, or not, as
+  noise moved its top and width. Done in v607 (the user's choice): at a tube's Kα mean each
+  reflection takes the peaks from its 2θ at Kα1 to its 2θ at λ, within the tolerance at either
+  end. Left: xrd-instr.js's note on ANODE_LINES still names v576's kAlpha2Of (kAlpha1Of now
+  takes it), to reword with the Rietveld engine's next id (the file is hashed beside it: a
+  change there wants a new one, every saved result computed again). And the CIFs'
   texts kept once in a card's state (v576), a file left out referring to that pool too in the
   state saved (v577: to v576 its text whole, once more for each such file).
 - **Free shape: a size distribution and a texture refined with the solid (round 2's open

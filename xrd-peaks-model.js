@@ -18,6 +18,7 @@
 import { boxSmooth, boxWeights, meanStep, widthText, ptsText } from './smooth.js';
 import { prepOf, phaseReflections } from './xrd-rv-model.js';
 import { hklText } from './xrd-math.js';
+import { ANODE_LINES } from './xrd-instr.js';
 import { WHOLE, winOf, winAt, winIdx, winKey, winText } from './xrd-win.js';
 
 // Index of the grid point nearest to a 2θ, by bisection: an axis need not be even (a scan
@@ -458,7 +459,12 @@ function topOf(maxima){ const m = Math.max(-Infinity, ...maxima); return m > 0 ?
    tolerance was a reflection's Kα2, with a taller peak below assigned to that reflection, was
    named "(hkl) Kα2" and left out of the sizes: among reflections close together a peak on its
    own line was taken for another's Kα2, and of samples alike but for their intensities a peak
-   was named so in some and not in others. The peaks are the user's to choose, a Kα2 one too. */
+   was named so in some and not in others. The peaks are the user's to choose, a Kα2 one too.
+   (v607) Where λ is a tube's Kα mean, a reflection takes a peak from its 2θ at that tube's Kα1
+   to its 2θ at λ, each end widened by the peak's tolerance: a resolved Kα1 peak sits at Kα1's
+   2θ, an unresolved doublet's top between the two (to v606 its 2θ at λ alone: from about 95°
+   on a narrow Kα1 peak lay beyond its tolerance of it, unassigned, or not, as noise moved its
+   top and its width). */
 // A sample's CIF, its file's name and its text; anything else, none.
 const cifEntry = v => v && typeof v === 'object' && typeof v.file === 'string' && typeof v.cif === 'string' ? { file: v.file, cif: v.cif } : null;
 /* As a state holds it (v576; to v575 each sample its text, a CIF given to ten samples saved ten
@@ -477,23 +483,38 @@ function phaseOfCif(q){
   try { return prepOf(q.cif, q.file); } catch(e){ return null; }
 }
 // The tolerance of a peak of FWHM w (°2θ), and its reflections within it, its ends included
-// (to 10⁻⁹°, a difference's rounding), in 2θ order (refl: phaseReflections').
+// (to 10⁻⁹°, a difference's rounding), in 2θ order (refl: phaseReflections', a reflection with
+// its 2θ at Kα1 too, tt1, from there to its 2θ at λ: sampleAssign).
 const ASSIGN = { frac: 0.5, floor: 0.1 };
 const assignTol = w => Math.max(ASSIGN.floor, Number.isFinite(w) && w > 0 ? ASSIGN.frac*w : 0);
-const peakRefl = (pk, refl)=>{ const tol = assignTol(pk.fwhmClassic) + 1e-9; return refl.filter(r=> Math.abs(r.tt - pk.detPos) <= tol); };
+const peakRefl = (pk, refl)=>{ const tol = assignTol(pk.fwhmClassic) + 1e-9; return refl.filter(r=> pk.detPos >= (r.tt1 ?? r.tt) - tol && pk.detPos <= r.tt + tol); };
 // Their label: each one's hkl in brackets, '/' between them, "(110)/(101)"; none, ''.
 const reflLabel = rs => rs.map(r=> '(' + hklText(r.hkl) + ')').join('/');
+/* The Kα1 of the tube whose Kα mean, (2·Kα1 + Kα2)/3, a sample's λ is (v607): the anode's
+   (xrd-instr.js ANODE_LINES) within MEAN_TOL of it (the λ selector's Cu Kα is, its digits a
+   little other than the table's; a tube's Kα1 and its mean are 0.0012 Å apart at least); NaN
+   for any other λ (a Kα1, a Kα2, a value of one's own). */
+const MEAN_TOL = 2e-4;
+function kAlpha1Of(lam){
+  for (const [a1, a2] of Object.values(ANODE_LINES)) if (Math.abs(lam - (2*a1 + a2)/3) <= MEAN_TOL) return a1;
+  return NaN;
+}
+// The 2θ (°) of a line at 2θ tt, its wavelength multiplied by k (Bragg's law; past 180°, 180°).
+const ttScaled = (tt, k)=> 360/Math.PI*Math.asin(Math.min(1, k*Math.sin(tt*Math.PI/360)));
 /* A sample's assignment: its phase (prep) and species (sp, its name), its reflections over
    its pattern f's range at the wavelength lam (refl; reflOf: phaseReflections, which the
    card keeps), and each kept peak of its processing pr, in their order, with its reflections
    within its tolerance and their label (rows; none, ''); null with no CIF (q), one that does
-   not read as one, or no processing. */
+   not read as one, or no processing. With lam a tube's Kα mean (v607), that tube's Kα1 (lam1;
+   else NaN): each reflection with its 2θ there too (tt1), those whose Kα1 2θ the range takes
+   with them. */
 function sampleAssign(f, pr, lam, q, reflOf = phaseReflections){
   const prep = phaseOfCif(q);
   if (!prep || !pr) return null;
-  const a = f.x[0], b = f.x[f.x.length - 1], refl = reflOf(prep, lam, Math.min(a, b), Math.max(a, b));
+  const a = f.x[0], b = f.x[f.x.length - 1], lo = Math.min(a, b), hi = Math.max(a, b), lam1 = kAlpha1Of(lam);
+  const refl = lam1 > 0 ? reflOf(prep, lam, lo, ttScaled(hi, lam/lam1)).map(r=> ({ ...r, tt1: ttScaled(r.tt, lam1/lam) })) : reflOf(prep, lam, lo, hi);
   const rows = pr.peaks.filter(pk=> !pk.removed).map(pk=>{ const rs = peakRefl(pk, refl); return { pk, refl: rs, label: reflLabel(rs) }; });
-  return { prep, sp: prep.name, refl, rows };
+  return { prep, sp: prep.name, lam1, refl, rows };
 }
 // The samples' species (A: their assignments), each once, in the samples' order.
 const speciesOf = A => [...new Set(A.filter(Boolean).map(a=> a.sp))];
@@ -1043,7 +1064,7 @@ function showNext(panel, v){ if (v && Number.isFinite(v.sel)) panel.sel = v.sel;
 export { nearestIdx, computeBaseline, findPeaks, computeFWHM, fwhmSigma, fwhmGeom, smoothingOf, processingOf,
   cagAt, fitCaglioti, instrModelOf, instrBetaOf, stdSpanOf, scherrerD, sizeCorr, belowInstr, sizeSummary, sampleSizes,
   lighter, sizeSeries, seriesOf, boxTop, sizeTops, topOf,
-  cifRef, cifIn, phaseOfCif, ASSIGN, assignTol, peakRefl, reflLabel, sampleAssign, speciesOf, sizeRows, sameCif, cifList, listIn, cifPhases, cifPool,
+  cifRef, cifIn, phaseOfCif, ASSIGN, assignTol, peakRefl, reflLabel, MEAN_TOL, kAlpha1Of, sampleAssign, speciesOf, sizeRows, sameCif, cifList, listIn, cifPhases, cifPool,
   modeDef, FIELD_DEF, SHOWN, sharedDef, FIELD_MIN, WIDTHS, modeOf, objOf, entryOf, newEntry, fileParams, stateOf, readState,
   csvTables,
   fieldInputs, guardsOf, TOGGLES, SIZE_ONLY, PEAK_SEARCH, numIn, fieldIn, takeInputs, setWin, widthHint, presetOf, procKeys,

@@ -341,3 +341,13 @@ La selezione dei CIF della card Scherrer come la lista Phases della card Rietvel
 | × di un CIF (Scherrer) | — | nome `Remove {phase}`, tooltip `Remove the CIF: the samples that have it are left with none`; i campioni che lo avevano restano senza | tooltip |
 | + CIF (Scherrer) | — | tooltip `Add phases from CIF files: a click selects them (where the tab's other cards have CIFs, a menu offers them first), or drop them anywhere on Phases`; il menu: `CIF files…` e i CIF delle altre card che la lista non ha | tooltip |
 | Card senza CIF (Scherrer) | `none` nel selettore | la drop zone della lista, `Drag here CIF files, or click to select them.` (come la Rietveld) | grigio |
+
+## Dopo (v607)
+
+Scherrer con CIF e λ alla media Kα di un tubo (Cu Kα, scelta dell'utente): ogni riflessione prende i picchi dal suo 2θ a Kα1 al suo 2θ a λ, con la tolleranza del picco a ciascun estremo. A ogni altra λ come prima.
+
+| Cosa | Prima (v606) | Dopo (v607) | Tipo |
+|---|---|---|---|
+| Regola sotto la tabella dei picchi, λ alla media Kα | `hkl: the reflections of {species} at λ {λ} Å within 0.5 FWHM of a peak's 2θ, 0.1° at least[; …].` | `hkl: the reflections of {species} between Kα1 {λ1} Å and λ {λ} Å (the Kα mean) within 0.5 FWHM of a peak's 2θ, 0.1° at least[; {u} of {n} peaks unassigned, left out of its sizes].` | grigio |
+| Tooltip della colonna hkl, λ alla media Kα | `Calculated 2θ: {2θ}°` | `Calculated 2θ, Kα1 to Kα mean: {2θ a Kα1}–{2θ a λ}°` (più riflessioni separate da virgola) | tooltip |
+| Info della card (i) | — | aggiunta `Where λ is a tube's Kα mean (Cu Kα), each reflection takes the peaks from its 2θ at Kα1 to its 2θ at λ, within that tolerance at either end, as a resolved Kα1 peak sits at the first and an unresolved doublet's top between the two.` | testo |

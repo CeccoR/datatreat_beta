@@ -596,16 +596,16 @@ test('the fixture\'s samples and standard as the page analyses them: the CSVs, t
    (411)'s, whose FWHM is read over its Kα1 peak (the valley between them above half its
    height), so wide that its tolerance takes the line at λ: named by it and sized, as any peak
    of the list (its × takes it out). The sizes, by sample and by peak, the table, the rule in
-   grey and peaks.csv with them. λ the Kα mean: the reflections where that λ puts them, (421)'s
-   and (332)'s Kα1 peaks beyond their tolerance of their lines there, unassigned. */
+   grey and peaks.csv with them. (v607: at λ Kα1 as v603 gave it, each peak the reflections
+   within its tolerance of their 2θ at λ; at the Kα mean, below.) */
 const K1 = 1.540598;
 const hiPat = ()=>{ const sc = readXrdmlScanText(new Uint8Array(xrdml(0, { lo: 100, hi: 140, n: 3078, refl: PEROV_HI }))); return { name: 'h.xrdml', label: 'h', x: sc.x, y: sc.y, varMul: sc.varMul }; };
 const hiRun = (f, lam = K1)=>{ const fp = { ...DEF, lambda: lam }, pr = M.processingOf(f, M.smoothingOf(f.x, f.y, fp), fp, [], [], U); return { fp, pr, A: M.sampleAssign(f, pr, lam, STO) }; };
 test('no Kα2 rule: each peak the reflections within its tolerance at λ, a resolved Kα2 peak as any other; the sizes, the table, the rule, peaks.csv (v603)', ()=>{
   assert.deepEqual([M.kAlpha2Of, M.K2_TOL], [undefined, undefined], 'no Kα2 lines');
   const f = hiPat(), { fp, pr, A } = hiRun(f), K2 = ['(400)', '(410)/(322)', '(411)/(330)', '(411)/(330)', '(331)', '', '(420)', '', '(421)', '', '(332)', ''];
-  assert.deepEqual([Object.keys(A), A.rows.map(r=> r.label)], [['prep', 'sp', 'refl', 'rows'], K2]);
-  A.rows.forEach(r=> assert.deepEqual([Object.keys(r), r.refl, r.label], [['pk', 'refl', 'label'], M.peakRefl(r.pk, A.refl), M.reflLabel(r.refl)]));
+  assert.deepEqual([Object.keys(A), A.lam1, A.rows.map(r=> r.label), A.refl.some(q=> 'tt1' in q)], [['prep', 'sp', 'lam1', 'refl', 'rows'], NaN, K2, false]);
+  A.rows.forEach(r=> assert.deepEqual([Object.keys(r), r.refl, r.label], [['pk', 'refl', 'label'], A.refl.filter(q=> Math.abs(q.tt - r.pk.detPos) <= M.assignTol(r.pk.fwhmClassic) + 1e-9), M.reflLabel(r.refl)]));
   const [p1, p2] = [A.rows[2].pk, A.rows[3].pk], valley = Math.min(...pr.subtracted.slice(p1.idx, p2.idx + 1));
   assert.ok(valley > p2.height/2 && p2.fwhmClassic > 2*p1.fwhmClassic, `(411)'s Kα2 peak: the valley ${valley} over half ${p2.height}; FWHM ${p2.fwhmClassic} against ${p1.fwhmClassic}`);
   // The sizes: the assigned peaks', (411)'s Kα2 one among them; by peak, (411)/(330) their mean.
@@ -621,11 +621,42 @@ test('no Kα2 rule: each peak the reflections within its tolerance at λ, a reso
   assert.equal(t.match(/<p class="txt-meta xrd-hkl-rule">(.*)<\/p>$/)[1], 'hkl: the reflections of SrTiO3 at λ 1.540598 Å within 0.5 FWHM of a peak\'s 2θ, 0.1° at least; 4 of 12 peaks unassigned, left out of its sizes.');
   const pk = M.csvTables('', { files: [f], procs: [pr], fps: [fp], asg: [A], m: null, norm: 'global', std: false }, U).find(e=> e.name === 'peaks.csv').text;
   assert.deepEqual(col(pk, pk.split('\n')[0].split(';').indexOf('Peak_hkl_h')), K2.map(h=> h || 'unassigned'));
-  // λ the Kα mean: the reflections at that λ; (421)'s and (332)'s resolved Kα1 peaks beyond their tolerance there.
-  const mean = hiRun(f, 1.541838).A;
-  assert.deepEqual(mean.rows.map(r=> r.label), ['(400)', '(410)/(322)', '(411)/(330)', '(411)/(330)', '(331)', '(331)', '(420)', '(420)', '', '(421)', '', '']);
-  [8, 10].forEach(i=>{ const r = mean.rows[i], q = mean.refl.find(l=> l.hkl.join('') === (i === 8 ? '421' : '332'));
-    assert.ok(q.tt - r.pk.detPos > M.assignTol(r.pk.fwhmClassic), `${q.hkl.join('')}: its Kα1 peak ${r.pk.detPos}, its line at the mean ${q.tt}`); });
+});
+
+/* v607: λ a tube's Kα mean (the λ selector's Cu Kα, the user's choice): each reflection takes a
+   peak from its 2θ at that tube's Kα1 to its 2θ at λ, each end widened by the peak's
+   tolerance (to v606 its 2θ at λ alone). The tube found from λ (kAlpha1Of: each anode's mean,
+   the preset, the tolerance's ends; none for a Kα1, a Kα2, a value of one's own). The fixture's
+   perovskite from 100° to 140° at the mean: every Kα1 peak named, (421)'s and (332)'s too,
+   beyond their tolerance of their lines at λ (to v606 unassigned: 9 of 12 peaks assigned, 11
+   now; the last (332)'s Kα2 peak); a reflection's Kα1 2θ its Bragg angle there; the table's
+   title from Kα1's 2θ to λ's, the rule in grey saying so; a reflection whose 2θ at λ lies past
+   the pattern's end and at Kα1 within it, there. */
+test('λ a tube\'s Kα mean: each reflection from its 2θ at Kα1 to its 2θ at λ; the tube, the perovskite at high angle, the table and the rule (v607)', ()=>{
+  const f = hiPat(), { fp, pr, A } = hiRun(f, 1.541838), at1 = phaseReflections(prepOf(STO.cif, STO.file), K1, 100, 140);
+  const MEAN = ['(400)', '(410)/(322)', '(411)/(330)', '(411)/(330)', '(331)', '(331)', '(420)', '(420)', '(421)', '(421)', '(332)', ''];
+  assert.deepEqual(A.rows.map(r=> r.label), MEAN);
+  assert.equal(A.lam1, K1);
+  at1.forEach(r=> near(A.refl.find(q=> String(q.hkl) === String(r.hkl)).tt1, r.tt, 1e-9, r.hkl.join('')));
+  A.rows.forEach(r=> assert.deepEqual(r.refl, A.refl.filter(q=> r.pk.detPos >= q.tt1 - M.assignTol(r.pk.fwhmClassic) - 1e-9 && r.pk.detPos <= q.tt + M.assignTol(r.pk.fwhmClassic) + 1e-9)));
+  [[8, '421'], [10, '332']].forEach(([i, hkl])=>{ const r = A.rows[i], q = A.refl.find(l=> l.hkl.join('') === hkl), tol = M.assignTol(r.pk.fwhmClassic);
+    assert.ok(q.tt - r.pk.detPos > tol && Math.abs(r.pk.detPos - q.tt1) < tol, `(${hkl}): its Kα1 peak ${r.pk.detPos}, its line at Kα1 ${q.tt1}, at the mean ${q.tt}`); });
+  const st = M.sampleSizes(pr, fp, null, false, U, A), t = H.peakTableHtml(pr.peaks.filter(pk=> !pk.removed), { std: false, m: null, fp, picked: null, st, A }, U);
+  assert.deepEqual(cells(t).map(r=> r[2]), MEAN.map(h=> h || 'unassigned'));
+  const q8 = A.rows[8].refl[0];
+  assert.ok(t.includes(`<td title="Calculated 2θ, Kα1 to Kα mean: ${q8.tt1.toFixed(3)}–${q8.tt.toFixed(3)}°">(421)</td>`), 'the title from Kα1\'s 2θ to λ\'s');
+  assert.equal(t.match(/<p class="txt-meta xrd-hkl-rule">(.*)<\/p>$/)[1], 'hkl: the reflections of SrTiO3 between Kα1 1.540598 Å and λ 1.541838 Å (the Kα mean) within 0.5 FWHM of a peak\'s 2θ, 0.1° at least; 1 of 12 peaks unassigned, left out of its sizes.');
+  // The tube: each anode's Kα mean, the preset, the tolerance's ends; none at any other λ.
+  const LINES = { '1.541874': 1.540598, '1.541838': 1.540598, '1.790260': 1.788965, '0.710730': 0.709300, '2.291002': 2.289700, '1.937355': 1.936042, '0.560871': 0.559407 };
+  for (const [lam, k1] of Object.entries(LINES)) assert.equal(M.kAlpha1Of(+lam), k1, 'λ ' + lam);
+  assert.deepEqual([1.540598, 0.709317, 1.789010, 2.289760, 1.544426, 1.5, NaN].map(M.kAlpha1Of), Array(7).fill(NaN), 'a Kα1, a Kα2, a λ of one\'s own: none');
+  const cu = (2*1.540598 + 1.544426)/3;
+  assert.deepEqual([M.MEAN_TOL, M.kAlpha1Of(cu + 0.99*M.MEAN_TOL), M.kAlpha1Of(cu - 0.99*M.MEAN_TOL), M.kAlpha1Of(cu + 1.01*M.MEAN_TOL)], [2e-4, 1.540598, 1.540598, NaN], 'the tolerance\'s ends');
+  // The pattern's end between a reflection's 2θ at Kα1 and at λ: the reflection there, its peak on its Kα1 2θ named.
+  const r332 = at1.find(r=> r.hkl.join('') === '332'), cut = { x: [100, r332.tt + 0.05], y: [0, 0] };
+  const C = M.sampleAssign(cut, { peaks: [{ detPos: r332.tt, fwhmClassic: 0.1 }] }, 1.541838, STO);
+  assert.ok(C.refl.at(-1).tt > cut.x[1], 'its 2θ at λ past the end');
+  assert.deepEqual(C.rows.map(r=> r.label), ['(332)']);
 });
 
 /* v603: every peak on its line is assigned to it. Patterns made here, a line at each
@@ -641,8 +672,8 @@ function linePat(tt, { lo, hi, w, k2 = true, s = 1, move = 0, seed = 1, step = 0
   const y = x.map(t=>{ let v = 50; for (const [c, h] of lines) if (Math.abs(t - c) < 40*w) v += pv(t, c, h); v *= s; return Math.max(0, Math.round(v + Math.sqrt(v)*r.n())); });
   return { name: 'p.xrdml', label: 'p', x: x.map(t=> +t.toFixed(6)), y };
 }
-// A pattern's peaks assigned at Cu Kα1 (the card's defaults), its CIF's text q.
-const k1Assign = (f, q)=>{ const fp = { ...DEF, lambda: K1 }, pr = M.processingOf(f, M.smoothingOf(f.x, f.y, fp), fp, [], [], U); return M.sampleAssign(f, pr, K1, { file: 'p.cif', cif: q }); };
+// A pattern's peaks assigned at λ, Cu Kα1 by default (the card's defaults), its CIF's text q.
+const assignAt = (f, q, lam = K1)=>{ const fp = { ...DEF, lambda: lam }, pr = M.processingOf(f, M.smoothingOf(f.x, f.y, fp), fp, [], [], U); return M.sampleAssign(f, pr, lam, { file: 'p.cif', cif: q }); };
 // Each peak within 0.05° of a tick (ticks: 2θ and hkl), its hkl that tick's or not among its own.
 const onTicks = (A, ticks)=> A.rows.flatMap(r=>{ const t = ticks.find(q=> Math.abs(q.tt - r.pk.detPos) <= 0.05);
   return t ? [{ at: +r.pk.detPos.toFixed(2), hkl: t.hkl.join(' '), label: r.label, on: r.refl.some(q=> String(q.hkl) === String(t.hkl)) }] : []; });
@@ -653,21 +684,40 @@ const missed = on => on.filter(o=> !o.on).map(o=> [o.at, o.hkl, o.label]);
    from 20° to 140°: each peak on a tick assigned to that tick's reflection (to v602 a peak on
    its own line among dense reflections, Kα1 alone too, named "(hkl) Kα2" after another's
    Kα2 line nearer it, and left out of the sizes). */
+const PH = { cubic: cifOf('Al', [4.05, 4.05], [['Al', 0, 0, 0]]), tetragonal: cifOf('Ti', [3.99, 4.03], [['Ti', 0, 0, 0]]),
+  hexagonal: cifOf('Zn', [3.25, 3.25, 5.21, 90, 90, 120], [['Zn', 1/3, 2/3, 0], ['Zn', 2/3, 1/3, 0.5]]),
+  triclinic: cifOf('Zr', [5.15, 5.21, 5.31, 90, 99.2, 90], [['Zr', 0.276, 0.040, 0.208], ['Zr', 0.724, 0.960, 0.792], ['O', 0.07, 0.33, 0.34], ['O', 0.93, 0.67, 0.66], ['O', 0.45, 0.76, 0.48], ['O', 0.55, 0.24, 0.52]]) };
+// Each phase's patterns (Kα1 alone and with Kα2; lines 0.06°, 0.15°, 0.4° wide; 20° to 140°)
+// assigned at λ: those on a tick, and those assigned, by phase.
+function onTicksAt(lam){
+  const n = {}, all = {};
+  for (const [name, q] of Object.entries(PH)){
+    const R = phaseReflections(prepOf(q, name + '.cif'), K1, 20, 140);
+    for (const k2 of [false, true]) for (const w of [0.06, 0.15, 0.4]){
+      const A = assignAt(linePat(R.map(r=> r.tt), { lo: 20, hi: 140, w, k2, seed: 3 }), q, lam), on = onTicks(A, R);
+      assert.deepEqual(missed(on), [], `${name}, ${k2 ? 'Kα1 and Kα2' : 'Kα1 alone'}, w ${w}, λ ${lam}: peaks on a tick not assigned to it`);
+      n[name] = (n[name] || 0) + on.length;
+      all[name] = (all[name] || [0, 0]).map((v, i)=> v + [A.rows.filter(r=> r.refl.length).length, A.rows.length][i]);
+    }
+  }
+  return { n, all };
+}
 test('every peak on its tick assigned to its reflection: cubic, tetragonal, hexagonal, a low-symmetry cell; Kα1 alone and with Kα2; narrow and broad lines (v603)', ()=>{
-  const PH = { cubic: cifOf('Al', [4.05, 4.05], [['Al', 0, 0, 0]]), tetragonal: cifOf('Ti', [3.99, 4.03], [['Ti', 0, 0, 0]]),
-    hexagonal: cifOf('Zn', [3.25, 3.25, 5.21, 90, 90, 120], [['Zn', 1/3, 2/3, 0], ['Zn', 2/3, 1/3, 0.5]]),
-    triclinic: cifOf('Zr', [5.15, 5.21, 5.31, 90, 99.2, 90], [['Zr', 0.276, 0.040, 0.208], ['Zr', 0.724, 0.960, 0.792], ['O', 0.07, 0.33, 0.34], ['O', 0.93, 0.67, 0.66], ['O', 0.45, 0.76, 0.48], ['O', 0.55, 0.24, 0.52]]) };
-  const n = {};
   for (const [name, q] of Object.entries(PH)){
     const prep = prepOf(q, name + '.cif'), f0 = { x: [20, 140], y: [0, 0] }, tick = tickRows(f0, [{ color: '', prep }])[0].tt, R = phaseReflections(prep, K1, 20, 140);
     assert.deepEqual([R.map(r=> r.tt), prep.sg], [tick, { cubic: 'Pm-3m', tetragonal: 'P4/mmm', hexagonal: 'P6_3/mmc', triclinic: 'P-1' }[name]], name + ': the reflections at Cu Kα1 the Rietveld card\'s ticks');
-    for (const k2 of [false, true]) for (const w of [0.06, 0.15, 0.4]){
-      const A = k1Assign(linePat(tick, { lo: 20, hi: 140, w, k2, seed: 3 }), q), on = onTicks(A, R);
-      assert.deepEqual(missed(on), [], `${name}, ${k2 ? 'Kα1 and Kα2' : 'Kα1 alone'}, w ${w}: peaks on a tick not assigned to it`);
-      n[name] = (n[name] || 0) + on.length;
-    }
   }
+  assert.deepEqual(onTicksAt(K1).n, { cubic: 111, tetragonal: 183, hexagonal: 151, triclinic: 555 }, 'the peaks on a tick');
+});
+
+/* v607: the same patterns at the Kα mean (Cu Kα): every peak on its tick (Kα1's 2θ, the
+   Rietveld card's) assigned to its reflection, the dense triclinic cell's too (to v606 those
+   beyond about 95° lay beyond their tolerance of their 2θ at λ, unassigned); the peaks assigned
+   of those found, by phase. */
+test('λ the Kα mean: every peak on its tick assigned to its reflection, the four cells\' patterns (v607)', ()=>{
+  const { n, all } = onTicksAt(1.541838);
   assert.deepEqual(n, { cubic: 111, tetragonal: 183, hexagonal: 151, triclinic: 555 }, 'the peaks on a tick');
+  assert.deepEqual(all, { cubic: [129, 142], tetragonal: [232, 247], hexagonal: [177, 197], triclinic: [776, 791] }, 'the peaks assigned, of those found');
 });
 
 /* The user's report: samples alike but for their intensities, a peak assigned in some and not
@@ -681,7 +731,7 @@ test('every peak on its tick assigned to its reflection: cubic, tetragonal, hexa
    edge of its tolerance in one copy and not in another). */
 test('the assignment does not depend on the intensities: a pattern scaled, its heights moved, each peak assigned alike (v603)', ()=>{
   const q = cifOf('Ti', [3.9, 5.495], [['Ti', 0, 0, 0]]), R = phaseReflections(prepOf(q, 't.cif'), K1, 20, 140), tt = R.map(r=> r.tt);
-  const copies = moves => [1, 4, 16, 64].map((s, i)=> k1Assign(linePat(tt, { lo: 20, hi: 140, w: 0.1, s, move: moves[i], seed: 7 + i }), q).rows);
+  const copies = moves => [1, 4, 16, 64].map((s, i)=> assignAt(linePat(tt, { lo: 20, hi: 140, w: 0.1, s, move: moves[i], seed: 7 + i }), q).rows);
   // The same peaks: as many, each within d of the first copy's (a blend's top moves with its lines' heights).
   const same = (rows, d)=>{
     assert.deepEqual(rows.map(rs=> rs.length), [60, 60, 60, 60]);
@@ -696,6 +746,23 @@ test('the assignment does not depend on the intensities: a pattern scaled, its h
   assert.deepEqual(flips, [], 'peaks assigned in some copies and not in others');
   moved.forEach((rows, i)=> assert.deepEqual(missed(onTicks({ rows }, R)), [], `copy ${i}: peaks on a tick not assigned to it`));
   assert.deepEqual(moved.map(rows=> [rows.filter(r=> r.refl.length).length, onTicks({ rows }, R).length]), [[51, 35], [51, 34], [51, 35], [51, 33]], 'each copy\'s peaks assigned, and those on a tick');
+});
+
+/* v607: the user's report at the Kα mean (to v606 the reflections at λ alone): a tetragonal
+   pattern (P4/mmm, a 3.99, c 4.03 Å; 90° to 140°, Kα1 and Kα2, lines 0.1° wide) scaled by
+   0.5, 2, 8 and 32, each copy with its counting noise, assigned at Cu Kα: each peak found in
+   every copy assigned in every copy or in none, with the same reflections, every peak on a tick
+   assigned to it (to v606 the (313) peak at 113.8° and the (303) at 109.1° assigned in some
+   copies and not in others, as noise moved their tops and widths about their tolerance's end). */
+test('λ the Kα mean: the assignment does not depend on the intensities, a pattern scaled (v607)', ()=>{
+  const q = cifOf('Ti', [3.99, 4.03], [['Ti', 0, 0, 0]]), R = phaseReflections(prepOf(q, 't.cif'), K1, 90, 140);
+  const copies = [0.5, 2, 8, 32].map((s, i)=> assignAt(linePat(R.map(r=> r.tt), { lo: 90, hi: 140, w: 0.1, s, seed: 7 + i }), q, 1.541838).rows);
+  // Each peak of the first copy and the nearest of each other's, where all lie within 0.1°.
+  const peers = copies[0].map(r=> copies.map(rs=> rs.reduce((b, x)=> Math.abs(x.pk.detPos - r.pk.detPos) < Math.abs(b.pk.detPos - r.pk.detPos) ? x : b))).filter(m=> m.every(x=> Math.abs(x.pk.detPos - m[0].pk.detPos) <= 0.1));
+  const flips = peers.filter(m=> new Set(m.map(x=> x.label)).size > 1).map(m=> [+m[0].pk.detPos.toFixed(2), m.map(x=> x.label)]);
+  assert.deepEqual(flips, [], 'peaks of other reflections in some copies');
+  copies.forEach((rows, i)=> assert.deepEqual(missed(onTicks({ rows }, R)), [], `copy ${i}: peaks on a tick not assigned to it`));
+  assert.deepEqual([copies.map(rs=> rs.length), peers.length, peers.filter(m=> m[0].refl.length).length], [[33, 32, 33, 33], 32, 26], 'the peaks of each copy, those found in all, those assigned');
 });
 
 /* v576: the samples' CIFs saved once each. A state holds each distinct text once (cifTexts) and
