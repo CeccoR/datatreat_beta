@@ -122,7 +122,8 @@ function frozen(v){
 
 // The crystallite shapes (xrd-rietveld SHAPE_TYPES): none (the isotropic size) or a free
 // solid; the texture's axes; and a result's models as the engine takes them (curvesOf).
-const SHAPES = [['', 'isotropic size'], ['ellipsoid', 'ellipsoid'], ['spheroid', 'spheroid (two axes equal)'], ['cylinder', 'cylinder'], ['ellcyl', 'elliptic cylinder'], ['box', 'box'], ['sqbox', 'square-based box']];
+const SHAPES = [['', 'isotropic size'], ['ellipsoid', 'ellipsoid'], ['spheroid', 'spheroid (two axes equal)'], ['cylinder', 'cylinder'], ['ellcyl', 'elliptic cylinder'], ['box', 'box'], ['sqbox', 'square-based box'],
+  ['cube', 'cube'], ['octahedron', 'octahedron'], ['rhombdod', 'rhombic dodecahedron']];
 const TEXTURE_AXES = ['100', '010', '001', '110', '111'];
 const profileOpt = v => v === 'wppm' || v === 'lognormal' ? v : 'lorentz';
 const strainOpt = v => v === 'aniso' ? 'aniso' : 'iso';
@@ -139,7 +140,7 @@ const adpOpt = v => v === 'overall' || v === 'site' || v === 'aniso' ? v : 'cif'
    v428's: an isotropic size and strain, the rest off. */
 const MODES = [
   { k: 'size', label: 'Crystallite size', on: true, list: [['iso', 'isotropic'], ...SHAPES.filter(([k])=> k).map(([k, t])=> [k, 'free shape: ' + t.replace(' (two axes equal)', '')])],
-    title: "The crystallites' size broadening, Y_s/cosθ above the instrument's. Off: none (Y_s held at 0). Isotropic: one size. Free shape: a solid of any proportions and orientation, each reflection of a family with its own width, drawn by the size line the Refinement settings choose (Shape size line: a Lorentzian by default, or its exact line, WPPM, the more accurate; WPPM always under the WPPM profile); it tries several starting shapes (tens of seconds a sample, minutes with many reflections or log-normal sizes) and is kept only when its gain over the isotropic size is over what noise gives a sphere in the phase's Laue class. Size models need the standard's profile" },
+    title: "The crystallites' size broadening, Y_s/cosθ above the instrument's. Off: none (Y_s held at 0). Isotropic: one size. Free shape: a solid of any proportions and orientation (a cube, an octahedron or a rhombic dodecahedron: of one size, its edge), each reflection of a family with its own width, drawn by the size line the Refinement settings choose (Shape size line: a Lorentzian by default, or its exact line, WPPM, the more accurate; WPPM always under the WPPM profile); it tries several starting shapes (tens of seconds a sample, minutes with many reflections or log-normal sizes) and is kept only when its gain over the isotropic size is over what noise gives a sphere in the phase's Laue class. Size models need the standard's profile" },
   { k: 'wppm', label: 'WPPM (size profile)', on: false, list: [['wppm', 'one size'], ['lognormal', 'log-normal sizes']],
     title: "The size broadening's profile. Off: a Lorentzian, the size read with Scherrer's K = 0.9 (an apparent size: spheres of one size read 1.0–1.7 times theirs); a free shape is drawn so too unless the Refinement settings ask for its exact line (Shape size line). On: Whole Powder Pattern Modelling, each line the Fourier transform of the crystallites' own common-volume function with the instrument's, the strain's and the faults' coefficients: the true dimensions, of one size or over a log-normal distribution of sizes (σ refined). Needs the crystallite size and the standard's profile" },
   { k: 'strain', label: 'Microstrain', on: true, list: [['iso', 'isotropic'], ['aniso', 'anisotropic (Stephens)']],

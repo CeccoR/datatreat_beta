@@ -20,7 +20,7 @@ function friendly(model, name){
   const key = q ? name.slice(q.pfx.length) : name;
   const what = { scale: 'scale', Ys: 'crystallite size', Xs: 'microstrain', B: 'ΔB', PO: 'texture r', LS: 'size distribution σ', FA: 'fault probability',
     U: 'U', V: 'V', W: 'W', X: 'X', Y: 'Y', asym: 'asymmetry', axL: 'axial length', zero: 'zero', disp: 'displacement', transp: 'sin 2θ shift' }[key]
-    || (/^S\d+$/.test(key) ? `anisotropic strain ${key}` : /^B_/.test(key) ? `B(${key.slice(2)})` : /^U\d\d_/.test(key) ? `${key.slice(0, 3)}(${key.slice(4)})` : /^(E[abc]|W[abcdhs]|R\d)$/.test(key) ? `shape ${key}` : key);
+    || (/^S\d+$/.test(key) ? `anisotropic strain ${key}` : /^B_/.test(key) ? `B(${key.slice(2)})` : /^U\d\d_/.test(key) ? `${key.slice(0, 3)}(${key.slice(4)})` : /^(E[abc]|W[abcdhs]|W(cube|octa|rdod)|R\d)$/.test(key) ? `shape ${key}` : key);
   return q ? `${nm} ${what}` : what;
 }
 
@@ -403,10 +403,17 @@ function shapeLines(S, q, nm, lines, { sh, info, ss, wppm, ln }){
   strainLines(S, q, nm, lines, ss);
 }
 // A body's names, and what its dimensions are along each role.
-const BODY_NAME = { ellipsoid: 'ellipsoid', spheroid: 'spheroid', cylinder: 'cylinder', ellcyl: 'elliptic cylinder', box: 'box', sqbox: 'square-based box' };
+const BODY_NAME = { ellipsoid: 'ellipsoid', spheroid: 'spheroid', cylinder: 'cylinder', ellcyl: 'elliptic cylinder', box: 'box', sqbox: 'square-based box', cube: 'cube', octahedron: 'octahedron', rhombdod: 'rhombic dodecahedron' };
+const article = w => /^[aeiou]/.test(w) ? 'an' : 'a';
+// How a solid's dimensions read: the solid's own by its exact line (WPPM), else as the isotropic size is.
+const dimsHow = (wppm, ln) => wppm ? `Its dimensions are the solid's own (WPPM: each member of a reflection's family drawn from the solid's common-volume function along it${ln ? ', over the log-normal distribution of sizes: the dimensions of the volume-weighted mean crystallite' : ''})` : 'Its dimensions are read as the isotropic size is (Scherrer, K = 0.9: a sphere of one size reads 1.0–1.7 times its diameter), not true ones, which WPPM gives; each reflection\'s width follows the solid\'s volume-weighted column length along it';
+const HELD_HOW = ' Its axes are held on their lattice directions: lower ΔBIC than with the orientation free, which the χ² allows too. The free fit is about as likely ("free": its axis\'s angle from the held one), so its difference is in the esds: the angle\'s at least that far';
 const BODY_ALONG = { ellipsoid: { a: 'axis', b: 'axis', c: 'axis' }, spheroid: { axis: 'polar axis' }, cylinder: { axis: 'height' }, ellcyl: { axis: 'height', a: 'cross-section', b: 'cross-section' }, box: { a: 'edge', b: 'edge', c: 'edge' }, sqbox: { axis: 'height', a: 'side', b: 'side' } };
 // A dimension with no broadening along it (its width on 0): a lower limit.
 const dimTxt = a => Number.isFinite(a.D) ? fmtEsd(a.D, a.Desd, ' nm') : Number.isFinite(a.Dmin) ? `over ${a.Dmin.toFixed(0)} nm` : 'unbounded';
+// An axis for its tooltip: held on its lattice direction, with what a turn would cost; else its
+// angle from it.
+const axisHow = (a, held) => held ? `held ${a.angle >= 0.05 ? `${a.angle.toFixed(1)}° off ` : 'on '}${a.uvw}${turnCost(a)}` : angTitle(a);
 // Where an axis lies: held on the lattice (freeShape), with how far the free fit's axis was
 // from it; else off its lattice direction.
 function axisAt(info, held, a){
@@ -417,18 +424,42 @@ function axisAt(info, held, a){
 // A body: its kind and axis, its dimensions, each along its lattice direction.
 function bodyLines(S, nm, lines, { sh, info, wppm, ln }){
   const NAME = BODY_NAME[sh.type];
-  const ax = sh.axes.find(a=> a.role === 'axis' && a.resolved);
   // Held on the lattice (freeShape): its axes exactly on their lattice directions.
   // Held: also how far the free fit's axis was from it.
   const held = !!(info && info.held), at = a => axisAt(info, held, a);
+  if (sh.extents){ regularLines(S, nm, lines, { sh, info, wppm, ln, held, at }); return; }
+  const ax = sh.axes.find(a=> a.role === 'axis' && a.resolved);
   lines.push({ label: 'shape', value: `${NAME}: ${sh.kind}${ax ? `, axis ∥ ${ax.uvw} (${at(ax)})` : held ? ', held on the lattice' : ''}`,
-    title: `The free shape as ${/^[aeiou]/.test(NAME) ? 'an' : 'a'} ${NAME} of any proportions and orientation. ${wppm ? `Its dimensions are the solid's own (WPPM: each member of a reflection's family drawn from the solid's common-volume function along it${ln ? ', over the log-normal distribution of sizes: the dimensions of the volume-weighted mean crystallite' : ''})` : 'Its dimensions are read as the isotropic size is (Scherrer, K = 0.9: a sphere of one size reads 1.0–1.7 times its diameter), not true ones, which WPPM gives; each reflection\'s width follows the solid\'s volume-weighted column length along it'}, the faces ideally flat (a 2° spread of their orientation would shorten a thin solid's sizes across them by 10–30 %).${held ? ' Its axes are held on their lattice directions: lower ΔBIC than with the orientation free, which the χ² allows too. The free fit is about as likely ("free": its axis\'s angle from the held one), so its difference is in the esds: the angle\'s at least that far' : ''}` });
+    title: `The free shape as ${article(NAME)} ${NAME} of any proportions and orientation. ${dimsHow(wppm, ln)}, the faces ideally flat (a 2° spread of their orientation would shorten a thin solid's sizes across them by 10–30 %).${held ? HELD_HOW : ''}` });
   const shown = new Set();
   sh.axes.forEach(a=> bodyAxisLines(S, nm, lines, { sh, a, held, at, shown }));
   // A body of revolution's other dimension, with no direction of its own.
   const rest = { spheroid: ['equatorial axis', 0], cylinder: ['diameter', 0] }[sh.type];
   if (rest){ const d = sh.dims[rest[1]]; lines.push({ label: rest[0], value: dimTxt(d), title: `The ${NAME}'s ${rest[0]}: across its axis, in every direction alike` }); row(S, nm, `shape_${rest[0].replace(/ /g, '_')}_nm`, d.D, d.Desd);
     if (!Number.isFinite(d.D) && Number.isFinite(d.Dmin)) row(S, nm, `shape_${rest[0].replace(/ /g, '_')}_min_nm`, d.Dmin, NaN); }
+  if (info && Number.isFinite(info.dBICheld)) row(S, nm, 'shape_held_on_lattice', held ? 1 : 0, NaN);
+}
+/* A regular solid (v601): its edge, the extents beside it (an octahedron's vertex to vertex, a
+   rhombic dodecahedron's long diagonal and face to face), its faces' normal, and its fourfold
+   axes (a cube's face normals, an octahedron's vertices, a rhombic dodecahedron's fourfold
+   vertices: one set, any of the 24 proper rotations of the solid alike), each the one the data
+   fix (resolved) along its lattice direction with its angle and its angular esd; one line where
+   they fix none. */
+const REG_AXES = { cube: 'its edges and face normals', octahedron: 'its vertices', rhombdod: 'its vertices where four faces meet' };
+function regularLines(S, nm, lines, { sh, info, wppm, ln, held, at }){
+  const NAME = BODY_NAME[sh.type], fixed = sh.axes.filter(a=> a.resolved);
+  lines.push({ label: 'shape', value: `${NAME}${fixed.length ? `, faces ⟂ ${sh.faces.label}` : ''}${held ? ', held on the lattice' : ''}`,
+    title: `The free shape as ${article(NAME)} ${NAME} of any size and orientation: its edge refined, and its orientation (its three fourfold axes, along ${REG_AXES[sh.type]}). ${dimsHow(wppm, ln)}, the faces ideally flat.${fixed.length ? ` Its faces' normals lie ${sh.faces.angle.toFixed(1)}° from ${sh.faces.label}.` : ''}${held ? HELD_HOW : ''}` });
+  for (const d of [sh.dims[0], ...sh.extents]){
+    lines.push({ label: d.name, value: dimTxt(d), title: d === sh.dims[0] ? `The ${NAME}'s edge, refined` : `The ${NAME}'s ${d.name}, ${d.per.toFixed(4)} times its edge (its esd, the edge's so scaled)` });
+    row(S, nm, `shape_${d.name.replace(/ /g, '_')}_nm`, d.D, d.Desd);
+    if (!Number.isFinite(d.D) && Number.isFinite(d.Dmin)) row(S, nm, `shape_${d.name.replace(/ /g, '_')}_min_nm`, d.Dmin, NaN);
+  }
+  if (!fixed.length) lines.push({ label: 'fourfold axes', value: 'not determined', title: `The data do not fix the ${NAME}'s orientation within 30°` });
+  for (const a of fixed){
+    lines.push({ label: `fourfold axis ∥ ${a.uvw}`, value: at(a), title: `A fourfold axis of the ${NAME} (along ${REG_AXES[sh.type]}); ${axisHow(a, held)}` });
+    row(S, nm, `shape_${a.role}_axis_${a.dir.join('_')}_deg_off`, a.angle, a.esdAngle);
+  }
   if (info && Number.isFinite(info.dBICheld)) row(S, nm, 'shape_held_on_lattice', held ? 1 : 0, NaN);
 }
 // Dimensions not told apart (xrd-rietveld bodyShapeOf groups): their mean, with
@@ -451,8 +482,7 @@ function bodyAxisLines(S, nm, lines, { sh, a, held, at, shown }){
     : sh.type === 'ellipsoid' ? 'Within 2 esd it equals another axis, so the turn between them is free'
     : 'Within 2 esd its dimensions are equal: a sphere has no axis';
   const val = grouped ? (Number.isFinite(a.D) ? `${a.D.toPrecision(3)} nm` : dimTxt(a)) : dimTxt(a);
-  const heldOn = `held ${a.angle >= 0.05 ? `${a.angle.toFixed(1)}° off ` : 'on '}${a.uvw}`;
-  if (a.resolved) lines.push({ label: `${lab} ∥ ${a.uvw}`, value: `${val} · ${at(a)}`, title: `${lab[0].toUpperCase() + lab.slice(1)} of the ${NAME}${grouped ? ' (its own value: only the mean above is measured)' : ''}; ${held ? `${heldOn}${turnCost(a)}` : angTitle(a)}` });
+  if (a.resolved) lines.push({ label: `${lab} ∥ ${a.uvw}`, value: `${val} · ${at(a)}`, title: `${lab[0].toUpperCase() + lab.slice(1)} of the ${NAME}${grouped ? ' (its own value: only the mean above is measured)' : ''}; ${axisHow(a, held)}` });
   else if (!grouped) lines.push({ label: lab, value: val, title: `${lab[0].toUpperCase() + lab.slice(1)} of the ${NAME}. ${why}: no direction of its own` });
   row(S, nm, `shape_${lab.replace(/[ -]/g, '_')}_${a.role}_nm`, a.D, a.Desd);
   // An unbounded dimension's lower limit (the card's "over N nm").
@@ -473,7 +503,8 @@ function solidOf(q, nm, sh){
     const s = a.e[0]*a.vec[0] + a.e[1]*a.vec[1] + a.e[2]*a.vec[2] < 0 ? -1 : 1;
     return { label: a.uvw, vec: a.vec, axis: a.e.map(t=> s*t), esd: a.resolved ? a.esdAngle : NaN, off: a.angle };
   }).concat((sh.across || []).map(a=> ({ label: a.uvw, vec: a.vec, esd: NaN, off: NaN, about: true })));
-  return { id: q.id, name: nm, type: sh.type, kind: sh.kind, dims: sh.solid.dims, frame: solidFrame(sh), dirs: dirs.slice(0, 3), cell: sh.solid.cell };
+  return { id: q.id, name: nm, type: sh.type, kind: sh.kind, dims: sh.solid.dims, frame: solidFrame(sh), dirs: dirs.slice(0, 3), cell: sh.solid.cell,
+    ...(sh.extents ? { edge: sh.dims[0].D, extents: sh.extents.map(e=> [e.name, e.D]) } : null) };
 }
 // A solid free to turn about one axis (a body of revolution, or two dimensions not
 // told apart) is drawn with its body x on the first crystal direction across that

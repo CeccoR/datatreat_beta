@@ -1,7 +1,8 @@
 /* =========================================================
    XRPD — the crystallites' shape in 3D.
    A small view of the solid a free-shape refinement gives (ellipsoid, spheroid,
-   cylinder, elliptic cylinder, box or square-based box, in nm) with up to three crystal directions
+   cylinder, elliptic cylinder, box, square-based box, cube, octahedron or rhombic
+   dodecahedron, in nm) with up to three crystal directions
    drawn through it, each with its 1σ angular uncertainty as a translucent cone, and
    the cell's a, b, c as a small triad in a corner, turned with it (drawTriad: the unit
    cell's view draws the same).

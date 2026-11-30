@@ -31,6 +31,8 @@ import { start, openModule, loadFiles, settle, moduleState, history, exportProje
   switchTab, drain, hold, release } from './helpers.mjs';
 
 const TCD = await import(pathToFileURL(path.join(ROOT, 'gc-tcd.js')).href);
+// The Rietveld engine's id the app served stamps its results with (rv-1 to v600).
+const { ENGINE_ID: RV_ENGINE } = await import(pathToFileURL(path.join(ROOT, 'xrd-rietveld.js')).href);
 
 let env;
 before(async ()=>{ env = await start(); });
@@ -470,7 +472,7 @@ test('XRPD Rietveld: results of no engine\'s id and of another\'s computed again
     REFINED = null;
     const { fresh, obj } = await refined(page);
     assert.deepEqual(Object.keys(fresh), ['s00.xrdml', 's01.xrdml', 's02.xrdml']);
-    assert.ok(Object.values(fresh).every(r=> r.engine === 'rv-1' && !r.recomputed && Array.isArray(r.stages)), 'stamped, not recomputed');
+    assert.ok(Object.values(fresh).every(r=> r.engine === RV_ENGINE && !r.recomputed && Array.isArray(r.stages)), 'stamped, not recomputed');
     // As older versions saved them: no id (an older engine's numbers, its warnings as words), another id, v420's ellipsoid.
     const st = JSON.parse(JSON.stringify(obj.state)), res = st.cards.find(c=> c.id === 2).states.rietveld.results;
     const { engine: _e, ...r0 } = res['s00.xrdml'];
@@ -494,7 +496,7 @@ test('XRPD Rietveld: results of no engine\'s id and of another\'s computed again
       await page.evaluate(()=> window.__next());
       await settle(page);
       const now = await rvResults(page);
-      got.push(Object.keys(now).map(n=> [n, now[n].engine === 'rv-1', !!now[n].recomputed]));
+      got.push(Object.keys(now).map(n=> [n, now[n].engine === RV_ENGINE, !!now[n].recomputed]));
       if (k < 2){ await toPattern(page, k + 1); assert.match(await page.textContent(RV + 'Results'), /^Being recomputed/, 'the next one still being recomputed'); }
     }
     assert.deepEqual(got, [[['s00.xrdml', true, true], ['s01.xrdml', false, false], ['s02.xrdml', false, false]], [['s00.xrdml', true, true], ['s01.xrdml', true, true], ['s02.xrdml', false, false]],
@@ -595,13 +597,13 @@ test('XRPD Rietveld: a worker that fails as a saved result is computed again: on
     assert.equal(await page.locator(RV + 'Legend').textContent(), 'observedSrTiO3', 'drawn as not refined');
     const kept = await rvResults(page);
     assert.deepEqual([kept['s01.xrdml'].engine, kept['s01.xrdml'].params], ['rv-0', res['s01.xrdml'].params], 'its result kept as it was');
-    assert.ok(kept['s00.xrdml'].engine === 'rv-1' && !kept['s00.xrdml'].recomputed, 'the others as they were');
+    assert.ok(kept['s00.xrdml'].engine === RV_ENGINE && !kept['s00.xrdml'].recomputed, 'the others as they were');
     // Saved, the page reloaded, its worker failing once: tried again on another, computed.
     await saveAs(page, 'XRPD rv crash');
     await page.evaluate(()=> localStorage.setItem('dt-crash', '1'));
     await page.reload(); await ready(page);
     await page.waitForSelector('#tab-xrd.active');
-    await until(async ()=> (await moduleState(page, 'xrd')) && ((await rvResults(page))['s01.xrdml'] || {}).engine === 'rv-1', { timeout: 60000, what: 'computed again at the next opening' });
+    await until(async ()=> (await moduleState(page, 'xrd')) && ((await rvResults(page))['s01.xrdml'] || {}).engine === RV_ENGINE, { timeout: 60000, what: 'computed again at the next opening' });
     await page.evaluate(()=> localStorage.removeItem('dt-crash'));
     await toPattern(page, 1);
     assert.deepEqual([await page.evaluate(()=> window.__crashed), (await posts(page)).evaluate, (await rvResults(page))['s01.xrdml'].recomputed], [1, 1, true], 'failed once, then computed on another worker');

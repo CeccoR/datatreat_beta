@@ -1691,7 +1691,7 @@ The user's SrTiO₃ is made of flower-like particles whose petals are plates a f
 - g is the covariogram: the volume common to the body and its copy shifted by t**u**.
 - T is the shift at which the two no longer overlap.
 
-**Affine images.** Every solid is the affine image of a unit base body: body = Rot·diag(D)·base. The base is a ball (diameter 1), a cylinder (diameter 1, height 1) or a cube (edge 1).
+**Affine images.** Every solid is the affine image of a unit base body: body = Rot·diag(D)·base. The base is a ball (diameter 1), a cylinder (diameter 1, height 1) or a cube (edge 1); for the regular octahedron and the rhombic dodecahedron (v601), the solid itself of edge 1, scaled by its edge alone (below).
 
 The covariogram of an affine image is the image's, so:
 
@@ -1718,7 +1718,27 @@ One function per base body (`columnLengthV`) therefore serves every proportion a
 
 **Checks.** An independent derivation agrees with these forms to 6·10⁻¹⁵. Ray casting of the solids agrees to 10⁻⁷, over rotated and scaled bodies of all five types.
 
-**Kinks.** ⟨L⟩_V kinks (linear in the tilt) wherever ŵ lies in a face's plane, and along the cylinder's axis (the −4p/3π term). That is what §10.6 deals with.
+**The regular polyhedra** (v601). The octahedron and the rhombic dodecahedron are no affine image of these bases, and their common-volume functions along a general direction have no form as short as the cube's (Leonardi, Leoni, Siboni & Scardi 2012 give the polyhedra's by the reflection's indices, region by region; Langford & Wilson 1978 tabulate the cube's and the octahedron's Scherrer constants). They are computed instead for any centrally symmetric convex polyhedron (`xrd-broad.js` `POLYHEDRA`, edge 1), from its chords: L(x) is the length of the chord along **u** through the point x of the plane normal to **u**, and the copy shifted by ℓ overlaps the body, on that chord, over (L − ℓ)₊. So
+
+```math
+A(\ell) = \frac{1}{V}\int (L - \ell)_+\,dx,\qquad \langle L\rangle_V = 2\int_0^T A\,d\ell = \frac{1}{V}\int L^2\,dx
+```
+
+- **The cells.** L is linear wherever one upper face lies over one lower face: each such cell is a convex polygon, the upper face's shadow clipped by the lower one's (`chordTris`). By the central symmetry a lower face is an upper one turned through the centre, and the cells of (i, −j) and (j, −i) are each other's turned, with the same L: half are computed. A face within 10⁻¹² of edge-on is left out (its shadow has no area).
+- **⟨L⟩_V** (`polyLengthV`) is then exact: over a triangle on which L runs linearly through a, b, c, ∫L² is its area times (a² + b² + c² + ab + bc + ca)/6.
+- **A** (`polyProfile`, WPPM's) is a piecewise cubic, its knots the values L takes at the cells' corners. A triangle adds (S/3)·[a, b, c](x − ℓ)₊³ to V·A (a divided difference), and to V·A″ the density of L over it, a hat on [a, c]. A is kept as its values at the knots and A″ (linear) at each interval's ends, each a sum of the triangles' own values, never of polynomial coefficients, which cancel where two corners' values are close. A cube's A is one cubic over its whole support; an octahedron's along a general direction has 2 knots (0 and its support's end), a rhombic dodecahedron's 2–4.
+- **Cost** (Node): 2.4 μs (octahedron) and 4.3 μs (rhombic dodecahedron) a direction for ⟨L⟩_V, 5 and 10 μs for A. A pattern of SrTiO₃ over 20–100° takes as long as a box's by the Lorentzian line, and by WPPM, turned at each evaluation, 1.5× (octahedron) and 2× (rhombic dodecahedron). The members' profiles depend on the orientation alone (the edge scales them), so they are kept for the phase's last orientation (`memberProfiles`), where the Jacobian's columns of every parameter but the turns evaluate it, and made from Rotᵀ**u** whatever the edge (the same numbers made anew or kept): the searches of tests/regshape.test.mjs take 4–9 s, the cube's 3.5 s.
+
+| Base body (edge 1) | ⟨L⟩_V along a fourfold vertex | normal to a face | along an edge / a threefold vertex |
+|---|---|---|---|
+| Octahedron (\|x\| + \|y\| + \|z\| ≤ 1/√2) | 1/√2 | 0.6804 | 3/4 (edge) |
+| Rhombic dodecahedron (\|x\| + \|y\|, \|y\| + \|z\|, \|z\| + \|x\| ≤ 2/√3) | 1.3472 | 1.3608 | 1.375 (threefold vertex) |
+
+Over every direction an octahedron's ⟨L⟩_V varies by 10 % and a rhombic dodecahedron's by 2 %, against a cube's 15 %: an octahedron's orientation shows in the pattern less than a cube's, a rhombic dodecahedron's much less (it is nearly a sphere).
+
+**Their checks** (tests/regshape.test.mjs). Against rays cast through an N × N grid (N = 400) of the plane normal to **u**, each chord from the faces' half-spaces: ⟨L⟩_V and A within 10⁻⁴ for the cube, the octahedron and the rhombic dodecahedron along directions with no face within 3° of edge-on (the grid's own error: within 1° of edge-on a chord that drops to 0 abruptly at the shadow's edge leaves it 5·10⁻⁴ off). Exactly (10⁻¹²): the cube's K_β, the octahedron's 1/√2 and 3/4, the rhombic dodecahedron's 11/8; the cube's 48 operations leave ⟨L⟩_V as it is; A(0) = 1, A(T) = 0, 2∫A = ⟨L⟩_V. The octahedron's A against a closed form of its own, to 10⁻¹²: in the coordinates fᵢ = **n**ᵢ·**y** of three of its faces' normals (|det| 4) its overlap with its copy is a box, each fᵢ within [−(r − ℓ·max(0, σᵢ)), r − ℓ·max(0, −σᵢ)] (σᵢ = **n**ᵢ·**u**, r = 1/√2), cut by the slab of the fourth, f₁ = f₂ + f₃ + f₄: its volume G(s_hi) − G(s_lo) by inclusion–exclusion, G(s) = Σ_S (−1)^|S| (s − W_S)₊³/6 over the box's sides W.
+
+**Kinks.** ⟨L⟩_V kinks (linear in the tilt) wherever ŵ lies in a face's plane, and along the cylinder's axis (the −4p/3π term). That is what §10.6 deals with. An octahedron's faces' planes are normal to ⟨111⟩ and a rhombic dodecahedron's to ⟨110⟩: no coordinate plane of the body.
 
 ### 10.3 Calibration and parameters
 
@@ -1743,8 +1763,18 @@ w(\mathbf u) = 0.75\,\frac{|\mathbf t|}{\langle L\rangle_{V,\text{base}}(\hat{\m
 | elliptic cylinder | cylinder | Wa, Wb (cross-section), Wh | 3 | an ellipse translated along its axis |
 | box | cube | Wa, Wb, Wc | 3 | |
 | square-based box | cube | Ws (the square's side), Wh (height) | 3 | two edges equal: a square plate or rod |
+| cube (v601) | cube | Wcube (the edge) | 3 | three edges equal; its faces normal to its fourfold axes |
+| octahedron (v601) | octahedron | Wocta (the edge) | 3 | regular; its vertices on its fourfold axes, its faces normal to its ⟨111⟩ |
+| rhombic dodecahedron (v601) | rhombic dodecahedron | Wrdod (the edge) | 3 | its fourfold vertices on its fourfold axes, its faces normal to its ⟨110⟩ |
 
 A body of revolution refines two turns: a turn about its own axis does nothing. A square-based box refines three, though two of its edges share one width: a square turned about its normal is another solid (its sides lie along other directions), so its sides have directions of their own, as a box's edges do. With its side and height not told apart it is a cube (kind *equant*); its two widths are never grouped as a box's equal edges are (§10.9), since no turn swaps a side with the height.
+
+**The regular solids** (v601: the user asked for the cube, the octahedron and the rhombic dodecahedron). One size each, its edge, and any orientation: body = Rot·edge·base, the bases of edge 1. A cubic crystal's natural habits are the cube on {100}, the octahedron on {111} and the rhombic dodecahedron on {110}: each with its three fourfold axes (its body x, y, z) on the lattice's ⟨100⟩.
+- **Their symmetry.** Each has the cube's 24 proper rotations: any of them is the same orientation. Its three fourfold axes are one set, compared with their signs and in any order wherever two orientations are (`sameFrame`: the held frames and the starts; `minimaMatch`: the minima stage; `shapeFreeOff`: a held axis's angle from the free fit's nearest); a turn about a fourfold axis comes back on itself at 90°, so its profile goes to 45° at most (§10.11).
+- **Their dimensions.** The edge (D = Kλ/(W·π/180), as every dimension), and beside it, scaled from it with its esd and its interval: the octahedron's vertex-to-vertex distance (√2 times the edge, along its fourfold axes) and the rhombic dodecahedron's long diagonal (4/√3, between its fourfold vertices) and face-to-face distance (2√(2/3)). The cube's face to face is its edge.
+- **No plates or needles.** The starts are the edge at the sphere-like width and a fourfold axis on each low-index direction and on each line normal (§10.5), one of each orientation.
+- **Not rounded.** The octahedron's and the rhombic dodecahedron's faces are searched exact (§10.6); the cube, a box's base, is rounded as a box.
+- **Their families.** A cube is a square box as high as its side, and a square box a box with two edges equal: the cube is the box family's most special member. The octahedron and the rhombic dodecahedron are nested in no other solid: each is a family of its own (§10.5).
 
 The v420 ellipsoid (`ellipsoidL`, width Y_s + |Lᵀ**u**| with S = LLᵀ, six parameters) is gone from v590: a result refined with it cannot be computed again by this engine (its six parameters are no solid's of its model), and goes as its project opens.
 - Its axes' esds came from a covariance of L that is near-singular wherever the axes lie on symmetric directions: the user's plate normal came out at ±109°.
@@ -1770,6 +1800,7 @@ This chart has no gimbal lock. Its esds are small turns about the body's own axe
 **The starts** (`freeShape`), each tilted 0.1 rad (5.7°) in a fixed direction (`SHAPE_TILT`: its axis toward the part across it of one fixed Cartesian direction, the axis across it turned as much about it), so that no symmetry holds the axes where they start:
 1. **The sphere-like start.** Every width is w₀ = Y_s,iso/κ, κ being the solid's mean width factor over 400 directions (1 for a ball, 0.896 for a cylinder, 0.837 for a cube). That start has the isotropic fit's width on average. For the ellipsoid and the spheroid it *is* the sphere, so their fit never ends above the isotropic one.
 2. **Plates and needles** on each low-index direction family (up to 5 of ⟨100⟩, ⟨110⟩, ⟨111⟩, …): the class's distinct starts, 11 in the six lower classes, 9 in −3m, 6/m and 6/mmm, 7 in cubic.
+   - **A regular solid** (v601) has neither: its edge at the sphere-like width, a fourfold axis on each low-index direction (its body z, its x on a low-index direction across it, as for the others), and on each line's normal of item 3. Its starts' frames, untilted, that a rotation of the class and one of the solid's 24 take onto each other are one orientation (`sameFrame`), and one of them is tried: 3 in the cubic classes ([100], [110] and [111] each a fourfold axis), up to 5 in the lower ones, beside the lines'.
 3. **On the lines** (`lineBroadening`, research/free-shape/round3/POINT5.md): the isotropic fit's residual on each line (each segment of §10.13), projected on the pattern's derivative in Y_s, gives the line's extra width along its normal; a plate goes on the normals of the 2 most broadened lines (z > 2) and a needle on those of the 2 least broadened (z < −2), a lattice direction among the low-index starts left out. On round 3's screening truths they reached 3 rows the class's starts miss, a clean truth by 1293 χ²_ν, at 1.08× the search's evaluations; the frames of the minima found with their widths relabelled, and random starts, bought less.
 - **No random number** (v524). To v523 the tilt was drawn from a seeded stream (0.08 rad of Gaussian noise on each component of the axes: 0.1 rad across the axis on average), and the setting `shapeStarts` added random starts above its default of 10, from a stream of their own (to v522 random shapes filled the starts up to it: they cost 15 % of the evaluations and changed no outcome on round 2's runs; on round 3's, four beside the line starts bought less than those). Both are gone. The same data give the same result, whatever the phase's place in the list, with no stream to keep in step, and a project that set `shapeStarts` opens without it (§13.5). The result still depends on the tilt, as it did on the seed (round 2 saw a seed move a clean row by 7.5 χ²_ν). On round 3's 77 screening runs v524 lies within the spread of the frozen search's own tilts drawn from three seeds, on every statistic: the outcomes and the keep test's verdicts the same, reach 60 of 65 (61, 60 and 62), the clean extents' worst +3 % at the median (+2 %), their intervals covering 76 of 82 (78, 76, 78) and the clean principal axes 31 of 32 (all three), at 1.02× the search's evaluations (1.01–1.06×). Its misses are the tilt's: a clean truth that only some tilts' line starts reach (box-Pm-3-near-a) is missed by one seed by 47.5 χ²_ν and by v524 by 1292 (research/free-shape/round3/V524.md).
 - **More tilts, on request** (v525: the setting `shapeTiltSets`, 0–8, default 0). Each set runs the same starts again, tilted as above toward another fixed direction: set j toward the j-th of 8 points of a golden spiral from the south pole up (`shapeTilt`; the fixed direction of set 0 lies north), 66–68° apart and the first ones farthest from it, the same whatever the setting, so n sets are among n + 1's. Each set's best `shapeFull` are refined fully, and every set's ends go to the minima stage (§10.14) with set 0's; the early rejection takes the best brief result of all. About one more search per set, still no random number; at 0 the search is v524's exactly (bit for bit on the free-shape tests and on round 3's rows tried). Not tuned or measured: a way to look further for a solid that only some tilts reach, as box-Pm-3-near-a above.
@@ -1784,6 +1815,9 @@ This chart has no gimbal lock. Its esds are small turns about the body's own axe
 On round 2's 77 validation runs the search (with the exact line) made 0.75× v522's evaluations, the whole fit 0.53× its wall; round 3's line starts and minima cap cost 1.08× round 2's search, its axes' profile (§10.11) 1.74× the report's evaluations: 1.26× round 2's whole fit (research/free-shape/round3/VALIDATION.md).
 
 **The family** (on request: `freeShape`'s `opts.family`, `'general'` or `'all'`; the card does not ask yet). The solid asked for is searched again, from the same isotropic fit, as its nested partner and the three general members (box, elliptic cylinder, ellipsoid), each in a sibling model (`siblingModel`, `shapeFamily`): about 4.5 times the search. The verdict (`familyVerdict`, `info.family`) takes each family by its best member's χ²; it is determined when the runner-up lies 14 χ²_ν above the winner, 35 where the winner's per-line check fired (the 5 % points of a bootstrap on 45 tuning rows); within the winner the general member only where it beats its special one by the 95 % χ² of its extra parameters (3.84 for the box, 5.99 for the elliptic cylinder and the ellipsoid; 25 where its check fired). On round 2's validation truths no clean truth was given a wrong family (0 of 33); three flagged error rows were, by 64–147 χ²_ν (research/free-shape/round2/STEP5.md, VALIDATION.md §8).
+- **The families** (v601, `FAMILIES`): each a chain of solids, each nested in the next: box (cube, square-based box, box), cylinder (cylinder, elliptic cylinder), ball (spheroid, ellipsoid; the isotropic fit, a sphere, beside them), and the octahedron and the rhombic dodecahedron each a family of its own, nested in no other solid. Within the winner the verdict starts from its most special member searched and steps to the next more general one only where it beats the one chosen by the 95 % χ² of its extra parameters (1: 3.84, 2: 5.99; a cube against a box, two widths more); `nested` is the last step. With two members, as before.
+- **Which are searched.** `'general'`: the solid asked for, its nested partner (a cube's: the square-based box) and the box, the elliptic cylinder and the ellipsoid. `'all'`: every solid, the nine (to v600 the six). On the cube's synthetic pattern (tests/regshape.test.mjs) `'general'` gives the box family, determined, and within it the cube.
+- **What the synthetic tests read** (tests/regshape.test.mjs: SrTiO₃, 20–100°, the exact line, 2·10⁴ counts at the strongest point, 5·10⁴ for the turned ones). On their cubic habits, held on ⟨100⟩: a cube of 5 nm read 4.997(5) nm, an octahedron of 5 nm 5.004(5), a rhombic dodecahedron of 4 nm 3.998(4), their axes' angular esds 0.2–0.35°; turned 20° about [123], free, each of 4 nm: 4.004(3), 4.002(3), 3.999(3) nm, their axes within 0.1°, 0.3° and 0.9° of the truth; an octahedron on a tetragonal cell 5.006(5) nm, held on [001] and ⟨100⟩. All within 1.3 esd. By the Lorentzian line (the default) the cube read 5.9(2) nm, Scherrer's reading (§10.3), held as well.
 
 **Code** (v565). `freeShapeRun` is in named stages over the search's state (`shapeRunSetup`): the starts (`shapeSpecs`), the brief refinements (`shapeBriefs`), the keep test's threshold and the early end (`shapeKeepStart`), the full refinements (`shapeFull`), the exact faces and the frames on the lattice (`shapeExactAndHeld`, `shapeSnaps`, `shapeHeldTest`), the keep test (`shapeKeepTest`), the minima stage (`shapeMinimaStage`) and the fit kept (`shapeResult`). Up to v564 one function: the same refinements in the same order (tests/stages.test.mjs).
 
@@ -1797,6 +1831,8 @@ On round 2's 77 validation runs the search (with the exact line) made 0.75× v52
 - **Up to v425** each component of Rotᵀ**u** was rounded, as √(x² + sin²2°), before the dimensions scaled it. A thin body's members in its plane then took sin 2° of the large width across its thin dimension, which is not small next to their own: their widths grew with the aspect, ×1.13 at 11:1 and ×1.95 at 50:1 for a disc, ×2.17 for a square plate at 50:1, and a rod's along its axis ×3.30 at 50:1 (up to ×3.28 over the random solids above). The brief, full and polished fits, and the early rejection, read a body up to that far from the one refined after. On synthetic discs (seed 1) the search had ended 2.7 χ²_ν (SrTiO₃ 11:1 on [110]), 19.7 χ²_ν (50:1) and 10.4 χ²_ν (100:1) above the minimum that a refinement from the truth reaches, and 0.24 and 0.62 χ²_ν for rutile discs of 10:1 and 50:1; rounded after, over 1°, 0.02, 0.02, 0.00, 0.02 and 0.00 χ²_ν. The other cases run with both reached the same minima; a ZnO disc came out held on [001] either way. The pattern evaluations went from 60 % fewer to 29 % more.
 
 **Then the exact solid.** Rounding is not the solid: near a face it changes a width by up to 1.1 %. So the best shape is refined again with the exact solid, and every number reported for a shape that reached the full refinements is the exact solid's. An ellipsoid's or a spheroid's ball has no faces and is never rounded, so it is not refined again. An early rejection's approximate ΔBIC (§10.5) comes from the rounded trial shapes.
+
+**The octahedron and the rhombic dodecahedron are not rounded** (v601; `ROUNDED`: the cube's and the cylinder's bases alone). Their faces' planes are normal to ⟨111⟩ and ⟨110⟩, no coordinate plane of the body, and their column length is no function of one component of **t** per face, which this rounding takes: a rounding of their own would need the analytic continuation of ⟨L⟩_V across each face's plane. Equant, their kinks are shallow (⟨L⟩_V varies by 10 % and 2 % over every direction, §10.2), and on the synthetic tests the search reached their orientations: turned 20° about [123], an octahedron within 0.3° of the truth and a rhombic dodecahedron within 0.9° (the cube, rounded, 0.1°), each well inside its 95 % radius (2.9°, 7.1°; 7.6°), and on their cubic habits held exactly on ⟨100⟩ (tests/regshape.test.mjs). Their searches are refined exact from the start, and not again.
 
 ### 10.7 Held on the lattice
 
@@ -1884,6 +1920,7 @@ Why: swapping them has no first-order effect, so their widths are anticorrelated
 | | anisotropic | none of these (e.g. 5 × 7 × 10 nm) |
 | spheroid | oblate, prolate, near-sphere | |
 | cylinder | disc, rod, equant | |
+| cube, octahedron, rhombic dodecahedron | regular | their one size, the edge, and the extents beside it (§10.3): no groups, no pairs |
 
 Dimensions in a group count as the group's mean, as the v420 ellipsoid's always did. Up to v426 a body's kind read each member's own value: of the 32 synthetic 150 × 150 × 4 nm plates above, 19 were called triaxial (edges not told apart that read 99 and 488 nm, or told apart through a width on 0); now 3 are, the 3 pairs still told apart (two ellipsoids, z 2.1 and 2.1, and an elliptic cylinder, 2.8; a fourth, a box at z 2.3 against z > 2, is grouped against the 2-degree quantile). The thresholds (½, 2, 20 %) are labels; the dimensions are given beside them. Zingg's classification of particle shapes puts its bounds at ⅔ instead; a body of revolution is a disc or a rod past 20 % (it has no "anisotropic" middle).
 
@@ -1912,6 +1949,8 @@ A box's edges always keep theirs: a turned square is another solid, and whether 
 
 **As a set** (v523; research/free-shape/round2/STEP4.md). A box's edges not told apart, and a square box's two sides (with its height when that is not told apart from them: a cube), also give their directions as an unordered set (`sets`), with the error of the turn about the set's normal (a cube's, the rms of the three turns). A turn is lost only where it is a true symmetry of the solid: an ellipsoid's or an elliptic section's equal pair, a body of revolution.
 
+**A regular solid's** (v601) three fourfold axes are always one set, as a cube's: each given as a box's edge is (its lattice direction, its angle from it, its angular esd), and its faces' normal (`faces`: the lattice direction nearest its body ⟨100⟩, ⟨111⟩ or ⟨110⟩, from the same frame), the card's "faces ⟂ ⟨111⟩": on a cubic phase the faces' planes, {111}. Where the data fix none of its axes within 30° the card says the orientation is not determined, in one line.
+
 **Across a body of revolution** (a spheroid or a cylinder, and an ellipsoid or an elliptic cylinder whose other two dimensions are not told apart), two lattice directions (indices ≤ 3) within 5° of normal to its axis's lattice direction are given: the simplest, and the simplest that is also within 5° of normal to it. On a [111] axis these are [1-10] and [11-2]. The lattice direction is used, not the axis itself, because [1-10] of a disc 7° off [110] fell outside the 5°.
 
 ### 10.11 Angular esds by profile (`turnEsds`)
@@ -1919,7 +1958,7 @@ A box's edges always keep theirs: a turned square is another solid, and whether 
 **Why not the covariance.** Linear esds from (JᵀWJ)⁻¹ gave 30° to 10⁹° for axes the data fix within a few degrees. On symmetric directions a turn has no first-order effect (the members' changes cancel over a family), and flat faces make χ² kink.
 
 **The profile.**
-1. The solid is turned about each of its axes (two for a body of revolution), in both senses, by 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 45 and 60° (the esd read on 1, 2, 4 … 60° alone, its steps to v522), until χ² has risen by 5.99·χ²_ν (the axes' 95 % radius, below).
+1. The solid is turned about each of its axes (two for a body of revolution), in both senses, by 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 45 and 60° (the esd read on 1, 2, 4 … 60° alone, its steps to v522), until χ² has risen by 5.99·χ²_ν (the axes' 95 % radius, below). A regular solid (v601) is turned to 45° at most, its esd read on 1, 2, 4 … 32 and 45°: a turn about its fourfold axis comes back on itself at 90°, so past 45° it nears the orientation again. An esd beyond 45° is none: the axis is not determined.
 2. At each trial, every parameter free in the fit is refined again (4 iterations), the turn itself apart:
    - the sizes;
    - the strain, its Stephens terms, a size distribution's σ, the fault probability, the ADPs;
@@ -1958,7 +1997,7 @@ The solid is drawn under the results by a small software renderer on a 2D canvas
 **How it draws.**
 - **Projection.** Orthographic, from a home view (38° azimuth, 24° elevation). The azimuth is adjusted so the directions' screen lines stay apart.
 - **The solid.**
-  - Meshed in quads: an ellipsoid 40 × 28; a cylinder with 56 sectors and caps; a box with its six faces.
+  - Meshed in quads: an ellipsoid 40 × 28; a cylinder with 56 sectors and caps; a box (a cube too) with its six faces; an octahedron with its eight triangles and a rhombic dodecahedron with its twelve rhombi (v601: `xrd-broad.js`'s `POLYHEDRA`, scaled to the extent along their fourfold axes, each face its own crease), their ray test their faces' half-spaces, exact as the others'.
   - Shaded by Lambert levels.
   - Drawn at 66 % opacity over what it hides, with its creases and silhouette.
 - **Open extents.** A dimension that is unbounded, or over 20× the smallest other one, is drawn 20× that one and fades out towards its end: as long as the longest drawn to scale, so that the picture does not jump at the threshold (drawn 4× the largest closed one up to v426, a 21:1 disc showed as 4:1 beside a 19:1 one drawn 19:1). The caption gives the true sizes.
@@ -2270,7 +2309,7 @@ The user asked (v429) for every fitting mode to be switched on or off and, when 
 
 | Row | Off | Depths (the first is the default) | Sent to the engine |
 |---|---|---|---|
-| Crystallite size | no size broadening (Y_s held at 0, §6.7) | isotropic; free shape: ellipsoid, spheroid, cylinder, elliptic cylinder, box, square-based box | `size`, `shape` |
+| Crystallite size | no size broadening (Y_s held at 0, §6.7) | isotropic; free shape: ellipsoid, spheroid, cylinder, elliptic cylinder, box, square-based box, cube, octahedron, rhombic dodecahedron (v601) | `size`, `shape` |
 | WPPM (size profile) | the Lorentzian (Scherrer) | one size; log-normal sizes | `profile` |
 | Microstrain | no strain broadening (X_s held at 0) | isotropic; anisotropic (Stephens) | `strain`: 'off', 'iso', 'aniso' |
 | Planar faults | none | the six kinds of §7.6 | `faults` |
@@ -2526,6 +2565,8 @@ Found while testing v424 and fixed: a line near 2θ = 180°, beyond the pattern,
 - Three imprecisions are mitigated rather than fixed (RIETVELD-REVIEW.md §2): a single peak's scale is still +0.3 to +0.8 % high at 2–10 counts per point (model weights would remove it but let a missing peak pull 2–5× harder); a minority phase whose scale is under 3 esd and whose χ² rise is under the BIC bar stays out, with the rise stated; two settings of a 4/m, −3 or −3m phase that only the atoms tell apart can give S_j of opposite sign (the setting-free √ΣS_j² is reported beside).
 - A WPPM line's area in the window is about 0.3 % below the pseudo-Voigt's at the same intensity (§7.3): weight fractions between a WPPM phase and a Lorentzian one carry that bias.
 
+**Changed in v601**: three regular solids among the free shapes, as the user asked: the cube, the regular octahedron and the rhombic dodecahedron, each of one size (its edge) in any orientation (§10.3). Their column lengths and common-volume functions are exact, the octahedron's and the rhombic dodecahedron's computed from their chords for any centrally symmetric convex polyhedron (§10.2), checked against rays cast through the solids and, the octahedron's, against a closed form of its own. Their 24 proper rotations are one orientation (the starts, the held frames, the minima, the free fit's angles, a turn's profile to 45°); the cube is the box family's most special member, the octahedron and the rhombic dodecahedron families of their own (§10.5). The report gives the edge, the octahedron's vertex-to-vertex distance, the rhombic dodecahedron's long diagonal and face-to-face distance, the three fourfold axes as a box's edges and the faces' normal; the 3D view draws them. The other solids' results are v600's: the engine's id is rv-2 for the new solids' sake (a result of rv-1 is computed again as its project opens, to the same numbers), and the free-shape, stages and autoRefine tests hold their golden outputs bit for bit.
+
 ## 17. References
 
 - Bell, R. O. & Rupprecht, G. (1963). *Phys. Rev.* 129, 90–94 (the elastic constants of SrTiO₃).
@@ -2544,6 +2585,7 @@ Found while testing v424 and fixed: a line near 2θ = 180°, beyond the pattern,
 - Langford, J. I. & Louër, D. (1996). *Rep. Prog. Phys.* 59, 131–234.
 - Langford, J. I., Louër, D. & Scardi, P. (2000). *J. Appl. Cryst.* 33, 964–974.
 - Langford, J. I. & Wilson, A. J. C. (1978). *J. Appl. Cryst.* 11, 102–113.
+- Leonardi, A., Leoni, M., Siboni, S. & Scardi, P. (2012). *J. Appl. Cryst.* 45, 1162–1172 (the common-volume functions of polyhedral domains).
 - March, A. (1932). *Z. Kristallogr.* 81, 285–297; Dollase, W. A. (1986). *J. Appl. Cryst.* 19, 267–272.
 - Mighell, K. J. (1999). *Astrophys. J.* 518, 380–393.
 - NIST SRM 660c, Line position and line shape standard for powder diffraction (LaB₆), certificate.

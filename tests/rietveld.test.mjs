@@ -7,7 +7,11 @@
    version saved, its words alone, said as a warning. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { start, openModule, loadFiles, moduleState, until, settle, firstTop } from './helpers.mjs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { start, openModule, loadFiles, moduleState, until, settle, firstTop, ROOT } from './helpers.mjs';
+// The Rietveld engine's id the app served stamps its results with (rv-1 to v600).
+const { ENGINE_ID: RV_ENGINE } = await import(pathToFileURL(path.join(ROOT, 'xrd-rietveld.js')).href);
 // The question about the standard (a window, utils.js confirmModal): its message, and the answer 'Refine without the standard'.
 const asked = async page => (await page.waitForSelector('.confirm-modal'), page.textContent('.confirm-modal .confirm-msg'));
 const without = async page =>{ await page.click('.confirm-modal .btn:not(.primary)'); await page.waitForFunction(()=> !document.querySelector('.confirm-modal')); await settle(page); };
@@ -126,7 +130,7 @@ test('Rietveld\'s messages: of the engine\'s kind, kept so; a compact box a kind
     await settle(page);
     const then = await shown(), back = (await resultsOf(page))['s00.xrdml'];
     assert.ok(!then.some(([, t])=> t.includes('Refined from the last result.')) && then.every(([c])=> /^alert (bad|warn|info) compact rv-wide$/.test(c)), JSON.stringify(then));
-    assert.deepEqual([back.engine, back.recomputed, back.params], ['rv-1', true, r.params]);
+    assert.deepEqual([back.engine, back.recomputed, back.params], [RV_ENGINE, true, r.params]);
     assert.ok(['Rwp', 'Rexp', 'chi2'].every(k=> Math.abs(back.stats[k]/r.stats[k] - 1) < 1e-4), JSON.stringify([back.stats, r.stats]));
     await top('a result computed again');
     assert.deepEqual(errors, []);

@@ -24,7 +24,7 @@
 import { metric, reflections, latticeNames, latticeParams, cellFrom, cellMass, atomOrbits, siteAdpBasis, adpU, betaOf } from './xrd-cryst.js';
 import { lineForWavelength, f0, fprime, atomicMass } from './xrd-data.js';
 import { noiseCountScale } from './xrd-instr.js';
-import { wppmLine, wppmPair, wppmPoints, WPPM_N_MAX, lineFwhm, addMemberCoef, quarticInvariants, evalQuartic, faultTable, faultKappa } from './xrd-broad.js';
+import { wppmLine, wppmPair, wppmPoints, WPPM_N_MAX, lineFwhm, addMemberCoef, quarticInvariants, evalQuartic, faultTable, faultKappa, POLYHEDRA, polyLengthV, polyProfile } from './xrd-broad.js';
 import { gaussLegendre, lowerBound, inv3n, hklText, MSG } from './xrd-math.js';
 
 const D2R = Math.PI/180, R2D = 180/Math.PI;
@@ -34,7 +34,7 @@ const LN2 = Math.LN2;
    computed again as the project opens, at its saved parameters (resultAt). A new one with
    any change to this file or to those that make a result (tests/rvengine.test.mjs holds
    their hash beside it). */
-const ENGINE_ID = 'rv-1';
+const ENGINE_ID = 'rv-2';
 const CU = { lam1: 1.540598, lam2: 1.544426, ratio: 0.5 };
 const GRAPHITE_D = 3.3539;     // Å, graphite (002): the usual monochromator crystal
 /* H_G² never reaches 0, whatever U, V, W do. On this floor the U, V, W derivatives vanish
@@ -751,6 +751,14 @@ function axialOf(model, v){
      from 0 — no gimbal lock, and its esds are small turns about the body's own axes;
      a body of revolution refines two components (a turn about its own axis does
      nothing).
+   - the regular solids (v601): the cube, the regular octahedron and the rhombic
+     dodecahedron, of one size (their edge) and any orientation, body = Rot·edge·base.
+     The cube's base is the box's; the octahedron's and the rhombic dodecahedron's are
+     polyhedra of edge 1 (xrd-broad.js POLYHEDRA), whose <L>_V and common-volume
+     function are computed from their chords (polyLengthV, polyProfile). Each has the
+     cube's 24 proper rotations, which are one orientation: its three fourfold axes (the
+     body's x, y, z: a cube's face normals, an octahedron's vertices, a rhombic
+     dodecahedron's fourfold vertices) are a set (sameFrame, minimaMatch, bodySets).
    Sizes are read with one calibration throughout: the width a sphere of diameter D
    gets from the isotropic size, D = Kλ/(Ys·cosθ), K = 0.9 as in the Analysis card, so
    a solid's width along u is that of the sphere with the same <L>_V (3D/4): its
@@ -766,10 +774,13 @@ function axialOf(model, v){
    ⟨L⟩_V 13–25 % long, and a reflection's members of different widths add up to a line
    more Lorentzian than one, which pulled a solid toward equant (m−3m read a quarter of
    its anisotropy: research/free-shape/round2/AB.md §3). */
-const SHAPE_TYPES = ['ellipsoid', 'spheroid', 'cylinder', 'ellcyl', 'box', 'sqbox'];
+const SHAPE_TYPES = ['ellipsoid', 'spheroid', 'cylinder', 'ellcyl', 'box', 'sqbox', 'cube', 'octahedron', 'rhombdod'];
 // The bodies: base solid, width parameters (° — a sphere's width for that dimension;
 // each solid's own names, so that a result's parameters say which solid it was) and
 // how they map onto the body axes x, y, z, and the rotation components refined.
+// reg: a regular solid's, its edge the one width (v601): its extent along each fourfold
+// axis per unit edge (along), its faces' normal in the body frame (face), and the extents
+// the report gives beside the edge, per unit edge (the first along those axes).
 const BODIES = {
   ellipsoid: { base: 'ball', W: ['Ea', 'Eb', 'Ec'], axes: W=> W, rot: 3 },
   spheroid: { base: 'ball', W: ['Wa', 'Wc'], axes: W=> [W[0], W[0], W[1]], rot: 2 },
@@ -779,7 +790,15 @@ const BODIES = {
   // A box with a square base (side s, height h along z): two widths, but three turns —
   // a square turned about its normal is another solid.
   sqbox: { base: 'cube', W: ['Ws', 'Wh'], axes: W=> [W[0], W[0], W[1]], rot: 3 },
+  cube: { base: 'cube', W: ['Wcube'], axes: W=> [W[0], W[0], W[0]], rot: 3, reg: { along: 1, face: [1, 0, 0], extents: [] } },
+  octahedron: { base: 'octa', W: ['Wocta'], axes: W=> [W[0], W[0], W[0]], rot: 3, reg: { along: Math.SQRT2, face: [1, 1, 1], extents: [['vertex to vertex', Math.SQRT2]] } },
+  // (its long diagonal: between its fourfold vertices)
+  rhombdod: { base: 'rhombdod', W: ['Wrdod'], axes: W=> [W[0], W[0], W[0]], rot: 3,
+    reg: { along: 4/Math.sqrt(3), face: [1, 1, 0], extents: [['long diagonal', 4/Math.sqrt(3)], ['face to face', 2*Math.sqrt(2/3)]] } },
 };
+// The bases the search rounds (shapeTs): the faces of a cube or a cylinder, each a function of
+// one component of the body's direction alone.
+const ROUNDED = new Set(['cube', 'cylinder']);
 const ROT_NAMES = ['R1', 'R2', 'R3'], QREF_NAMES = ['Q0', 'Q1', 'Q2', 'Q3'];
 const shapeTypeOf = p => SHAPE_TYPES.includes(p) ? p : null;
 /* shapeNamed(P, pfx) → the solid a result was refined with, from its parameters' names
@@ -803,14 +822,19 @@ function shapeNamed(P, pfx){
    - cylinder: g = (1 − ct)·A(st), c = |ŵ_z|, s = the rest, A(d) = ½(acos d − d√(1 − d²))
      the overlap of two unit-diameter discs d apart; integrated in closed form (∫acos,
      ∫x·acos, ∫x√(1−x²), ∫x²√(1−x²)); along the axis 1, across it 8/(3π); near the axis
-     (s/c < 10⁻³, where the closed form cancels) its series.
+     (s/c < 10⁻³, where the closed form cancels) its series;
+   - 'octa', 'rhombdod' (edge 1): from their chords (xrd-broad.js polyLengthV). The
+     octahedron's is 1/√2 along a vertex, 3/4 along an edge, 0.6804 normal to a face; the
+     rhombic dodecahedron's 1.3472 along a fourfold vertex, 1.3608 normal to a face,
+     1.375 along a threefold vertex: 10 % and 2 % apart, against a cube's 15 %.
    Checked against ray casting of the solids to 10⁻⁷. Smooth where the factor that ends
    the integral changes (it is 0 there), but it kinks — linear in the tilt — wherever ŵ
-   lies in a face's plane (some wᵢ = 0) and along the cylinder's axis: shapeWidths
-   rounds those off. */
+   lies in a face's plane (some wᵢ = 0, for the cube) and along the cylinder's axis:
+   shapeWidths rounds those off (ROUNDED; the polyhedra's are left: shapeTs). */
 function columnLengthV(base, w){
   const n = Math.hypot(w[0], w[1], w[2]);
   if (base === 'ball' || !(n > 0)) return 0.75;
+  if (POLYHEDRA[base]) return polyLengthV(base, [w[0]/n, w[1]/n, w[2]/n]);
   const a = Math.abs(w[0])/n, b = Math.abs(w[1])/n, c = Math.abs(w[2])/n;
   if (base === 'cube'){
     const T = 1/Math.max(a, b, c);
@@ -1007,7 +1031,13 @@ function shapeActive(q, v){ return !!q.iW && q.iW.some(i=> v[i] !== 0); }
    1°: it reached the minima a refinement from the truth reaches on synthetic discs of
    5:1 to 100:1 (cubic, tetragonal, hexagonal), and those of 2° on plates, rods, boxes
    and monoclinic and triclinic bodies; 2° ended a 100:1 disc in another valley at
-   three seeds of three (twice as a rod, 2700 χ²_ν above), and 4° a 50:1 disc. */
+   three seeds of three (twice as a rod, 2700 χ²_ν above), and 4° a 50:1 disc.
+   The octahedron's and the rhombic dodecahedron's faces are not rounded (v601): each
+   kinks across a plane that is no coordinate plane of the body (normal to a ⟨111⟩ or a
+   ⟨110⟩), and their column length is no function of one component of t per face, which
+   this rounding takes. Equant, their kinks are shallow (the column length varies by 10 %
+   and 2 % over every direction), and the search reached them unrounded on the synthetic
+   tests (tests/regshape.test.mjs); the cube, a box's base, is rounded as a box. */
 const SHAPE_SOFT = Math.sin(1*D2R);
 /* Every member's t = W∘(Rotᵀu) (°: the dimensions as sphere widths along the member's
    direction in the body's axes, the faces rounded off for the search): the size is the
@@ -1015,7 +1045,7 @@ const SHAPE_SOFT = Math.sin(1*D2R);
 function shapeTs(model, q, v){
   const B = BODIES[q.shapeType], R = bodyFrame(q, v), [Wx, Wy, Wz] = B.axes(q.iW.map(i=> v[i]));
   // (only the phase searched: another's kept shape is drawn exact meanwhile)
-  const sf = B.base === 'ball' || !model.shapeSoft || model.shapeSoft.q !== q ? 0 : model.shapeSoft.soft, e2 = sf*sf, k = 1/Math.sqrt(1 + 3*e2);
+  const sf = !ROUNDED.has(B.base) || !model.shapeSoft || model.shapeSoft.q !== q ? 0 : model.shapeSoft.soft, e2 = sf*sf, k = 1/Math.sqrt(1 + 3*e2);
   return q.mv.map(mv=>{
     const out = new Float64Array(mv.length);
     for (let i = 0; i < mv.length/3; i++){
@@ -1097,9 +1127,10 @@ function turnAbout(n, phi){
   const c = Math.cos(phi), s = Math.sin(phi), C = 1 - c, [x, y, z] = n;
   return [c + x*x*C, x*y*C - z*s, x*z*C + y*s,  y*x*C + z*s, c + y*y*C, y*z*C - x*s,  z*x*C - y*s, z*y*C + x*s, c + z*z*C];
 }
-/* turnEsds(model, v, res, about, turn, names) → { esd, prof }: for each axis b in `about`
-   (esd[i] for about[i]), the turn (rad) of the solid about it that raises χ² by χ²_ν (both
-   senses, averaged; NaN beyond 60°), with the refined parameters names(b) — every one free
+/* turnEsds(model, v, res, about, turn, names, maxDeg = 60) → { esd, prof }: for each axis b in
+   `about` (esd[i] for about[i]), the turn (rad) of the solid about it that raises χ² by χ²_ν
+   (both senses, averaged; NaN beyond maxDeg: 60°, a regular solid's 45°, past which a turn
+   about its fourfold axis comes back towards itself), with the refined parameters names(b) — every one free
    in the fit but the turn itself — refined again at each turn: a profile of χ² in the turn;
    prof: each turn's points { b, plus, minus: [[°, Δχ²/χ²_ν]] }, followed until χ² rises by
    SHAPE_RADIUS_T·χ²_ν (bodyShapeOf's 95 % radius of the axes).
@@ -1131,7 +1162,7 @@ function turnAbout(n, phi){
    to hundreds of degrees where two widths are nearly equal or the orientation symmetric. */
 const SHAPE_RADIUS_T = 5.99;
 const TURN_STEPS = [1, 2, 4, 8, 16, 32, 60], TURN_STEPS_FINE = [1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 45, 60];
-function turnEsds(model, v, res, about, turn, names){
+function turnEsds(model, v, res, about, turn, names, maxDeg = 60){
   if (!res || !res.stats) return { esd: about.map(()=> NaN), prof: [] };
   const keep = { v: model.v.slice(), esd: model.esd, cov: model.cov }, nu = res.stats.chi2, prof = [];
   const chiAt = (vv, free) => {
@@ -1139,16 +1170,18 @@ function turnEsds(model, v, res, about, turn, names){
     try { refine(model, { free, maxIter: 4, audit: false }); } catch(e){ return Infinity; }
     return evaluate(model, model.v).chi2;
   };
+  // (the esd's steps end at maxDeg)
+  const steps = TURN_STEPS.map(d=> Math.min(d, maxDeg));
   try {
     const side = (b, sg, c0) => {
       const pts = [];
-      for (const deg of TURN_STEPS_FINE){
+      for (const deg of TURN_STEPS_FINE.filter(d=> d <= maxDeg)){
         const d = (chiAt(turn(b, sg*deg*D2R), names(b)) - c0)/nu;
         // (a trial that could not be refined ends the profile there)
         if (!Number.isFinite(d)){ pts.push([deg, Infinity]); break; }
         pts.push([deg, d]);
         // followed to the radius's threshold, and until a step of the esd's has reached 1
-        if (d >= Math.max(1, SHAPE_RADIUS_T) && pts.some(([dg, dd])=> TURN_STEPS.includes(dg) && dd >= 1)) break;
+        if (d >= Math.max(1, SHAPE_RADIUS_T) && pts.some(([dg, dd])=> steps.includes(dg) && dd >= 1)) break;
       }
       return pts;
     };
@@ -1157,7 +1190,7 @@ function turnEsds(model, v, res, about, turn, names){
       if (!Number.isFinite(c0)){ prof.push({ b, plus: [], minus: [] }); return NaN; }
       const plus = side(b, 1, c0), minus = side(b, -1, c0);
       prof.push({ b, plus, minus });
-      const on = pts => turnRead(pts.filter(([deg])=> TURN_STEPS.includes(deg)), 1)*D2R;
+      const on = pts => turnRead(pts.filter(([deg])=> steps.includes(deg)), 1)*D2R;
       return (on(plus) + on(minus))/2;
     });
     return { esd, prof };
@@ -1232,7 +1265,19 @@ function bodyShapeOf(model, v, k, res){
   bodyAxes(S);
   const kind = bodyKind(S), across = bodyAcross(S), misfit = bodyMisfit(S), sets = bodySets(S), minima = bodyMinima(S, sets);
   const { type, q, dims, groups, axes, info, dirs, refIx } = S, [Dx, Dy, Dz] = S.dimAlong;
-  return { type, kind, dims, groups, axes, sets, across, misfit, minima, keep: info && info.keep || null, family: info && info.family || null, solid: { type, dims: [Dx, Dy, Dz], frame: [bodyCol(S, 0), bodyCol(S, 1), bodyCol(S, 2)], cell: cellAxes(q, dirs[refIx].R) } };
+  return { type, kind, dims, groups, axes, sets, across, misfit, minima, keep: info && info.keep || null, family: info && info.family || null, ...(S.B.reg ? bodyRegular(S) : null),
+    solid: { type, dims: [Dx, Dy, Dz], frame: [bodyCol(S, 0), bodyCol(S, 1), bodyCol(S, 2)], cell: cellAxes(q, dirs[refIx].R) } };
+}
+/* A regular solid's (v601) extents beside its edge, each with its esd and 95 % interval (the
+   edge's, scaled by per: { name, per, D, Desd, Dmin, lo, hi }), and its faces' normal, the lattice
+   direction nearest it (lattDirection: { label, angle }; a cubic phase's plane of those indices:
+   an octahedron with its vertices on ⟨100⟩ has its faces on {111}). */
+function bodyRegular(S){
+  const { B, q, dims: [d] } = S, f = B.reg.face, n = Math.hypot(...f), R = S.R;
+  const e = [0, 1, 2].map(r=> (R[3*r]*f[0] + R[3*r + 1]*f[1] + R[3*r + 2]*f[2])/n), fd = lattDirection(q, e, S.held);
+  const at = (x, k) => Number.isFinite(x) ? x*k : x;
+  return { extents: B.reg.extents.map(([name, k])=> ({ name, per: k, D: at(d.D, k), Desd: at(d.Desd, k), Dmin: at(d.Dmin, k), lo: at(d.lo, k), hi: at(d.hi, k) })),
+    faces: { label: fd.label, angle: fd.angle } };
 }
 /* bodyShapeOf's state S: the model, the vector and the result; the phase q, its body (type,
    B: BODIES's), its widths W and their dimensions (dimsOf), its frame R; then what the
@@ -1242,12 +1287,12 @@ function bodySetup(model, v, k, res){
   const q = model.phases[k], type = q.shapeType, B = BODIES[type], lam = model.lines[0].lam;
   const names = [...q.iW, ...q.iR].map(i=> model.par[i].name);
   const ix = res && res.free ? names.map(nm=> res.free.indexOf(nm)) : null;
-  const W = q.iW.map(i=> v[i]), nW = W.length;
+  const W = q.iW.map(i=> v[i]);
   // Held on the lattice (freeShape's info): the free fit's sizes and axes are as
   // likely, so the difference from them is added to the esds — the held refinement's
   // own covariance lacks the orientation (sizes 5–11σ off where the frame was wrong).
   const info = res && res.shapes ? res.shapes[q.id] : null, held = !!(info && info.held);
-  const S = { model, v, k, res, q, type, B, lam, ix, W, nW, info, held };
+  const S = { model, v, k, res, q, type, B, lam, ix, W, info, held };
   // A width on its bound 0 is a dimension with no broadening along it: unbounded, but
   // at least Dmin (from W + 2σ).
   S.dimsOf = W.map((w, i)=> { const D = bodyDof(S, w), s = Math.sqrt(bodyCov(S, i, i));
@@ -1280,7 +1325,7 @@ function bodyTurns(S){
     q.iR.forEach(i=> { vv[i] = 0; });
     quatOfMat(mulM(R, turnAbout(e, phi))).forEach((t, i)=> { vv[q.iQ[i]] = t; });
     return vv;
-  }, b=> reopt.concat(q.iR.filter((_, j)=> j !== b).map(i=> model.par[i].name))), sigP = turns.esd;
+  }, b=> reopt.concat(q.iR.filter((_, j)=> j !== b).map(i=> model.par[i].name)), S.B.reg ? 45 : 60), sigP = turns.esd;
   S.about = about; S.turns = turns;
   S.sig = [0, 1, 2].map(b=> about.includes(b) ? sigP[about.indexOf(b)] : NaN);
 }
@@ -1292,16 +1337,19 @@ function bodyTiltEsd(S, i){
 }
 // The body's dimensions along x, y, z, and which axes have directions of their own (roles).
 function bodyDims(S){
-  const { B, type, dimsOf, model, res, q, nW } = S;
-  const [Dx, Dy, Dz] = B.axes(dimsOf.map(d=> d.D));
+  const { B, type, dimsOf, model, res, q } = S;
+  // (a regular solid's along its fourfold axes: its edge times reg.along)
+  const along = key => { const x = B.axes(dimsOf.map(d=> d[key])); return B.reg ? x.map(t=> t*B.reg.along) : x; };
+  const [Dx, Dy, Dz] = along('D');
   S.roles = type === 'spheroid' ? [['axis', 2]] : type === 'cylinder' ? [['axis', 2]] : type === 'ellcyl' || type === 'sqbox' ? [['axis', 2], ['a', 0], ['b', 1]] : [['a', 0], ['b', 1], ['c', 2]];
-  const dimNames = { ellipsoid: ['a', 'b', 'c'], spheroid: ['equatorial', 'polar'], cylinder: ['diameter', 'height'], ellcyl: ['a', 'b', 'height'], box: ['a', 'b', 'c'], sqbox: ['side', 'height'] }[type];
+  const dimNames = B.reg ? ['edge'] : { ellipsoid: ['a', 'b', 'c'], spheroid: ['equatorial', 'polar'], cylinder: ['diameter', 'height'], ellcyl: ['a', 'b', 'height'], box: ['a', 'b', 'c'], sqbox: ['side', 'height'] }[type];
   S.dims = dimsOf.map((d, i)=> ({ name: dimNames[i], ...d }));
-  S.dimAlong = [Dx, Dy, Dz]; S.dimEsdAlong = B.axes(dimsOf.map(d=> d.Desd)); S.dimMinAlong = B.axes(dimsOf.map(d=> d.Dmin));
+  S.dimAlong = [Dx, Dy, Dz]; S.dimEsdAlong = along('Desd'); S.dimMinAlong = along('Dmin');
   // For the pairs (bodyPair): whether the fit has the turns free; each body axis's width
-  // (two widths, a body of revolution or a square box, put the first on x and y); χ²_ν.
+  // (two widths, a body of revolution or a square box, put the first on x and y; one, a
+  // regular solid, on all three); χ²_ν.
   S.turnsFree = !!(res && res.free) && q.iR.some(i=> res.free.includes(model.par[i].name));
-  S.wIx = nW === 2 ? [0, 0, 1] : [0, 1, 2];
+  S.wIx = B.axes([0, 1, 2]);
   S.nu = res && res.stats ? res.stats.chi2 : NaN; S.pairs = new Map(); S.chiFit = NaN;
 }
 /* Two dimensions not told apart (widths within 2σ) make a solid of revolution about
@@ -1474,9 +1522,10 @@ function bodyAxes(S){
 // A box or an elliptic cylinder by its three dimensions, as the ellipsoid (a thin
 // elliptic cylinder is a plate whichever of its dimensions is the thin one).
 // Dimensions not told apart count as their group's mean (a synthetic 150 × 150 × 4 nm box whose edges read 99 and 488 nm, not told apart, had been
-// called triaxial).
+// called triaxial). A regular solid's is its own: 'regular'.
 function bodyKind(S){
   const { type, dimAlong, groups } = S;
+  if (S.B.reg) return 'regular';
   if (type === 'box' || type === 'sqbox' || type === 'ellcyl' || type === 'ellipsoid'){
     const [a, b, c] = dimAlong.map((d, i)=> bodyGroupOf(S, i) >= 0 ? groups[bodyGroupOf(S, i)].D : d).sort((x, y)=> x - y);
     // (a square box: its side and height not told apart, a cube)
@@ -1519,12 +1568,14 @@ function bodyMisfit(S){
    as a set, with the error of the turn about the set's normal (the third axis; a cube's, the rms
    of the three turns). A turn is lost only where it is a true symmetry of the solid: an
    ellipsoid's or an elliptic section's equal pair, a body of revolution's (no directions there,
-   as above). Each axis's set: its index in sets, else −1. */
+   as above). A regular solid's three fourfold axes are always one set, as a cube's. Each axis's
+   set: its index in sets, else −1. */
 function bodySets(S){
   const { type, groups, sig, held, info, axes } = S;
   const sets = [];
   if (type === 'box' && groups.length) sets.push(groups[0].axes.slice());
   if (type === 'sqbox') sets.push(bodyApart(S, 0, 2) ? [0, 1] : [0, 1, 2]);
+  if (S.B.reg) sets.push([0, 1, 2]);
   const setList = sets.map(set=> { const nrm = set.length === 2 ? [0, 1, 2].find(i=> !set.includes(i)) : -1;
     const e = (nrm >= 0 ? sig[nrm] : Math.sqrt((sig[0]**2 + sig[1]**2 + sig[2]**2)/3))*R2D;
     return { axes: set, normal: nrm, esdAngle: held && info.freeOff && Number.isFinite(e) ? Math.max(e, ...set.map(i=> info.freeOff[i])) : e }; });
@@ -1539,9 +1590,9 @@ function bodySets(S){
    minima.list: each minimum within keep, { delta, n, dims, angle (its largest axis angle to the
    reported fit, °) }. Then the 95 % intervals (bodyIntervals). null without the stage's record. */
 function bodyMinima(S, setList){
-  const { info, q, W, R, nW, dims, groups, axes } = S;
+  const { info, q, W, R, dims, groups, axes, wIx } = S;
   if (!(info && info.minima && info.minima.length)) return null;
-  const fit = { W, R }, wIx = nW === 2 ? [0, 0, 1] : [0, 1, 2], chk = info && info.check;
+  const fit = { W, R }, chk = info && info.check;
   // Δ*: delta, or deltaMisfit where the per-line check fired (the fit has a misfit)
   const dStar = chk && chk.flagged ? SHAPE_MINIMA.deltaMisfit : SHAPE_MINIMA.delta;
   const all = info.minima.map(m=> ({ m, p: minimaMatch(q, fit, { W: m.W, R: m.R }, false) })), inD = all.filter(x=> x.m.delta <= dStar);
@@ -2496,6 +2547,21 @@ function shapeLine(model, k, r, j, th, tt, I, wv, prof, out, ticks, S, f2, d, tw
                  tt, d: d[r], mult: q.mult[r], F2: f2[r], I: S*I*tSum/m, H: sH/sw, eta: sE/sw, j: 0, pk: k, r });
 }
 
+/* A polyhedron's members' profiles (polyProfile), each reflection's: they depend on its
+   orientation alone (its edge scales them: t = W·Rotᵀu), so they are kept for the phase's last
+   orientation, where the Jacobian's columns of every parameter but its turns evaluate it, and
+   made from Rotᵀu whatever its width: the same numbers made anew or kept. */
+function memberProfiles(q, v){
+  const R = bodyFrame(q, v), c = q.polyProfiles;
+  if (c && c.R.every((x, i)=> x === R[i])) return c.list;
+  const base = BODIES[q.shapeType].base;
+  const list = q.mv.map(mv=> Array.from({ length: mv.length/3 }, (_, i)=>{
+    const u1 = mv[3*i], u2 = mv[3*i + 1], u3 = mv[3*i + 2];
+    return polyProfile(base, unitV([R[0]*u1 + R[3]*u2 + R[6]*u3, R[1]*u1 + R[4]*u2 + R[7]*u3, R[2]*u1 + R[5]*u2 + R[8]*u3]));
+  }));
+  q.polyProfiles = { R, list };
+  return list;
+}
 /* One line of one reflection by WPPM (xrd-broad.js wppmLine): the instrument's pseudo-
    Voigt (U..Y alone) in Fourier space, times the strain's and the faults' Lorentzians
    (FWHM in d*: 2ε·d* and κ/π) and the size's coefficients — the isotropic sphere's
@@ -2505,8 +2571,9 @@ function shapeLine(model, k, r, j, th, tt, I, wv, prof, out, ticks, S, f2, d, tw
    Lorentzians of the same breadth: the line's whole (the window) and its narrowest part
    (the step: the instrument's and the largest crystallites' sharpest member). A line drawn
    whole on one grid, but for a tick's, goes to pend when given, for phasePattern to draw it
-   with the reflection's other line by one FFT (wppmPair). */
-function wppmLineOf(model, k, r, j, th, tt, I, inst, ext, out, ticks, S, f2, d, ts, tw, pend){
+   with the reflection's other line by one FFT (wppmPair). prof: a polyhedron's members'
+   profiles (memberProfiles). */
+function wppmLineOf(model, k, r, j, th, tt, I, inst, ext, out, ticks, S, f2, d, ts, tw, pend, prof){
   const q = model.phases[k], L = model.lines[j], lam1 = model.lines[0].lam, c = Math.cos(th);
   const { U, V, W, X, Y, A } = inst, pr = profileAtTheta(th, U, V, W, X, Y);
   // The solid's base body for its members; the isotropic size (no shape, or the shape's
@@ -2528,11 +2595,12 @@ function wppmLineOf(model, k, r, j, th, tt, I, inst, ext, out, ticks, S, f2, d, 
     const m = ts.length/3; members = [];
     let wsum = 0;
     for (let i = 0; i < m; i++){
-      const t = [ts[3*i], ts[3*i + 1], ts[3*i + 2]], n = Math.hypot(t[0], t[1], t[2]), wi = tw ? tw[i]/m : 1/m;
-      const w = n > 0 ? 0.75*n/columnLengthV(base, t) : 0;
+      const t = [ts[3*i], ts[3*i + 1], ts[3*i + 2]], n = Math.hypot(t[0], t[1], t[2]), wi = tw ? tw[i]/m : 1/m, pp = prof && prof[i];
+      const w = n > 0 ? 0.75*n/(pp ? pp.LV : columnLengthV(base, t)) : 0;
       sizeMean += wi*w; wsum += wi; sizeMin = Math.min(sizeMin, w);
       const a = Math.abs(t[0])/(n || 1), b = Math.abs(t[1])/(n || 1), cc = Math.abs(t[2])/(n || 1);
-      members.push(base === 'cylinder' ? [Math.hypot(a, b), 0, cc, n*kScale*toMedian, wi, w] : [a, b, cc, n*kScale*toMedian, wi, w]);
+      // (a polyhedron's member carries its profile where the others carry their direction: covBase)
+      members.push(pp ? [pp, 0, 0, n*kScale*toMedian, wi, w] : base === 'cylinder' ? [Math.hypot(a, b), 0, cc, n*kScale*toMedian, wi, w] : [a, b, cc, n*kScale*toMedian, wi, w]);
     }
     sizeMean /= wsum || 1;
   } else {
@@ -2615,6 +2683,7 @@ function phasePattern(model, v, k, out, ticks){
   const act = shapeActive(q, v);
   const wppm = q.wppm;
   const shp = act && !wppm ? shapeWidths(model, q, v) : null, ts = act && wppm ? shapeTs(model, q, v) : null;
+  const profs = ts && POLYHEDRA[BODIES[q.shapeType].base] ? memberProfiles(q, v) : null;
   const tw = textureWeights(q, v);
   const fa = q.iFA != null ? v[q.iFA] : 0, sigma = q.iLS != null ? v[q.iLS] : 0;
   /* The faults' layer spacing at this cell: the table's is the starting cell's, and κ goes
@@ -2654,7 +2723,7 @@ function phasePattern(model, v, k, out, ticks){
       if (!fade) continue;
       const I = (j ? base2 : base)*L.w*lpFactor(model, th)*fade;
       if (wppm){
-        wppmLineOf(model, k, r, j, th, tt, I, { U: Ui, V: Vi, W: Wi, X: Xi, Y: Yi, A }, { eps, kappa, sigma, Ys: v[q.iYs] }, out, ticks && j === 0 ? ticks : null, S, f2, d, ts ? ts[r] : null, ts && tw ? tw[r] : null, pend);
+        wppmLineOf(model, k, r, j, th, tt, I, { U: Ui, V: Vi, W: Wi, X: Xi, Y: Yi, A }, { eps, kappa, sigma, Ys: v[q.iYs] }, out, ticks && j === 0 ? ticks : null, S, f2, d, ts ? ts[r] : null, ts && tw ? tw[r] : null, pend, profs && profs[r]);
         continue;
       }
       // The size (Ys, read as D = Kλ1/Ys, and the shape's widths) and the faults broaden
@@ -4977,8 +5046,9 @@ function sameFrame(q, v){
 /* minimaMatch(q, a, b, post) → { r, p, C, Wb, ang }: two fits of phase q's body, a and b ({ W: its
    own widths, R: its frame }, with s: { w, a } their local σ along each body axis (width, tilt in
    rad) when post), set against each other over the class's operations C and the body's
-   relabellings p (a box's or an ellipsoid's three axes with their widths, a square box's or an
-   elliptic cylinder's two across; a body of revolution's axis alone): the least over them of the
+   relabellings p (a box's, an ellipsoid's or a regular solid's three axes with their widths — the
+   regular solid's, with the axes' signs the |cos| leaves, its 24 proper rotations —, a square
+   box's or an elliptic cylinder's two across; a body of revolution's axis alone): the least over them of the
    worst ratio, over the axes, of the width difference to its tolerance and of the angle to its
    own (SHAPE_MINIMA: before refinement preLn of the larger width and preDeg; after it k times the
    larger σ, floored at floorLn and floorDeg, the angle's capped at capDeg). r ≤ 1: one minimum.
@@ -4987,7 +5057,7 @@ function sameFrame(q, v){
    ang: each axis's angle (rad; NaN where not compared). */
 function minimaMatch(q, a, b, post){
   const B = BODIES[q.shapeType], M = SHAPE_MINIMA, Wa = B.axes(a.W), Wb = B.axes(b.W), type = q.shapeType;
-  const perms = B.rot === 2 ? [[0, 1, 2]] : type === 'box' || type === 'ellipsoid' ? [[0, 1, 2], [1, 0, 2], [0, 2, 1], [2, 1, 0], [1, 2, 0], [2, 0, 1]] : [[0, 1, 2], [1, 0, 2]];
+  const perms = B.rot === 2 ? [[0, 1, 2]] : type === 'box' || type === 'ellipsoid' || B.reg ? [[0, 1, 2], [1, 0, 2], [0, 2, 1], [2, 1, 0], [1, 2, 0], [2, 0, 1]] : [[0, 1, 2], [1, 0, 2]];
   const rots = q._minRots || (q._minRots = q.laue.map(R=> cartOp(q.Bm, R)));
   const fin = x => Number.isFinite(x) ? x : 0;
   const tolW = (i, j) => post ? Math.max(M.floorLn*Math.max(Wa[i], Wb[j]), M.k*Math.max(fin(a.s.w[i]), fin(b.s.w[j]))) : M.preLn*Math.max(Wa[i], Wb[j]);
@@ -5017,7 +5087,7 @@ function minimaMatch(q, a, b, post){
 // turns' about the other two axes, rms; rad).
 function minimaSigmas(model, q, res){
   const sd = nm => { const i = res && res.cov ? res.free.indexOf(nm) : -1; return i >= 0 ? Math.sqrt(res.cov[i][i]) : NaN; };
-  const sW = q.iW.map(i=> sd(model.par[i].name)), wIx = q.iW.length === 2 ? [0, 0, 1] : [0, 1, 2];
+  const sW = q.iW.map(i=> sd(model.par[i].name)), wIx = BODIES[q.shapeType].axes([0, 1, 2]);
   const sT = [0, 1, 2].map(b=> b < q.iR.length ? sd(model.par[q.iR[b]].name) : 0);
   return { w: [0, 1, 2].map(i=> sW[wIx[i]]), a: [0, 1, 2].map(i=> { const [j, l] = [0, 1, 2].filter(t=> t !== i); return Math.sqrt((sT[j]**2 + sT[l]**2)/2); }) };
 }
@@ -5114,32 +5184,48 @@ function shapeMinima(model, k, ends, o){
 /* The family (shapeFamily, on request: freeShape's opts.family; round 2, STEP5.md): which solid
    the data tell apart. 'general': the solid asked for, its nested partner and the three general
    members (box, elliptic cylinder, ellipsoid), 4.5× the one search on the screening runs; 'all':
-   the six, 6.7×, with the same verdicts on the 66 screening truths. Each family by its best
-   member's χ² (the ball family holds the isotropic fit); determined when the runner-up lies margin
-   χ²_ν above it, marginMisfit where the winner's per-line check fired (the 5 % points of a
-   bootstrap on 45 tuning rows); within the winner the general member only where it beats its
-   special one by nest[family] (the 95 % χ² of its extra parameters), nestMisfit where the
-   general's check fired. On the 66 screening truths: 26 right, 37 not determined, 3 wrong (all
-   flagged, a size distribution or a hump); on the 33 clean ones 19, 14, none. */
-const SHAPE_FAMILY = { margin: 14, marginMisfit: 35, nest: { box: 3.84, cyl: 5.99, ball: 5.99 }, nestMisfit: 25 };
-const FAMILY_OF = { box: 'box', sqbox: 'box', cylinder: 'cyl', ellcyl: 'cyl', ellipsoid: 'ball', spheroid: 'ball', sphere: 'ball' };
-const FAMILY_GENERAL = { box: 'box', cyl: 'ellcyl', ball: 'ellipsoid' }, FAMILY_SPECIAL = { box: 'sqbox', cyl: 'cylinder', ball: 'spheroid' };
+   every solid (to v600 the six, 6.7×, with the same verdicts on the 66 screening truths). Each
+   family by its best member's χ² (the ball family holds the isotropic fit); determined when the
+   runner-up lies margin χ²_ν above it, marginMisfit where the winner's per-line check fired (the
+   5 % points of a bootstrap on 45 tuning rows); within the winner, from its most special member
+   searched, the next more general one only where it beats the one chosen by nest[n] (the 95 % χ²
+   of its n extra parameters), nestMisfit where its check fired. On the 66 screening truths: 26
+   right, 37 not determined, 3 wrong (all flagged, a size distribution or a hump); on the 33 clean
+   ones 19, 14, none.
+   The families (v601): each a chain of solids, each nested in the next — a cube is a square box
+   as high as its side, a square box a box with two edges equal —; the octahedron and the rhombic
+   dodecahedron, nested in no other solid, each a family of its own. */
+const SHAPE_FAMILY = { margin: 14, marginMisfit: 35, nest: { 1: 3.84, 2: 5.99 }, nestMisfit: 25 };
+const FAMILIES = { box: ['cube', 'sqbox', 'box'], cyl: ['cylinder', 'ellcyl'], ball: ['spheroid', 'ellipsoid'], oct: ['octahedron'], rd: ['rhombdod'] };
+const FAMILY_OF = { sphere: 'ball', ...Object.fromEntries(Object.entries(FAMILIES).flatMap(([F, l])=> l.map(t=> [t, F]))) };
+// The general members 'general' searches; each solid's nested partner beside it (a cube's, the
+// square box: the box comes with the general ones).
+const FAMILY_GENERAL = ['box', 'ellcyl', 'ellipsoid'];
+const FAMILY_PARTNER = { box: 'sqbox', sqbox: 'box', cylinder: 'ellcyl', ellcyl: 'cylinder', ellipsoid: 'spheroid', spheroid: 'ellipsoid', cube: 'sqbox' };
 /* familyVerdict(fits, iso, nu) → { family, by, margin, need, determined, within, solid, nested, tried,
    rivals }: fits [{ type, chi2, P, flagged }] the solids searched on one pattern, iso { chi2, P } the
    isotropic fit (the ball family's sphere), nu its χ²_ν floored at 1. family: the lowest family (by
    its best member); margin: the runner-up's χ² above it, in nu; determined when no other family lies
    within need; within: the families within need, the winner first; solid: the simplest member of the
-   winner the data support (nested: { general, special, delta, need, supported } when both were
-   searched). */
+   winner the data support (nested: the last step up its chain, { general, special, delta, need,
+   supported }, where two or more of its members were searched). */
 function familyVerdict(fits, iso, nu){
   const o = SHAPE_FAMILY, c = x => x.chi2/nu, fam = { ball: { type: 'sphere', c: iso.chi2/nu, flagged: false } }, by = {};
   for (const f of fits){ if (!Number.isFinite(f.chi2)) continue; by[f.type] = f; const F = FAMILY_OF[f.type]; if (!fam[F] || c(f) < fam[F].c) fam[F] = { type: f.type, c: c(f), flagged: !!f.flagged }; }
   const order = Object.keys(fam).sort((a, b)=> fam[a].c - fam[b].c), W = order[0];
   const margin = order.length > 1 ? fam[order[1]].c - fam[W].c : Infinity, need = fam[W].flagged ? o.marginMisfit : o.margin;
   const within = order.filter(F=> fam[F].c - fam[W].c < need);
-  const g = by[FAMILY_GENERAL[W]], sp = by[FAMILY_SPECIAL[W]];
+  const chain = FAMILIES[W].filter(t=> by[t]), nPar = t => BODIES[t].W.length + BODIES[t].rot;
   let nested = null, solid = fam[W].type;
-  if (g && sp){ const delta = c(sp) - c(g); const nn = g.flagged ? o.nestMisfit : o.nest[W]; nested = { general: g.type, special: sp.type, delta, need: nn, supported: delta >= nn }; solid = nested.supported ? g.type : sp.type; }
+  if (chain.length > 1){
+    let cur = by[chain[0]];
+    for (const g of chain.slice(1).map(t=> by[t])){
+      const delta = c(cur) - c(g), nn = g.flagged ? o.nestMisfit : o.nest[nPar(g.type) - nPar(cur.type)];
+      nested = { general: g.type, special: cur.type, delta, need: nn, supported: delta >= nn };
+      if (nested.supported) cur = g;
+    }
+    solid = cur.type;
+  }
   return { family: W, by: fam[W].type, margin, need, determined: within.length === 1, within, solid, nested, tried: Object.keys(by),
     rivals: Object.fromEntries(order.map(F=> [F, { by: fam[F].type, delta: fam[F].c - fam[W].c }])) };
 }
@@ -5160,8 +5246,7 @@ function siblingModel(model, k, type, v){
    isotropic fit) }, or null without model.build. */
 function shapeFamily(model, k, res, free, opts, r, vIso){
   const q = model.phases[k], type = q.shapeType, nu = Math.max(1, res.stats.chi2), iso = res.stats.chi2*Math.max(1, res.stats.N - res.stats.P);
-  const partner = { box: 'sqbox', sqbox: 'box', cylinder: 'ellcyl', ellcyl: 'cylinder', ellipsoid: 'spheroid', spheroid: 'ellipsoid' };
-  const others = (opts.family === 'all' ? Object.keys(partner) : [partner[type], ...Object.values(FAMILY_GENERAL)]).filter((t, i, a)=> t !== type && a.indexOf(t) === i);
+  const others = (opts.family === 'all' ? SHAPE_TYPES : [FAMILY_PARTNER[type], ...FAMILY_GENERAL]).filter((t, i, a)=> t && t !== type && a.indexOf(t) === i);
   const one = (t, rr) => {
     if (!rr) return { type: t, chi2: NaN };
     if (rr.info) return { type: t, chi2: rr.info.chi2, P: rr.info.P, kept: true, flagged: !!(rr.info.check && rr.info.check.flagged) };
@@ -5288,12 +5373,13 @@ const shapePut = (S, W, R) => v => {
   quatOfMat(R).forEach((t, i)=> { v[q.iQ[i]] = t; });
 };
 // The frame with z along e and x along a low-index direction across it (else any), tilted
-// (SHAPE_TILT): z toward the part across e of the direction d (the set's: shapeTilt), x turned about z.
+// (SHAPE_TILT): z toward the part across e of the direction d (the set's: shapeTilt), x turned about z;
+// d null, not tilted.
 function shapeFrameAlong(S, e0, d){
-  const e = unitV(e0), ac = d.map((t, i)=> t - dotV(d, e)*e[i]);
-  const z = turnTo(e, unitV(Math.hypot(...ac) > 1e-3 ? ac : crossV(e, Math.abs(e[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0])));
+  const e = unitV(e0), ac = d && d.map((t, i)=> t - dotV(d, e)*e[i]);
+  const z = d ? turnTo(e, unitV(Math.hypot(...ac) > 1e-3 ? ac : crossV(e, Math.abs(e[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]))) : e;
   const x0 = S.axesLow.find(a=> Math.abs(dotV(a, e)) < 0.1) || crossV(e, Math.abs(e[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]);
-  const xu = unitV(x0.map((t, i)=> t - dotV(x0, z)*z[i])), xo = turnTo(xu, crossV(z, xu)), y = crossV(z, xo);
+  const xu = unitV(x0.map((t, i)=> t - dotV(x0, z)*z[i])), xo = d ? turnTo(xu, crossV(z, xu)) : xu, y = crossV(z, xo);
   return [xo[0], y[0], z[0],  xo[1], y[1], z[1],  xo[2], y[2], z[2]];
 }
 // The class's distinct starts: the sphere-like one, and a plate and a needle per low-index
@@ -5303,8 +5389,6 @@ function shapeFrameAlong(S, e0, d){
 // as its widths, its axis and its kind, tilted by its set (shapeStartsOf).
 function shapeSpecs(S){
   const { axesLow, w0 } = S;
-  const specs = [{ W: shapeWof(S, w0, w0, w0), e: axesLow[0] || [0, 0, 1] }];
-  for (const e of axesLow) specs.push({ W: shapeWof(S, 0.5*w0, 0.7*w0, 2.5*w0), e }, { W: shapeWof(S, 1.2*w0, 1.6*w0, 0.4*w0), e });
   // On the lines: a plate on the normals of the most broadened, a needle on those of the least
   // broadened (lineBroadening, |z| > 2), a lattice direction among the low-index starts' left out.
   const { model, k, q, vIso } = S;
@@ -5314,6 +5398,21 @@ function shapeSpecs(S){
       const ld = lattDirection(q, sg.g); if ((ld.angle <= SNAP_DEG && lowLab.has(ld.label)) || seen.has(ld.label)) continue; seen.add(ld.label); out.push(sg); }
     return out; };
   const most = pickDir([...lb].sort((a, b)=> b.delta - a.delta), sg=> sg.z > 2), least = pickDir([...lb].sort((a, b)=> a.delta - b.delta), sg=> sg.z < -2);
+  /* A regular solid (v601) has no plate or needle: its edge at the sphere-like start's width, a
+     fourfold axis on each low-index direction and on each of those lines' normals, each frame
+     (untilted) one of each orientation — frames that a rotation of the class and one of the
+     solid's 24 take onto each other are one (sameFrame): 3 starts in the cubic classes, up to 5
+     in the lower ones, beside the lines'. */
+  if (S.B.reg){
+    const same = sameFrame(q, vIso), frames = [];
+    return [...axesLow.map(e=> ({ e })), ...[...most, ...least].map(sg=> ({ e: sg.g, kind: 'line' }))].filter(sp=>{
+      const R = shapeFrameAlong(S, sp.e, null);
+      if (frames.some(T=> same(T, R))) return false;
+      frames.push(R); return true;
+    }).map(sp=> ({ ...sp, W: [w0] }));
+  }
+  const specs = [{ W: shapeWof(S, w0, w0, w0), e: axesLow[0] || [0, 0, 1] }];
+  for (const e of axesLow) specs.push({ W: shapeWof(S, 0.5*w0, 0.7*w0, 2.5*w0), e }, { W: shapeWof(S, 1.2*w0, 1.6*w0, 0.4*w0), e });
   for (const sg of most) specs.push({ W: shapeWof(S, 1.2*w0, 1.6*w0, 0.4*w0), e: sg.g, kind: 'line' });
   for (const sg of least) specs.push({ W: shapeWof(S, 0.5*w0, 0.7*w0, 2.5*w0), e: sg.g, kind: 'line' });
   return specs;
@@ -5419,7 +5518,8 @@ function shapeRefineFrom(S, v, nm){
   try { const r = refine(model, { free: nm, ...lmFull }); return { res: r, v: model.v.slice() }; } catch(e){ return null; }
 }
 /* Refined again with its exact faces (the rounded ones only steered the search; an
-   ellipsoid's or a spheroid's ball has none, and is never rounded), its axes free; then set
+   ellipsoid's or a spheroid's ball has none, and an octahedron's or a rhombic dodecahedron's
+   are never rounded: ROUNDED), its axes free; then set
    on the lattice, its orientation held — a crystallite's faces are lattice planes more often
    than not, and a held axis is two or three parameters fewer. A frame that a rotation of
    the class takes onto one tried already ends where that one did, the refinement being
@@ -5427,7 +5527,7 @@ function shapeRefineFrom(S, v, nm){
 function shapeExactAndHeld(S){
   const { model, q, B, names } = S;
   model.shapeSoft = null;
-  if (B.base !== 'ball'){ const ex = shapeRefineFrom(S, S.best.v, names); if (ex){ S.best = ex; S.ends.push({ v: ex.v, chi: chiTotal(ex.res), kind: 'exact' }); } }
+  if (ROUNDED.has(B.base)){ const ex = shapeRefineFrom(S, S.best.v, names); if (ex){ S.best = ex; S.ends.push({ v: ex.v, chi: chiTotal(ex.res), kind: 'exact' }); } }
   shapeTick(S);
   S.dBICfree = shapeBic(S, S.best.res);
   let sn = null;
@@ -5444,8 +5544,10 @@ function shapeExactAndHeld(S){
 }
 // How far the free orientation's axes (in v) were from the held ones (in vh), °.
 function shapeFreeOff(q, v, vh){
-  const Rf = bodyFrame(q, v), Rh = bodyFrame(q, vh);
-  return [0, 1, 2].map(i=> Math.acos(Math.min(1, Math.abs(Rf[i]*Rh[i] + Rf[3 + i]*Rh[3 + i] + Rf[6 + i]*Rh[6 + i])))*R2D);
+  const Rf = bodyFrame(q, v), Rh = bodyFrame(q, vh), cos = (i, j) => Math.abs(Rf[j]*Rh[i] + Rf[3 + j]*Rh[3 + i] + Rf[6 + j]*Rh[6 + i]);
+  // (a regular solid's axes are one set: each held one's nearest free one, whichever)
+  const reg = !!BODIES[q.shapeType].reg;
+  return [0, 1, 2].map(i=> Math.acos(Math.min(1, reg ? Math.max(cos(i, 0), cos(i, 1), cos(i, 2)) : cos(i, i)))*R2D);
 }
 // Held only where the data allow it as well: the free orientation no better than
 // the held one by more than a 95 % χ² for its 2 or 3 turns. The BIC alone gave
@@ -5589,3 +5691,5 @@ export { ENGINE_ID, buildModel, calc, autoRefine, resultAt, fitSettings, shapeOf
 // autoRefine's stages, each tested alone (tests/autorefine.test.mjs)
 export { autoSetup, startingProfile, placePeaks, detection, stagePass, putBackWeak, putBackOwn, leaveOutNext, implausibleWhy, zScale, chiTotal,
          weakWhy, refinedWithOthers, paramGroup, lastChanges, lastFreeList };
+// the solids' column lengths and the families' verdict, tested alone (tests/regshape.test.mjs)
+export { columnLengthV, familyVerdict };

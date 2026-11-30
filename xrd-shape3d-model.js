@@ -14,6 +14,7 @@
    their order: the same numbers to the last bit.
 ========================================================= */
 import { fmtDeg, fmtOff } from './xrd-math.js';
+import { POLYHEDRA } from './xrd-broad.js';
 
 export const DEG = Math.PI / 180;
 export const ESD_MAX = 60;          // a wider 1σ than this (or none) means the direction is not determined
@@ -25,7 +26,10 @@ export const OPEN_RATIO = 20;
 export const SIZE_MIN = 200, SIZE_MAX = 320;
 // A view given its height gives way sideways down to this width.
 export const SIZE_NARROW = 120;
-export const TYPE_NAMES = { ellipsoid: 'ellipsoid', spheroid: 'spheroid', cylinder: 'cylinder', ellcyl: 'elliptic cylinder', box: 'box', sqbox: 'square-based box' };
+export const TYPE_NAMES = { ellipsoid: 'ellipsoid', spheroid: 'spheroid', cylinder: 'cylinder', ellcyl: 'elliptic cylinder', box: 'box', sqbox: 'square-based box',
+  cube: 'cube', octahedron: 'octahedron', rhombdod: 'rhombic dodecahedron' };
+// The regular polyhedra (v601) drawn as such: their base (xrd-broad.js POLYHEDRA, edge 1).
+const POLY_BASE = { octahedron: 'octa', rhombdod: 'rhombdod' };
 // The home view: the camera 38° round from body x towards y and 24° above the xy
 // plane, body z up. No body axis is end-on or edge-on, and a disc shows its face.
 export const HOME_AZ = 38 * DEG, HOME_EL = 24 * DEG;
@@ -127,11 +131,22 @@ export function bodyFrame(frame){
 }
 
 /* Where the ray p + s·d leaves the solid (the larger s of the stretch inside it), or NaN
-   if it misses. Exact for each body (slabs for the box, a quadric for the curved walls),
-   so the classing of lines and cones as hidden or not has no tessellation error. Scalars
-   in, a scalar out, no closures: it runs some thousands of times a frame. */
+   if it misses. Exact for each body (slabs for the box, a quadric for the curved walls, a
+   polyhedron's faces' half-spaces), so the classing of lines and cones as hidden or not has
+   no tessellation error. Scalars in, a scalar out, no closures: it runs some thousands of
+   times a frame. */
 export function rayExit(m, px, py, pz, dx, dy, dz){
   const a = m.A[0], b = m.A[1], c = m.A[2];
+  if (m.kind === 'poly'){
+    let s0 = -Infinity, s1 = Infinity;
+    for (const f of m.poly.faces){
+      const n = f.n, nd = n[0]*dx + n[1]*dy + n[2]*dz, r = f.h - (n[0]*px + n[1]*py + n[2]*pz);
+      if (Math.abs(nd) < 1e-12){ if (r < 0) return NaN; continue; }
+      const s = r / nd;
+      if (nd > 0){ if (s < s1) s1 = s; } else if (s > s0) s0 = s;
+    }
+    return s0 <= s1 ? s1 : NaN;
+  }
   if (m.kind === 'ell'){
     const qx = px/a, qy = py/b, qz = pz/c, ex = dx/a, ey = dy/b, ez = dz/c;
     const A = ex*ex + ey*ey + ez*ez, B = qx*ex + qy*ey + qz*ez, C = qx*qx + qy*qy + qz*qz - 1;
@@ -221,6 +236,8 @@ export function buildMesh(m){
     // No cap on an open end: the wall fades out there instead.
     if (!open[2]) for (const [sz, g] of [[1, 1], [-1, 2]])
       grid(ns, nr, (u, r) => [a*r*Math.cos(u*2*Math.PI), b*r*Math.sin(u*2*Math.PI), sz*c], g);
+  } else if (m.kind === 'poly'){
+    m.poly.faces.forEach((f, g) => face(f.loop.map(p => vtx(p[0], p[1], p[2])), g));
   } else {
     const n = i => open[i] ? 16 : 1;
     for (let k = 0; k < 3; k++){
@@ -260,6 +277,12 @@ export function buildMesh(m){
   return { V, F, edges, vf };
 }
 
+// A regular polyhedron of base `base` reaching a along body x (its extents along y and z the
+// same): its faces { n, h, loop }, and the radius of its farthest vertex (R).
+function polyOf(base, a){
+  const P = POLYHEDRA[base], verts = P.faces.flatMap(f => f.loop), sc = a / Math.max(...verts.map(v => v[0]));
+  return { faces: P.faces.map(f => ({ n: f.n, h: f.h * sc, loop: f.loop.map(v => v.map(x => x * sc)) })), R: sc * Math.max(...verts.map(v => Math.hypot(v[0], v[1], v[2]))) };
+}
 // Two unit vectors normal to w and to each other.
 function perpBasis(w){
   const t = Math.abs(w[0]) < 0.8 ? [1, 0, 0] : [0, 1, 0];
@@ -271,7 +294,7 @@ function perpBasis(w){
    frame with their lines and cones laid out (in body coordinates, projected per draw). */
 export function buildModel(solid){
   const type = TYPE_NAMES[solid.type] ? solid.type : 'ellipsoid';
-  const kind = type === 'box' || type === 'sqbox' ? 'box' : (type === 'cylinder' || type === 'ellcyl') ? 'cyl' : 'ell';
+  const kind = type === 'box' || type === 'sqbox' || type === 'cube' ? 'box' : (type === 'cylinder' || type === 'ellcyl') ? 'cyl' : POLY_BASE[type] ? 'poly' : 'ell';
   const raw = vec3(solid.dims) || [NaN, NaN, NaN];
   // A spheroid's and a round cylinder's cross-section is a circle: a missing Dy is Dx.
   if ((type === 'spheroid' || type === 'cylinder') && !(raw[1] > 0)) raw[1] = raw[0];
@@ -293,7 +316,8 @@ export function buildModel(solid){
   const Dmax = Math.max(...D);
   const A = D.map(v => Math.max(v, 0.01 * Dmax) / 2);
   const m = { type, kind, raw, known, A, open };
-  m.Rs = kind === 'ell' ? Math.max(...A) : kind === 'cyl' ? Math.hypot(Math.max(A[0], A[1]), A[2]) : Math.hypot(...A);
+  if (kind === 'poly') m.poly = polyOf(POLY_BASE[type], A[0]);
+  m.Rs = kind === 'ell' ? Math.max(...A) : kind === 'cyl' ? Math.hypot(Math.max(A[0], A[1]), A[2]) : kind === 'poly' ? m.poly.R : Math.hypot(...A);
   m.mesh = buildMesh(m);
 
   const E = bodyFrame(solid.frame);
