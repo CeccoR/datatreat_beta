@@ -69,7 +69,7 @@ ID della mappa tra parentesi. Fase: 1 file illeggibile, 2 drop zone e testi, 3 c
 | C15 | Rinomina su un nome esistente, palette con nome esistente (muti) → domanda | fatto in v567 |
 | C16 | Copy image fallito, compositore che non si carica (muti) → `Copy failed` accanto al bottone; banner | fatto in v567 |
 | C17 | Testo rosso senza box (compositore, GI02, IO09) → error compatto | fatto in v571 (IO09: la retta che non è una retta; il campo senza numero va in C19) |
-| C18 | `vNNN` nei testi (XR26–XR28 XS05 GI35 SH33 XE26) → `an older version` | fatto in v567 |
+| C18 | `v603` nei testi (XR26–XR28 XS05 GI35 SH33 XE26) → `an older version` | fatto in v567 |
 | C19 | Campo rifiutato: flash + riga rossa sotto il campo (GC10 GI14 XV32 IO09) | fatto in v571; flash generico (`guardNumericInput`, compositore, SEM): la regola in rosso sotto il campo, fluttuante (`flashFieldInvalid(el, rule)`, `numRule`) |
 
 ### XRPD
@@ -78,7 +78,7 @@ ID della mappa tra parentesi. Fase: 1 file illeggibile, 2 drop zone e testi, 3 c
 |---|---|---|
 | X01 | `Loaded, with a caveat:` → info `How these files were read:` (più scansioni, tempi diversi, tempo stimato) + warn `Loaded, to check:` (scansione non letta, punti tolti, fattori o tempi mancanti) | fatto in v567 |
 | X02 | Finestra dello standard: più file, più scansioni → info | fatto in v567; v573: calcolati dal file dello standard, × per file (sotto) |
-| X03 | `Restored, with a caveat:` → `Opened, to check:`, senza vNNN | fatto in v567 |
+| X03 | `Restored, with a caveat:` → `Opened, to check:`, senza v603 | fatto in v567 |
 | X04 | Avvisi di lettura calcolati dai file, × per file | fatto in v572 (dai byte letti: scansioni, note, scansioni non lette; `Opened, to check:` dal record, `oldData`; la riga dei file lasciati fuori resta della riapertura) |
 | X05 | Riga dello strumento "— ⚠ …" → fatti in grigio + box compatti info/warn | fatto in v571 (`instrNoteKind`: info XI03–XI06 XI08 XI09 XI14, warn il resto) |
 | X06 | Assunzione dello strumento detta subito (XE04) | fatto in v571 (tolto dai risultati alla vista, il motore lo scrive ancora); v572: non per un pattern riaperto senza i suoi byte (già detto dal banner) |
@@ -277,6 +277,27 @@ La finestra delle card XRPD (Scherrer e Rietveld, e le loro finestre dello stand
 | Tooltip del termine 1/2θ automatico (Settings…, Refinement) con la finestra Partial | `Here automatic gives {on\|off}: {pattern} starts at {x}°.` | `… {pattern}'s window starts at {x}°.` (nessun punto del pattern nella finestra: `… {pattern}'s window holds none of its points.`); Whole come prima | tooltip |
 | Picco aggiunto a mano fuori dalla finestra (Scherrer) | — | rifiutato senza parole: fuori dalla finestra la guida non c'è e il clic non aggiunge nulla, la modalità resta attiva; un picco aggiunto prima e ora fuori è lasciato fuori finché lo è | muto |
 | Pattern fuori dalla finestra sul grafico | — | banda grigia su ciascun lato, le due linee magenta trascinabili (fisse durante un raffinamento), `window` nella leggenda | — |
+
+## Dopo (v602)
+
+Le forme libere dette col loro nome, mai con la chiave dello stato (richiesta dell'utente); la finestra delle card XRPD scelta in un menu, i suoi due campi sempre presenti (richiesta dell'utente); le linee della finestra Rietveld su un pattern raffinato (bug segnalato dall'utente). Le parole del motore restano le sue (il suo id, rv-2, e il suo hash invariati): la card le dice col nome della forma.
+
+| Cosa | Prima (v601) | Dopo (v602) | Tipo |
+|---|---|---|---|
+| Forma libera nei messaggi di un risultato Rietveld (non sostenuta dai dati, non raffinata, presa dall'ultimo risultato, tenuta isotropa dall'ultimo risultato) | `{phase}: the free shape (sqbox) …`, `(ellcyl)`, `(rhombdod)`: la chiave interna | `{phase}: the free shape (square-based box) …`, `(elliptic cylinder)`, `(rhombic dodecahedron)`: il nome, come nella lista delle impostazioni e nella riga dei modelli; anche nei risultati salvati da v601 | info, warn compatti |
+| Nota sotto il grafico delle dimensioni (Results, per campione) con una forma libera | `Free shape: its dimensions, each measured one with its esd (dimensions not told apart, their mean): …` | `… (dimensions not told apart, their mean; a cube, an octahedron or a rhombic dodecahedron, its edge): …`; il grafico mostra lo spigolo solo, le dimensioni derivate (vertex to vertex, long diagonal, face to face) restano nei risultati e in rietveld_results.csv | grigio |
+| Finestra delle card Scherrer e Rietveld e delle finestre dello standard: il controllo | due chip `Whole` e `Partial`; i due campi solo con Partial | un menu `Whole` / `Partial` (tooltip `Whole: the whole pattern, its range in the fields below. Partial: the part between two 2θ, set by dragging its two lines on the plot or typed in the fields below`); sotto, i due campi sempre presenti, disabilitati con Whole e con l'intervallo del pattern, con Partial gli estremi della finestra (tooltip `The window's {low\|high} end (°2θ), typed while it is Partial; while Whole, the pattern's`); linee e bande sul grafico solo con Partial | — |
+| Linee della finestra sul grafico Rietveld di un pattern raffinato (larghezze dei picchi misurate) | non disegnate: i segni dei picchi della tabella le toglievano dal grafico (passando a un altro pattern e tornando, scegliendo Partial su un risultato, riaprendo il progetto) | disegnate in ogni caso, accanto al segno del picco scelto | — |
+
+## Dopo (v603)
+
+Scherrer con CIF: tolta la regola Kα2 di v576–v577 (decisione dell'utente: i picchi li sceglie l'utente; ogni picco della lista prende le riflessioni a λ entro la sua tolleranza, un Kα2 risolto come ogni altro, e la × lo toglie).
+
+| Cosa | Prima (v602) | Dopo (v603) | Tipo |
+|---|---|---|---|
+| Regola sotto la tabella dei picchi | `hkl: the reflections of {species} at λ {λ} Å within 0.5 FWHM of a peak's 2θ, 0.1° at least[; {u} of {n} peaks unassigned, left out of its sizes]; {k} of {n} peaks at a reflection's Kα2 (λ {λ2} Å), the nearest line within {its\|their} tolerance, with a taller peak below at that reflection's λ: named so and left out of its sizes, as {it\|each} repeats its Kα1 peak.` | senza la parte Kα2: `hkl: … 0.1° at least[; {u} of {n} peaks unassigned, left out of its sizes].` | grigio |
+| Colonna hkl della tabella, `Peak_hkl_` di peaks.csv | `(hkl) Kα2`, tooltip `Calculated 2θ at Kα2: {2θ}°` | mai; `(hkl)` col tooltip `Calculated 2θ: {2θ}°`, o `unassigned` | — |
+| Info della card (i) | il paragrafo sulla Kα2 (`Where λ is a tube's Kα1 or Kα mean … is named (hkl) Kα2 …`) | tolto; al suo posto `Every peak of the table is named so, a resolved Kα2 peak too: its × takes it out of the table and the sizes.` | testo |
 
 ## Dopo (v604)
 

@@ -30,12 +30,15 @@
    anew), checked against v560's xrd-peaks.js run from its source on a page of stubs; v575
    wrote the 40 anew with the samples' CIFs (none chosen: what they show otherwise v574's,
    checked so) and added 20 whose steps choose CIFs; v576 wrote 10 of those 20 anew (the
-   CIFs' pool, the peaks at Kα2), checked field by field against v575's. And (v576) a peak at
-   a reflection's Kα2 alone, named so and out of the sizes; the CIFs' texts saved once each;
-   the names under the size chart by peak, the hkl alone. And (v577) which peak is at Kα2: the
-   nearest line within its tolerance a reflection's Kα2, a taller peak below at its λ; a resolved
-   Kα2 peak whose valley stands above half its height, a cell smaller than its CIF's, a partner
-   removed or not taller.
+   CIFs' pool, the peaks at Kα2), checked field by field against v575's. And (v576) the CIFs'
+   texts saved once each; the names under the size chart by peak, the hkl alone. And (v603) no
+   Kα2 rule (v576 to v602's peaks named "(hkl) Kα2" and left out of the sizes, gone): each peak
+   the reflections within its tolerance at λ, a resolved Kα2 peak as any other (the fixture's
+   perovskite from 100° to 140°, at Cu Kα1 and at the Kα mean); every peak on its tick (the
+   Rietveld card's, at Cu Kα1) assigned to it, in patterns made of cubic, tetragonal, hexagonal
+   and triclinic cells, Kα1 alone and with Kα2, narrow and broad lines; the assignment alike in
+   a pattern scaled by 1 to 64 and its heights moved (the user's report: a peak assigned in some
+   samples and not in others).
    utils.js's, snav.js's and modcharts.js's helpers, which need a page to load, are taken
    from their source as they stand there. */
 import { test } from 'node:test';
@@ -48,7 +51,7 @@ import { boxSmooth, meanStep, widthText, ptsText } from '../smooth.js';
 import * as M from '../xrd-peaks-model.js';
 import * as H from '../xrd-peaks-html.js';
 import * as XM from '../xrd-model.js';
-import { prepOf, phaseReflections, readCifs } from '../xrd-rv-model.js';
+import { prepOf, phaseReflections, readCifs, tickRows } from '../xrd-rv-model.js';
 
 // The page's declarations as they stand there (utils.js, snav.js, modcharts.js need a page to
 // load): a function to its closing brace, a const to its line's end; the CSVs' settings as a
@@ -382,9 +385,11 @@ test('the CIFs read back; kept while the card is a Rietveld one', ()=>{
    peak assigned to those within half its FWHM of its 2θ, 0.1° at least: the nearest alone,
    several together, none (unassigned), the tolerance's ends; the pool of CIFs a selector
    offers. */
-const cifOf = (name, [a, c], atoms)=> `data_${name}\n_cell_length_a ${a}\n_cell_length_b ${a}\n_cell_length_c ${c}\n_cell_angle_alpha 90\n_cell_angle_beta 90\n_cell_angle_gamma 90\n`
+// (v603: a cell of six too, [a, b, c, α, β, γ]; [a, c] a tetragonal one)
+const cifOf = (name, cell, atoms)=>{ const [a, b, c, al, be, ga] = cell.length === 2 ? [cell[0], cell[0], cell[1], 90, 90, 90] : cell;
+  return `data_${name}\n_cell_length_a ${a}\n_cell_length_b ${b}\n_cell_length_c ${c}\n_cell_angle_alpha ${al}\n_cell_angle_beta ${be}\n_cell_angle_gamma ${ga}\n`
   + `_chemical_formula_sum '${atoms[0][0]}${atoms.length}'\nloop_\n_symmetry_equiv_pos_as_xyz\n'x, y, z'\nloop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\n`
-  + atoms.map(([el, x, y, z], i)=> `${el}${i + 1} ${el} ${x} ${y} ${z}`).join('\n') + '\n';
+  + atoms.map(([el, x, y, z], i)=> `${el}${i + 1} ${el} ${x} ${y} ${z}`).join('\n') + '\n'; };
 test('a sample\'s CIF: read, its phase\'s reflections (cubic, face-centred, tetragonal), its peaks assigned, the pool (v575)', async ()=>{
   // Read as the Rietveld card reads its phases (xrd-rv-model.js readCifs): each its text in
   // its encoding (UTF-16 too) and its phase; one that is no CIF, its name and why.
@@ -565,106 +570,114 @@ test('the fixture\'s samples and standard as the page analyses them: the CSVs, t
   assert.equal(H.sizeNoteHtml([], U), '');
 });
 
-/* v576: a peak at a reflection's Kα2 alone. The Kα2 of the tube the sample's λ names (its Kα1
-   or its Kα mean, to K2_TOL: the λ selector's presets among them); none for any other λ. The
-   fixture's perovskite from 115° to 140°, each Kα2 peak resolved from its Kα1 one: those named
-   "(hkl) Kα2" (to v575 unassigned), at the Kα2's Bragg angle, out of the sizes, by sample and by
-   peak, the rule in grey saying so, peaks.csv's hkl with them; λ naming no tube, as before. */
-test('a peak at a reflection\'s Kα2 alone: named so, out of the sizes, the rule saying so; none where λ names no tube (v576)', ()=>{
-  const KA2 = { '1.540598': 1.544426, '1.541838': 1.544426, '0.709317': 0.713590, '1.789010': 1.792850, '2.289760': 2.293606, '1.936042': 1.939980, '0.559407': 0.563798 };
-  for (const [lam, k2] of Object.entries(KA2)) assert.equal(M.kAlpha2Of(+lam), k2, 'λ ' + lam);
-  assert.deepEqual([M.kAlpha2Of(1.544426), M.kAlpha2Of(1.5), M.kAlpha2Of(1.540598 + 0.0009), M.kAlpha2Of(NaN)], [NaN, NaN, NaN, NaN], 'a Kα2 itself, a λ of one\'s own: none');
-  assert.deepEqual([M.K2_TOL, M.kAlpha2Of(1.540598 + 0.99*M.K2_TOL), M.kAlpha2Of(1.540598 - 1.01*M.K2_TOL)], [2e-4, 1.544426, NaN], 'the tolerance\'s ends');
-  const sc = readXrdmlScanText(new Uint8Array(xrdml(0, { lo: 115, hi: 140, n: 1924, refl: PEROV_HI }))), f = { name: 'h.xrdml', label: 'h', x: sc.x, y: sc.y, varMul: sc.varMul };
-  const run = lam =>{ const fp = { ...DEF, lambda: lam }, pr = M.processingOf(f, M.smoothingOf(f.x, f.y, fp), fp, [], [], U); return { fp, pr, A: M.sampleAssign(f, pr, lam, STO) }; };
-  const { fp, pr, A } = run(1.540598), d = hkl => 3.905/Math.hypot(...hkl), bragg = (lam, hkl)=> 2*Math.asin(lam/(2*d(hkl)))*180/Math.PI;
-  assert.deepEqual(A.rows.map(r=> r.label), ['(331)', '(331) Kα2', '(420)', '(420) Kα2', '(421)', '(421) Kα2', '(332)', '(332) Kα2']);
-  assert.deepEqual([A.lam2, A.rows.map(r=> [r.refl.length, r.k2.length])], [1.544426, [[1, 0], [0, 1], [1, 0], [0, 1], [1, 0], [0, 1], [1, 0], [0, 1]]]);
-  A.rows.filter(r=> r.k2.length).forEach(r=> near(r.k2[0].tt, bragg(1.544426, r.k2[0].hkl), 1e-6, r.label));
-  A.rows.forEach(r=> assert.ok(Math.abs((r.refl[0] || r.k2[0]).tt - r.pk.detPos) <= M.assignTol(r.pk.fwhmClassic), r.label));
-  // Out of the sizes: by sample the Kα1 peaks' alone, by peak their reflections alone.
-  const k1 = A.rows.filter(r=> r.refl.length).map(r=> r.pk), st = M.sampleSizes(pr, fp, null, false, U, A);
-  assert.deepEqual(st.rawVals, k1.map(pk=> M.scherrerD(pk.fwhmClassic, pk.detPos, fp.K, fp.lambda)));
-  assert.deepEqual(M.sizeRows('peak', [f], [A], [pr], [fp], null, U).map(r=> [r.label, r.rawN]), [['(331)', 1], ['(420)', 1], ['(421)', 1], ['(332)', 1]]);
-  // The table: each in its row, its size there, its Kα2's 2θ in its title; the rule in grey.
-  const pks = pr.peaks.filter(pk=> !pk.removed), t = H.peakTableHtml(pks, { std: false, m: null, fp, picked: null, st, A }, U);
-  assert.deepEqual(cells(t).map(r=> r[2]), ['(331)', '(331) Kα2', '(420)', '(420) Kα2', '(421)', '(421) Kα2', '(332)', '(332) Kα2']);
-  assert.ok(t.includes(`<td title="Calculated 2θ at Kα2: ${A.rows[7].k2[0].tt.toFixed(3)}°">(332) Kα2</td>`) && t.includes(`<td title="Calculated 2θ: ${A.rows[6].refl[0].tt.toFixed(3)}°">(332)</td>`));
-  assert.deepEqual(cells(t).map(r=> r[5]), pks.map(pk=> H.fmtCell(M.scherrerD(pk.fwhmClassic, pk.detPos, fp.K, fp.lambda))), 'each its size in the table, as ever');
-  const rule = t.match(/<p class="txt-meta xrd-hkl-rule">(.*)<\/p>$/)[1];
-  assert.equal(rule, 'hkl: the reflections of SrTiO3 at λ 1.540598 Å within 0.5 FWHM of a peak\'s 2θ, 0.1° at least; 4 of 8 peaks at a reflection\'s Kα2 (λ 1.544426 Å), the nearest line within their tolerance, with a taller peak below at that reflection\'s λ: named so and left out of its sizes, as each repeats its Kα1 peak.');
-  assert.ok(!/[!—]|v\d{3}/.test(rule));
-  const one = { ...A, rows: A.rows.map((r, i)=> i === 1 ? { ...r, k2: [], label: '' } : i % 2 ? { ...r, refl: r.k2, k2: [], label: r.label.replace(' Kα2', '') } : r).slice(0, 4) };
-  assert.match(H.peakTableHtml(pks.slice(0, 4), { std: false, m: null, fp, picked: null, st, A: one }, U), /0\.1° at least; 1 of 4 peaks unassigned, left out of its sizes\.<\/p>$/, 'none at Kα2: the rule as it was');
-  const mix = { ...A, rows: A.rows.slice(0, 3).concat({ ...A.rows[3], k2: [], label: '' }) };
-  assert.match(H.peakTableHtml(pks.slice(0, 4), { std: false, m: null, fp, picked: null, st, A: mix }, U), /; 1 of 4 peaks unassigned, left out of its sizes; 1 of 4 peaks at a reflection's Kα2 \(λ 1\.544426 Å\), the nearest line within its tolerance, with a taller peak below at that reflection's λ: named so and left out of its sizes, as it repeats its Kα1 peak\.<\/p>$/);
-  // peaks.csv: the hkl, Kα2 with them.
-  const pk = M.csvTables('', { files: [f], procs: [pr], fps: [fp], asg: [A], m: null, norm: 'global', std: false }, U).find(e=> e.name === 'peaks.csv').text;
-  assert.deepEqual(col(pk, pk.split('\n')[0].split(';').indexOf('Peak_hkl_h')), A.rows.map(r=> r.label));
-  // λ the Kα mean: the Kα2 too; a Kα2 itself or a λ of one's own: none, the peaks named at λ alone.
-  // (v577: those with a partner, a Kα1 peak named at that λ; (421)'s and (332)'s Kα1 peaks are
-  // not, beyond its tolerance of the line at the Kα mean)
-  const mean = run(1.541838).A;
-  assert.deepEqual([mean.lam2, mean.rows.map(r=> r.label)], [1.544426, ['(331)', '(331) Kα2', '(420)', '(420) Kα2', '', '(421)', '', '']]);
-  for (const lam of [1.544426, 1.5]){
-    const B = run(lam).A;
-    assert.deepEqual([B.lam2, B.refl2, B.rows.some(r=> r.k2.length || /Kα2/.test(r.label))], [NaN, [], false], 'λ ' + lam);
-  }
-});
-
-/* v577: which peak is at a reflection's Kα2: one whose nearest line within its tolerance is a
-   reflection's Kα2, with a peak below it, taller, assigned to that reflection at λ (its
-   partner); any other, its lines at λ alone. The fixture's perovskite from 100° to 140°
-   (PEROV_HI, (411) among its lines), at Cu Kα1. */
-const K2_LAM = 1.540598;
-const hiPat = o =>{ const sc = readXrdmlScanText(new Uint8Array(xrdml(0, { lo: 100, hi: 140, n: 3078, refl: PEROV_HI, ...o }))); return { name: 'h.xrdml', label: 'h', x: sc.x, y: sc.y, varMul: sc.varMul }; };
-const hiRun = (f, removed = [])=>{ const fp = { ...DEF, lambda: K2_LAM }, pr = M.processingOf(f, M.smoothingOf(f.x, f.y, fp), fp, [], removed, U); return { fp, pr, A: M.sampleAssign(f, pr, K2_LAM, STO) }; };
-// The rule in grey under its table.
-const hklRule = ({ fp, pr, A })=> H.peakTableHtml(pr.peaks.filter(pk=> !pk.removed), { std: false, m: null, fp, picked: null, st: M.sampleSizes(pr, fp, null, false, U, A), A }, U).match(/<p class="txt-meta xrd-hkl-rule">(.*)<\/p>$/)[1];
-const HI_HKL = ['(400)', '(410)/(322)', '(411)/(330)', '(411)/(330) Kα2', '(331)', '(331) Kα2', '(420)', '(420) Kα2', '(421)', '(421) Kα2', '(332)', '(332) Kα2'];
-const hklOf = rs => rs.map(r=> r.hkl.join(''));
-
-/* (b) (411)'s Kα2 peak: the valley between it and its Kα1 peak above half its height, it is
-   measured so wide that its tolerance reaches (411)'s line at λ; its nearest line (411)'s Kα2,
-   its Kα1 peak below and taller: "(411)/(330) Kα2", out of the sizes (to v576 named by the
-   line at λ and sized, its sample's and its reflection's). */
-test('a resolved Kα2 peak whose valley stands above half its height: its tolerance reaching its line at λ, named at Kα2 all the same, out of the sizes (v577)', ()=>{
-  const f = hiPat({}), R = hiRun(f), { fp, pr, A } = R;
-  assert.deepEqual(A.rows.map(r=> r.label), HI_HKL);
+/* v603: no Kα2 rule (v576 to v602's, gone: the user's decision, the peaks are the user's to
+   choose). Each peak of the list takes the reflections within its tolerance at λ, a resolved
+   Kα2 peak as any other; a row is its peak, its reflections and their label alone. The
+   fixture's perovskite from 100° to 140° (PEROV_HI, (411) among its lines), each Kα2 peak
+   resolved: at Cu Kα1 the Kα1 peaks named by their reflections, the Kα2 peaks unassigned but
+   (411)'s, whose FWHM is read over its Kα1 peak (the valley between them above half its
+   height), so wide that its tolerance takes the line at λ: named by it and sized, as any peak
+   of the list (its × takes it out). The sizes, by sample and by peak, the table, the rule in
+   grey and peaks.csv with them. λ the Kα mean: the reflections where that λ puts them, (421)'s
+   and (332)'s Kα1 peaks beyond their tolerance of their lines there, unassigned. */
+const K1 = 1.540598;
+const hiPat = ()=>{ const sc = readXrdmlScanText(new Uint8Array(xrdml(0, { lo: 100, hi: 140, n: 3078, refl: PEROV_HI }))); return { name: 'h.xrdml', label: 'h', x: sc.x, y: sc.y, varMul: sc.varMul }; };
+const hiRun = (f, lam = K1)=>{ const fp = { ...DEF, lambda: lam }, pr = M.processingOf(f, M.smoothingOf(f.x, f.y, fp), fp, [], [], U); return { fp, pr, A: M.sampleAssign(f, pr, lam, STO) }; };
+test('no Kα2 rule: each peak the reflections within its tolerance at λ, a resolved Kα2 peak as any other; the sizes, the table, the rule, peaks.csv (v603)', ()=>{
+  assert.deepEqual([M.kAlpha2Of, M.K2_TOL], [undefined, undefined], 'no Kα2 lines');
+  const f = hiPat(), { fp, pr, A } = hiRun(f), K2 = ['(400)', '(410)/(322)', '(411)/(330)', '(411)/(330)', '(331)', '', '(420)', '', '(421)', '', '(332)', ''];
+  assert.deepEqual([Object.keys(A), A.rows.map(r=> r.label)], [['prep', 'sp', 'refl', 'rows'], K2]);
+  A.rows.forEach(r=> assert.deepEqual([Object.keys(r), r.refl, r.label], [['pk', 'refl', 'label'], M.peakRefl(r.pk, A.refl), M.reflLabel(r.refl)]));
   const [p1, p2] = [A.rows[2].pk, A.rows[3].pk], valley = Math.min(...pr.subtracted.slice(p1.idx, p2.idx + 1));
-  assert.ok(valley > p2.height/2 && p2.fwhmClassic > 2*p1.fwhmClassic, `the valley ${valley} over half ${p2.height}; FWHM ${p2.fwhmClassic} against ${p1.fwhmClassic}`);
-  assert.deepEqual([hklOf(M.peakRefl(p2, A.refl)), hklOf(A.rows[3].refl), hklOf(A.rows[3].k2), p1.height > p2.height], [['411', '330'], [], ['411', '330'], true], 'its line at λ within its tolerance; named at Kα2');
-  assert.ok(Math.abs(A.rows[3].k2[0].tt - p2.detPos) < Math.abs(M.peakRefl(p2, A.refl)[0].tt - p2.detPos), 'its Kα2 line the nearer');
-  // Out of the sizes: by sample the Kα1 peaks' alone, by peak (411)/(330) its Kα1 peak's.
-  const k1 = A.rows.filter(r=> r.refl.length).map(r=> r.pk), st = M.sampleSizes(pr, fp, null, false, U, A);
-  assert.deepEqual([k1.length, st.rawVals], [7, k1.map(pk=> M.scherrerD(pk.fwhmClassic, pk.detPos, fp.K, fp.lambda))]);
-  const by = M.sizeRows('peak', [f], [A], [pr], [fp], null, U).find(r=> r.label === '(411)/(330)');
-  assert.deepEqual([by.rawN, by.rawMean], [1, M.scherrerD(p1.fwhmClassic, p1.detPos, fp.K, fp.lambda)]);
+  assert.ok(valley > p2.height/2 && p2.fwhmClassic > 2*p1.fwhmClassic, `(411)'s Kα2 peak: the valley ${valley} over half ${p2.height}; FWHM ${p2.fwhmClassic} against ${p1.fwhmClassic}`);
+  // The sizes: the assigned peaks', (411)'s Kα2 one among them; by peak, (411)/(330) their mean.
+  const on = A.rows.filter(r=> r.label).map(r=> r.pk), st = M.sampleSizes(pr, fp, null, false, U, A), D = pk => M.scherrerD(pk.fwhmClassic, pk.detPos, fp.K, fp.lambda);
+  assert.deepEqual([on.length, st.rawVals], [8, on.map(D)]);
+  const by = M.sizeRows('peak', [f], [A], [pr], [fp], null, U);
+  assert.deepEqual(by.map(r=> [r.label, r.rawN]), [['(400)', 1], ['(410)/(322)', 1], ['(411)/(330)', 1], ['(331)', 1], ['(420)', 1], ['(421)', 1], ['(332)', 1]]);
+  assert.equal(by[2].rawMean, U.meanArr([D(p1), D(p2)]));
+  // The table: each peak's hkl, their 2θ in its title; the rule in grey; peaks.csv's hkl.
   const t = H.peakTableHtml(pr.peaks.filter(pk=> !pk.removed), { std: false, m: null, fp, picked: null, st, A }, U);
-  assert.ok(t.includes(`<td title="Calculated 2θ at Kα2: ${A.rows[3].k2.map(q=> q.tt.toFixed(3)).join(', ')}°">(411)/(330) Kα2</td>`));
-  assert.equal(hklRule(R), 'hkl: the reflections of SrTiO3 at λ 1.540598 Å within 0.5 FWHM of a peak\'s 2θ, 0.1° at least; 5 of 12 peaks at a reflection\'s Kα2 (λ 1.544426 Å), the nearest line within their tolerance, with a taller peak below at that reflection\'s λ: named so and left out of its sizes, as each repeats its Kα1 peak.');
+  assert.deepEqual(cells(t).map(r=> r[2]), K2.map(h=> h || 'unassigned'));
+  assert.ok(t.includes(`<td title="Calculated 2θ: ${A.rows[3].refl.map(q=> q.tt.toFixed(3)).join(', ')}°">(411)/(330)</td>`) && !/Kα2/.test(t));
+  assert.equal(t.match(/<p class="txt-meta xrd-hkl-rule">(.*)<\/p>$/)[1], 'hkl: the reflections of SrTiO3 at λ 1.540598 Å within 0.5 FWHM of a peak\'s 2θ, 0.1° at least; 4 of 12 peaks unassigned, left out of its sizes.');
+  const pk = M.csvTables('', { files: [f], procs: [pr], fps: [fp], asg: [A], m: null, norm: 'global', std: false }, U).find(e=> e.name === 'peaks.csv').text;
+  assert.deepEqual(col(pk, pk.split('\n')[0].split(';').indexOf('Peak_hkl_h')), K2.map(h=> h || 'unassigned'));
+  // λ the Kα mean: the reflections at that λ; (421)'s and (332)'s resolved Kα1 peaks beyond their tolerance there.
+  const mean = hiRun(f, 1.541838).A;
+  assert.deepEqual(mean.rows.map(r=> r.label), ['(400)', '(410)/(322)', '(411)/(330)', '(411)/(330)', '(331)', '(331)', '(420)', '(420)', '', '(421)', '', '']);
+  [8, 10].forEach(i=>{ const r = mean.rows[i], q = mean.refl.find(l=> l.hkl.join('') === (i === 8 ? '421' : '332'));
+    assert.ok(q.tt - r.pk.detPos > M.assignTol(r.pk.fwhmClassic), `${q.hkl.join('')}: its Kα1 peak ${r.pk.detPos}, its line at the mean ${q.tt}`); });
 });
 
-/* A genuine Kα2 peak, (420)'s, named so with its partner; its partner removed by hand, or not
-   taller, unassigned (to v576 "(420) Kα2" all the same). */
-test('a genuine Kα2 peak named so with its partner, a taller peak below at its reflection\'s λ; with none, unassigned (v577)', ()=>{
-  const f = hiPat({}), { pr, A } = hiRun(f), [p1, p2] = [A.rows[6].pk, A.rows[7].pk];
-  assert.deepEqual([A.rows[7].label, hklOf(A.rows[7].k2), hklOf(A.rows[6].refl), p1.detPos < p2.detPos && p1.height > p2.height], ['(420) Kα2', ['420'], ['420'], true]);
-  const its = B => B.rows.filter(r=> r.pk.detPos === p2.detPos).map(r=> [r.label, r.refl.length, r.k2.length]);
-  assert.deepEqual(its(hiRun(f, [p1.detPos]).A), [['', 0, 0]], 'its partner removed by hand');
-  assert.deepEqual(its(M.sampleAssign(f, { peaks: pr.peaks.map(pk=> pk === p1 ? { ...pk, height: p2.height/2 } : pk) }, K2_LAM, STO)), [['', 0, 0]], 'its partner not taller');
+/* v603: every peak on its line is assigned to it. Patterns made here, a line at each
+   reflection's Bragg angle at Cu Kα1 (where the Rietveld card draws its ticks: tickRows) and,
+   with Kα2, one half as high at Kα2's; pseudo-Voigt lines w wide,
+   the heights a reflection's own, moved by up to ±move between copies (rng), a flat background,
+   the whole scaled by s, counting noise (rng). */
+const L2 = 1.544426, braggAt = (lam, tt)=> 2*Math.asin(lam/K1*Math.sin(tt*Math.PI/360))*180/Math.PI;
+function linePat(tt, { lo, hi, w, k2 = true, s = 1, move = 0, seed = 1, step = 0.02 }){
+  const r = rng(seed), mv = rng(500 + seed), lines = [];
+  tt.forEach((c, i)=>{ const h = (1000 + 1000*((i*37) % 7)/6)*(1 + move*(2*mv.u() - 1)); lines.push([c, h]); if (k2) lines.push([braggAt(L2, c), h/2]); });
+  const x = axis(lo, step, Math.round((hi - lo)/step) + 1), pv = (t, c, h)=>{ const dx = 2*(t - c)/w; return h*(0.5/(1 + dx*dx) + 0.5*Math.exp(-Math.LN2*dx*dx)); };
+  const y = x.map(t=>{ let v = 50; for (const [c, h] of lines) if (Math.abs(t - c) < 40*w) v += pv(t, c, h); v *= s; return Math.max(0, Math.round(v + Math.sqrt(v)*r.n())); });
+  return { name: 'p.xrdml', label: 'p', x: x.map(t=> +t.toFixed(6)), y };
+}
+// A pattern's peaks assigned at Cu Kα1 (the card's defaults), its CIF's text q.
+const k1Assign = (f, q)=>{ const fp = { ...DEF, lambda: K1 }, pr = M.processingOf(f, M.smoothingOf(f.x, f.y, fp), fp, [], [], U); return M.sampleAssign(f, pr, K1, { file: 'p.cif', cif: q }); };
+// Each peak within 0.05° of a tick (ticks: 2θ and hkl), its hkl that tick's or not among its own.
+const onTicks = (A, ticks)=> A.rows.flatMap(r=>{ const t = ticks.find(q=> Math.abs(q.tt - r.pk.detPos) <= 0.05);
+  return t ? [{ at: +r.pk.detPos.toFixed(2), hkl: t.hkl.join(' '), label: r.label, on: r.refl.some(q=> String(q.hkl) === String(t.hkl)) }] : []; });
+const missed = on => on.filter(o=> !o.on).map(o=> [o.at, o.hkl, o.label]);
+
+/* Cubic, tetragonal, hexagonal and a low-symmetry cell (its symmetry found from its atoms
+   listed in P1, its reflections dense), each with and without Kα2, its lines narrow and broad,
+   from 20° to 140°: each peak on a tick assigned to that tick's reflection (to v602 a peak on
+   its own line among dense reflections, Kα1 alone too, named "(hkl) Kα2" after another's
+   Kα2 line nearer it, and left out of the sizes). */
+test('every peak on its tick assigned to its reflection: cubic, tetragonal, hexagonal, a low-symmetry cell; Kα1 alone and with Kα2; narrow and broad lines (v603)', ()=>{
+  const PH = { cubic: cifOf('Al', [4.05, 4.05], [['Al', 0, 0, 0]]), tetragonal: cifOf('Ti', [3.99, 4.03], [['Ti', 0, 0, 0]]),
+    hexagonal: cifOf('Zn', [3.25, 3.25, 5.21, 90, 90, 120], [['Zn', 1/3, 2/3, 0], ['Zn', 2/3, 1/3, 0.5]]),
+    triclinic: cifOf('Zr', [5.15, 5.21, 5.31, 90, 99.2, 90], [['Zr', 0.276, 0.040, 0.208], ['Zr', 0.724, 0.960, 0.792], ['O', 0.07, 0.33, 0.34], ['O', 0.93, 0.67, 0.66], ['O', 0.45, 0.76, 0.48], ['O', 0.55, 0.24, 0.52]]) };
+  const n = {};
+  for (const [name, q] of Object.entries(PH)){
+    const prep = prepOf(q, name + '.cif'), f0 = { x: [20, 140], y: [0, 0] }, tick = tickRows(f0, [{ color: '', prep }])[0].tt, R = phaseReflections(prep, K1, 20, 140);
+    assert.deepEqual([R.map(r=> r.tt), prep.sg], [tick, { cubic: 'Pm-3m', tetragonal: 'P4/mmm', hexagonal: 'P6_3/mmc', triclinic: 'P-1' }[name]], name + ': the reflections at Cu Kα1 the Rietveld card\'s ticks');
+    for (const k2 of [false, true]) for (const w of [0.06, 0.15, 0.4]){
+      const A = k1Assign(linePat(tick, { lo: 20, hi: 140, w, k2, seed: 3 }), q), on = onTicks(A, R);
+      assert.deepEqual(missed(on), [], `${name}, ${k2 ? 'Kα1 and Kα2' : 'Kα1 alone'}, w ${w}: peaks on a tick not assigned to it`);
+      n[name] = (n[name] || 0) + on.length;
+    }
+  }
+  assert.deepEqual(n, { cubic: 111, tetragonal: 183, hexagonal: 151, triclinic: 555 }, 'the peaks on a tick');
 });
 
-/* (a) The same perovskite with a cell 0.18 % smaller than its CIF's: its Kα1 peaks from (411) on
-   fall on their lines' Kα2 alone, no partner below: unassigned (to v576 "(hkl) Kα2"); (400),
-   within its tolerance of its line at λ too, though nearer its Kα2, named by it. */
-test('a Kα1 peak of a cell smaller than its CIF\'s on its line\'s Kα2, no partner: unassigned, not named at Kα2 (v577)', ()=>{
-  const R = hiRun(hiPat({ a: 3.898 })), { A } = R, rows = A.rows;
-  assert.deepEqual(rows.map(r=> r.label), ['(400)', '(410)/(322)', ...Array(10).fill('')]);
-  assert.ok(rows.slice(2).every(r=> !r.refl.length && !r.k2.length && !M.peakRefl(r.pk, A.refl).length), 'none at λ');
-  assert.deepEqual([2, 4, 6, 8, 10].map(i=> hklOf(M.peakRefl(rows[i].pk, A.refl2))), [['411', '330'], ['331'], ['420'], ['421'], ['332']], 'each Kα1 peak on its line\'s Kα2');
-  assert.ok(Math.abs(M.peakRefl(rows[0].pk, A.refl2)[0].tt - rows[0].pk.detPos) < Math.abs(rows[0].refl[0].tt - rows[0].pk.detPos), '(400) nearer its Kα2, no partner: named at λ');
-  assert.equal(hklRule(R), 'hkl: the reflections of SrTiO3 at λ 1.540598 Å within 0.5 FWHM of a peak\'s 2θ, 0.1° at least; 10 of 12 peaks unassigned, left out of its sizes.');
+/* The user's report: samples alike but for their intensities, a peak assigned in some and not
+   in others. One tetragonal pattern (P4/mmm, a 3.9, c 5.495 Å; 20° to 140°, Kα1 and Kα2, lines
+   0.1° wide) scaled by 1, 4, 16 and 64, each copy with its counting noise: the same peaks,
+   each with the same reflections. Its heights moved too, by up to 15 % from copy to copy: the
+   same peaks, each assigned in every copy or in none, every peak on a tick assigned to it (to
+   v602 peaks on (106), (116), (225) and (005) named Kα2 of a lower reflection whose Kα2 line
+   was nearer them, in the copies where that reflection's peak stood taller, and left out of the
+   sizes there; a blend's top, moved by its lines' heights, may still take a reflection at the
+   edge of its tolerance in one copy and not in another). */
+test('the assignment does not depend on the intensities: a pattern scaled, its heights moved, each peak assigned alike (v603)', ()=>{
+  const q = cifOf('Ti', [3.9, 5.495], [['Ti', 0, 0, 0]]), R = phaseReflections(prepOf(q, 't.cif'), K1, 20, 140), tt = R.map(r=> r.tt);
+  const copies = moves => [1, 4, 16, 64].map((s, i)=> k1Assign(linePat(tt, { lo: 20, hi: 140, w: 0.1, s, move: moves[i], seed: 7 + i }), q).rows);
+  // The same peaks: as many, each within d of the first copy's (a blend's top moves with its lines' heights).
+  const same = (rows, d)=>{
+    assert.deepEqual(rows.map(rs=> rs.length), [60, 60, 60, 60]);
+    rows.forEach((rs, i)=> rs.forEach((r, j)=> near(r.pk.detPos, rows[0][j].pk.detPos, d, `copy ${i}, peak ${j}`)));
+  };
+  const scaled = copies([0, 0, 0, 0]), labels = scaled.map(rs=> rs.map(r=> r.label));
+  same(scaled, 0.05);
+  labels.slice(1).forEach((l, i)=> assert.deepEqual(l, labels[0], `copy ${i + 1}'s reflections against the first's`));
+  const moved = copies([0, 0.15, -0.15, 0.08]);
+  same(moved, M.FIELD_DEF.pkDist);
+  const flips = moved[0].flatMap((r, j)=> new Set(moved.map(rs=> rs[j].refl.length > 0)).size > 1 ? [[+r.pk.detPos.toFixed(2), moved.map(rs=> rs[j].label)]] : []);
+  assert.deepEqual(flips, [], 'peaks assigned in some copies and not in others');
+  moved.forEach((rows, i)=> assert.deepEqual(missed(onTicks({ rows }, R)), [], `copy ${i}: peaks on a tick not assigned to it`));
+  assert.deepEqual(moved.map(rows=> [rows.filter(r=> r.refl.length).length, onTicks({ rows }, R).length]), [[51, 35], [51, 34], [51, 35], [51, 33]], 'each copy\'s peaks assigned, and those on a tick');
 });
 
 /* v576: the samples' CIFs saved once each. A state holds each distinct text once (cifTexts) and
@@ -992,7 +1005,12 @@ test('the card\'s markup: the samples\' and the standard\'s, the Results\' secti
    the points held, the note of the matching across samples) read as this version reads them,
    their old fields ignored: the step note and that note gone from what the card shows (the
    step note's ×, stepX, a step of nothing, kept so that the cases' random numbers stay as
-   they were); checked field by field against v584's. */
+   they were); checked field by field against v584's. v603 wrote 4 of the 20 anew (no Kα2
+   rule), checked field by field against v602's: in 12 steps of 4 cases, v577's faint peak
+   placed by hand above (200), "(200) Kα2" (once "(002)/(200) Kα2"), named by its lines at λ and
+   sized: its row in 12 tables, the rule's Kα2 clause gone there, the mean size, the size chart,
+   peaks.csv's hkl, crystallite_size.csv's and crystallite_size_by_peak.csv's sizes; nothing else
+   (the states, the plots, the fields, the CIFs' selector, the other rows) changed. */
 // The patterns: the fixture's, shorter (one at another step, one labelled with markup), and a standard.
 const casePat = (k, n, label, color)=>{ const sc = readXrdmlScanText(new Uint8Array(xrdml(k, { n }))); return { name: 's' + k + '.xrdml', label, color, x: sc.x, y: sc.y, ...(sc.varMul ? { varMul: sc.varMul } : {}) }; };
 export const CASE_PATS = [casePat(0, 900, 's0', '#3aa0ff'), casePat(1, 900, 's1', '#ff7a59'), casePat(2, 700, 'S<2> & "b"', 'red<"'), casePat(5, 900, 's5', '#5fcf6a'), casePat(11, 900, 's11', '#d4a72c')];

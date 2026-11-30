@@ -13,8 +13,8 @@
    their listeners. Each is a function at module level of S, not a closure inside
    createPeakAnalysis (to v560 one of 908 lines): what a listener holds is what it is handed.
    (v575) Each sample's CIF, chosen among the tab's or read here, names its peaks by its
-   phase's reflections, and the Results chart the sizes by species. (v576) At its tube's Kα2
-   too, a peak none names at λ; the boxes of one size seen, the reflections by their hkl.
+   phase's reflections, and the Results chart the sizes by species. (v576) The boxes of one
+   size seen, the reflections by their hkl.
    (v600) Its window (xrd-win.js): the peaks searched in a part of the pattern alone, under its
    all / one as the other settings.
 ========================================================= */

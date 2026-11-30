@@ -10,14 +10,13 @@
    chart's layout, the changes to its state (below: THE CARD'S WIRING, WORKED OUT). And
    (v575) each sample's CIF, its species, and its peaks assigned to its phase's reflections
    (below: THE SAMPLES' CIFS), which the sizes by species and by reflection are drawn from;
-   (v576) a peak at a reflection's Kα2 alone named so, and the CIFs' texts saved once.
+   (v576) the CIFs' texts saved once.
    utils.js's helpers (maxArr, meanArr, stdArr, boxStats, fmtNum, csvLine, linspace,
    interpLinear), which need a page to load, are handed in (u: xrd-peaks.js U).
 ========================================================= */
 import { boxSmooth, boxWeights, meanStep, widthText, ptsText } from './smooth.js';
 import { prepOf, phaseReflections } from './xrd-rv-model.js';
 import { hklText } from './xrd-math.js';
-import { ANODE_LINES } from './xrd-instr.js';
 import { WHOLE, winOf, winAt, winIdx, winKey, winText } from './xrd-win.js';
 
 // Index of the grid point nearest to a 2θ, by bisection: an axis need not be even (a scan
@@ -453,16 +452,12 @@ function topOf(maxima){ const m = Math.max(-Infinity, ...maxima); return m > 0 ?
    together, (110)/(101); none, unassigned. A sample's sizes and those by reflection take its
    assigned peaks alone; a sample with no CIF has its peaks listed, not grouped, and is in
    neither. To v574 the samples' peaks were matched with one another by their positions,
-   which reflections closer than a FWHM could swap.
-   (v576) Where the sample's λ names a tube's line (kAlpha2Of), the reflections are placed at
-   the tube's Kα2 too, and a peak at a reflection's Kα2 is named by it, "(110) Kα2", and left
-   out of the sizes as an unassigned one, as it repeats its Kα1 peak. Which one is (v577; to
-   v576 a peak no reflection was within the tolerance of at λ but one at Kα2 was: a Kα1 peak
-   of a cell smaller than its CIF's fell on its line's Kα2 so, and a resolved Kα2 peak whose
-   valley stands above half its height, its half-maximum walk running over its Kα1 peak, was
-   wide enough to reach its line at λ, named by it and sized): one whose nearest line within
-   its tolerance, at λ or at Kα2, is a reflection's Kα2, with a peak below it and taller
-   assigned to that reflection at λ (its partner: peakRow). */
+   which reflections closer than a FWHM could swap. From v576 to v602, where λ named a tube's
+   line, the reflections were placed at its Kα2 too, and a peak whose nearest line within its
+   tolerance was a reflection's Kα2, with a taller peak below assigned to that reflection, was
+   named "(hkl) Kα2" and left out of the sizes: among reflections close together a peak on its
+   own line was taken for another's Kα2, and of samples alike but for their intensities a peak
+   was named so in some and not in others. The peaks are the user's to choose, a Kα2 one too. */
 // A sample's CIF, its file's name and its text; anything else, none.
 const cifEntry = v => v && typeof v === 'object' && typeof v.file === 'string' && typeof v.cif === 'string' ? { file: v.file, cif: v.cif } : null;
 /* As a state holds it (v576; to v575 each sample its text, a CIF given to ten samples saved ten
@@ -487,42 +482,17 @@ const assignTol = w => Math.max(ASSIGN.floor, Number.isFinite(w) && w > 0 ? ASSI
 const peakRefl = (pk, refl)=>{ const tol = assignTol(pk.fwhmClassic) + 1e-9; return refl.filter(r=> Math.abs(r.tt - pk.detPos) <= tol); };
 // Their label: each one's hkl in brackets, '/' between them, "(110)/(101)"; none, ''.
 const reflLabel = rs => rs.map(r=> '(' + hklText(r.hkl) + ')').join('/');
-/* The Kα2 of the tube whose line a sample's λ is (v576): the anode (xrd-instr.js ANODE_LINES)
-   whose Kα1, or whose Kα mean (2·Kα1 + Kα2)/3, is within K2_TOL of it (the λ selector's Cu
-   Kα1 and Kα, Mo, Co and Cr Kα1 are, their digits a little other than the table's); NaN where
-   it is none's (a value of one's own, a Kα2 itself): no Kα2, the peaks named as to v575. A
-   tube's Kα1 and its mean are 0.0012 Å apart at least. */
-const K2_TOL = 2e-4;
-function kAlpha2Of(lam){
-  for (const [a1, a2] of Object.values(ANODE_LINES)) if (Math.abs(lam - a1) <= K2_TOL || Math.abs(lam - (2*a1 + a2)/3) <= K2_TOL) return a2;
-  return NaN;
-}
 /* A sample's assignment: its phase (prep) and species (sp, its name), its reflections over
    its pattern f's range at the wavelength lam (refl; reflOf: phaseReflections, which the
-   card keeps) and at its tube's Kα2 (lam2, refl2: none where lam names no tube's line), and
-   each kept peak of its processing pr, in their order (rows: peakRow's, made in 2θ order, as
-   a peak's partner is below it); null with no CIF (q), one that does not read as one, or no
-   processing. */
+   card keeps), and each kept peak of its processing pr, in their order, with its reflections
+   within its tolerance and their label (rows; none, ''); null with no CIF (q), one that does
+   not read as one, or no processing. */
 function sampleAssign(f, pr, lam, q, reflOf = phaseReflections){
   const prep = phaseOfCif(q);
   if (!prep || !pr) return null;
-  const a = f.x[0], b = f.x[f.x.length - 1], lo = Math.min(a, b), hi = Math.max(a, b), lam2 = kAlpha2Of(lam);
-  const refl = reflOf(prep, lam, lo, hi), refl2 = lam2 > 0 ? reflOf(prep, lam2, lo, hi) : [];
-  const kept = pr.peaks.filter(pk=> !pk.removed), below = [], row = new Map();
-  kept.slice().sort((u, v)=> u.detPos - v.detPos).forEach(pk=>{ const r = peakRow(pk, refl, refl2, below); below.push(r); row.set(pk, r); });
-  return { prep, sp: prep.name, refl, lam2, refl2, rows: kept.map(pk=> row.get(pk)) };
-}
-/* A peak's row: its reflections (refl) and their label; at Kα2 (v576), those there within its
-   tolerance (k2, none where it is not at Kα2), labelled "(110) Kα2"; neither, ''. A peak is
-   at Kα2 (v577) where its nearest line within its tolerance is a reflection's Kα2 (a line at
-   λ as near, not) and a peak below it (below: their rows) is its partner, taller and
-   assigned to that reflection at λ; else no Kα2 line is its, and it takes its reflections
-   at λ, or none. */
-const gapTo = (pk, rs)=> Math.min(...rs.map(r=> Math.abs(r.tt - pk.detPos)));
-function peakRow(pk, refl, refl2, below){
-  const rs = peakRefl(pk, refl), k2 = peakRefl(pk, refl2), d2 = gapTo(pk, k2), near = k2.find(r=> Math.abs(r.tt - pk.detPos) === d2);
-  const hkl = near && String(near.hkl), partner = r => r.pk.detPos < pk.detPos && r.pk.height > pk.height && r.refl.some(q=> String(q.hkl) === hkl);
-  return near && d2 < gapTo(pk, rs) && below.some(partner) ? { pk, refl: [], k2, label: reflLabel(k2) + ' Kα2' } : { pk, refl: rs, k2: [], label: reflLabel(rs) };
+  const a = f.x[0], b = f.x[f.x.length - 1], refl = reflOf(prep, lam, Math.min(a, b), Math.max(a, b));
+  const rows = pr.peaks.filter(pk=> !pk.removed).map(pk=>{ const rs = peakRefl(pk, refl); return { pk, refl: rs, label: reflLabel(rs) }; });
+  return { prep, sp: prep.name, refl, rows };
 }
 // The samples' species (A: their assignments), each once, in the samples' order.
 const speciesOf = A => [...new Set(A.filter(Boolean).map(a=> a.sp))];
@@ -1040,7 +1010,7 @@ function showNext(panel, v){ if (v && Number.isFinite(v.sel)) panel.sel = v.sel;
 export { nearestIdx, computeBaseline, findPeaks, computeFWHM, fwhmSigma, fwhmGeom, smoothingOf, processingOf,
   cagAt, fitCaglioti, instrModelOf, instrBetaOf, stdSpanOf, scherrerD, sizeCorr, belowInstr, sizeSummary, sampleSizes,
   lighter, sizeSeries, seriesOf, boxTop, sizeTops, topOf,
-  cifRef, cifIn, phaseOfCif, ASSIGN, assignTol, peakRefl, reflLabel, K2_TOL, kAlpha2Of, sampleAssign, speciesOf, sizeRows, cifPool, poolAt,
+  cifRef, cifIn, phaseOfCif, ASSIGN, assignTol, peakRefl, reflLabel, sampleAssign, speciesOf, sizeRows, cifPool, poolAt,
   modeDef, FIELD_DEF, SHOWN, sharedDef, FIELD_MIN, WIDTHS, modeOf, objOf, entryOf, newEntry, fileParams, stateOf, readState,
   csvTables,
   fieldInputs, guardsOf, TOGGLES, SIZE_ONLY, PEAK_SEARCH, numIn, fieldIn, takeInputs, setWin, widthHint, presetOf, procKeys,
