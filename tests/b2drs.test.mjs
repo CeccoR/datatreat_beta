@@ -4,7 +4,8 @@
    tab hidden past Settings' minutes asleep (tabs.js sleepTick: the time taken to be later),
    its instance let go (a WeakRef to its section emptied by a GC), woken with its state, its
    cards (an Urbach card added from the kinds' menu, in its layer) and its whole history,
-   undone step by step to the empty start and redone. */
+   undone step by step to the empty start and redone. v591: the first files dropped are one
+   step with the lines suggested on them (to v590 two, the default lines then the suggested). */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -50,6 +51,8 @@ test('two DRS tabs awake at once: each its own files, cards and undo; a switch t
   try {
     const [d1, d2] = env.fx.files.tauc;
     await openModule(page, 'tauc'); await loadFiles(page, 'tauc', [d1, d2]);
+    assert.deepEqual(await history(page, 'tauc'), { index: 1, n: 2 }, 'the first drop one step, its lines suggested in it');
+    assert.equal((await moduleState(page, 'tauc')).analyses[0].states.tauc.suggested, true, 'its lines suggested');
     await relabel(page, 0, 'a-one');
     await exponent(page, '2');
     const egA = await text(page, '#an1Eg');
@@ -66,7 +69,7 @@ test('two DRS tabs awake at once: each its own files, cards and undo; a switch t
     assert.deepEqual(await labels(page), ['a-one', 'drs2']);
     assert.equal(await page.inputValue('#an1A'), '2');
     assert.equal(await text(page, '#an1Eg'), egA);
-    assert.deepEqual(await history(page, 'tauc'), { index: 4, n: 5 }, 'its history: start, files, their lines placed, label, exponent');
+    assert.deepEqual(await history(page, 'tauc'), { index: 3, n: 4 }, 'its history: start, files with their lines placed (one step, v591), label, exponent');
     // Undo in A undoes A's steps alone; B keeps its own.
     await undo(page); await undo(page);
     assert.deepEqual(await labels(page), ['drs1', 'drs2']);
@@ -121,10 +124,10 @@ test('a DRS tab asleep past Settings\' minutes, its instance let go; woken with 
     await undo(page); assert.equal(await page.locator('#an2Eu').count(), 0, 'the Urbach card undone');
     await undo(page); assert.equal(await page.inputValue('#an1A'), '0.5');
     await undo(page); assert.deepEqual(await labels(page), ['drs1', 'drs2']);
-    // (the files, then their lines placed: two steps)
-    await undo(page); await undo(page); assert.deepEqual(await labels(page), [], 'down to the empty start');
+    // (the files with their lines placed: one step, v591; to v590 two)
+    await undo(page); assert.deepEqual(await labels(page), [], 'down to the empty start');
     assert.equal((await history(page, 'tauc')).index, 0);
-    for (let i = 0; i < 6; i++) await undo(page, true);
+    for (let i = 0; i < 5; i++) await undo(page, true);
     assert.deepEqual(await moduleState(page, 'tauc'), before.state, 'and up again');
     assert.equal(await text(page, '#an2Eu'), before.eu);
     assert.deepEqual(errors, []);

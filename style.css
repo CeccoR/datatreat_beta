@@ -17,7 +17,6 @@
   --muted: #7f97a0;
   --white: #ffffff;          /* the single source of "white" across the UI */
   --accent: #ffb454;
-  --accent2: #d98fd1;
   --good: #7fd17f;
   --warn: var(--accent);     /* warnings reuse the accent (were a near-identical orange) */
   --bad: #ff6b6b;
@@ -47,7 +46,6 @@
   --alert-good-bg: #0f3a26;  --alert-good-line: #1c5a3c;
   --alert-bad-bg:  #3a1212;  --alert-bad-line:  #5a1c1c;
   --alert-info-bg: #0f2a38;  --alert-info-line: #1c4a62;
-  --pending-line: #6b4d1a;
   /* Plot chrome (axes/grid/labels/crosshair) — themed via .plot-* classes below */
   --plot-border: #3a414c;
   --plot-grid: #262c35;
@@ -85,7 +83,6 @@
   --text: #1a2327;
   --muted: #56676f;
   --accent: #b96a10;
-  --accent2: #9c4b93;
   --good: #2e8b4e;
   --bad: #cc3b3b;
   --info: #1d6896;
@@ -101,7 +98,6 @@
   --alert-good-bg: #e2f4ea;  --alert-good-line: #9dd3b3;
   --alert-bad-bg:  #fbe6e6;  --alert-bad-line:  #eaa9a9;
   --alert-info-bg: #e8f3fa;  --alert-info-line: #a6cde6;
-  --pending-line: #e4c583;
   --plot-border: #c2ccd2;
   --plot-grid: #e5eaed;
   --plot-tick: #56676f;
@@ -258,6 +254,16 @@ header h1 {
 .row-ic svg { display: block; }
 .row-ic.pr-csv:hover, .row-ic.pr-json:hover { color: var(--accent); }
 .row-ic.pr-del:hover { color: var(--bad); }
+/* A project's CSVs being made from the Projects list, what an older version saved computed
+   again first (sessions.js exportProjectCsv, v591): a spinner in its button's place, the drop
+   zones' (dz-spin), the button idle meanwhile. */
+.row-ic.pr-csv.is-busy { position: relative; pointer-events: none; }
+.row-ic.pr-csv.is-busy svg { visibility: hidden; }
+.row-ic.pr-csv.is-busy::after {
+  content: ''; position: absolute; left: 50%; top: 50%; box-sizing: border-box; width: 14px; height: 14px;
+  margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent);
+  animation: dz-spin 0.7s linear infinite;
+}
 /* "Saved ✓" confirmation state — green, non-interactive, same box as the button.
    !important so it wins over .primary on the same Save button. */
 button.btn.is-saved,
@@ -385,6 +391,16 @@ button.btn.table-csv-btn:active:not(:disabled) {
   animation: field-shake 0.4s;
 }
 .field-invalid::placeholder { color: var(--bad); opacity: 0.9; }
+/* A value refused, its rule said in red under the field (ALERTS-REVIEW.md C19, v571): in its
+   place where a module keeps one (GC's parameters, an Integration window, a Refinement
+   setting, Iodometry's calibration), else floating under the field for a moment (utils.js
+   flashFieldInvalid), over what follows, so that nothing moves. */
+.field-rule { margin: 4px 0 0; font-size: 12px; line-height: 1.4; color: var(--bad); }
+.field-rule:empty, .field-rule[hidden] { display: none; }
+.field-rule-float {
+  position: fixed; z-index: 10000; margin: 0; max-width: min(320px, calc(100vw - 8px)); pointer-events: none;
+  padding: 2px 6px; border-radius: 6px; background: var(--alert-bad-bg); border: 1px solid var(--alert-bad-line);
+}
 @keyframes field-shake {
   0%,100% { transform: translateX(0); }
   15% { transform: translateX(-6px); }  35% { transform: translateX(6px); }
@@ -698,11 +714,11 @@ input[type="checkbox"] { accent-color: var(--accent); }
    --on-accent text, lightening on hover and darkening on press. The tokens are the
    ones .btn.primary uses, so the pair stays in step and each theme gets the text
    colour it needs on top of its own accent. */
-.gc-gas-chip.is-on,        .plot-chip.is-on,        .rvs-chip.is-on        { background: var(--accent);        border-color: var(--accent);        color: var(--on-accent); }
-.gc-gas-chip.is-on:hover,  .plot-chip.is-on:hover,  .rvs-chip.is-on:hover  { background: var(--accent-hover);  border-color: var(--accent-hover);  color: var(--on-accent); }
-.gc-gas-chip.is-on:active, .plot-chip.is-on:active, .rvs-chip.is-on:active { background: var(--accent-active); border-color: var(--accent-active); color: var(--on-accent); }
-.gc-gas-chip:disabled, .plot-chip:disabled, .rvs-chip:disabled { opacity: 0.35; cursor: default; }
-.gc-gas-chip:disabled:hover, .plot-chip:disabled:hover, .rvs-chip:disabled:hover { color: var(--muted); }
+.gc-gas-chip.is-on,        .plot-chip.is-on,        .rvs-chip.is-on,        .win-chip.is-on        { background: var(--accent);        border-color: var(--accent);        color: var(--on-accent); }
+.gc-gas-chip.is-on:hover,  .plot-chip.is-on:hover,  .rvs-chip.is-on:hover,  .win-chip.is-on:hover  { background: var(--accent-hover);  border-color: var(--accent-hover);  color: var(--on-accent); }
+.gc-gas-chip.is-on:active, .plot-chip.is-on:active, .rvs-chip.is-on:active, .win-chip.is-on:active { background: var(--accent-active); border-color: var(--accent-active); color: var(--on-accent); }
+.gc-gas-chip:disabled, .plot-chip:disabled, .rvs-chip:disabled, .win-chip:disabled { opacity: 0.35; cursor: default; }
+.gc-gas-chip:disabled:hover, .plot-chip:disabled:hover, .rvs-chip:disabled:hover, .win-chip:disabled:hover { color: var(--muted); }
 /* "x-axis" and "baseline" are names, not labels to shout: lower case as written. */
 .mode-chip.plot-chip { text-transform: none; }
 
@@ -940,7 +956,12 @@ svg.plot.plot-strip { aspect-ratio: 6.472; }
   display: inline-flex;
   align-items: center;
   margin-right: 14px;
+  /* (a long name with nowhere to break, a sample's as the instrument writes it, wraps
+     anywhere rather than run the page sideways on a phone, v546) */
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
+.legend span > i { flex: none; }
 .legend i {
   width: 12px;
   height: 12px;
@@ -996,6 +1017,11 @@ svg.plot.plot-strip { aspect-ratio: 6.472; }
   border: 1px solid var(--alert-info-line);
 }
 .alert-ic { vertical-align: -0.15em; margin-right: 0.3em; }
+/* The compact box (v567, ALERTS-REVIEW.md R1), in a card beside what it speaks of: the
+   same icon and colours, less padding, smaller type (as GC's light-on warning). */
+.alert.compact { margin: 0; padding: 6px 8px; font-size: 11px; }
+/* SEM's crop narrowed to fit its image (sem-html.js infoHtml): an info, in its colour. */
+.sem-note-info { color: var(--info); }
 .home-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -1637,6 +1663,76 @@ button.an-add:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 }
 .an-menu button:hover { background: var(--panel2); color: var(--accent); }
 .an-menu button.is-current { color: var(--accent); }
+.an-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* A row's menu (v579 the trace list's; v585 every list whose rows have actions: utils.js
+   wireRowMenu): the kinds' menu, each item after its control's icon (a box's tick, or its
+   place; a button's own, drawn in the icon's box whatever its size), a line before the
+   remove, red on hover as the row's × (.is-danger) and on the keyboard's focus; an item whose
+   control is disabled greyed. Its row lit while it is open (the trace list's as before, the
+   others as their hover lights them, a file row of a standards' window by its border; v587
+   Iodometry's standards, the Custom cards' series and the composer's panels and divisions on
+   the darker panel's ground); a row given the focus back by it ringed as the menu's items
+   are. Laid over the page: nothing moves. */
+.an-menu-sep { height: 1px; margin: 3px 6px; background: var(--line); }
+.row-menu button { display: flex; align-items: center; gap: 10px; }
+.row-menu .rm-ic { flex: none; display: inline-flex; width: 15px; height: 15px; color: var(--muted); }
+.row-menu .rm-ic svg { width: 100%; height: 100%; }
+.row-menu button:hover .rm-ic, .row-menu button:focus-visible .rm-ic { color: inherit; }
+.row-menu button.is-danger:focus-visible { color: var(--bad); }
+.row-menu button[aria-disabled="true"] { opacity: .45; cursor: default; }
+.row-menu button[aria-disabled="true"]:hover { background: none; color: var(--text); }
+.file-row.menu-on > td { background: var(--panel2); }
+.rv-cif.menu-on { background: var(--panel); }
+.sess-row.menu-on { background: var(--line); }
+.xrd-std-row.menu-on { border-color: var(--accent); }
+:is(table.iodo-std tr, .fig-ser, .fig-panel, .fig-dgroup-h).menu-on { background: var(--panel2); border-radius: 6px; }
+.menu-on .idle-dim { opacity: 1; }
+:is(.file-row, .rv-cif, .xrd-std-row, tr.peak-row, .sess-row, table.iodo-std tr, .fig-ser, .fig-panel, .fig-dgroup-h)[aria-haspopup="menu"]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* ===== The sample selector (snav.js, v545; v546): `‹ n/N ›` and the name with its
+   down-arrow, in a line. The arrows and the count are one group of ONE fixed width in
+   every module, as wide as `‹ 000/000 ›` needs (the count's pill 7ch of its 10px font,
+   tabular digits, plus its padding and border), the count centred between the arrows.
+   The name follows it, as long as it is: the selector is as wide as the two need, never
+   wider than its line (`min-width: 0`), and the line keeps clear of the plot's toolbar
+   that shares it (.plot-nav-row's padding, below): a name is cut with "…" only where it
+   would reach the toolbar, or the line's edge where there is none (the full one in its
+   tooltip and in the list). The name reads as a caption and lights as the kinds' menu's
+   anchor does (button.an-type); its list is that menu's. A suspicious item's name is
+   red. ===== */
+.snav {
+  display: inline-flex; align-items: center; column-gap: 8px;
+  min-width: 0; max-width: 100%; vertical-align: middle;
+}
+.snav-steps { flex: none; display: flex; align-items: center; gap: 6px; }
+.snav .btn.nav-arrow { flex: none; width: 22px; min-width: 22px; padding: 0; }
+/* (the count's pill as wide as "000/000" in it, its number centred) */
+.snav .pill.nav-count { flex: none; margin: 0; width: calc(7ch + 18px); min-width: 0; padding: 0 8px; white-space: nowrap; }
+.snav-pick {
+  display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; max-width: 100%;
+  background: transparent; border: none; border-radius: 6px; padding: 2px 2px 2px 0; margin: 0;
+  font: inherit; font-size: 13px; font-weight: 500; color: var(--muted); cursor: pointer; text-align: left;
+}
+.snav-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.snav-caret {
+  flex: none; width: 5px; height: 5px; margin: 0 2px 3px 0;
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg);
+}
+.snav-pick:hover:not(:disabled), .snav-pick.cp-anchored { color: var(--accent); }
+.snav-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.snav-pick:disabled { cursor: default; }
+.snav-name.is-bad { color: var(--bad); }
+.snav-pick:hover:not(:disabled) .snav-name.is-bad { text-decoration: underline; text-underline-offset: 3px; }
+.snav-menu { max-height: min(60vh, 440px); overflow-y: auto; max-width: min(92vw, 560px); min-width: 200px; }
+.snav-menu button { display: flex; align-items: baseline; gap: 10px; overflow-wrap: anywhere; flex: none; }
+.snav-menu .snav-k { flex: none; min-width: 2.6ch; text-align: right; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.snav-menu button.is-bad .snav-item { color: var(--bad); }
+.snav-menu button.is-current .snav-k { color: var(--accent); }
+/* Where the plot's toolbar shares the selector's line (pulled up over it, as a caption's),
+   the line keeps clear of it, and no more (v546): its --tb-n buttons, 26px each 4px apart,
+   and 8px before them. Plot.attachTools sets --tb-n on the line (7 until it has: the
+   buttons of a plot with a CSV); SEM's image toolbar is three buttons of its own. */
+:root:not(.narrow-layout) .plot-nav-row:has(+ .plot-wrap > .plot-btn-col, + * > .plot-wrap:first-child > .plot-btn-col) { padding-right: calc(var(--tb-n, 7) * 30px + 4px); }
+.plot-nav-row.sem-work-nav { --tb-n: 3; }
 .bar-alert .alert { margin-bottom: 0; }
 .plot-btn-col {
   display: flex;
@@ -1650,6 +1746,14 @@ button.an-add:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 }
 .plot-wrap:hover .plot-btn-col {
   opacity: 1;
+}
+/* A toolbar button's word for a moment (plot.js sayBeside: "Copy failed"), under it, its
+   right edge on the button's. */
+button.btn.plot-tool-btn.is-saying { position: relative; }
+.plot-tool-say {
+  position: absolute; top: calc(100% + 4px); right: 0; z-index: 5;
+  white-space: nowrap; font-size: 11px; line-height: 1.3; padding: 2px 6px; border-radius: 6px; pointer-events: none;
+  background: var(--alert-bad-bg); color: var(--bad); border: 1px solid var(--alert-bad-line);
 }
 .plot-tool-btns {
   display: flex;
@@ -1858,10 +1962,28 @@ button.btn.plot-dl-btn.is-on:active:not(:disabled) {
   gap: 8px;
   margin-bottom: 10px;
 }
-/* Desktop: drop the header down so its top lines up with the plot's top edge
-   (the plot sits below the sample-nav row: 35px nav + 6px gap). */
-.param-head.aligned { margin-top: 41px; }
-:root.narrow-layout .param-head.aligned { margin-top: 0; }
+/* ===== The right column's first title (CLAUDE.md, v549). Where a plot is on the left and
+   boxes on the right, the first thing written in the right column, its first title, has
+   its top on the plot frame's top edge: its letters' top, its capitals' (text-box: the
+   line of its first item trimmed to them and to its baseline, so that its box is its
+   letters), `--cap-at` under the column's top, which is where the frame is: 36 px under a
+   column that starts level with the selector's line over the plot (.aligned: that line's
+   30 px and the 6 px under it), 30 px under one level with a toolbar on a line of its own
+   (.aligned-tb, EPR's: its 26 px and 4 px), 0 where the column starts at the frame (a
+   .pside's, SEM's settings). What shares its line (all / one, Default) is centred on its
+   letters and makes it no taller. v546–v548 had the title on the selector's line instead,
+   and v545 its box's top 5 px under the frame's (its letters some 10 px). Stacked (narrow
+   layout), it heads its column under the plot. ===== */
+.param-head.cap-title, .sem-set-head.cap-title { margin-top: var(--cap-at, 0px); margin-bottom: 14px; min-height: 0; align-items: center; }
+.cap-title > :first-child { text-box: trim-both cap alphabetic; }
+.param-head.cap-title > :not(:first-child), .sem-set-head.cap-title > :not(:first-child) { margin-top: -14px; margin-bottom: -14px; }
+:root:not(.narrow-layout) .cap-title.aligned { --cap-at: 36px; }
+:root:not(.narrow-layout) .cap-title.aligned-tb { --cap-at: 30px; }
+/* (a browser with no text-box: the line 3 px taller above its capitals, Inter's at 12 px,
+   and below its baseline) */
+@supports not (text-box: trim-both cap alphabetic){
+  .param-head.cap-title, .sem-set-head.cap-title { margin-top: calc(var(--cap-at, 0px) - 3px); margin-bottom: 11px; }
+}
 /* A plot-style card's parameters (every module's: a plot on the left, its parameters on
    the right), a row each: its name on three fifths of the column, its field on the two
    fifths left (v531: the field's track 40 % and the name's the rest, gap included, so
@@ -1898,6 +2020,15 @@ button.btn.plot-dl-btn.is-on:active:not(:disabled) {
 .param-grid > .pg-field:disabled { opacity: 0.45; cursor: not-allowed; }
 /* A plot's legend entry for a curve switched off (no baseline): struck through, dimmed. */
 .legend .lg-bl.is-off { text-decoration: line-through; opacity: .5; }
+/* An XRPD card's window (xrd-win.js, v600): Whole and Partial, a pair of chips one at a time
+   (as the settings' start), and under them while it is Partial its two ends side by side; on
+   the Rietveld card a grid of its own over the buttons. Its line in the legend while Partial. */
+.win-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.win-lims:not([hidden]) { display: flex; align-items: center; gap: 6px; }
+.win-lims > input { flex: 1 1 0; min-width: 0; }
+.win-dash { flex: none; color: var(--muted); }
+.legend .lg-win[hidden] { display: none; }
+.rv-side > .rv-win { flex: none; }
 /* Wavelength cell: split the field column into a source preset selector (left) and
    the numeric value (right, read-only unless the preset is "Custom"). */
 /* (in the field's two fifths: side by side while each has room for its value, else the
@@ -1935,6 +2066,8 @@ button.btn.plot-dl-btn.is-on:active:not(:disabled) {
 .pg-result > .cag-formula { color: var(--muted); }
 .pg-result > .cag-note { color: var(--muted); font-size: 12px; line-height: 1.5; }
 .cag-alert:not(:empty) { margin-top: 12px; }
+/* (the Scherrer card's table with no peak: its line's place, v571) */
+.xrd-no-peaks { margin: 6px 0; }
 /* ===== XRPD Rietveld card ===== */
 /* The side column's buttons, rows of equal widths: Refine, Refine all; Settings…, Clear,
    Clear all (three in the column's 280 px: the side padding narrowed so that "Settings…"
@@ -1990,7 +2123,9 @@ button.btn.plot-dl-btn.is-on:active:not(:disabled) {
 .rvs-cell select { max-width: 100%; }
 .rvs-range { min-width: 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rvs-head button.btn.rvs-def { margin-left: auto; flex: none; padding: 2px 10px; font-size: 12px; }
-.rvs-note.is-warn { color: var(--warn); }
+/* A Refinement entry not taken: its rule in red under its row (xrd-rv.js syncFit, v571: to v570
+   in amber in the note at the section's foot). */
+.field-rule.rvs-rule { margin: 3px 0 2px; }
 /* While a run goes on the settings are shown, read only: said under the title. */
 .rvs-busy { margin: 0 0 6px; font-size: 12px; color: var(--warn); }
 /* A phone: the box takes the screen less a margin, with less padding, so that the depth
@@ -2027,17 +2162,25 @@ button.btn.plot-dl-btn.is-on:active:not(:disabled) {
 :root.narrow-layout .pside > .pside-col { margin-top: 12px; }
 /* The Rietveld card's side: the phases and the structure, then the buttons. */
 .rv-side > .rv-boxes { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
-.rv-side > .rv-status:empty { display: none; }
+.rv-status:empty { display: none; }
+/* (a run or a CIF that failed, what a run chose: a compact box in the status's place, v571) */
+.rv-status > .alert.compact { overflow-wrap: anywhere; }
+/* What the instrument's line rests on, under it: a compact box of each kind (xrd-rv-html.js
+   instrNotesHtml, v571), under the plot, so that the column beside it keeps its top. */
+.rv-instr-notes { display: flex; flex-direction: column; gap: 4px; }
+.rv-instr-notes:not(:empty) { margin-top: 6px; }
 .rv-side > .rv-prog { margin-top: 0; }
-.rv-side > .rv-btns > .btn { height: 33px; }
+.rv-side > .rv-btns > .btn, .gci-side > .rv-btns > .btn, .gci-cal-side > .rv-btns > .btn { height: 33px; }
 :root.narrow-layout .rv-side > .rv-boxes { flex: none; min-height: 300px; }
+/* (A .pside's column whose first box has its title above it, Custom's Series, the XRPD
+   standard's Parameters, the GC calibration's Standards: the title's letters from the
+   plot's top edge on, .cap-title; v546–v548 pulled it up onto the toolbar's line.) */
 /* The standard's Scherrer side: the parameters at the top; the Caglioti fit, its alert
    and + Add peak at the foot, the button's bottom on the plot's. A fit taller than the
    room left scrolls in its place. */
 /* (gap 0 over .pside-col's 8 px, which had been left in by a weaker selector: 28 px
    between the fit and the button, which the fit's box paid for by scrolling; now 8) */
 .pside > .pside-col.xrd-std-side { gap: 0; }
-.xrd-std-side > .param-head { margin-top: 0; }
 .xrd-std-side > .xrd-cag { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; padding-top: 10px; }
 .xrd-std-side > .cag-alert:not(:empty) { margin-top: 8px; }
 .xrd-std-side > .plot-action-btn { margin-top: 8px; }
@@ -2092,6 +2235,8 @@ button.btn.plot-dl-btn.is-on:active:not(:disabled) {
 .rv-cell-info .rv-ci-file { color: var(--muted); overflow-wrap: anywhere; }
 /* What reading the CIF found (its own cell, operations it lacked, B made equal). */
 .rv-cell-info .rv-ci-note { color: var(--muted); font-size: 12px; line-height: 1.45; margin-top: 2px; }
+/* What to check in it (occupancies under the formula × Z): a compact warning (v571). */
+.rv-cell-info .rv-ci-warn { margin-top: 4px; line-height: 1.45; }
 /* The refinement's results across the card, flowing down and across as many columns as
    fit (the fit, the specimen or the instrument, each phase, a long one over several);
    notes and warnings across them all, under. By the title, what it was refined with: a
@@ -2101,7 +2246,9 @@ button.btn.plot-dl-btn.is-on:active:not(:disabled) {
 .rv-fit-set { display: flex; flex-wrap: wrap; column-gap: 14px; row-gap: 2px; min-width: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
 .rv-fit-set.is-next { font-style: italic; }
 .rv-fit-set .rv-key-sm { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: 1px; }
-.rv-fit-grid .rv-note.rv-warn { color: var(--warn); }
+/* (a compact box across the columns: no instrumental profile, a CIF's warnings, a curve lost,
+   the refinement's messages, v572) */
+.rv-fit-grid > .alert.compact.rv-wide { line-height: 1.5; }
 .rv-fit-grid { columns: 230px; column-gap: 24px; }
 .rv-fit-grid > .rv-wide { column-span: all; margin-top: 6px; }
 .rv-group { display: block; margin-bottom: 10px; }
@@ -2149,10 +2296,18 @@ button.btn.plot-dl-btn.is-on:active:not(:disabled) {
 /* The peak widths' table at the card's foot, across it; the note under it: the
    instrument's width not taken off. */
 .rv-widths > .rv-wtable { margin-top: 16px; }
+/* (the widths not corrected for the instrument: said by the title, v571) */
+.rv-wtable .rv-wnote { font-size: 12px; margin-left: -4px; }
 .rv-wtable .rv-note { margin-top: 8px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 /* The Scherrer card's two actions under its parameters, side by side. */
 .xrd-pk-btns { display: flex; gap: 8px; }
 .xrd-pk-btns > .plot-action-btn { flex: 1 1 0; min-width: 0; }
+/* (v575) The notes under a sample's CIF, a compact box each (an older version's matching, a
+   CIF not read); a peak with no reflection, unassigned, and the rule the hkl follow, in the
+   notes' grey. */
+.xrd-cif-note:not(:empty) { display: grid; row-gap: 6px; margin-top: 10px; }
+.xrd-peak-wrap .xrd-unassigned { color: var(--muted); }
+.xrd-hkl-rule { margin: 4px 0 0; line-height: 1.5; }
 /* ===== XRPD instrumental standard: a window of its own, as wide as a card. Its head
    is a banner, as the figure composer's: it stays at the top, with the ×, while what
    is under it scrolls. ===== */
@@ -2224,6 +2379,32 @@ span.txt-caption { margin: 0; }   /* inline sample labels sit in a flex nav row 
   color: var(--muted);
   line-height: 1.6;
 }
+/* GC's "From the reading to the rates" (v542): a box of its own in the instructions, its
+   steps numbered, each formula typeset in MathML on lines of its own (display math, centred
+   as in print), the units of its symbols under it. Theme tokens only: --panel on the
+   block's --panel2 sets it apart in either theme. A formula wider than the box (a phone)
+   scrolls inside its own line, never the page. The math font is the system's: Cambria Math
+   (Windows), STIX Two Math (macOS), else the browser's math family. */
+.instr-math {
+  max-width: 760px; margin: 10px 0 12px; padding: 10px 14px 12px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+}
+.instr-math math { font-family: 'Cambria Math', 'STIX Two Math', 'Latin Modern Math', 'STIX Math', math; font-size: 1.1em; color: var(--text); }
+.instr-math-head { margin: 0 0 2px; font-size: 13px; font-weight: 700; color: var(--text); }
+h5.instr-math-head { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+.instr-math-lead { margin: 0 0 4px; }
+.instr-steps { margin: 0; padding-left: 22px; }
+.instr-steps > li { margin-top: 10px; padding-left: 2px; }
+.instr-steps > li::marker { color: var(--text); font-weight: 700; }
+.instr-steps > li > b { color: var(--text); }
+.instr-eqbox { overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
+.instr-eqbox math { font-size: 15px; margin: 8px 0; }
+.instr-cases mtd { text-align: left; }
+.instr-units { font-size: 12px; line-height: 1.55; }
+@media (max-width: 480px){
+  .instr-math { padding: 8px 10px 10px; }
+  .instr-steps { padding-left: 18px; }
+}
 
 /* ===== Table wrapper box (file lists, param tables) ===== */
 .table-wrap-box {
@@ -2283,6 +2464,12 @@ span.txt-caption { margin: 0; }   /* inline sample labels sit in a flex nav row 
 /* Manually added peaks: neutral grey tint (order matters: before hovering/selected) */
 .xrd-peak-wrap .peak-row.manual-peak, .peak-row.manual-peak { background: rgba(160, 170, 185, 0.14); }
 .xrd-peak-wrap .peak-row.manual-peak:hover, .peak-row.manual-peak:hover { background: rgba(160, 170, 185, 0.22); }
+/* The row whose menu is open (utils.js wireRowMenu, menu-on), lit as a row under the pointer, a
+   manual peak's too: as specific as its tint and its hover, after them (v589: to v588 one rule
+   with the other lists', tr.peak-row.menu-on, the manual peak's tint winning). The row↔peak
+   link, after it, still wins, as on any row. */
+.xrd-peak-wrap .peak-row.menu-on, .peak-row.menu-on,
+.xrd-peak-wrap .peak-row.manual-peak.menu-on, .peak-row.manual-peak.menu-on { background: var(--panel); }
 /* Temporary hover link (row↔peak): green, coherent with the hovered peak colour */
 .xrd-peak-wrap .peak-row.hovering, .peak-row.hovering,
 .xrd-peak-wrap .peak-row.manual-peak.hovering, .peak-row.manual-peak.hovering { background: rgba(95, 207, 106, 0.20); }
@@ -2294,17 +2481,24 @@ span.txt-caption { margin: 0; }   /* inline sample labels sit in a flex nav row 
 .xrd-peak-wrap .peak-row.selected td:last-child, .peak-row.selected td:last-child { box-shadow: inset 0 2px 0 var(--sel-inset), inset 0 -2px 0 var(--sel-inset), inset -2px 0 0 var(--sel-inset); }
 
 /* ===== GC parameter table: grouped headers, all/one toggle, row↔plot interaction ===== */
-.gc-param-table { min-width: 1000px; }  /* scrolls in its overflow-x wrapper below this (860 to v500, before p) */
+.gc-param-table { min-width: 1000px; }  /* scrolls in its overflow-x wrapper below this (860 to v500, before p; 1060 in v581, m's select in the header's type) */
 /* On mobile the table already scrolls, so extra width is free room for the columns
    (1000 → 1200). Kept right after the base rule so it wins (equal specificity). */
 @media (max-width: 600px) { .gc-param-table { min-width: 1200px; } }
 /* Headers sit at the bottom left of their cells, on their fields: th and td share
    their 8 px padding, so a header starts where its field does; a field's name is on its
-   left edge and its all/one pill on its right. The pill shares the name's baseline,
+   left edge and its all/one pill on its right. The pill shares the name's baseline (its
+   last line's, where a narrow table puts it on two: level with m's select, one line, v581),
    its ALL then centred on the name's capitals (a box centred on the line box sat
    below them). The interval's group line runs over its two fields only. */
 .gc-param-wrap thead th { vertical-align: bottom; }
-.gc-param-wrap .gc-th { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.gc-param-wrap .gc-th { display: flex; align-items: last baseline; justify-content: space-between; gap: 8px; }
+/* A select in a header (m's m or A, p's unit) never wider than what its cell leaves it beside
+   the pill: a wider select of another system, or a larger type, cut with "…" (v584: to v583
+   as wide as it came, over the pill and out of its cell at 1000 px, where every column is at
+   its least). */
+.gc-param-wrap .gc-th > span:has(> select) { min-width: 0; }
+.gc-param-wrap .gc-th select { max-width: 100%; text-overflow: ellipsis; }
 /* The pill's ALL, capitals with no descender, sat 1.5 px above its box's middle
    (the line box keeps room under them): 1.5 px more padding on top and none below
    centres it, and with its baseline on the name's, the box on the name's capitals.
@@ -2513,6 +2707,9 @@ html:has(.modal-backdrop:not([style*="none"])) { overflow: hidden; scrollbar-gut
 .ptab-tech { flex: 0 0 auto; white-space: pre; }   /* keep the space around the "·" */
 .ptab-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ptab-star { flex: 0 0 auto; color: var(--bad); }
+/* A tab in conflict (v598: its changes not saved, another window's write won): a small dot in the
+   warning's colour, its reason in the tab's tooltip; said at its next Save or close. */
+.ptab-conflict { flex: 0 0 auto; align-self: center; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: var(--warn); }
 /* Close button: a bare X — half-visible at rest, full on tab hover, accent on its
    own hover. No background of its own at any point. */
 .ptab-x {
@@ -2559,11 +2756,9 @@ html:has(.modal-backdrop:not([style*="none"])) { overflow: hidden; scrollbar-gut
     currentColor 0 5px, transparent 5px 9px);
   background-color: transparent !important;
 }
-/* Long dashes and dots, for series drawn '10,4' and '2,3' (Urbach's subtracted curves
-   and fits). */
-.legend i.mk-ldash, .legend i.mk-dots { background-color: transparent !important; width: 20px; }
-.legend i.mk-ldash { background-image: repeating-linear-gradient(to right, currentColor 0 9px, transparent 9px 13px); }
-.legend i.mk-dots { background-image: repeating-linear-gradient(to right, currentColor 0 2px, transparent 2px 5px); }
+/* Dots, for a series drawn dotted (GC's chromatogram legend). */
+.legend i.mk-dots { background-color: transparent !important; width: 20px;
+  background-image: repeating-linear-gradient(to right, currentColor 0 2px, transparent 2px 5px); }
 
 /* ===== Dropzone loading state ===== */
 .dropzone { position: relative; }
@@ -2874,6 +3069,9 @@ input.fig-slabel { flex: 1; min-width: 40px; padding: 3px 5px; font-size: 13px; 
   border-top: 1px solid var(--line); padding-top: 9px;
 }
 .fig-sec > .fig-subhead:first-of-type { border-top: none; padding-top: 0; margin-top: 4px; }
+/* Under the Ticks, while a setting by hand is not drawn as set (v580, figure.js noteTicks). */
+.fig-ticknote { margin: 6px 0 2px; }
+.fig-ticknote:empty { display: none; }
 /* Series grouped by the panel they are drawn in; a series moves by being dragged
    from one group into another. */
 .fig-group {
@@ -3016,8 +3214,10 @@ button.btn.fig-align.cp-anchored { --btn-bd: var(--accent); --btn-fg: var(--acce
   display: flex; align-items: center; gap: 8px;
   padding: 10px 16px; border-top: 1px solid var(--line); flex-shrink: 0;
 }
-/* Why an export failed (a PNG too large for the browser, say), beside the readout. */
-.fig-msg { color: var(--bad); }
+/* Why an export failed (a PNG too large for the browser, say), beside the readout: a compact
+   error (v571). */
+.fig-msg { min-width: 0; }
+.fig-msg[hidden] { display: none; }
 @media (max-width: 900px) {
   /* Stacked: the preview keeps a guaranteed share of the height instead of being
      squeezed to nothing by the controls' own content, which is what `flex: 1 1 auto`
@@ -3118,7 +3318,8 @@ button.btn.fig-align.cp-anchored { --btn-bd: var(--accent); --btn-fg: var(--acce
    card goes to one column
    (sem.js fitWork). */
 .sem-set-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 18px 0 8px; }
-.sem-set-head:first-child { margin-top: 0; }
+/* (the first, Crop, a .cap-title: its letters on the image's top edge, CLAUDE.md, v549;
+   v546–v548 on the image's selector line) */
 .sem-set-head .sem-check { margin: 0; }
 .sem-pg > .txt-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* One column: the image on top, the thumbnails in the middle, the settings under
@@ -3308,9 +3509,9 @@ button.an-add.is-drop { border-color: var(--accent); }
 
 /* The Custom module (fig.js; to v530 named Figure). Its Plot cards are .pside (v531; the
    Data card too to v533): the nav over the plot, the column beside it spanning that
-   box exactly, its head at the top (5 px under the box's top, as the analysis cards'
-   .param-head.aligned is under their plots') and its list scrolling in the room left. */
-.fig-side > .param-head { margin-top: 5px; }
+   box exactly, its head at the top (its letters on the plot's top edge, .cap-title, v549;
+   5 px under it stacked) and its list scrolling in the room left. */
+:root.narrow-layout .fig-side > .param-head { margin-top: 5px; }
 .fig-pside > .pside-col.fig-side { gap: 0; }
 /* The Data card: the roles' box at the right of the file's arrows; the file's table whole,
    across the card (v534: to v533 a Plot card's chart's width, the series' names beside it),
@@ -3418,6 +3619,141 @@ table.iodo-std input { width: 100%; min-width: 0; margin: 0; }
 .iodo-cal-std > .btn { margin-top: 8px; }
 .iodo-cal-fit { margin-top: 10px; font-size: 13px; color: var(--text); }
 .iodo-cal-fit b { color: var(--accent); }
-.iodo-cal-msg:not(:empty) { margin-top: 10px; color: var(--bad); font-size: 13px; }
+/* A line typed that is none: a compact error (v571: to v570 red text, the fields' words with it);
+   a field holding no number, said in red under its group, the line's or the standards'. */
+.iodo-cal-msg:not(:empty) { margin-top: 10px; }
+.iodo-cal-rule { margin-top: 6px; }
 .iodo-cal-foot { flex: none; margin: 0; padding: 12px 18px 16px; }
 @media (max-width: 600px){ .iodo-cal-box { width: 100vw; max-height: 100vh; border-radius: 0; } .iodo-cal-head { padding: 10px 10px 10px 12px; } .iodo-cal-scroll { padding: 12px 12px 4px; } }
+
+/* ===== GC: a table and its raw chromatograms (v544) =====
+   A pair's row: its two files in FILE, one a line, each with its own small grip (six dots),
+   which drags that file onto another (the row's ≡ still moves the row). Dragging, the whole
+   file it would land on lights (an accent outline), never a gap; off every file, a file with
+   a partner lights itself, dashed: dropped there, it stands alone. A file its pair cannot
+   use (a second table, raw chromatograms beside raw chromatograms) is marked in the warning's
+   colour, its title saying why. */
+td.fname-parts { padding-top: 3px; padding-bottom: 3px; }
+.fparts { flex-direction: column; align-items: stretch; gap: 1px; }
+.fpart { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 1px 4px 1px 0; border-radius: 5px; line-height: 1.35; }
+.fpart-grip { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 16px; color: var(--muted); cursor: grab; touch-action: none; opacity: 0.55; }
+.fpart-grip:hover, .fpart.fdragging .fpart-grip { opacity: 1; color: var(--text); }
+.fdrag-on, .fdrag-on * { cursor: grabbing !important; }
+.fpart.fdragging { opacity: 0.5; }
+.fpart.drop-on { box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); }
+.fpart.drop-alone { outline: 1.5px dashed var(--accent); outline-offset: -1.5px; opacity: 0.9; }
+.fpart.is-warn .fname-text { color: var(--warn, #d9a21b); text-decoration: underline dotted; text-underline-offset: 2px; }
+
+/* ===== GC: the Integration card (gc-integ.js, v544; laid out as a DRS card from v545) =====
+   The plot's column as a Tauc card's (.mw520, flex 2), the side as its parameters' (.mw280).
+   Over the plot one line:
+   the file's selector at its left, the plot's toolbar at its right; over the run overview
+   the chromatogram's selector and the overview's toolbar alike. The chromatogram over its
+   residuals, three to one, together a Tauc plot's size (φ : 1): 4φ/3 : 1 and 4φ : 1, the
+   border between them dropped so that the residuals' top axis sits on the chromatogram's
+   bottom one; the run overview as wide and half as tall (2φ : 1). Narrow, the two a
+   standard plot and a half, the overview half. */
+.gci-alerts:not(:empty) { margin-bottom: 10px; }
+.gci-notice:not(:empty) { margin-bottom: 8px; }
+.gci-row { align-items: flex-start; }
+.gci-main { flex: 2; }
+.gci-side { align-self: flex-start; }
+/* (the two panels touch: the toolbar keeps its gap above them) */
+.plot-wrap.gci-pair { gap: 0; }
+.plot-wrap.gci-pair > .plot-btn-col { margin-bottom: var(--tb-gap); }
+svg.plot.gci-chrom { aspect-ratio: 6.472 / 3; border-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+svg.plot.gci-resid { aspect-ratio: 6.472; border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; }
+svg.plot.gci-over { aspect-ratio: 3.236; }
+:root.narrow-layout svg.plot.gci-chrom { aspect-ratio: 1.618; }
+:root.narrow-layout svg.plot.gci-resid { aspect-ratio: 3.236; }
+:root.narrow-layout svg.plot.gci-over { aspect-ratio: 2.157; }
+.plot-nav-row.gci-ov-nav { margin-top: 14px; }
+.gci-legend { margin-top: 6px; }
+.gci-legend i.gci-mk { width: 9px; height: 9px; border-radius: 0; background: none; border: 1.5px solid currentColor; color: var(--muted); }
+.gci-legend i.gci-mk-dot { border-radius: 50%; background: currentColor; }
+/* (the GC table's cross, as small on the key as on the plot) */
+.gci-legend i.gci-mk-x { width: 6px; height: 6px; border: none; color: #9aa3ad; background: linear-gradient(45deg, transparent 38%, currentColor 38% 62%, transparent 62%), linear-gradient(-45deg, transparent 38%, currentColor 38% 62%, transparent 62%); }
+.plot-chips.gci-ov-sel { gap: 10px; }
+.gci-ov-sel > span { display: flex; gap: 4px; }
+/* (each box's title above it, Windows' letters on the plot frame's top edge: .cap-title.aligned) */
+.gci-head { justify-content: space-between; }
+.gci-head .gci-reset[hidden] { display: none; }
+.gci-side > .peak-box { margin-top: 0; }
+.gci-side > .gci-values-head { margin: 14px 0 6px; }
+.gci-method { font-size: 12px; padding: 2px 2px 0; }
+.gci-win { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 2px 0; color: var(--muted); }
+.gci-win-name { color: var(--text); font-weight: 600; min-width: 48px; }
+.gci-win input { width: 58px; padding: 2px 5px; margin-left: 3px; }
+.gci-win-peaks { font-size: 11px; flex-basis: 100%; }
+table.gci-values th, table.gci-values td { white-space: nowrap; padding: 4px 6px; }
+.gci-bad { color: var(--bad); font-weight: 600; }
+/* A warning in the Windows and Peaks boxes, and under a standard's fit: compact (v571: to v570
+   an amber line, .gci-flag's own). */
+.alert.compact.gci-flag { margin-top: 8px; }
+.gci-values-box .txt-meta { margin: 6px 0 0; }
+/* Integrate (v578), the Rietveld card's Refine's component (.rv-status, .rv-prog, .rv-btns):
+   at the side's foot over Calibration…, its words (folded away while they have nothing to
+   say) and its progress over it; in the calibration's window under the standards' table,
+   the column down to the plot's foot (to v577 a status line over the card, Re-integrate and
+   Stop beside it). */
+.gci-side > .rv-status:not(:empty) { margin-top: 12px; }
+.gci-side > .rv-prog { margin-top: 8px; }
+.gci-side > .rv-btns { margin-top: 12px; }
+.gci-cal-side > .rv-status:not(:empty), .gci-cal-side > .rv-prog, .gci-cal-side > .rv-btns { margin-top: 8px; }
+.gci-side > .gci-cal { margin-top: 8px; }
+/* (with no standards, the window's drop zone alone and what a drop said, v578) */
+.gci-cal-none .gci-cal-unit, .gci-cal-none .gci-cal-pside, .gci-cal-none .gci-cal-fits { display: none; }
+/* The calibration's window: XRPD's standard's (.xrd-std-box), its levels' table and a plot a gas. */
+.gci-cal-unit { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 12px 0 8px; }
+.gci-cal-unit select { width: auto; margin-left: 6px; padding: 2px 6px; border-radius: 6px; font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); }
+table.gci-cal-levels th, table.gci-cal-levels td { white-space: nowrap; padding: 3px 7px; }
+table.gci-cal-levels td input[type="text"] { width: 76px; }
+table.gci-cal-levels td input[type="checkbox"] { width: auto; margin: 0; }
+table.gci-cal-levels tr.is-excluded td { opacity: 0.45; }
+.gci-thumb { display: block; color: var(--muted); }
+.gci-cal-gas { min-width: 300px; }
+.gci-cal-gas-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.gci-cal-zero { display: flex; gap: 4px; }
+.gci-cal-line { margin: 8px 0 6px; font-size: 13px; }
+.gci-cal-line b { color: var(--accent); }
+table.gci-cal-dev th, table.gci-cal-dev td { padding: 3px 7px; font-size: 12px; }
+/* The chromatogram's overlay: the peaks its model leaves out (the system peak at 264 s, N₂),
+   grey zones named at their top; the legend's key for them. */
+.gci-nb { fill: var(--muted); opacity: 0.13; }
+.gci-nb-lb { fill: var(--muted); }
+.legend i.mk-box.gci-mk-nb { background: var(--muted); opacity: 0.4; }
+/* (the calibration's plots a strip each, under the standards) */
+.gci-cal-gas svg.plot { aspect-ratio: 2.4; }
+.gci-cal-fits { margin-top: 16px; }
+/* The calibration's window (v549): the standard chosen at the left, drawn as the card's
+   chromatogram, and the standards' table at the right, half and half, a .pside: the
+   table's box spans the plot's height and scrolls inside (its head kept in view), its
+   title's letters on the plot's top edge (.cap-title). Stacked (narrow), the table under
+   the plot, no taller than most of the screen, without its number and thumbnail columns.
+   With no standard yet, the table alone, saying what to drop. */
+.gci-cal-pside { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin-top: 4px; }
+.gci-cal-pside.is-empty { display: block; }
+.gci-cal-pside.is-empty > :not(.pside-col) { display: none; }
+.pside > .pside-col.gci-cal-side { gap: 0; }
+.gci-cal-side > .gci-cal-table { flex: 1 1 0; min-height: 0; margin-top: 0; padding: 0 8px 6px; overflow: auto; }
+.gci-cal-modal .gci-cal-table { overscroll-behavior: contain; }
+.gci-cal-pside.is-empty .gci-cal-table, :root.narrow-layout .gci-cal-side > .gci-cal-table { flex: none; max-height: 70vh; }
+table.gci-cal-levels { width: 100%; }
+table.gci-cal-levels thead th { position: sticky; top: 0; z-index: 1; background: var(--panel2); }
+/* (the injection's name takes the room the other columns leave, cut with "…": whole in its tooltip) */
+table.gci-cal-levels th, table.gci-cal-levels td { width: 1%; }
+table.gci-cal-levels .gci-cal-src { width: 100%; max-width: 0; }
+.gci-cal-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+td.gci-cal-src.gci-bad { font-weight: 500; }
+.gci-cal-notice:not(:empty) { margin-top: 6px; }
+.gci-cal-fit { margin: 6px 0 0; }
+.gci-cal-fit:empty { display: none; }
+.gci-cal-fit > .alert.compact.gci-flag { margin-top: 6px; }
+:root.narrow-layout table.gci-cal-levels .gci-cal-k, :root.narrow-layout table.gci-cal-levels .gci-cal-th, :root.narrow-layout table.gci-cal-levels .gci-cal-a { display: none; }
+:root.narrow-layout table.gci-cal-levels th, :root.narrow-layout table.gci-cal-levels td { padding: 3px 4px; }
+:root.narrow-layout table.gci-cal-levels td input[type="text"] { width: 54px; }
+
+.gci-risks { margin: 6px 0 8px; padding-left: 20px; }
+.gci-risks li { margin: 2px 0; }
+/* (the alerts of the Integration card and of a rate card's source name files whose names do not break: they wrap anywhere) */
+.gc-src .alert, .gci-alerts .alert, .gci-notice .alert, .gci-flag { overflow-wrap: anywhere; }

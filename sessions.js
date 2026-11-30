@@ -9,13 +9,13 @@
 ========================================================= */
 import { MODULES, MODULE_LABELS, esc, moduleStateKey, getModuleState,
          moduleHasData, runCsvExport, confirmBanner, normalizeProjIcons, refreshProjBar, onSectionChange,
-         moduleBusy, onAnyChange, withState, viewOnlyChange } from './utils.js';
-import { allProjects, putProject, deleteProject, retitleProject, readProject, exportedProject, uid, encode, decode,
-         hydrate, sweepSoon, dbBlocked, onDbBlocked, onDbClosing, onDbClosed } from './db.js';
-import { activeTab, tabById, tabByProject, openTab, closeTab, setTabTitle,
-         setTabDirty, setTabProject, onTabActivated, onTabLoaded, onCloseSave, initTabs,
-         persistTab, persistMoved, isRestoring, isLive, ensureLive, notice, renderTabs,
-         stateOf, isEmpty, UNTITLED, underLoader } from './tabs.js';
+         moduleBusy, onAnyChange, withState, viewOnlyChange, saveBlob, wireRowMenu, ctlMenu } from './utils.js';
+import { allProjects, putProject, deleteProject, deleteProjectsNow, putProjectsNow, rehashProject, retitleProject, readProject, exportedProject, uid, encode, decode,
+         hydrate, sweepSoon, dbBlocked, onDbBlocked, onDbClosing, onDbClosed, onProjectLost, lostAsWent } from './db.js';
+import { TABS, activeTab, tabById, tabByProject, openTab, closeTab, closeKept, reopenTab, setTabTitle,
+         setTabDirty, setTabProject, onTabActivated, onTabLoaded, onTabTaken, onCloseSave, onCloseConflict, initTabs,
+         persistTab, persistMoved, owed, isRestoring, isLive, ensureLive, notice, notStored, renderTabs,
+         stateOf, isEmpty, UNTITLED, underLoader, tabsGoing, conflictOn, discardTab, ask } from './tabs.js';
 
 // Row action icons: the exact CSV/JSON glyphs used in the module toolbars
 // (text over a right-pointing arrow).
@@ -25,26 +25,23 @@ const ROW_CSV = ROW_DOC('CSV', 8.5), ROW_JSON = ROW_DOC('JSON', 8.5);
 const ROW_TRASH = '<svg class="x-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>';
 
 function fmtDate(ts){ try { return new Date(ts).toLocaleString(); } catch(e){ return ''; } }
-function downloadTextFile(name, text, type){
-  const url = URL.createObjectURL(new Blob([text], { type: type||'application/json' }));
-  const a = document.createElement('a');
-  a.href = url; a.download = name; document.body.appendChild(a); a.click();
-  setTimeout(()=>{ document.body.removeChild(a); URL.revokeObjectURL(url); }, 200);
-}
 
 /* ---- Open-project state ----
    A tab IS the open project: its `projectId` is the saved record it belongs to (or
    null when it was never saved) and its `dirty` flag drives the "*". The project bar is
    the active tab's; a save, the autosave and the unsaved marker are each tab's own,
    on show or not (a tab hidden changes as its job goes on). */
-const curProject = ()=>{ const t = activeTab(); return t && t.projectId ? { id:t.projectId, title:t.title } : null; };
+// (rev: the revision of it the tab is based on, v599)
+const curProject = ()=>{ const t = activeTab(); return t && t.projectId ? { id:t.projectId, title:t.title, rev: t.pbase } : null; };
 
 /* ---- Autosave ----
    5 s after the last change a tab's state is written back to the tabs store, so a
    reload (incl. Chrome's desktop/mobile switch, which reloads the page) comes back with
    the same tabs and the same unsaved work. Persisting a tab is not saving a project: a
    tab still needs an explicit Save to become one. Each tab its own (to v517 the active
-   tab's: one tab changed at a time). */
+   tab's: one tab changed at a time). The trailing write, as the page's going (tabs.js tabsGoing), only
+   where the tab is still owed to its record (tabs.js owed: changed since its last write done,
+   v593). */
 const AUTOSAVE_MS = 5000;
 const _autosave = new Map();   // tab id → its trailing write's timer
 function scheduleAutosave(t){
@@ -53,7 +50,7 @@ function scheduleAutosave(t){
   // so an immediate reload is already covered; then debounce the trailing write.
   if (!_autosave.has(t.id)) persistTab(t);
   clearTimeout(_autosave.get(t.id));
-  _autosave.set(t.id, setTimeout(()=>{ _autosave.delete(t.id); persistTab(t); }, AUTOSAVE_MS));
+  _autosave.set(t.id, setTimeout(()=>{ _autosave.delete(t.id); if (owed(t)) persistTab(t); }, AUTOSAVE_MS));
 }
 
 const CHECK_ICON = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
@@ -127,11 +124,13 @@ function recheckDirty(t){
 // only for the tab on show)
 function markSaved(t){
   // The tab record is kept for saved projects too — it is the persistent working
-  // state that comes back on the next load. Re-persist it so it records the saved
-  // (not-dirty) status, and drop the "*" from the tab.
+  // state that comes back on the next load. The "*" dropped from the tab, its record written
+  // where that changes it (tabs.js setTabDirty); a tab already saved and shown, nothing (v594:
+  // to v593 its record was written whole at each activation, a window holding an old copy of it
+  // putting that back over the one another window wrote since, its unsaved changes too).
   // A tab just activated may not be awake yet: onTabLoaded below takes what it holds then.
   if (!t) return;
-  setTabDirty(t.id, false); if (!isRestoring()) persistTab(t); if (t.projectId && isLive(t)) _savedKey.set(t.id, { key: stateKey(t), title: t.title || '' });
+  setTabDirty(t.id, false); if (t.projectId && isLive(t)) _savedKey.set(t.id, { key: stateKey(t), title: t.title || '' });
   if (t !== activeTab()) return;
   const mod = t.module;
   saveBtns(mod).forEach(b=>{
@@ -185,6 +184,8 @@ async function doSave(t, asNew){
   const mod = t.module, shown = t === activeTab();
   // (a wake reading its files' bytes waited for: SEM, tabs.js wakeLater)
   if (shown){ const w = ensureLive(); if (w) await w; }
+  // (in conflict: its Save says so again, writing nothing; a Save as or a discard alone ends it, v598)
+  if (t.conflict && !asNew){ askConflict(t, 'save'); return false; }
   if (!hasData(t)){ await confirmBanner('No data loaded in ' + (MODULE_LABELS[mod]||mod) + '.', 'OK'); return false; }
   if (asNew){ openSaveAsModal(t); return false; }
 
@@ -193,31 +194,68 @@ async function doSave(t, asNew){
   const title = (inp ? inp.value : t.title || '').trim();
   if (!title){ if (inp) flashInvalid(inp); else await confirmBanner('“' + (t.title || UNTITLED) + '” has no name to be saved under: name it in its tab first.', 'OK'); return false; }
   if (await saveHeld()) return false;
-  // What is saved is what the tab holds now: its state, that state's key, its changes counted.
-  const state = stateOf(t), key = isLive(t) ? stateKey(t) : null, n = edits(t);
+  // What is saved is what the tab holds now: its state, that state's key, its changes counted, its name.
+  const state = stateOf(t), key = isLive(t) ? stateKey(t) : null, n = edits(t), was = t.title;
   return oneSave(t, key, title, async ()=>{
-    const all = await allProjects();
+    const all = await projects();
     // (the tab's project as it is now: a save of it before this one may have made it)
     const cur = t && t.projectId ? { id: t.projectId } : null;
-    let id;
+    // (a new revision, on the one of the project the tab is based on, v599: the first save wins; its
+    // name the save's where it gives one, over the one it was saved as, merged)
+    const revs = { rev: uid(), trev: uid() };
+    let rec, o;
     if (cur){
       const clash = all.find(s=> s.module===mod && s.id!==cur.id && s.title.toLowerCase()===title.toLowerCase());
       if (clash && !await confirmBanner('Another ' + (MODULE_LABELS[mod]||mod) + ' project is named “' + clash.title + '”. Save under this name anyway?', 'Save')) return false;
-      const rec = all.find(s=> s.id===cur.id);
-      id = cur.id; await putProject({ id, module: mod, title, createdAt: rec ? rec.createdAt : now, state, updatedAt: now });
+      const prev = all.find(s=> s.id===cur.id), saved = _savedKey.get(t.id), as = saved ? saved.title : prev ? prev.title : title;
+      rec = { id: cur.id, module: mod, title, createdAt: prev ? prev.createdAt : now, state, updatedAt: now, ...revs };
+      o = { base: t.pbase, tab: t.id, retitle: title !== as, was: as };
     } else {
       const existing = all.find(s=> s.module===mod && s.title.toLowerCase()===title.toLowerCase());
       if (existing){
         if (!await confirmBanner('A ' + (MODULE_LABELS[mod]||mod) + ' project named “' + existing.title + '” already exists. Overwrite it?', 'Overwrite')) return false;
-        id = existing.id; await putProject({ ...existing, title, state, updatedAt: now });
-      } else { id = uid(); await putProject({ id, module: mod, title, state, createdAt: now, updatedAt: now }); }
+        rec = { ...existing, title, state, updatedAt: now, ...revs };
+        o = { base: existing.rev == null ? null : existing.rev, tab: t.id, retitle: true, was: existing.title };
+      } else { rec = { id: uid(), module: mod, title, state, createdAt: now, updatedAt: now, ...revs }; o = { tab: t.id }; }
     }
-    // (a name typed meanwhile is the tab's, not set back to the one saved)
-    setTabProject(t.id, id, edits(t) === n ? title : null); markWritten(t, key, title, n);
+    // (the tab saved as what was written, its name the one stored; a name given it meanwhile, typed or
+    // its project's renamed in the list, is the tab's, not set back to the one saved)
+    if (!await written(title, rec, (now, w)=>{ setTabProject(t.id, rec.id, t.title === was ? w.title : null, rec.rev); markWritten(t, key, w.title, n); }, o)){
+      // (lost to another window's save: in conflict, said, onProjectLost)
+      if (t.conflict) askConflict(t, 'save');
+      return false;
+    }
     renderList();
     return true;
   });
 }
+/* A project's record written (db.js putProject), or, should the browser's storage refuse
+   it (full, closed under the page), said, the tab left as it is: whether it was written.
+   To v566 the refusal went unsaid, an unhandled rejection. `then(now)`: what its write does to the
+   page (the tab saved, the copy opened), made once: as the write is done, or as it is made at once
+   as the page goes or is hidden (`now`: projectsNow, v597: to v596 a reload within a few
+   milliseconds of a save, its write waiting on a file's hash, lost it, the tab back unsaved). A
+   write not made, another window's change made first (v598-v599), does nothing of it, its tab (o.tab)
+   in conflict. `o`: db.js putProject's. `then(now, w)`: w, the record as written (its name the one
+   stored, merged), or as given where written at once. */
+const _then = new Map();   // a record being written → what its write does to the page
+async function written(title, rec, then, o){
+  _then.set(rec, then);
+  let w;
+  try { w = await putProject(rec, o); }
+  catch(e){
+    _then.delete(rec);
+    notice('“' + title + '” could not be saved (' + refusal(e) + '): your work is still in its tab.');
+    return false;
+  }
+  if (!w){ _then.delete(rec); return false; }
+  wrought(rec, false, w);
+  return true;
+}
+// (what the write of rec does to the page, made once)
+function wrought(rec, now, w){ const f = _then.get(rec); _then.delete(rec); if (f) f(now, w || rec); }
+// The browser's storage refusing a write or a delete, in words.
+const refusal = e => e && (e.name === 'QuotaExceededError' || /quota/i.test(e.message || '')) ? 'this browser\'s storage is full' : 'this browser\'s storage refused it';
 /* One save at a time (v517). A save no longer holds the page while it is written, and may
    wait a second or so on the database behind the autosave of files just dropped (eight big
    SEM images' bytes): a second press of Save read the projects before the first was
@@ -284,16 +322,16 @@ async function downloadProject(rec){
   if (sig) payload.signature = { alg: 'SHA-256', value: sig };
   const safe = String(rec.title).replace(/[^\w.-]+/g, '_').slice(0, 60) || 'project';
   // octet-stream, so no browser swaps the extension for the one of a JSON type
-  downloadTextFile(rec.module + '_' + safe + FILE_EXT, JSON.stringify(payload), 'application/octet-stream');
+  saveBlob(rec.module + '_' + safe + FILE_EXT, JSON.stringify(payload), 'application/octet-stream');
 }
 // What makes a file doubtful, in words; empty when it is a project DataTreat signed.
 async function doubtsAbout(file, obj){
   const doubts = [];
   if (!file.name.toLowerCase().endsWith(FILE_EXT)) doubts.push('its name does not end in ' + FILE_EXT);
   if (obj.format !== FILE_FORMAT || !obj.signature || typeof obj.signature.value !== 'string'){
-    doubts.push('it carries no DataTreat signature (an export from v483 or earlier, or a file written elsewhere)');
+    doubts.push('it carries no DataTreat signature: an export of an older version, or a file written elsewhere');
   } else {
-    if (+obj.formatVersion > FILE_VERSION) doubts.push('it was written by a newer DataTreat (' + String(obj.appVersion || '?') + ')');
+    if (+obj.formatVersion > FILE_VERSION) doubts.push('it was written by a newer version of DataTreat');
     const sig = await signatureOf(obj.module, obj.state);
     if (sig && sig !== obj.signature.value) doubts.push('its content changed after DataTreat signed it');
   }
@@ -314,10 +352,13 @@ async function exportJson(t){
   await underLoader(()=> downloadProject({ module: mod, title, createdAt: now, updatedAt: now, state: encode(getModuleState(t.id)) }));
 }
 
-/* ---- Save as… — custom in-page modal (no browser prompt) ---- */
-let _saveAsTab = null;
-function openSaveAsModal(t){
-  _saveAsTab = t;
+/* ---- Save as… — custom in-page modal (no browser prompt) ----
+   Of a tab in conflict (v598), it ends the conflict once the copy is written: `then`, what its
+   banner's button does after (the tab given what won, closed, the window closed, the app updated);
+   else the tab given what won (tabs.js discardTab). */
+let _saveAsTab = null, _saveAsThen = null;
+function openSaveAsModal(t, then){
+  _saveAsTab = t; _saveAsThen = then || null;
   const modal = document.getElementById('projSaveAsModal');
   const inp = document.getElementById('projSaveAsInput');
   const src = t === activeTab() ? nameInput(t.module) : null;
@@ -326,7 +367,7 @@ function openSaveAsModal(t){
   modal.style.display = 'flex';
   setTimeout(()=>{ inp.focus(); inp.select(); }, 0);
 }
-function closeSaveAsModal(){ document.getElementById('projSaveAsModal').style.display = 'none'; _saveAsTab = null; }
+function closeSaveAsModal(){ document.getElementById('projSaveAsModal').style.display = 'none'; _saveAsTab = null; _saveAsThen = null; }
 // (a second press of OK, or Enter, while the copy is written does nothing: v517)
 let _saveAsBusy = false;
 async function commitSaveAs(){
@@ -337,26 +378,29 @@ async function commitSaveAs(){
   if (!title){ flashInvalid(inp); return; }
   if (await saveHeld()) return;
   const now = Date.now();
-  const state = stateOf(t);
+  const state = stateOf(t), c = t.conflict, then = _saveAsThen;
   _saveAsBusy = true;
   let id;
   try {
     id = await oneSave(null, null, title, async ()=>{
-      const all = await allProjects();
-      const existing = all.find(s=> s.module===mod && s.title.toLowerCase()===title.toLowerCase());
+      const all = await projects();
+      const existing = all.find(s=> s.module===mod && s.title.toLowerCase()===title.toLowerCase()), revs = { rev: uid(), trev: uid() };
+      let rec, o = {};
       if (existing){
         if (!await confirmBanner('A ' + (MODULE_LABELS[mod]||mod) + ' project named “' + existing.title + '” already exists. Overwrite it?', 'Overwrite')) return null;
-        await putProject({ ...existing, title, state, updatedAt: now }); return existing.id;
-      }
-      const nid = uid(); await putProject({ id: nid, module: mod, title, state, createdAt: now, updatedAt: now }); return nid;
+        rec = { ...existing, title, state, updatedAt: now, ...revs };
+        o = { base: existing.rev == null ? null : existing.rev, retitle: true, was: existing.title };
+      } else rec = { id: uid(), module: mod, title, state, createdAt: now, updatedAt: now, ...revs };
+      // Save as makes a copy: the tab we came from keeps its own project untouched,
+      // and the copy opens alongside it in a tab of its own (already saved → clean); written
+      // as the page goes or is hidden, in the background.
+      return await written(title, rec, (at, w)=> openTab({ module: mod, title: w.title, projectId: rec.id, pbase: rec.rev, state, dirty: false, focus: !at }), o) ? rec.id : null;
     });
   } finally { _saveAsBusy = false; }
   if (!id) return;
   renderList();
   closeSaveAsModal();
-  // Save as makes a copy: the tab we came from keeps its own project untouched,
-  // and the copy opens alongside it in a tab of its own (already saved → clean).
-  await openTab({ module: mod, title, projectId: id, state, dirty: false });
+  if (c && t.conflict === c) await (then ? then() : discardTab(t));
 }
 
 /* ---- Open projects (from the Projects tab) ----
@@ -372,9 +416,9 @@ async function openProjects(recs){
     try { got = await readProject(r.id); }
     catch(e){ notice('“' + r.title + '” could not be opened: its files could not be read from this browser\'s storage.'); continue; }
     if (!got){ goneProject(r); continue; }
-    if (got.missing) notice(lostSay(got.rec.title, got.missing) + ' it opens without them.');
+    if (got.missing) notice(notStored(got.rec.title, got.missing, 'it opens'));
     // Background: the tab appears in the bar but you stay on the Projects list.
-    await openTab({ module: r.module, title: got.rec.title, projectId: r.id, state: got.state, dirty: false, focus: false });
+    await openTab({ module: r.module, title: got.rec.title, projectId: r.id, pbase: got.rec.rev, state: got.state, dirty: false, focus: false });
   }
 }
 // A project of the list that another window has deleted since the list was drawn.
@@ -382,7 +426,6 @@ function goneProject(r){
   notice('“' + r.title + '” is no longer among your projects: it was deleted in another window.');
   renderList();
 }
-const lostSay = (title, n)=> '“' + title + '”: ' + n + (n > 1 ? ' of its files are' : ' of its files is') + ' not stored in this browser any more;';
 
 /* ---- Export a saved project record / import a project file ---- */
 // The record as stored now, its bytes read with it and put back where encode writes them:
@@ -394,7 +437,7 @@ async function exportRecord(rec){
   try { got = await exportedProject(rec.id); }
   catch(e){ notice('“' + rec.title + '” could not be exported: its files could not be read from this browser\'s storage.'); return; }
   if (!got){ goneProject(rec); return; }
-  if (got.missing) notice(lostSay(got.rec.title, got.missing) + ' the file holds them without their bytes.');
+  if (got.missing) notice(notStored(got.rec.title, got.missing, 'the file holds them'));
   return downloadProject({ ...got.rec, state: got.state });
 }
 async function importProjectFile(file){
@@ -403,22 +446,43 @@ async function importProjectFile(file){
   catch(e){ await confirmBanner('“' + file.name + '” is not a DataTreat project: it cannot be read as one.', 'OK'); return; }
   if (!obj || typeof obj !== 'object' || !obj.datatreat_session || !MODULES.includes(obj.module)
       || !obj.state || typeof obj.state !== 'object' || Array.isArray(obj.state)){
-    await confirmBanner('“' + file.name + '” is not a DataTreat project.', 'OK'); return;
+    await confirmBanner('“' + file.name + '” is not a DataTreat project: it cannot be read as one.', 'OK'); return;
   }
   const doubts = await doubtsAbout(file, obj);
   if (doubts.length && !await confirmBanner('“' + file.name + '”: ' + doubts.join('; ') + '. Import it anyway?', 'Import anyway')) return;
   const now = Date.now();
-  // (its bytes to the store, the record holding their hashes: v517)
+  // (its bytes to the store, the record holding their hashes: v517; written at once as the page
+  // goes or is hidden, v597; refused, said, v597: to v596 an unhandled rejection)
   const [state] = await hydrate([obj.state], true);
-  await putProject({ id: uid(), module: obj.module, title: String(obj.title||'').trim().slice(0, 200) || 'Imported project',
-                     state, createdAt: +obj.createdAt || now, updatedAt: now });
+  try {
+    await putProject({ id: uid(), module: obj.module, title: String(obj.title||'').trim().slice(0, 200) || 'Imported project',
+                       state, createdAt: +obj.createdAt || now, updatedAt: now, rev: uid(), trev: uid() }, {});
+  } catch(e){ notice('“' + file.name + '” was not imported: ' + refusal(e) + '.'); return; }
   renderList();
 }
+
+/* ---- The projects' deletes and writes as the page goes ----
+   A project's delete, save, rename in the list or import waits on the writes asked for before it
+   (a file's bytes being hashed: the autosave of a file just dropped): as the page goes or is
+   hidden, made at once (db.js deleteProjectsNow, v596: to v595 a reload within a few milliseconds
+   of a delete brought the project back; putProjectsNow, v597: to v596 such a reload lost a save, a
+   rename or an import), in the journal (v598: applied by the rule as the next page loads, by the
+   write asked for after it, or by another window; to v597 a rename alone, which read the record
+   first, and those made with no connection, kept in sessionStorage, GONE_KEY and NAMED_KEY), and
+   what a save's write does to its tab with it (written), before the tabs are written (tabsGoing). */
+function projectsNow(){
+  deleteProjectsNow();
+  putProjectsNow().forEach(r=> wrought(r, true));
+}
+// The saved projects; those written at once as the page went, with bytes not hashed yet, written
+// again by their hashes.
+const projects = ()=> allProjects().then(all=>{ all.forEach(r=>{ if (r.inline) rehashProject(r.id); }); return all; });
 
 /* ---- Projects list rendering ---- */
 let _cache = [];
 let _sortKey = 'updatedAt', _sortDir = -1;
 let _listDraw = 0, _redrawing = false;
+const _csvBusy = new Set();   // the projects whose CSVs are being made (exportProjectCsv)
 function sortRows(rows){
   const k = _sortKey;
   return rows.sort((a,b)=>{
@@ -451,7 +515,7 @@ function updateBulkState(){
 }
 async function renderList(){
   // (the latest call's read alone is drawn: an older one ending after it draws nothing)
-  const n = ++_listDraw, all = await allProjects();
+  const n = ++_listDraw, all = await projects();
   if (n !== _listDraw) return;
   _cache = all.sort((a,b)=> (b.updatedAt||0) - (a.updatedAt||0));
   const wrap = document.getElementById('sessListWrap');
@@ -467,15 +531,15 @@ async function renderList(){
     + '<th class="sess-sort" data-key="updatedAt" style="cursor:pointer">SAVED'+arrow('updatedAt')+'</th>'
     + '<th></th></tr></thead><tbody>';
   rows.forEach(r=>{
-    html += '<tr class="sess-row" data-id="'+esc(r.id)+'" title="Click to open">'
+    html += '<tr class="sess-row" data-id="'+esc(r.id)+'" title="Click to open" tabindex="-1" aria-haspopup="menu">'
       + '<td><input type="checkbox" class="sess-check" style="width:auto"></td>'
       + '<td><input type="text" class="proj-rename" value="'+esc(r.title)+'"></td>'
       + '<td style="white-space:nowrap"><span class="pill">'+esc(MODULE_LABELS[r.module]||r.module)+'</span></td>'
       + '<td style="color:var(--muted)">'+fmtDate(r.updatedAt)+'</td>'
       + '<td class="row-acts"><div class="row-acts-inner idle-dim">'
-        + '<button class="row-ic pr-csv" title="Export .csv">'+ROW_CSV+'</button>'
+        + '<button class="row-ic pr-csv'+(_csvBusy.has(r.id) ? ' is-busy' : '')+'" title="Export .csv">'+ROW_CSV+'</button>'
         + '<button class="row-ic pr-json" title="Export .datatreat">'+ROW_JSON+'</button>'
-        + '<button class="row-ic pr-del" title="Delete">'+ROW_TRASH+'</button>'
+        + '<button class="row-ic pr-del is-danger" title="Delete">'+ROW_TRASH+'</button>'
       + '</div></td></tr>';
   });
   html += '</tbody></table></div>';
@@ -501,37 +565,75 @@ function drawRows(wrap, html, rows){
   inp.value = keep.value; inp.focus(); inp.setSelectionRange(keep.from, keep.to, keep.dir);
 }
 function recById(id){ return _cache.find(s=> s.id === id); }
-// (the record and its files' bytes read first, v517: to v516 the list's copy held them)
+/* (the record and its files' bytes read first, v517: to v516 the list's copy held them; in an
+   instance of its own, the tabs' left as they are, once it has worked out again what an older
+   version saved, its row's button a spinner meanwhile: utils.js withState's settled, v591, to
+   v590 read out at once without the results not computed again yet) */
+function csvBusy(id, on){
+  if (on) _csvBusy.add(id); else _csvBusy.delete(id);
+  const tr = [...document.querySelectorAll('#sessListWrap tr.sess-row')].find(r=> r.dataset.id === id);
+  if (tr) tr.querySelector('.pr-csv').classList.toggle('is-busy', on);
+}
 async function exportProjectCsv(rec){
-  let got;
-  try { got = await readProject(rec.id); }
-  catch(e){ notice('“' + rec.title + '”: its files could not be read from this browser\'s storage.'); return; }
-  if (!got){ goneProject(rec); return; }
-  // (in an instance of its own, the tabs' left as they are: utils.js withState)
-  withState(rec.module, decode(got.state), k=> runCsvExport(k));
+  if (_csvBusy.has(rec.id)) return;
+  csvBusy(rec.id, true);
+  try {
+    let got;
+    try { got = await readProject(rec.id); }
+    catch(e){ notice('“' + rec.title + '” could not be exported: its files could not be read from this browser\'s storage.'); return; }
+    if (!got){ goneProject(rec); return; }
+    await withState(rec.module, decode(got.state), k=> runCsvExport(k), true);
+  } finally { csvBusy(rec.id, false); }
 }
 async function renameProject(rec, t){
   t = (t||'').trim();
   if (!t || t === rec.title) return;
-  if (!await retitleProject(rec.id, t, Date.now())){ goneProject(rec); return; }
-  // A renamed project that is open in a tab updates that tab's label (and the name
-  // field, when it happens to be the active one).
+  // A name another project of its module has: asked, as a save under it is (v567: to v566
+  // two projects took one name with no word). Not taken, the list shows the name it had.
+  const clash = _cache.find(s=> s.module === rec.module && s.id !== rec.id && s.title.toLowerCase() === t.toLowerCase());
+  if (clash && !await confirmBanner('Another ' + (MODULE_LABELS[rec.module]||rec.module) + ' project is named “' + clash.title + '”. Rename it anyway?', 'Rename')){ renderList(); return; }
+  // A renamed project that is open in a tab updates that tab's label (and the name field, when
+  // it happens to be the active one) and what the tab was saved as (its name, which an unsaved
+  // change is told by: recheckDirty, v597), in the task the rename is asked in, so that both are
+  // made as the page goes before the rename is written (v597); again once it is (a save of it
+  // asked for before, done meanwhile, gave it the name it saved), or given back should it not be
+  // made: where the tab holds that name still.
   const open = tabByProject(rec.id);
-  if (open){
-    setTabTitle(open.id, t);
-    if (open === activeTab()){ const inp = nameInput(rec.module); if (inp) inp.value = t; }
-  }
+  const name = (n, was)=>{
+    if (!open || !tabById(open.id) || (was != null && open.title !== was)) return;
+    if (open.title !== n) setTabTitle(open.id, n);
+    const k = _savedKey.get(open.id); if (k) _savedKey.set(open.id, { ...k, title: n });
+    if (open === activeTab()){ const inp = nameInput(rec.module); if (inp) inp.value = n; }
+  };
+  name(t);
+  let found;
+  try { found = await retitleProject(rec.id, t, Date.now(), rec.trev == null ? null : rec.trev); }
+  catch(e){ name(rec.title, t); notice('“' + rec.title + '” was not renamed: ' + refusal(e) + '.'); renderList(); return; }
+  if (found === 'gone'){ name(rec.title, t); goneProject(rec); return; }
+  // (renamed in another window since the list read it: kept, v598-v599)
+  if (found !== 'made'){ name(rec.title, t); notice('“' + rec.title + '” was not renamed: it was changed in another window since.'); renderList(); return; }
+  name(t, t);
   renderList();
 }
-// Deleting a stored project closes the tab it is open in, if any — an open tab
-// always stands for a project that exists.
+/* Deleting a stored project closes the tab it is open in, if any — an open tab
+   always stands for a project that exists — in the task its delete is asked in, so that both
+   are made as the page goes before the delete is done (v596: to v595 the tab closed once it was,
+   a page gone before that bringing back the tab of a project deleted). Its delete refused (the
+   browser's storage: a disk error, the database closed under the page), the project stays, said,
+   and its tab comes back as it was, kept till then (tabs.js closeKept, reopenTab; v597: to v596
+   the tab was lost with its unsaved changes, the refusal an unhandled rejection, unsaid). */
 async function deleteProjectRec(rec){
-  await deleteProject(rec.id);
-  const open = tabByProject(rec.id);
-  if (open) closeTab(open.id);
+  const done = deleteProject(rec.id, rec.rev == null ? null : rec.rev), open = tabByProject(rec.id), k = open && closeKept(open.id);
+  let why = null;
+  // (changed in another window since this one read it: kept, v598-v599)
+  try { if (!await done) why = 'it was changed in another window since'; }
+  catch(e){ why = refusal(e); }
+  if (!why) return;
+  if (k) reopenTab(k);
+  notice('“' + rec.title + '” was not deleted: ' + why + '.' + (k ? ' Its tab is back as it was.' : ''));
 }
 
-// Project-bar trash button: delete the project this tab holds, then close the tab.
+// Project-bar trash button: delete the project this tab holds, and close the tab.
 //  • Saved project → confirm "delete «name»" (Delete + cancel).
 //  • Never saved   → nothing is stored yet, so just confirm losing the work.
 async function deleteOpenProject(){
@@ -540,19 +642,12 @@ async function deleteOpenProject(){
   const cur = curProject();
   // An empty file list means there is nothing to lose, named or not: delete the
   // stored project (if any) and close the tab without asking.
-  if (!moduleHasData(t.id)){
-    if (cur) await deleteProject(cur.id);
-    closeTab(t.id);
-    renderList();
-    return;
+  if (moduleHasData(t.id)){
+    const ok = cur ? await confirmBanner('Delete project “'+cur.title+'”? This cannot be undone.', 'Delete')
+      : await confirmBanner('“'+t.title+'” was never saved. Discard it? All work in this tab will be lost.', 'Discard');
+    if (!ok) return;
   }
-  if (cur){
-    if (!await confirmBanner('Are you sure to delete “'+cur.title+'”? This action is permanent.', 'Delete')) return;
-    await deleteProject(cur.id);
-  } else {
-    if (!await confirmBanner('“'+t.title+'” was never saved. Discard it? All work in this tab will be lost.', 'Discard')) return;
-  }
-  closeTab(t.id);
+  if (cur) await deleteProjectRec(cur); else closeTab(t.id);
   renderList();
 }
 // New project: pick a technique in the mini-home modal, then open it in a tab of
@@ -587,7 +682,7 @@ document.addEventListener('click', async e=>{
   const isExport = b.classList.contains('proj-save') || b.classList.contains('proj-saveas')
                 || b.classList.contains('proj-csv')  || b.classList.contains('proj-json');
   // Save / Save as / export need files; with an empty list say so (delete & new are fine).
-  if (isExport && !(t && moduleHasData(t.id))){ await confirmBanner('Project file list is empty.', 'OK'); return; }
+  if (isExport && !(t && moduleHasData(t.id))){ await confirmBanner('No data loaded in ' + (t ? MODULE_LABELS[t.module] || t.module : 'this tab') + '.', 'OK'); return; }
   if (b.classList.contains('proj-save'))        doSave(t, false);
   else if (b.classList.contains('proj-saveas')) doSave(t, true);
   else if (b.classList.contains('proj-csv'))    runCsvExport(t.id);
@@ -657,7 +752,9 @@ document.getElementById('sessDeleteSelected').addEventListener('click', async ()
   const recs = selectedRecs();
   if (!recs.length) return;
   if (!await confirmBanner('Delete '+recs.length+' selected project'+(recs.length>1?'s':'')+'? This cannot be undone.', 'Delete')) return;
-  for (const r of recs) await deleteProjectRec(r);
+  // (every delete asked at once, each made as the page goes before it is done: to v595 one after
+  // the other, those after the first not asked yet)
+  await Promise.all(recs.map(deleteProjectRec));
   renderList();
 });
 document.getElementById('sessCsvSelected').addEventListener('click', ()=>{ selectedRecs().forEach(exportProjectCsv); });
@@ -691,6 +788,9 @@ document.getElementById('sessListWrap').addEventListener('click', async e=>{
   if (e.target.closest('input, button, .row-acts')) return;
   openProjects([rec]);
 });
+// A row's menu (v585, utils.js wireRowMenu): its buttons at the right, Delete last and red,
+// each pressing its button (the handler above), named by its project.
+wireRowMenu(document.getElementById('sessListWrap'), { rows: 'tr.sess-row', ...ctlMenu('.row-acts button'), label: tr => tr.querySelector('.proj-rename').value });
 // Inline rename (commit on Enter or blur); typing here must not open the row
 document.getElementById('sessListWrap').addEventListener('keydown', e=>{
   if (e.target.classList.contains('proj-rename') && e.key==='Enter'){ e.preventDefault(); e.target.blur(); }
@@ -790,7 +890,8 @@ onTabActivated(tab=>{
     restoreSaveBtns(mod); setSaveDirtyIcon(mod, !!tab.projectId && tab.dirty);
     // A tab that came back with unsaved changes (a reload): what was saved is the
     // project's record, read into an instance of its own and out again (the read going on,
-    // _savedReading: the tab's load waits for it under the loader, onTabLoaded).
+    // _savedReading: the tab's load waits for it under the loader, onTabLoaded), once the journal
+    // is applied (a rename made as the window went: v597, v598).
     if (tab.projectId && !_savedKey.has(tab.id) && !_savedRead.has(tab.id) && !_savedReading.has(tab.id)){
       const p = readProject(tab.projectId).then(got=>{
         if (!got || !got.rec.state || _savedKey.has(tab.id) || activeTab() !== tab) return;
@@ -851,19 +952,106 @@ sweepSoon(30000);
 onDbBlocked(()=>{ renderTabs(); notice('DataTreat is open in another window of an older version: reload or close that window for this one to read and save your projects.'); });
 // (what it holds that its records do not: the tab on show, those with a write to come, those
 // moved, those whose view changed)
-onDbClosing(()=>{ try { flushTabs(); persistMoved(true); } catch(e){} });
+onDbClosing(()=>{ try { going(); persistMoved(()=> true); } catch(e){} });
 onDbClosed(()=> notice('DataTreat was updated in another window: reload this one to go on saving your work.'));
 
-// Flush the active tab immediately when the page is hidden/unloaded (Chrome's
-// desktop⇄mobile switch reloads the page, tab close, refresh) so changes made in
-// the last few seconds aren't lost to the debounce. Best-effort: visibilitychange
-// (hidden) fires early enough for IndexedDB to commit; pagehide is the backstop.
-// (and every tab whose trailing write is still to come: a tab hidden changes too)
-function flushTabs(){
-  const t = activeTab(); if (t) persistTab(t);
-  for (const [id, timer] of _autosave){ clearTimeout(timer); _autosave.delete(id); const u = tabById(id); if (u && u !== t) persistTab(u); }
+/* The page hidden or going (Chrome's desktop⇄mobile switch reloads the page, a tab of the
+   browser shown, the window closed, a reload): the projects' deletes and writes not done yet, then
+   every tab owed to its record (tabs.js owed: changed in this window since its record was written
+   or read here, the tab on show or not, a tab hidden changing too), written at once, so that what
+   changed in the last few seconds is not lost to the autosave's wait, and those alone (v593: to
+   v592 the tab on show always, and so, with two windows on one database, the record this window
+   read put back over the other's newer one whenever this one was hidden). Each in a transaction
+   begun and committed in the event's own task (v591; to v590 it began a task or more later, after
+   the page was gone at a reload, whose changes of the last 5 s were lost: GC's integrations, done
+   again), with a file whose hash is not taken yet and a tab just opened too (v592), where the
+   database is open; in the journal (db.js, v598), applied by the rule after, never put over a
+   record another window changed since. */
+function going(){ projectsNow(); tabsGoing(); }
+document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState === 'hidden') going(); });
+window.addEventListener('pagehide', going);
+// (from the first moment the page is about to go, where the browser says so: v599)
+window.addEventListener('beforeunload', going);
+// (what this window's last page lost as it went, where neither the database nor sessionStorage could keep it: said once)
+lostAsWent().then(names=> names.forEach(n=> notice('“' + (n || UNTITLED) + '”: its latest changes were lost as the page went: too large to keep while this browser\'s storage was closed.')));
+
+/* ---- Conflicts (v598-v599) ----
+   A tab in conflict (tabs.js conflictOn: a write of its record, or a project's save made from it,
+   not made: the record saved by a newer app version, or changed by another window since the
+   revision this one started from, v599) is said so by a
+   banner as the user saves it, closes it, or closes the window (an autosave that loses says
+   nothing: the tab's mark alone), its reason always, and ×, which keeps its changes here, unsaved.
+   Saved: "Save as" (its changes a new project, the tab then given what won) or "Discard and load
+   most recent save" (given what won); by version, each updates the app after (reloaded into the
+   newer version: updateApp). Every Save of it asks again: a Save as or a discard alone ends it.
+   Closed: the same, the tab closing after either. The window closed or reloaded: held by the
+   browser's own question (beforeunload, only while a tab is in conflict); stayed, a banner a tab,
+   "Save as and close" or "Discard and close anyway", the window closed once none is left (or, where
+   the browser keeps a window it did not open by a script, said that it can be closed). */
+const conflictText = t => '“' + (t.title || UNTITLED) + '”: the changes made here are not saved: '
+  + (t.conflict.by === 'version' ? 'it was saved by a newer version of DataTreat.' : 'it was changed in another window since this one opened it.');
+const _asking = new Set();   // the tabs whose banner is on show or waits
+async function askConflict(t, on){
+  if (_asking.has(t) || !t.conflict) return;
+  _asking.add(t);
+  try {
+    const v = t.conflict.by === 'version', after = ()=> on === 'close' ? closeTab(t.id) : discardTab(t);
+    const a = await ask(conflictText(t) + ' Save them as a new project to keep them.', v ? 'Save as and update' : 'Save as',
+      v ? 'Discard, update, and load most recent save' : 'Discard and load most recent save');
+    if (!tabById(t.id) || !t.conflict) return;
+    if (a === true) openSaveAsModal(t, async ()=>{ await after(); if (v) updateApp(); });
+    else if (a === 'alt'){ await after(); if (v) updateApp(); }
+  } finally { _asking.delete(t); }
 }
-document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState === 'hidden') flushTabs(); });
-window.addEventListener('pagehide', flushTabs);
-// No beforeunload nag: the open tabs come back on the next load, so a reload
-// never loses work.
+// A project's save lost to another window's: its tab in conflict, its "*" back (v598).
+onProjectLost((id, r, o)=>{
+  const t = o.tab && tabById(o.tab);
+  if (!t) return;
+  conflictOn(t, o.conflict);
+  markDirty(t);
+});
+// (a tab given what won: what it was saved as read again)
+onTabTaken(t=>{ _savedKey.delete(t.id); _savedRead.delete(t.id); });
+onCloseConflict(t=> askConflict(t, 'close'));
+// The window closed or reloaded with a tab in conflict: the browser's own question, then, stayed, the banners.
+window.addEventListener('beforeunload', e=>{
+  if (!TABS.some(t=> t.conflict)) return;
+  e.preventDefault(); e.returnValue = '';
+  setTimeout(leaving, 0);
+});
+async function leaving(){
+  const t = TABS.find(t=> t.conflict);
+  if (!t){ closeWindow(); return; }
+  if (_asking.has(t)) return;
+  _asking.add(t);
+  let a;
+  try { a = await ask(conflictText(t) + ' Save them as a new project, or discard them, to close this window.', 'Save as and close', 'Discard and close anyway'); }
+  finally { _asking.delete(t); }
+  if (!tabById(t.id) || !t.conflict) return;
+  if (a === true) openSaveAsModal(t, async ()=>{ await discardTab(t); leaving(); });
+  else if (a === 'alt'){ await discardTab(t); leaving(); }
+}
+// (nothing left in conflict: closed where the browser lets a page close its window, else said)
+function closeWindow(){
+  window.close();
+  setTimeout(()=>{ if (!window.closed) notice('Nothing is left unsaved here: this window can now be closed.'); }, 500);
+}
+/* The app updated to the newer version another window saved with: the service worker's waiting
+   version taken (boot-body.js reloads as it takes over), asked for first where none waits; with
+   none (no service worker, or none newer to wait), the page reloaded, its files the newest. */
+async function updateApp(){
+  try {
+    const sw = navigator.serviceWorker, reg = sw && sw.controller ? await sw.getRegistration() : null;
+    if (reg){
+      if (!reg.waiting) await reg.update().catch(()=>{});
+      const w = reg.waiting || reg.installing;
+      if (w){
+        const go = ()=>{ if (w.state === 'installed') w.postMessage('SKIP_WAITING'); };
+        w.addEventListener('statechange', go); go();
+        setTimeout(()=> location.reload(), 10000);
+        return;
+      }
+    }
+  } catch(e){}
+  location.reload();
+}

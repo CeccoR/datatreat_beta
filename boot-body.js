@@ -30,6 +30,47 @@ function showPwaUpdate(worker){
   };
   document.getElementById('pwaUpdateDismiss').onclick = () => t.classList.remove('show');
 }
+// (a worker being installed: the prompt once it is installed, where it is an update)
+function watchInstall(nw){
+  nw.addEventListener('statechange', () => {
+    // "installed" + an existing controller ⇒ this is an update, not first install
+    if (nw.state === 'installed' && navigator.serviceWorker.controller) showPwaUpdate(nw);
+  });
+}
+/* The app's version checked first, as a window opens or is reloaded (v599: to v598 a few seconds
+   after the load, the worker registered on the window's load event, its update the browser's own
+   check then): before the app reads or writes any record (db.js waits for dtFresh), a newer version
+   of its worker asked for (reg.update) and, ready (installed, or waiting from before), taken and the
+   page reloaded into it at once (controllerchange, below), nothing written by this one; but where
+   another window of the app is open (Web Locks: db.js's, of the same name), which would reload with
+   it: the prompt then, as ever. No more than 3 s held (a slow network: the update goes on, its prompt
+   after); offline, or with no worker (a first visit, served by the network), at once. dtFreshMs: the
+   time it took. Never asked again while the page is open: no polling. */
+window.dtFresh = (function(){
+  const sw = navigator.serviceWorker, t0 = performance.now();
+  if (!sw || !sw.controller) return Promise.resolve();
+  let taking = false, late = false;
+  const alone = () => navigator.locks && navigator.locks.query
+    ? navigator.locks.query().then(q => !(q.held || []).some(l => (l.name || '').indexOf('datatreat-window ') === 0), () => true) : Promise.resolve(true);
+  const ready = w => w.state === 'installed' ? Promise.resolve(true) : new Promise(ok => {
+    w.addEventListener('statechange', () => { if (w.state === 'installed') ok(true); else if (w.state === 'redundant') ok(false); });
+  });
+  const check = sw.getRegistration().then(reg => {
+    if (!reg) return;
+    return (reg.waiting ? Promise.resolve() : reg.update().catch(() => {})).then(() => {
+      const w = reg.waiting || reg.installing;
+      if (!w) return;
+      return ready(w).then(ok => ok ? alone() : false).then(ok => {
+        if (!ok || late) return;   // (past the 3 s: the prompt, below)
+        taking = true;
+        w.postMessage('SKIP_WAITING');   // → controllerchange → the page reloaded, this one held meanwhile
+        return new Promise(() => {});
+      });
+    });
+  }).catch(() => {});
+  const cap = new Promise(r => setTimeout(r, 3000)).then(() => { if (taking) return new Promise(() => {}); late = true; });
+  return Promise.race([check, cap]).then(() => { window.dtFreshMs = performance.now() - t0; });
+})();
 if ('serviceWorker' in navigator) {
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
@@ -37,16 +78,11 @@ if ('serviceWorker' in navigator) {
   });
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('sw.js').then(reg => {
-      // Already-waiting worker (update downloaded on a previous visit)
+      // Already-waiting worker (update downloaded on a previous visit, or by the check above
+      // past its 3 s), or one being installed by it
       if (reg.waiting && navigator.serviceWorker.controller) showPwaUpdate(reg.waiting);
-      reg.addEventListener('updatefound', () => {
-        const nw = reg.installing;
-        if (!nw) return;
-        nw.addEventListener('statechange', () => {
-          // "installed" + an existing controller ⇒ this is an update, not first install
-          if (nw.state === 'installed' && navigator.serviceWorker.controller) showPwaUpdate(nw);
-        });
-      });
+      else if (reg.installing) watchInstall(reg.installing);
+      reg.addEventListener('updatefound', () => { if (reg.installing) watchInstall(reg.installing); });
     }).catch(() => {});
   });
 }

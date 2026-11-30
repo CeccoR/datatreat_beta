@@ -9,11 +9,11 @@
    adding an XY, a bar and a box card, the series picked in the Add series window (by file, a
    file's box ticking all its series and a square when some are; Cancel nothing), each
    plot's normalisation (none, local, global) and each series' scale and offset, no crop and
-   no swatch, the list from the plot's top; the file list's colours hidden, their place kept;
+   no swatch, the column's title (its letters) from the plot's top edge (CLAUDE.md, v549); the file list's colours hidden, their place kept;
    the composer of a card opened and its figure kept with the card; the project saved and
    opened again; a tab asleep and woken as it was; a file removed taking its series out of
-   the plots. A v528 project, its series normalised each and cropped, opening with the plot's
-   normalisation local where all were, else none, and no crop.
+   the plots (v583: the test of a v528 project, its series normalised each and cropped, gone with
+   that reading: tests/figmodel.test.mjs reads one as any card of no normalisation).
    v531: the module named Custom where it shows; the Data card's table whole (every row), in a
    box of a Plot card's chart's size scrolling both ways, its head (the series' names over
    their columns, the roles, the header) staying at its top; the roles' box on the file's
@@ -25,13 +25,15 @@
    theirs; the Data card's table across the card, as tall as a Plot card's chart, with no
    list of series beside it, the series' names typed over in place in the line over their
    columns (one name with the trace list's, both ways); the page scrolling on at the table's
-   end and outside it; the scrollbars of the theme. */
+   end and outside it; the scrollbars of the theme.
+   v577: a box plot's box of one value, or of values all alike, at least its mean's cross tall
+   in its colour, in the card's plot and in its figure composer. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { start, openModule, loadFiles, settle, undo, moduleState, history, saveAs, openProject, exportProject, importProject, projectFile, download, tabLabels } from './helpers.mjs';
+import { start, openModule, loadFiles, settle, undo, moduleState, history, saveAs, openProject, download, tabLabels, firstTop } from './helpers.mjs';
 
 let env, dir;
 before(async ()=>{
@@ -212,9 +214,12 @@ test('Figure: three CSVs, the Data card, titles, roles, names, XY / bar / box ca
     assert.deepEqual(lines[1].ys, [8.25, 8.5, 8.75, 9, 9.25, 9.5, 9.75], 'B read with its decimal commas');
     assert.equal((await stored(page, 1, 'segments')).length, 2, 'each its error bars');
     assert.equal(await page.textContent('#fig1Svg .plot-label'), 'Time (s)', 'the unit in the axis title');
-    // (as DRS's cards: the svg under the toolbar's row, 36 px down, the column's head 41 px, by the plot's frame)
+    // (as DRS's cards: the svg under the toolbar's row, 36 px down; the column's title, its
+    // letters, from the plot's top edge on, CLAUDE.md, v549: v546–v548 on the toolbar's row)
     const at = await top(page, '#tab-fig .an-card .pside-nav');
-    assert.deepEqual([await top(page, '#fig1Svg') - at, await top(page, '#tab-fig .an-card .fig-side .param-head') - at], [36, 41], 'the list from the plot\'s top');
+    assert.equal(await top(page, '#fig1Svg') - at, 36, 'the plot under the toolbar\'s row');
+    const ft = await firstTop(page, '#tab-fig .an-card', { frame: '#fig1Svg', head: '.fig-side > .param-head' });
+    assert.ok(Math.abs(ft.top - ft.frame) <= 1 && ft.text === 'SERIES', `the title's top on the plot frame's: ${JSON.stringify(ft)}`);
     // The Data card's table as tall as the chart, across the card.
     const sv = await box(page, '#fig1Svg'), tb = await box(page, '#figHead');
     assert.ok(Math.abs(sv.h - tb.h) < 1.5 && tb.w > sv.w + 100, `the table's box the chart's height, wider (${tb.w}×${tb.h}, ${sv.w}×${sv.h})`);
@@ -319,32 +324,6 @@ test('Figure: three CSVs, the Data card, titles, roles, names, XY / bar / box ca
     assert.deepEqual(await page.$$eval('#fig1List .fig-ser-name', s=> s.map(e=> e.textContent)), ['Series 1']);
     for (let k = 0; k < steps; k++) await undo(page);
     assert.deepEqual(await cardSeries(page), S.cards.map(c=> c.series.map(r=> `${r.file}#${r.col}`)));
-    assert.deepEqual(errors, []);
-  } finally { await close(); }
-});
-
-test('Figure: a v528 project, its series normalised each and cropped, opens with the plot\'s normalisation and no crop', async ()=>{
-  const { page, errors, close } = await env.page();
-  try {
-    await openModule(page, 'fig');
-    await loadFiles(page, 'fig', [path.join(dir, 'a.csv'), path.join(dir, 'b.csv')]);
-    await addCard(page, 'xy');
-    await pick(page, 1, [['a', 'Signal'], ['b', 'Series 1']]);
-    await addCard(page, 'bar');
-    await pick(page, 2, [['a', 'Signal'], ['b', 'Series 1']]);
-    const { obj } = await exportProject(page);
-    // As v528 wrote it: no plot's normalisation, each series its own and its crop.
-    const st = JSON.parse(JSON.stringify(obj.state)), cs = st.cards || st.module?.cards;
-    assert.ok(Array.isArray(cs), 'the cards in the project');
-    cs.forEach((c, i)=>{ delete c.norm; c.series = c.series.map((r, k)=> ({ ...r, norm: i === 0 || k === 0, xlo: 2, xhi: 4 })); });
-    await importProject(page, projectFile(env, 'fig528.datatreat', { ...obj, title: 'fig528', appVersion: 'v528', state: st }, { sign: true }));
-    await openProject(page, 'fig', 'fig528');
-    const s = await moduleState(page, 'fig');
-    assert.deepEqual(s.cards.map(c=> c.norm), ['local', 'none'], 'local where every series was normalised, else none');
-    assert.deepEqual(s.cards.flatMap(c=> c.series.map(r=> Object.keys(r).sort().join())), Array(4).fill('col,file,offset,scale'), 'no crop, no normalisation of its own');
-    const lines = await stored(page, 1, 'line');
-    assert.deepEqual(lines.map(l=> l.xs.length), [6, 7], 'not cropped');
-    assert.deepEqual(r2(lines.map(l=> Math.max(...l.ys))), [1, 1], 'each to its own maximum');
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });
@@ -586,6 +565,33 @@ test('Custom v534: the page scrolls past the table\'s end and outside it; the sc
     assert.notEqual(await page.$eval('#fig1List', e=> getComputedStyle(e).scrollbarColor), dark[0], 'a list\'s too');
     await page.evaluate(async ()=> (await import('./utils.js')).applyTheme('dark', false));
     assert.equal((await bars())[0], dark[0]);
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+/* v577: a box of one value, or of values all alike (its quartiles one), drawn at least its
+   mean's cross tall about its middle in its series' colour (plot.js minBox, as XRPD's sizes
+   from v576; to v576 a box of no height, its lines alone), in the card's plot and in its
+   figure composer. */
+test('Custom box plot: a series of one value and one of values all alike seen in their colours, in the plot and the composer (v577)', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    await openModule(page, 'fig');
+    await loadFiles(page, 'fig', [env.fx.put('flat.csv', 'x,flat\n1,5\n2,5\n3,5\n4,5\n'), env.fx.put('one.csv', 'x,one\n1,7\n')]);
+    await addCard(page, 'box');
+    await pick(page, 1, [['flat', 'flat'], ['one', 'one']]);
+    const st = await page.$eval('#fig1Svg', s=> s._plot._stored.filter(e=> e.type === 'box').map(e=> ({ label: e.label, q: [e.q1, e.q3], color: e.color, minBox: e.minBox })));
+    assert.deepEqual(st.map(b=> [b.label, b.q, b.minBox]), [['flat', [5, 5], true], ['one', [7, 7], true]]);
+    // The plot's boxes, each in its series' colour, and their heights (px); the composer's, outlined
+    // (its legend's swatches not).
+    const colors = st.map(b=> b.color), plot = await page.$$eval('#fig1Svg rect', (rs, colors)=> rs.filter(r=> colors.includes(r.getAttribute('fill'))).map(r=> [r.getAttribute('fill'), +r.getAttribute('height')]), colors);
+    assert.deepEqual(plot.map(b=> b[0]), colors);
+    assert.ok(plot.every(b=> b[1] >= 6.9), 'the plot\'s boxes at least the cross tall: ' + JSON.stringify(plot));
+    await page.locator('#tab-fig .an-card').first().locator('button[title="Figure composer (advanced export)"]').click();
+    await page.waitForSelector('.fig-backdrop .fig-svg rect');
+    const fig = await page.$$eval('.fig-backdrop .fig-svg rect[stroke]', rs=> rs.map(r=> +r.getAttribute('height')));
+    assert.ok(fig.length === 2 && fig.every(h=> h >= 4.9), 'the composer\'s boxes at least the cross tall: ' + JSON.stringify(fig));
+    await page.keyboard.press('Escape'); await settle(page);
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });
