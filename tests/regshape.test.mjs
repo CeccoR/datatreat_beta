@@ -190,6 +190,9 @@ test('each on its cubic habit (fourfold axes on ⟨100⟩): kept, held, its face
     // the card's lines
     const ph = res.phaseResults.find(g=> g.phase), line = lab => ph.lines.find(l=> l.label === lab);
     assert.equal(line('shape').value, `${NAMES[type]}, faces ⟂ ${HABIT[type]}, held on the lattice`);
+    // (v605) the keep test's gain in words, as a shape not kept says it
+    const kp = info.keep;
+    assert.ok(line('vs isotropic').title.startsWith(`Kept: it lowers χ² by ${kp.G.toFixed(1)}${kp.nu > 1 ? ' times the isotropic fit\'s χ²_ν' : ''}, over the ${kp.need.toFixed(1)} its Laue class needs to stand above noise (`), line('vs isotropic').title);
     const rows = Object.fromEntries(res.table.filter(t=> /^shape_/.test(t.name)).map(t=> [t.name, t]));
     const edge = rows.shape_edge_nm;
     assert.ok(Math.abs(edge.value - D) <= 2*edge.esd, `${type}: the edge ${edge.value} ± ${edge.esd} against ${D}`);
@@ -361,36 +364,27 @@ test('the settings and the words: the three in the size\'s list, the engine\'s o
     /^rhombic dodecahedron: edge 4\.0 nm, long diagonal 9\.2 nm, face to face 6\.5 nm$/);
 });
 
-// Every solid by its name, never its key (v602): the key is the state's and the engine's alone.
+// Every solid by its name, never its key (v602): the key is the state's alone. (v605: in the
+// engine's own words, xrd-rietveld.js SHAPE_NAME; in v602 the card put the name in place of the key.)
 const ALL_NAMES = { ellipsoid: 'ellipsoid', spheroid: 'spheroid', cylinder: 'cylinder', ellcyl: 'elliptic cylinder', box: 'box', sqbox: 'square-based box', ...NAMES };
 const KEYED = /\b(ellcyl|sqbox|rhombdod)\b/;
 test('a free shape said by its name, never its key (v602): the results\' messages, what a phase was refined with, the solid\'s caption, the CSV', ()=>{
   // A 5 nm sphere searched as a square box, an elliptic cylinder, a rhombic dodecahedron: not
-  // kept, the engine's message (its words name the key: xrd-rietveld.js, unchanged) said with
-  // the solid's name, as what the phase was refined with says it.
+  // kept, said by the solid's name, as what the phase was refined with says it.
   const y = draw(false, { 'p1.Ys': widthOf(5) }), irf = ()=> IRF, stale = ()=> false;
   for (const type of ['sqbox', 'ellcyl', 'rhombdod']){
     const out = worker({ id: 1, x: X, y, varMul: null, instr: INSTR, phases: [phase(type)], opts: { standard: false, irf: IRF, fit: EXACT } });
     assert.equal(out.type, 'result', type + ': ' + (out.message || ''));
     const r = kept(out);
-    assert.ok(r.warnings.some(m=> m.text.includes(`the free shape (${type}) is not supported by the data`)), type + ': the engine\'s words');
     const html = H.resultsHtml({ r, std: false, shown: LIST, n: 1, any: 1, irf, stale }), line = H.fitLineHtml(LIST, r, true, M.fitUsed(r), false);
-    assert.match(html, new RegExp(`${SRT.name}: the free shape \\(${ALL_NAMES[type]}\\) is not supported by the data \\(`), type + ': said by its name');
+    assert.match(html, new RegExp(`${SRT.name}: the free shape \\(${ALL_NAMES[type]}\\) is not supported by the data: `), type + ': said by its name');
     assert.match(line, new RegExp(`isotropic size \\(a free ${ALL_NAMES[type]} searched, not kept\\)`));
-    for (const t of [html, line, resultsCsv(r)]) assert.doesNotMatch(t, KEYED, type + ': its key nowhere');
+    for (const t of [JSON.stringify(r.warnings), html, line, resultsCsv(r)]) assert.doesNotMatch(t, KEYED, type + ': its key nowhere');
   }
-  // Each solid's every message so (the engine's four: carried, kept isotropic, not supported,
-  // not refined), after its box's icon; a key not a solid's, and words of no free shape, as they are.
-  const said = text => H.resultsHtml({ r: { params: {}, stats: {}, irf: IRF, warnings: [{ kind: 'info', text }] }, std: false, shown: [], n: 1, any: 1, irf, stale });
-  for (const [type, name] of Object.entries(ALL_NAMES)){
-    for (const t of ['is the last result\'s, held at its values and not searched again.', 'was not supported by the data in the last result, which kept the isotropic size: held so (the shape ticked), not searched again.',
-      'is not supported by the data (its gain over the isotropic size, 3.1 χ²_ν, needs over 13.2 for its Laue class): the isotropic size is kept.', 'could not be refined; the isotropic size is kept.'])
-      assert.ok(said(`P: the free shape (${type}) ${t}`).includes(`</svg>P: the free shape (${name}) ${t}`), type + ': ' + t);
+  // the engine's names (every message's), the caption's, the settings' list
+  assert.deepEqual(R.SHAPE_NAME, ALL_NAMES);
+  for (const [type, name] of Object.entries(ALL_NAMES))
     assert.ok(H.solidCaption({ type, kind: type in NAMES ? 'regular' : 'plate', dims: [5, 5, 2], edge: 5, extents: [] }).startsWith(name + (type in NAMES ? ':' : ', plate:')), type + ': its caption');
-  }
-  assert.ok(said('P: the free shape (x) could not be refined.').includes('</svg>P: the free shape (x) could not be refined.'));
-  assert.ok(said('Refined from the last result.').includes('</svg>Refined from the last result.'));
-  // the settings' list, by name
   assert.deepEqual(M.MODE.size.list.slice(1), Object.entries(ALL_NAMES).map(([k, t])=> [k, 'free shape: ' + t]));
 });
 
@@ -400,7 +394,7 @@ test('the drawing: the polyhedra\'s meshes and exact ray test, the cube a box, t
   const SOL = { cube: [5, 5, 5], octahedron: [7.07, 7.07, 7.07], rhombdod: [9.24, 9.24, 9.24] };
   const KIND = { cube: 'box', octahedron: 'poly', rhombdod: 'poly' }, FACES = { cube: 6, octahedron: 8, rhombdod: 12 }, VERTS = { cube: 8, octahedron: 6, rhombdod: 14 };
   for (const type of ['cube', 'octahedron', 'rhombdod']){
-    assert.equal(V.TYPE_NAMES[type], NAMES[type]);
+    assert.equal(R.SHAPE_NAME[type], NAMES[type]);
     const m = V.buildModel({ type, dims: SOL[type], frame: I3, cell: I3, dirs });
     assert.deepEqual([m.type, m.kind, m.open], [type, KIND[type], [false, false, false]]);
     // the mesh: one face a face, closed (Euler: V − E + F = 2), every normal outward
@@ -439,8 +433,9 @@ test('the drawing: the polyhedra\'s meshes and exact ray test, the cube a box, t
 /* ---- Old projects ---- */
 test('old projects: the six solids\' settings and names as before; a result of v600\'s engine computed again by this one', ()=>{
   // a result of v600's engine: not this engine's, so computed again as its project opens (xrd-rv-model.js current)
-  assert.equal(R.ENGINE_ID, 'rv-2');
-  assert.deepEqual([M.current({ params: {}, engine: 'rv-1' }), M.current({ params: {}, engine: R.ENGINE_ID })], [false, true]);
+  // (and v602's, rv-2: the engine's words of a free shape changed in v605, rv-3)
+  assert.equal(R.ENGINE_ID, 'rv-3');
+  assert.deepEqual([M.current({ params: {}, engine: 'rv-1' }), M.current({ params: {}, engine: 'rv-2' }), M.current({ params: {}, engine: R.ENGINE_ID })], [false, false, true]);
   // the list as v600 had it, the three after it
   assert.equal(M.MODE.size.list.length, 10);
   assert.deepEqual(M.MODE.size.list.slice(0, 7), [['iso', 'isotropic'], ['ellipsoid', 'free shape: ellipsoid'], ['spheroid', 'free shape: spheroid'], ['cylinder', 'free shape: cylinder'],

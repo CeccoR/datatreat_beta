@@ -7,7 +7,7 @@
    another engine computed at its saved parameters (xrd-rietveld.js resultAt), returned
    the same way.
 ========================================================= */
-import { buildModel, autoRefine, resultAt, fitSettings, displacementMm, shapeOf, siteU, lowIndexPlanes, strainFormsAt, K_SCHERRER, OCC_MAX, KIND_GROUP } from './xrd-rietveld.js';
+import { buildModel, autoRefine, resultAt, fitSettings, displacementMm, shapeOf, siteU, lowIndexPlanes, strainFormsAt, K_SCHERRER, OCC_MAX, KIND_GROUP, SHAPE_NAME } from './xrd-rietveld.js';
 import { measureWidths, williamsonHall } from './xrd-widths.js';
 import { metric, cellFrom, uEquiv, betaOf } from './xrd-cryst.js';
 import { evalQuartic } from './xrd-broad.js';
@@ -402,12 +402,11 @@ function shapeLines(S, q, nm, lines, { sh, info, ss, wppm, ln }){
   if (ln) sizeDist(S, q, nm, lines, true);
   strainLines(S, q, nm, lines, ss);
 }
-// A body's names, and what its dimensions are along each role.
-const BODY_NAME = { ellipsoid: 'ellipsoid', spheroid: 'spheroid', cylinder: 'cylinder', ellcyl: 'elliptic cylinder', box: 'box', sqbox: 'square-based box', cube: 'cube', octahedron: 'octahedron', rhombdod: 'rhombic dodecahedron' };
 const article = w => /^[aeiou]/.test(w) ? 'an' : 'a';
 // How a solid's dimensions read: the solid's own by its exact line (WPPM), else as the isotropic size is.
 const dimsHow = (wppm, ln) => wppm ? `Its dimensions are the solid's own (WPPM: each member of a reflection's family drawn from the solid's common-volume function along it${ln ? ', over the log-normal distribution of sizes: the dimensions of the volume-weighted mean crystallite' : ''})` : 'Its dimensions are read as the isotropic size is (Scherrer, K = 0.9: a sphere of one size reads 1.0–1.7 times its diameter), not true ones, which WPPM gives; each reflection\'s width follows the solid\'s volume-weighted column length along it';
 const HELD_HOW = ' Its axes are held on their lattice directions: lower ΔBIC than with the orientation free, which the χ² allows too. The free fit is about as likely ("free": its axis\'s angle from the held one), so its difference is in the esds: the angle\'s at least that far';
+// What a body's dimensions are along each role (its name: the engine's SHAPE_NAME).
 const BODY_ALONG = { ellipsoid: { a: 'axis', b: 'axis', c: 'axis' }, spheroid: { axis: 'polar axis' }, cylinder: { axis: 'height' }, ellcyl: { axis: 'height', a: 'cross-section', b: 'cross-section' }, box: { a: 'edge', b: 'edge', c: 'edge' }, sqbox: { axis: 'height', a: 'side', b: 'side' } };
 // A dimension with no broadening along it (its width on 0): a lower limit.
 const dimTxt = a => Number.isFinite(a.D) ? fmtEsd(a.D, a.Desd, ' nm') : Number.isFinite(a.Dmin) ? `over ${a.Dmin.toFixed(0)} nm` : 'unbounded';
@@ -423,7 +422,7 @@ function axisAt(info, held, a){
 }
 // A body: its kind and axis, its dimensions, each along its lattice direction.
 function bodyLines(S, nm, lines, { sh, info, wppm, ln }){
-  const NAME = BODY_NAME[sh.type];
+  const NAME = SHAPE_NAME[sh.type];
   // Held on the lattice (freeShape): its axes exactly on their lattice directions.
   // Held: also how far the free fit's axis was from it.
   const held = !!(info && info.held), at = a => axisAt(info, held, a);
@@ -447,7 +446,7 @@ function bodyLines(S, nm, lines, { sh, info, wppm, ln }){
    they fix none. */
 const REG_AXES = { cube: 'its edges and face normals', octahedron: 'its vertices', rhombdod: 'its vertices where four faces meet' };
 function regularLines(S, nm, lines, { sh, info, wppm, ln, held, at }){
-  const NAME = BODY_NAME[sh.type], fixed = sh.axes.filter(a=> a.resolved);
+  const NAME = SHAPE_NAME[sh.type], fixed = sh.axes.filter(a=> a.resolved);
   lines.push({ label: 'shape', value: `${NAME}${fixed.length ? `, faces ⟂ ${sh.faces.label}` : ''}${held ? ', held on the lattice' : ''}`,
     title: `The free shape as ${article(NAME)} ${NAME} of any size and orientation: its edge refined, and its orientation (its three fourfold axes, along ${REG_AXES[sh.type]}). ${dimsHow(wppm, ln)}, the faces ideally flat.${fixed.length ? ` Its faces' normals lie ${sh.faces.angle.toFixed(1)}° from ${sh.faces.label}.` : ''}${held ? HELD_HOW : ''}` });
   for (const d of [sh.dims[0], ...sh.extents]){
@@ -466,7 +465,7 @@ function regularLines(S, nm, lines, { sh, info, wppm, ln, held, at }){
 // its esd, once; each member's own value has none (13 ± 107 nm for a measured
 // 12.80(42)), and is shown alone only where it has a direction.
 function bodyGroupLine(S, nm, lines, sh, a, lab){
-  const NAME = BODY_NAME[sh.type];
+  const NAME = SHAPE_NAME[sh.type];
   const g = sh.groups[a.group], who = g.axes.map(i=> sh.axes.find(b=> b.axis === i).role);
   const glab = sh.type === 'ellcyl' ? 'cross-section, round' : `${sh.type === 'box' ? 'edges' : 'axes'} ${who.join(' = ')}`;
   lines.push({ label: glab, value: fmtEsd(g.D, g.Desd, ' nm'), title: `The mean of the ${NAME}'s ${who.join(', ')} (${g.axes.map(i=> sh.axes.find(b=> b.axis === i).D.toPrecision(3)).join(', ')} nm), not told apart within 2 esd. Swapping them changes the pattern little, so each alone is not measured, but their mean is` });
@@ -474,7 +473,7 @@ function bodyGroupLine(S, nm, lines, sh, a, lab){
 }
 // One of a body's axes: its group's line the first time, its own line, its rows.
 function bodyAxisLines(S, nm, lines, { sh, a, held, at, shown }){
-  const NAME = BODY_NAME[sh.type];
+  const NAME = SHAPE_NAME[sh.type];
   const lab = BODY_ALONG[sh.type][a.role], grouped = a.group >= 0;
   if (grouped && !shown.has(a.group)){ shown.add(a.group); bodyGroupLine(S, nm, lines, sh, a, lab); }
   const why = a.own ? 'The data do not fix its direction within 30°'
@@ -542,7 +541,7 @@ export function isoCompareLine(S, nm, lines, info){
   // (A shape is reported only when kept, by the keep test: its gain over the threshold of
   // its Laue class; one rejected is in the warnings.)
   lines.push({ label: 'vs isotropic', value: `ΔBIC ${dBIC.toFixed(0)}`,
-    title: `${info.carried ? 'The last result’s search (this refinement started from it, the shape not searched again): ' : ''}Kept: its gain over the isotropic size, ${kp.G.toFixed(1)} χ²_ν, is over the ${kp.need.toFixed(1)} its Laue class needs (χ² of ${kp.k + 1} degrees of freedom at 99.9 % + 2: the deformations of a sphere the class lets the pattern see)${kp.flagged ? ', and as the fit misses some lines (the per-line check) its ΔBIC is under −10 too' : ''}. χ² ${info.chi2Iso.toFixed(0)} → ${chi2.toFixed(0)} with ${dP} more parameters${after}; BIC with χ² divided by the isotropic fit's χ²_ν (${info.chi2redIso.toFixed(2)}${info.chi2redIso < 1 ? ', taken as 1' : ''}), so that a misfit of the model is not counted as evidence.${Number.isFinite(info.dBICheld) ? ` Orientation free: ΔBIC ${info.dBICfree.toFixed(0)}; held on the lattice: ${info.dBICheld.toFixed(0)}.` : ''} Between solids of as many parameters a difference under 14 is within what noise gives (35 where the fit misses some lines: the bootstrap of the free-shape research's family comparison). The sizes depend on the solid (a spheroid's polar axis reads 4/3 as much as a disc's thickness: the column length along the axis is ¾ of the one, all of the other)` });
+    title: `${info.carried ? 'The last result’s search (this refinement started from it, the shape not searched again): ' : ''}Kept: it lowers χ² by ${kp.G.toFixed(1)}${kp.nu > 1 ? ' times the isotropic fit\'s χ²_ν' : ''}, over the ${kp.need.toFixed(1)} its Laue class needs to stand above noise (χ² of ${kp.k + 1} degrees of freedom at 99.9 % + 2: the deformations of a sphere the class lets the pattern see)${kp.flagged ? ', and as the fit misses some lines (the per-line check) its ΔBIC is under −10 too' : ''}. χ² ${info.chi2Iso.toFixed(0)} → ${chi2.toFixed(0)} with ${dP} more parameters${after}; BIC with χ² divided by the isotropic fit's χ²_ν (${info.chi2redIso.toFixed(2)}${info.chi2redIso < 1 ? ', taken as 1' : ''}), so that a misfit of the model is not counted as evidence.${Number.isFinite(info.dBICheld) ? ` Orientation free: ΔBIC ${info.dBICfree.toFixed(0)}; held on the lattice: ${info.dBICheld.toFixed(0)}.` : ''} Between solids of as many parameters a difference under 14 is within what noise gives (35 where the fit misses some lines: the bootstrap of the free-shape research's family comparison). The sizes depend on the solid (a spheroid's polar axis reads 4/3 as much as a disc's thickness: the column length along the axis is ¾ of the one, all of the other)` });
   row(S, nm, 'shape_dBIC', dBIC, NaN);
 }
 

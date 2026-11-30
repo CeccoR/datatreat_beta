@@ -385,7 +385,7 @@ test('autoRefine\'s whole output on 25 cases through its branches: v552\'s, bit 
   assert.match(said(got.implausible.warnings), /warn: rutile: not detected: its crystallites come out 0\.9 nm across/);
   assert.match(said(got['absent-rutile'].warnings), /warn: rutile: not detected: its scale is not above 3 esd once the cells and widths are refined \(2\.6 esd\)\. Leaving it out raises χ² by 16/);
   assert.match(said(got['few-points'].warnings), /bad: The pattern has 11 points for 11 refined parameters/);
-  assert.match(said(got['shape-sphere-last'].warnings), /info: [^|]*was not supported by the data in the last result, which kept the isotropic size: held so/);
+  assert.match(said(got['shape-sphere-last'].warnings), /info: SrTiO3: the free shape \(ellipsoid\) was not supported by the data in the last result, which kept the isotropic size: kept so and not searched again, as Free shape is held \(Settings…, Start\)\./);
   assert.match(said(got['std-fcj-to-soller'].warnings), /info: Refined from the last result\.[^|]* The last result was refined with FCJ’s axial divergence .* this one with the Soller model/);
   assert.deepEqual(got['two-phase-last-new'].stages.map(s=> s.name), ['linear start', 'from the last result', 'size distribution']);
 });
