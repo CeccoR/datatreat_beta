@@ -260,7 +260,7 @@ test('an old project: old fields ignored, the defaults, its spectra read again f
   // bytes as numbers, or gone: no bytes (its download none), its spectrum the one it holds, said so
   assert.deepEqual(files[1].rawFiles.map(x=> x.bytes), [null, null]);
   assert.deepEqual([files[1].b, files[1].a, files[2].b, files[2].a], [[1, 2, 3], [4, 5, 7], [1, 2, 3], [4, 5, 6]]);
-  assert.deepEqual(files.map(M.heldNote), ['', 'b.DTA + b.DSC: its bytes are not stored: its data are those the project holds.', 'c.DTA + c.DSC: its bytes are not stored: its data are those the project holds.']);
+  assert.deepEqual(files.map(M.heldNote), ['', 'b.DTA + b.DSC: its bytes are not stored: its data are those the project holds; load it again to take its bytes back.', 'c.DTA + c.DSC: its bytes are not stored: its data are those the project holds; load it again to take its bytes back.']);
   // bytes the reader refuses: the spectrum it holds, why said
   const bad = pairBytes('bad', { n: 99 }), r = M.fileIn(U, { name: 'x', rawFiles: [file('x.DTA', bad.dta), file('x.DSC', bad.dsc)], b: [1, 2], a: [3, 4] });
   assert.deepEqual([r.b, M.heldNote(r)], [[1, 2], 'x.DTA + x.DSC: its bytes no longer read: its .DTA holds fewer than the 99 points its .DSC gives: its data are those the project holds.']);

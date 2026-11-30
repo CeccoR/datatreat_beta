@@ -987,7 +987,7 @@ function wireListDownloads({ wrap, files }){
       if (!f) return;
       const d = downloadOf(LIST_U, f);
       // (a banner, as every other word of the page's: to v566 the browser's alert())
-      if (d.missing){ confirmBanner('“' + d.name + '”: its original bytes are not stored in this browser any more: it cannot be downloaded.', 'OK'); return; }
+      if (d.missing){ confirmBanner('“' + d.name + '”: its original bytes are not stored in this browser any more: it cannot be downloaded; load it again to take its bytes back.', 'OK'); return; }
       if (d.one) downloadBytes(d.one.name, d.one.bytes);
       else downloadZip(d.zip, d.entries);
     });
@@ -1961,15 +1961,17 @@ class UndoStack {
      state with it, or the state itself where it has nothing to add (a copy, never the state
      changed). An undo or a redo then finds it there, and a tab put to sleep keeps it. The
      listeners hear it as a change (the autosave, the unsaved marker), one worked out (derived,
-     v599: no revision of its own, tabs.js) but where `user` (a box's × pressed). */
-  patch(patch, user){
+     v599: no revision of its own, tabs.js) but where `how` is true (the user's: a box's ×
+     pressed); 'bytes', files' bytes taken back (v604, takeBack: no change of the user's, nor
+     unsaved). */
+  patch(patch, how){
     let moved = false;
     const take = s =>{ const t = patch(s); if (t !== s) moved = true; return t; };
     this.states = this.states.map(take);
     this._marks.forEach(m=>{ m.redo = m.redo.map(take); });
     if (!moved) return;
     this._key = null; this._ck = null; this.viewOnly = false;
-    this._hear(!user);
+    this._hear(how === true ? false : how || true);
   }
   // (no undo below the state the latest job holding the history started from)
   performUndo(){ if (this.index <= Math.max(0, ...this._marks.map(m=> m.i))) return false; this._apply(this.index - 1); return true; }
@@ -2053,10 +2055,25 @@ function registerHistory(key, snapshot, restore, opts){
 }
 // Listeners of every history's changes, given its key (sessions.js: the autosave and the
 // unsaved marker of the tab whose instance changed, on show or not) and whether it is one
-// worked out by a job (derived: a patch, a job's release), not made by the user (v599).
+// worked out by a job (derived, true: a patch, a job's release), not made by the user (v599),
+// or files' bytes taken back ('bytes', v604: takeBack).
 const _heard = [];
 function onAnyChange(fn){ _heard.push(fn); }
-function heard(st, derived){ if (st.key != null) _heard.forEach(fn=>{ try { fn(st.key, !!derived); } catch(e){} }); }
+function heard(st, derived){ if (st.key != null) _heard.forEach(fn=>{ try { fn(st.key, derived || false); } catch(e){} }); }
+/* Files' bytes taken back (v604, alerts.js BYTES BACK): a file loaded again whose bytes its
+   project no longer stores, the same file, takes them back. fix(state) gives a state with them
+   (alerts.js withBytes): written into every state of the instance's history, no step of its own,
+   heard as none of the user's ('bytes': its tab's record written on its revision, tabs.js, and
+   nothing unsaved); the listeners (sessions.js) given fix too, for the project the tab is saved as.
+   The module has put them in its live state first. */
+const _back = [];
+function onBytesBack(fn){ _back.push(fn); }
+function takeBack(k, fix){
+  const st = _histories[K(k)];
+  if (!st) return;
+  st.patch(fix, 'bytes');
+  _back.forEach(fn=>{ try { fn(st.key, fix); } catch(e){} });
+}
 document.addEventListener('keydown', e=>{
   if (!(e.ctrlKey || e.metaKey)) return;
   const k = e.key.toLowerCase();
@@ -3056,6 +3073,6 @@ export {
   maxArr, minArr, NORM_OPTIONS, normOf, fitLinear, tinv, goTab, setTabLoaded, moduleHasData, registerHistory, alertHtml, boxHtml, fileAlertHtml, fileLine, notesHtml, NOT_READ, bytesOf, nextColor, MODULES, MODULE_LABELS, getModuleState, restoreModuleState,
   getModuleHistory, setModuleHistory, onSectionChange, registerTabRedraw, redrawAll, registerCsvExport, runCsvExport, makeCsvButton, fitCsvIcons, fitPlotIcons, applyTheme, guardNumericInput, quickPress, runProgress,
   guardNumberInputs, createDateTimeField, flashFieldInvalid, numRule, tiltFits, barNames, barChipYmax, confirmBanner, confirmModal, normalizeProjIcons, refreshProjBar, saveSettings, registerModule,
-  makeInstance, attachInstance, detachInstance, dropKey, withState, onAnyChange, onBusyChange, busyChanged, shownOf, showAgain, zoomAgain, keeper, kept, objId, exactKey, dropsBytes, asleep, vacate,
+  makeInstance, attachInstance, detachInstance, dropKey, withState, onAnyChange, onBytesBack, takeBack, onBusyChange, busyChanged, shownOf, showAgain, zoomAgain, keeper, kept, objId, exactKey, dropsBytes, asleep, vacate,
   fixed, isColor, customLast, orderModuleCards
 };

@@ -22,7 +22,9 @@
    adjDef, included?, sq? }), files (the included ones), cur (the one in the editor, its
    index in files), groups ([{ id, name, named, mode, members, keep? }]), figures (by group),
    intensity (all groups' settings), groupInt (a group's own, by its id), line and alertsOf
-   (Alerts).
+   (Alerts), unstored (the images of the state whose bytes are not stored any more, out of the
+   list: { f, its record as the state holds it, at, its place there, g and gat, its group's id
+   and its place among its members }; v604).
 ========================================================= */
 import { hashBytes, fromB64 } from './sem-read.js';
 import { keepSeen } from './alerts.js';
@@ -571,11 +573,28 @@ export function figureImages(U, S, gid, canvasOf){
   }).filter(Boolean);
 }
 
-/* ---- The state saved ---- */
+/* ---- The state saved ----
+   The images whose bytes are not stored (unstored) kept in it as the state held them, at their
+   places in the list and in their groups (one their group has gone with: none): an undo, a tab
+   asleep and a project saved keep them, for their bytes to be taken back as they are loaded
+   again (backOf; v604: to v603 left out of the state at its next step). */
 export function snapshotOf(S){
-  return { files: S.allFiles.map(f=> ({ ...f, crop: { ...f.crop }, adj: { ...(f.adj || ADJ_DEF) } })), cur: S.cur, intensity: { ...S.intensity },
-    groupInt: JSON.parse(JSON.stringify(S.groupInt)),
-    groups: S.groups.map(g=> ({ ...g, members: g.members.slice() })), figures: JSON.parse(JSON.stringify(S.figures)) };
+  const files = S.allFiles.map(f=> ({ ...f, crop: { ...f.crop }, adj: { ...(f.adj || ADJ_DEF) } }));
+  const groups = S.groups.map(g=> ({ ...g, members: g.members.slice() }));
+  S.unstored.forEach(u=>{
+    files.splice(Math.min(u.at, files.length), 0, u.f);
+    const g = groups.find(x=> x.id === u.g);
+    if (g && !g.members.includes(u.f.raw.id)) g.members.splice(Math.min(u.gat, g.members.length), 0, u.f.raw.id);
+  });
+  return { files, cur: S.cur, intensity: { ...S.intensity }, groupInt: JSON.parse(JSON.stringify(S.groupInt)), groups, figures: JSON.parse(JSON.stringify(S.figures)) };
+}
+/* Images loaded again (v604, alerts.js BYTES BACK): `raws` their RawRefs (U.rawOf: their bytes
+   and their id, hashBytes', a hash of the bytes and their length); x an image of a state whose
+   bytes are not stored, of one of those ids (the project keeps it beside the image), given back
+   with them; else null. */
+export function backOf(raws, x){
+  const r0 = x.raw, r = !!r0 && typeof r0 === 'object' && !(r0.bytes instanceof Uint8Array) && typeof r0.b64 !== 'string' && raws.find(q=> q.id === r0.id);
+  return r ? { ...x, raw: r } : null;
 }
 
 /* ---- A state put back: what it is checked against ---- */
@@ -613,17 +632,18 @@ export function intensityOf(U, v){
      else the defaults;
    - the groups: ids that are names (no key of a plain object's own), once, each image
      in one group, a scale of the two; the index of the image shown at least 0.
-   Written into S in this order: allFiles, intensity, groupInt, groups, figures. Gives the
-   names of the images whose bytes no longer read (left out of the list), and the index of
-   the image shown. It decodes none of the images (U.info: their headers). */
+   Written into S in this order: allFiles, unstored, intensity, groupInt, groups, figures. Gives
+   the names of the images whose bytes no longer read (left out of the list: those not stored
+   any more, with an id of the form hashBytes gives, kept in unstored), and the index of the
+   image shown. It decodes none of the images (U.info: their headers). */
 export function restoreInto(U, S, s){
   if (!U.isObj(s)) s = {};
   const seen = new Set(), lost = [];
-  S.allFiles = [];
-  for (const f0 of Array.isArray(s.files) ? s.files : []){
+  S.allFiles = []; S.unstored = [];
+  for (const [at, f0] of (Array.isArray(s.files) ? s.files : []).entries()){
     if (!U.isObj(f0)) continue;
     const name = str(f0.name, 'image'), raw0 = f0.raw, raw = rawIn(U, raw0);
-    if (raw === null){ lost.push(name); continue; }
+    if (raw === null){ lost.push(name); if (U.isObj(raw0) && typeof raw0.id === 'string' && ID_RE.test(raw0.id)) S.unstored.push({ f: f0, at, ...placeIn(U, s.groups, raw0.id) }); continue; }
     if (seen.has(raw.id)) continue;
     const f = { ...f0, name, label: str(f0.label, name), raw: U.rawOf(raw.id, raw.bytes, raw0) };
     const r = U.info(f);
@@ -640,6 +660,14 @@ export function restoreInto(U, S, s){
   S.figures = {};
   figuresIn(U, s, S.figures);
   return { lost, cur: Number.isInteger(s.cur) && s.cur > 0 ? s.cur : 0 };
+}
+// An image's group in a state's groups, by its id, and its place among the members ({ g, gat }; none, {}).
+function placeIn(U, groups, id){
+  for (const g of Array.isArray(groups) ? groups : []){
+    const k = U.isObj(g) && Array.isArray(g.members) ? g.members.indexOf(id) : -1;
+    if (k >= 0) return { g: g.id, gat: k };
+  }
+  return {};
 }
 // A file's bytes and their id as a state holds them ({ id, bytes }, or { id, b64 } to
 // v517), the id made from them where it is not one of theirs; null where there are none.

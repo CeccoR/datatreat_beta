@@ -100,7 +100,7 @@ test('a file read again: by its bytes (once), its arrays theirs whatever it held
   assert.equal(M.readAgain(U, { name: 'a.xrdml', rawBytes: b, scan: 1, x: [4, 5, 6, 7], y: [1, 2, 3, 4] }).y.join(), '1,2,3');
   assert.equal(M.readAgain(U, { name: 'a.xrdml', rawBytes: b, scan: 7, x: [3, 2], y: [1, 2] }).x.join(), '2,3');
   // no bytes: its arrays as held, said so
-  assert.equal(H.openedNote(M.readAgain(U, { name: 'a.txt', y: [0, 1], x: [1, 2] }), M.keptScans), 'its bytes are not stored: its data are those the project holds');
+  assert.equal(H.openedNote(M.readAgain(U, { name: 'a.txt', y: [0, 1], x: [1, 2] }), M.keptScans), 'its bytes are not stored: its data are those the project holds; load it again to take its bytes back');
   assert.equal(M.readAgain(U, { name: 'b.xrdml', rawBytes: enc('<no'), y: [1, 1], x: [1, 2] }).y.join(), '1,1');
   const bad = enc('q'); M.keepScans(bad, [{ error: 'x' }]); read.n = 0; M.readAgain(U, { name: 'c.xrdml', rawBytes: bad, x: [1, 2], y: [1, 2] }); assert.equal(read.n, 0);
   // as a restore takes it
@@ -150,7 +150,7 @@ test('an old project: bytes as numbers none, entries under an old key none (v583
   assert.doesNotThrow(()=>{ f = M.keptFile(U, { name: 'a.xrdml', label: 'mine', rawBytes: [...b], x: [1, 2, 3], y: [4, 5, 6], included: false, held: { 'kA1:params': { w: 3 } } }, 0, '#1'); });
   // no bytes: not read, its data the project's, said so; its label its own
   assert.deepEqual([f.rawBytes, f.x, f.y, f.label, read.n, M.keptScans(f)], [null, [1, 2, 3], [4, 5, 6], 'mine', 0, null]);
-  assert.equal(H.openedNote(f, M.keptScans), 'its bytes are not stored: its data are those the project holds');
+  assert.equal(H.openedNote(f, M.keptScans), 'its bytes are not stored: its data are those the project holds; load it again to take its bytes back');
   // its entries under the old key: none read (the slot's default made, a new one's: v587), those under the key of now kept
   const s = { perParams: [], manualPeaks: [], removedPeaks: [], shared: { pkHeight: 2 } }, [params] = M.keptSlots('A1', s);
   assert.deepEqual([params.make(f.held[params.key], f), params.make({ w: 5 }, f)], [{ pkHeight: 2, blOn: true }, { w: 5 }]);
@@ -172,7 +172,7 @@ test('an old project: before the cards, arrays read otherwise, no CIFs: a new pr
   // the files read again from their bytes, the arrays theirs; the standard named a sample; none of no bytes left out
   assert.deepEqual(R.reads.map(r=> [r.name, r.y.join(), 'oldData' in r]), [['a.xrdml', '5,6,7', false], ['std.xrdml', '5,6,7', false], ['c.xrdml', '0,4,5', false]]);
   assert.deepEqual([R.stdRead, R.lost, M.curIdxOf(old, R.gone, 3)], [null, 0, 1]);
-  assert.deepEqual(R.reads.map(r=> H.openedNote(r, M.keptScans)), ['', '', 'its bytes are not stored: its data are those the project holds']);
+  assert.deepEqual(R.reads.map(r=> H.openedNote(r, M.keptScans)), ['', '', 'its bytes are not stored: its data are those the project holds; load it again to take its bytes back']);
   // a new project's cards, of no settings: the old ones ignored
   assert.deepEqual(M.cardsIn(U, old), [{ id: 1, type: 'scherrer' }, { id: 2, type: 'rietveld' }]);
   assert.deepEqual(cards, [{ states: {} }, { states: {} }]);
@@ -318,8 +318,8 @@ test('the markup: the standard\'s window and file, its alerts, the drop\'s, a re
   const g = { name: 'g.xrdml', label: 'G', rawBytes: b2 }, o = { name: 'o', label: 'O<', y: [3, 0, 1] }, q = { name: 'q.xrdml', label: 'Q', y: [3, 1] }, std = { name: 's.xrdml', y: [0] };
   const box = (all, st, lost)=> PAGE.notesHtml(H.fileNotes(all, st, M.keptScans, HU), w=> 'xrd-dismiss-' + w, { opened: lost ? [lost] : [] });
   const CHECK = ['f.xrdml: scan 2 not read: no scan data.', 'f (scan 3).xrdml: n&lt;.'], READ = ['f.xrdml: 3 scans, 2 of them loaded, each a pattern of its own.', 'g.xrdml: intensities in cps with no counting time: 0.5 s per point estimated from the noise, for the weights.'];
-  const OPENED = ['O&lt;: its bytes are not stored: its data are those the project holds.', 'Q: its bytes are not stored: its data are those the project holds.'];
-  const STD = 's.xrdml: its bytes are not stored: its data are those the project holds.';
+  const OPENED = ['O&lt;: its bytes are not stored: its data are those the project holds; load it again to take its bytes back.', 'Q: its bytes are not stored: its data are those the project holds; load it again to take its bytes back.'];
+  const STD = 's.xrdml: its bytes are not stored: its data are those the project holds; load it again to take its bytes back.';
   assert.equal(box([p1, p3, g, o, q], std, H.leftOutLine(1, true, null, HU)), PAGE.alertHtml('warn', 'Loaded, to check:', CHECK, 'xrd-dismiss-check')
     + PAGE.alertHtml('warn', 'Opened, to check:', [...OPENED, STD, '1 file and the standard left out: no data in the project.'], 'xrd-dismiss-opened') + PAGE.alertHtml('info', 'How these files were read:', READ, 'xrd-dismiss-read'));
   // A file's line goes when all its patterns are seen (or gone), a pattern's with it alone.

@@ -360,7 +360,7 @@ test('an old project: old fields ignored, the defaults, its tables read again fr
   assert.deepEqual([files[0].injDates, files[0].gas, files[0].emptyRows, files[0].label, files[0].junk], [a.injDates, a.gas, a.emptyRows, 'mine', 1]);
   // bytes as numbers, gone, refused: the injections it holds, said so
   assert.deepEqual([files[1].rawBytes, files[1].gas, files[2].gas, files[3].injDates], [null, b.gas, b.gas, stale.injDates]);
-  assert.deepEqual(files.map(M.heldOf), ['', ...Array(2).fill('its bytes are not stored: its data are those the project holds'),
+  assert.deepEqual(files.map(M.heldOf), ['', ...Array(2).fill('its bytes are not stored: its data are those the project holds; load it again to take its bytes back'),
     'its bytes no longer read: ' + M.NOT_GC + ': its data are those the project holds']);
   // the cards: one of the defaults, its settings the defaults (25 °C, every gas, all), the old fields none
   const tables = files.slice(0, 3), [c0] = M.cardsOf(null), P = M.newParams(tables);
@@ -534,7 +534,7 @@ test('the cards\' markup, the parameter table and the alerts, every label escape
     'x.csv: 1 empty H<sub>2</sub> cell: each of those injections is left out of that gas only, its rate, production and mean from the injections with a value.',
     'x.csv: 1 row with no gas value left out.'], 'gc-dismiss-check')
     // (v583: a table with no bytes, plotted from the injections the project holds, U8)
-    + PAGE.alertHtml('warn', 'Opened, to check:', ['x.csv: its bytes are not stored: its data are those the project holds.'], 'gc-dismiss-opened')
+    + PAGE.alertHtml('warn', 'Opened, to check:', ['x.csv: its bytes are not stored: its data are those the project holds; load it again to take its bytes back.'], 'gc-dismiss-opened')
     + PAGE.alertHtml('info', 'How these files were read:', ['x.csv: dates read as day/month.', 'x.csv: the alternative export (Inject Time, Amount in ppm).'], 'gc-dismiss-read'));
   assert.equal(boxes([{ ...f, seen: ['read'] }]), A.slice(0, A.indexOf('<div class="alert info"')), 'how they were read, dismissed');
   assert.equal(boxes([{ ...f, seen: ['read', 'check', 'opened'] }]), '', 'dismissed');

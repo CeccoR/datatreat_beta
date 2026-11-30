@@ -171,6 +171,9 @@ function kitHooks(S){
     snapshot: ()=> snapshotOf(S),
     // A file as a restore takes it (gc-model.js fileIn: tables, raw chromatograms and pairs).
     file: f => M.fileIn(U, f),
+    // A file of the list without its bytes, loaded again: its bytes taken back, the results kept
+    // by them written in (v604).
+    back: (file, x)=> M.backOf(file, x, S.integ.keptFor), backState: s => S.integ.withUsed(s),
     restore: (s, gone)=> restoreState(S, s, gone),
     // (a project opened: the Integration cards' standards it held whose data are not in it, v591)
     opened: ()=> S.integ.opened(),

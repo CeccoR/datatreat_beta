@@ -34,7 +34,7 @@ const LN2 = Math.LN2;
    computed again as the project opens, at its saved parameters (resultAt). A new one with
    any change to this file or to those that make a result (tests/rvengine.test.mjs holds
    their hash beside it). */
-const ENGINE_ID = 'rv-2';
+const ENGINE_ID = 'rv-3';
 const CU = { lam1: 1.540598, lam2: 1.544426, ratio: 0.5 };
 const GRAPHITE_D = 3.3539;     // Å, graphite (002): the usual monochromator crystal
 /* H_G² never reaches 0, whatever U, V, W do. On this floor the U, V, W derivatives vanish
@@ -774,7 +774,12 @@ function axialOf(model, v){
    ⟨L⟩_V 13–25 % long, and a reflection's members of different widths add up to a line
    more Lorentzian than one, which pulled a solid toward equant (m−3m read a quarter of
    its anisotropy: research/free-shape/round2/AB.md §3). */
-const SHAPE_TYPES = ['ellipsoid', 'spheroid', 'cylinder', 'ellcyl', 'box', 'sqbox', 'cube', 'octahedron', 'rhombdod'];
+// The solids by their keys (the state's, a result's models), each with its name: what the page
+// and every message say (v605: before it the engine's messages said the key, "the free shape
+// (rhombdod)").
+const SHAPE_NAME = { ellipsoid: 'ellipsoid', spheroid: 'spheroid', cylinder: 'cylinder', ellcyl: 'elliptic cylinder', box: 'box', sqbox: 'square-based box',
+  cube: 'cube', octahedron: 'octahedron', rhombdod: 'rhombic dodecahedron' };
+const SHAPE_TYPES = Object.keys(SHAPE_NAME);
 // The bodies: base solid, width parameters (° — a sphere's width for that dimension;
 // each solid's own names, so that a result's parameters say which solid it was) and
 // how they map onto the body axes x, y, z, and the rotation components refined.
@@ -2334,7 +2339,7 @@ function phaseOptions(par, q, p, k, { cell, list, ysMax }){
      off there is nothing for them to model, and they are not set up. */
   q.sizeOff = p.size === false; q.strainOff = p.strain === 'off';
   if (q.sizeOff){
-    const what = [shapeTypeOf(p.shape) && `the free shape (${shapeTypeOf(p.shape)})`, PROFILES.includes(p.profile) && p.profile !== 'lorentz' && `WPPM${p.profile === 'lognormal' ? ' (log-normal sizes)' : ''}`].filter(Boolean);
+    const what = [shapeTypeOf(p.shape) && `the free shape (${SHAPE_NAME[p.shape]})`, PROFILES.includes(p.profile) && p.profile !== 'lorentz' && `WPPM${p.profile === 'lognormal' ? ' (log-normal sizes)' : ''}`].filter(Boolean);
     if (what.length) q.specWarn.push(`${what.join(' and ')} ${what.length > 1 ? 'need' : 'needs'} the crystallite size, which is switched off: ignored`);
     p = { ...p, shape: false, profile: 'lorentz' };
   }
@@ -4024,6 +4029,22 @@ function overlapWarnings(A, out, res){
     else live.forEach(k=> { if (ev[k].own && ev[k].alpha < 0.5) warnings.push(MSG.warn(`${nm(k)}: where it is alone it shows ${Math.round(ev[k].alpha*100)} % of the intensity the fit gives it: its fraction rests mostly on peaks it shares.`)); });
   }
 }
+/* Why a free shape was not kept (freeShape's keep test; r its rejection: r.keep the test's record,
+   r.early where the brief trials decided it, r.dBIC), in words a reader can weigh. The gain is
+   how far the shape lowers χ² below the isotropic fit's, over that fit's χ²_ν (1 at least: then
+   χ² itself); the class's need, what noise gives a sphere there (13.2 cubic to 24.7 triclinic,
+   SHAPE_KEEP). A gain of none or below (brief trials from plates and needles can end thousands
+   above the isotropic fit) is said as no better fit, without the number (v605: before it, "its gain
+   over the isotropic size, about -3204.1 χ²_ν from the trial shapes, needs over 13.2 for its
+   Laue class"). */
+function shapeRejected(r){
+  const kp = r.keep, need = kp.need.toFixed(1), unit = kp.nu > 1 ? ' times the isotropic fit\'s χ²_ν' : '';
+  if (r.early) return kp.gainBrief > 0 ? `refined briefly, its trial shapes lower χ² by at most ${kp.gainBrief.toFixed(1)}${unit}, under half the ${need} its Laue class needs to stand above noise, so none was refined further`
+    : 'refined briefly, none of its trial shapes fits the pattern as well as the isotropic size';
+  const by = `it lowers χ² by ${kp.G.toFixed(1)}${unit}`, d = Math.round(r.dBIC);
+  if (kp.flagged && kp.G > kp.need) return `${by}, over the ${need} its Laue class needs to stand above noise, but the fit misses some lines (the per-line check), so its ΔBIC must be under −10 as well, and it is ${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d)}`;
+  return kp.G > 0 ? `${by}, where its Laue class needs over ${need} to stand above noise` : 'it fits the pattern no better than the isotropic size';
+}
 /* shapeStage(A, { res, out, lastFree, carried, held, iso0, keptIso }) → { res, shapes,
    isoParams }: the free shape of the phases that ask for it (p.shape), on top of everything
    else, searched from res (freeShape) with the standard's profile, but for the phases
@@ -4052,23 +4073,16 @@ function shapeStage(A, { res, out, lastFree, carried, held, iso0, keptIso }){
       shapes[q.id] = { ...info, carried: true };
       const dBIC = (info.chi2 - info.chi2Iso)/Math.max(1, info.chi2redIso) + (info.P - info.Piso)*Math.log(info.N);
       const kept = held.some(n=> n.startsWith(q.pfx) && model.par[model.index[n]].kind === 'shape');
-      warnings.push(MSG.info(`${nm(k)}: the free shape (${q.shapeType}) is the last result's, ${kept ? 'held at its values' : 'refined from there'} and not searched again${Number.isFinite(dBIC) ? `; its ΔBIC against the isotropic size, ${dBIC.toFixed(0)}, is that search's` : ''}.`));
+      warnings.push(MSG.info(`${nm(k)}: the free shape (${SHAPE_NAME[q.shapeType]}) is the last result's, ${kept ? 'held at its values' : 'refined from there'} and not searched again${Number.isFinite(dBIC) ? `; its ΔBIC against the isotropic size, ${dBIC.toFixed(0)}, is that search's` : ''}.`));
     }
-    for (const k of keptIso) warnings.push(MSG.info(`${nm(k)}: the free shape (${model.phases[k].shapeType}) was not supported by the data in the last result, which kept the isotropic size: held so (the shape ticked), not searched again.`));
+    for (const k of keptIso) warnings.push(MSG.info(`${nm(k)}: the free shape (${SHAPE_NAME[model.phases[k].shapeType]}) was not supported by the data in the last result, which kept the isotropic size: kept so and not searched again, as Free shape is held (Settings…, Start).`));
     for (const k of searchKs){
       const j = searchKs.indexOf(k), part = (1 - share)/searchKs.length;
       progRaw(share + j*part, `free shape of ${nm(k)}`);
       const r = freeShape(model, k, res, lastFree, { ...opts, fit: F, onShape: f=> progRaw(share + (j + f)*part, `free shape of ${nm(k)}`) });
       if (r && r.res){ res = r.res; shapes[model.phases[k].id] = r.info; lastFree = r.res.free; }
-      else if (r && r.rejected){
-        // (freeShape's keep test: the gain over the isotropic fit against the class's threshold;
-        // with the per-line check fired, ΔBIC < −10 as well)
-        const kp = r.keep, sg = x => (x >= 0 ? '+' : '') + x.toFixed(0);
-        warnings.push(MSG.info(`${nm(k)}: the free shape (${model.phases[k].shapeType}) is not supported by the data (${kp.kept === false && kp.flagged && kp.G > kp.need
-          ? `its gain over the isotropic size, ${kp.G.toFixed(1)} χ²_ν, passes the ${kp.need.toFixed(1)} its Laue class needs, but the fit misses some lines (the per-line check) and its ΔBIC, ${sg(r.dBIC)}, is not under −10`
-          : `its gain over the isotropic size, ${r.early ? 'about ' + kp.gainBrief.toFixed(1) + ' χ²_ν from the trial shapes' : kp.G.toFixed(1) + ' χ²_ν'}, needs over ${kp.need.toFixed(1)} for its Laue class`}): the isotropic size is kept.`));
-      }
-      else warnings.push(MSG.warn(`${nm(k)}: the free shape (${model.phases[k].shapeType}) could not be refined; the isotropic size is kept.`));
+      else if (r && r.rejected) warnings.push(MSG.info(`${nm(k)}: the free shape (${SHAPE_NAME[model.phases[k].shapeType]}) is not supported by the data: ${shapeRejected(r)}. The isotropic size is kept.`));
+      else warnings.push(MSG.warn(`${nm(k)}: the free shape (${SHAPE_NAME[model.phases[k].shapeType]}) could not be refined: the isotropic size is kept.`));
     }
     // No shape kept: nothing to compare the isotropic model with.
     if (!Object.keys(shapes).length) isoParams = null;
@@ -5687,9 +5701,9 @@ function displacementMm(model, disp){ return -disp*D2R*model.radius/2; }
 
 export { ENGINE_ID, buildModel, calc, autoRefine, resultAt, fitSettings, shapeOf, getParams, tch, displacementMm, tickLabels,
          addLine, HG2_FLOOR, K_SCHERRER, siteU, lowIndexPlanes, strainFormsAt, lpFactor,
-         phaseSites, OCC_MAX, axialNodes, axialOf, axialOn, axialOffWith, bgInvOn, KIND_GROUP, shapeNamed };
+         phaseSites, OCC_MAX, axialNodes, axialOf, axialOn, axialOffWith, bgInvOn, KIND_GROUP, shapeNamed, SHAPE_NAME };
 // autoRefine's stages, each tested alone (tests/autorefine.test.mjs)
 export { autoSetup, startingProfile, placePeaks, detection, stagePass, putBackWeak, putBackOwn, leaveOutNext, implausibleWhy, zScale, chiTotal,
-         weakWhy, refinedWithOthers, paramGroup, lastChanges, lastFreeList };
+         weakWhy, refinedWithOthers, paramGroup, lastChanges, lastFreeList, shapeRejected };
 // the solids' column lengths and the families' verdict, tested alone (tests/regshape.test.mjs)
 export { columnLengthV, familyVerdict };

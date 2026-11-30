@@ -18,7 +18,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { CIF } from './fixtures.mjs';
-import { buildModel, calc, autoRefine, shapeOf, getParams, K_SCHERRER } from '../xrd-rietveld.js';
+import { buildModel, calc, autoRefine, shapeOf, getParams, K_SCHERRER, shapeRejected } from '../xrd-rietveld.js';
 import { prepPhase, fitUsed } from '../xrd-rv-model.js';
 
 const SRT = prepPhase(fs.readFileSync(CIF, 'utf8'), 'SrTiO3.cif');
@@ -117,8 +117,31 @@ test('a 5 nm sphere searched as an ellipsoid and as a spheroid: not kept, the wa
     assert.deepEqual(res.shapes, {}, shape);
     assert.equal(res.models[1].shape, shape);
     const w = res.warnings.map(m=> m.text).find(t=> t.includes('is not supported by the data'));
-    assert.ok(w && /needs over 13\.2 for its Laue class/.test(w), w);
+    assert.match(w, new RegExp(`^SrTiO3: the free shape \\(${shape}\\) is not supported by the data: refined briefly, its trial shapes lower χ² by at most \\d\\.\\d, under half the 13\\.2 its Laue class needs to stand above noise, so none was refined further\\. The isotropic size is kept\\.$`));
   }
+});
+
+/* Why a shape was not kept, in words a reader can weigh (v605; xrd-rietveld.js shapeRejected): before
+   it, "(its gain over the isotropic size, about -3204.1 χ²_ν from the trial shapes, needs over
+   13.2 for its Laue class)", a gain of thousands below none where the brief trials ended far above
+   the isotropic fit. Each branch: the brief trials' best gain under half the need, or none; the
+   full fits' under the need, or none; over it with the per-line check fired and ΔBIC not under
+   −10. The gain over the isotropic fit's χ²_ν, said so where that is over 1. */
+test('why a free shape was not kept, in words (v605): each branch of the keep test\'s rejection, a box on a sphere said with no number', ()=>{
+  const { res } = refineAs(draw(false, { 'p1.Ys': widthOf(5) }), 'box');
+  assert.deepEqual([res.shapes, res.warnings.filter(m=> /free shape/.test(m.text)).map(m=> m.text)],
+    [{}, ['SrTiO3: the free shape (box) is not supported by the data: refined briefly, none of its trial shapes fits the pattern as well as the isotropic size. The isotropic size is kept.']]);
+  const early = (gainBrief, nu = 2.5)=> shapeRejected({ rejected: true, early: true, dBIC: 30, keep: { k: 0, nu, gainBrief, need: 13.2, early: 6.6 } });
+  const full = (G, more = {})=> shapeRejected({ rejected: true, dBIC: -4.4, keep: { k: 1, nu: 1.7, gainBrief: G, G, need: 16.1, kept: false, ...more } });
+  assert.deepEqual([early(3.14), early(3.14, 1), early(0), early(-3204.1), full(9.84), full(-2.3), full(20.04, { flagged: true }), full(9.84, { flagged: true })], [
+    'refined briefly, its trial shapes lower χ² by at most 3.1 times the isotropic fit\'s χ²_ν, under half the 13.2 its Laue class needs to stand above noise, so none was refined further',
+    'refined briefly, its trial shapes lower χ² by at most 3.1, under half the 13.2 its Laue class needs to stand above noise, so none was refined further',
+    'refined briefly, none of its trial shapes fits the pattern as well as the isotropic size',
+    'refined briefly, none of its trial shapes fits the pattern as well as the isotropic size',
+    'it lowers χ² by 9.8 times the isotropic fit\'s χ²_ν, where its Laue class needs over 16.1 to stand above noise',
+    'it fits the pattern no better than the isotropic size',
+    'it lowers χ² by 20.0 times the isotropic fit\'s χ²_ν, over the 16.1 its Laue class needs to stand above noise, but the fit misses some lines (the per-line check), so its ΔBIC must be under −10 as well, and it is −4',
+    'it lowers χ² by 9.8 times the isotropic fit\'s χ²_ν, where its Laue class needs over 16.1 to stand above noise']);
 });
 
 test('a result of v522 with the Lorentzian line: drawn with it, its solid searched again from it', ()=>{

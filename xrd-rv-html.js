@@ -12,9 +12,9 @@ import { MODE, formulaOf, hklRuns, hklShow, engineOf, START_RULE, listOf, NO_TIC
 import { boxHtml } from './alerts.js';
 import { own } from './db.js';
 import { metric } from './xrd-cryst.js';
+import { SHAPE_NAME } from './xrd-rietveld.js';
 import { sgPretty } from './xrd-sg.js';
 import { elementColor } from './xrd-cell3d.js';
-import { TYPE_NAMES } from './xrd-shape3d-model.js';
 import { fmtEsd } from './xrd-math.js';
 import { winHtml, WIN_COLOR } from './xrd-win.js';
 
@@ -76,12 +76,12 @@ const f3 = v => !Number.isFinite(v) ? '—' : Math.abs(v) < 0.1 && v !== 0 ? Str
 // read 0.000), and under the smallest a double holds as that bound.
 const fmtP = q => q < 1e-300 ? '< 1e-300' : q < 1e-3 ? q.toExponential(0) : String(+q.toPrecision(2));
 // (a regular solid's, v601: its edge and the extents beside it, the worker's solidOf; each
-// solid by its name, TYPE_NAMES, any other an ellipsoid)
+// solid by its name, xrd-rietveld.js SHAPE_NAME, any other an ellipsoid)
 function solidCaption(s){
   const n = v => Number.isFinite(v) ? (v < 10 ? v.toFixed(1) : v.toFixed(0)) : '∞';
-  const [x, y, z] = s.dims, type = own(TYPE_NAMES, s.type) ? s.type : 'ellipsoid';
-  if (s.kind === 'regular') return `${TYPE_NAMES[type]}: edge ${n(s.edge)} nm${(s.extents || []).map(([nm, D])=> `, ${nm} ${n(D)} nm`).join('')}`;
-  return `${TYPE_NAMES[type]}, ${s.kind}: ` + (type === 'spheroid' ? `${n(x)} nm across, ${n(z)} nm along its axis`
+  const [x, y, z] = s.dims, type = own(SHAPE_NAME, s.type) ? s.type : 'ellipsoid';
+  if (s.kind === 'regular') return `${SHAPE_NAME[type]}: edge ${n(s.edge)} nm${(s.extents || []).map(([nm, D])=> `, ${nm} ${n(D)} nm`).join('')}`;
+  return `${SHAPE_NAME[type]}, ${s.kind}: ` + (type === 'spheroid' ? `${n(x)} nm across, ${n(z)} nm along its axis`
     : type === 'cylinder' ? `diameter ${n(x)} nm, height ${n(z)} nm`
     : type === 'ellcyl' ? `${n(x)} × ${n(y)} nm across, height ${n(z)} nm`
     : type === 'box' ? `${n(x)} × ${n(y)} × ${n(z)} nm`
@@ -338,12 +338,8 @@ const RECOMPUTED = 'Recomputed at its saved parameters by the current engine: re
    results say in a box of their own marked by what they are about (key, xrd-rietveld.js
    autoSetup, v572) and what they name (arg): no instrument description (noInstr: said under
    the pattern, instrNotesHtml), what needed the standard's profile and was refined without it
-   (needIrf, needIrfShape: the box of no instrumental profile, noIrfHtml). The engine names a
-   free shape by its key ("the free shape (rhombdod)": xrd-rietveld.js shapeStage), said by its
-   name (TYPE_NAMES: "the free shape (rhombic dodecahedron)", v602; the engine's words, hashed
-   with its id, left as they are). */
-const shapeSaid = t => t.replace(/the free shape \((\w+)\)/g, (m, k)=> own(TYPE_NAMES, k) ? `the free shape (${TYPE_NAMES[k]})` : m);
-const resultMsgs = r => (Array.isArray(r.warnings) ? r.warnings : []).map(msgOf).filter(Boolean).map(m=> ({ ...m, text: shapeSaid(m.text) }));
+   (needIrf, needIrfShape: the box of no instrumental profile, noIrfHtml). */
+const resultMsgs = r => (Array.isArray(r.warnings) ? r.warnings : []).map(msgOf).filter(Boolean);
 /* A sample's result with no instrumental profile, said once (v571, ALERTS-REVIEW.md X10: to
    v570 in up to five places, grey and amber): a compact warning, what follows from it, what to
    do (the standard refined since: this pattern again; else the standard first), and what was

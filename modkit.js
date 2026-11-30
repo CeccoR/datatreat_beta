@@ -1,7 +1,7 @@
-import { esc, fileAlertHtml, notesHtml, fileLine, NOT_READ, bytesOf, includedOf, setIncluded, removeFileAt, moveFileTo, renderUnifiedFileList, setTabLoaded, setupDropzone, registerHistory, registerTabRedraw, registerCsvExport, csvLine, nextColor, colorOf } from './utils.js';
+import { esc, fileAlertHtml, notesHtml, fileLine, NOT_READ, bytesOf, includedOf, setIncluded, removeFileAt, moveFileTo, renderUnifiedFileList, setTabLoaded, setupDropzone, registerHistory, registerTabRedraw, registerCsvExport, csvLine, nextColor, colorOf, takeBack } from './utils.js';
 import { createDeck } from './cards.js';
 import { decodeText } from './textdata.js';
-import { markSeen, keepSeen, thrownWhy } from './alerts.js';
+import { markSeen, keepSeen, thrownWhy, withBytes, backFix } from './alerts.js';
 import { dropPart } from './filelist-model.js';
 
 /* =========================================================
@@ -84,6 +84,13 @@ import { dropPart } from './filelist-model.js';
                        arrays; none given, every record is
      rawSample(f)      the same of a record as a state holds it, before the restore takes it
                        (one left out takes its place, and its entries, with it); none: sample
+     back(file, x)     a file dropped whose name is loaded, { name, data (what `read` gave),
+                       bytes }: x (any object of a state) the record of that file without its
+                       bytes, and the same file (alerts.js BYTES BACK, v604), given back with
+                       them, a copy; else null. None: such a file is said as loaded already
+     backState(s)      a state whose files' bytes were taken back, with what the module keeps
+                       by those bytes written in (GC's integrations' results the cards use);
+                       none: as it is
      root, key, layer  its instance's (utils.js registerModule): its section, where its
                        elements are found (root-scoped, whether or not it is in the page),
                        the key its registries go by, and its layer (the deck's menu goes
@@ -182,29 +189,44 @@ export function moduleKit(mod, o){
      why). A file whose bytes cannot be read (gone from the disk: utils.js NOT_READ) or
      whose reader throws is left out with why, not the rest of the drop (to v566 a file
      gone from the disk ended the drop with no word, the files read before it unseen). A
-     name already loaded is not loaded again. Each record is { name, label, ...what it
-     holds, color, rawBytes } (the file as it came, for its download); then `done(had)`,
-     `had` the files there were. `more`: { names() the names loaded beside the records' own
-     (GC's files paired inside a row), collect(records) to place the records read instead
-     of adding each (GC pairs them), none: why a file the reader gives null for is not
-     read }. */
+     name already loaded is not loaded again, but where it is a file of the list without its
+     bytes, the same (o.back): those taken back (v604, BYTES BACK below). Each record is
+     { name, label, ...what it holds, color, rawBytes } (the file as it came, for its
+     download); then `done(had)`, `had` the files there were. `more`: { names() the names
+     loaded beside the records' own (GC's files paired inside a row), collect(records) to
+     place the records read instead of adding each (GC pairs them), none: why a file the
+     reader gives null for is not read }. */
   kit.dropText = (read, done, more = {})=> setupDropzone($(mod + 'Dropzone'), $(mod + 'Files'), async list=>{
-    const had = all.length, names = new Set([...all.map(f=> f.name), ...(more.names ? more.names() : [])]), bad = [], dup = [], got = [];
+    const had = all.length, names = new Set([...all.map(f=> f.name), ...(more.names ? more.names() : [])]), bad = [], dup = [], got = [], back = [];
     for (const f of list){
-      if (names.has(f.name)){ dup.push(f.name); continue; }
+      const loaded = names.has(f.name);
+      if (loaded && !lacking(f.name)){ dup.push(f.name); continue; }
       names.add(f.name);
       const rawBytes = await bytesOf(f);
       if (!rawBytes){ bad.push(fileLine(f.name, NOT_READ)); continue; }
       let data;
       try { data = read(decodeText(rawBytes), rawBytes); } catch(e){ data = { error: thrownWhy(e) }; }
+      if (loaded){ const put = data && !data.error && (x => o.back({ name: f.name, data, bytes: rawBytes }, x)); if (put && withBytes(all, put) !== all) back.push(put); else dup.push(f.name); continue; }
       if (!data || data.error){ bad.push(fileLine(f.name, data ? data.error : more.none || 'not a file this module reads')); continue; }
-      const rec = { name: f.name, label: f.name.replace(/\.[^.]+$/, ''), ...data, color: nextColor([...all, ...got]), rawBytes };
-      if (more.collect) got.push(rec); else kit.add(rec);
+      got.push({ name: f.name, label: f.name.replace(/\.[^.]+$/, ''), ...data, color: nextColor([...all, ...got]), rawBytes });
     }
-    if (more.collect) more.collect(got);
+    // (the bytes taken back first: what the tab was saved as, with them, is its state then)
+    if (back.length) kit.takeBack(back);
+    if (more.collect) more.collect(got); else got.forEach(kit.add);
     kit.said(bad, dup);
     done(had);
   });
+  /* ---- BYTES BACK (v604, alerts.js): a file of the list (a pair's second too) without its
+     bytes, the module taking them back (o.back); and the files' bytes taken back, each by its
+     put(x) (o.back's for one file): in the list's records, then in every state of the history
+     and the project (utils.js takeBack), none of it a change of the user's. Its done() draws
+     the list again. ---- */
+  const lacking = name => !!o.back && all.some(r=> (o.pairs ? o.pairs.files(r) : [r]).some(x=> x.name === name && !(x.rawBytes instanceof Uint8Array)));
+  kit.takeBack = puts =>{
+    const fix = backFix(puts), state = o.backState || (s => s);
+    all.splice(0, all.length, ...fix(all));
+    takeBack(key, s => state(fix(s)));
+  };
 
   /* ---- The undo history: every file's record (its data shared, not copied) and the
      module's own state. A state restored puts its files in place, has the module put its

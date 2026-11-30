@@ -69,7 +69,7 @@ ID della mappa tra parentesi. Fase: 1 file illeggibile, 2 drop zone e testi, 3 c
 | C15 | Rinomina su un nome esistente, palette con nome esistente (muti) → domanda | fatto in v567 |
 | C16 | Copy image fallito, compositore che non si carica (muti) → `Copy failed` accanto al bottone; banner | fatto in v567 |
 | C17 | Testo rosso senza box (compositore, GI02, IO09) → error compatto | fatto in v571 (IO09: la retta che non è una retta; il campo senza numero va in C19) |
-| C18 | `vNNN` nei testi (XR26–XR28 XS05 GI35 SH33 XE26) → `an older version` | fatto in v567 |
+| C18 | `v603` nei testi (XR26–XR28 XS05 GI35 SH33 XE26) → `an older version` | fatto in v567 |
 | C19 | Campo rifiutato: flash + riga rossa sotto il campo (GC10 GI14 XV32 IO09) | fatto in v571; flash generico (`guardNumericInput`, compositore, SEM): la regola in rosso sotto il campo, fluttuante (`flashFieldInvalid(el, rule)`, `numRule`) |
 
 ### XRPD
@@ -78,7 +78,7 @@ ID della mappa tra parentesi. Fase: 1 file illeggibile, 2 drop zone e testi, 3 c
 |---|---|---|
 | X01 | `Loaded, with a caveat:` → info `How these files were read:` (più scansioni, tempi diversi, tempo stimato) + warn `Loaded, to check:` (scansione non letta, punti tolti, fattori o tempi mancanti) | fatto in v567 |
 | X02 | Finestra dello standard: più file, più scansioni → info | fatto in v567; v573: calcolati dal file dello standard, × per file (sotto) |
-| X03 | `Restored, with a caveat:` → `Opened, to check:`, senza vNNN | fatto in v567 |
+| X03 | `Restored, with a caveat:` → `Opened, to check:`, senza v603 | fatto in v567 |
 | X04 | Avvisi di lettura calcolati dai file, × per file | fatto in v572 (dai byte letti: scansioni, note, scansioni non lette; `Opened, to check:` dal record, `oldData`; la riga dei file lasciati fuori resta della riapertura) |
 | X05 | Riga dello strumento "— ⚠ …" → fatti in grigio + box compatti info/warn | fatto in v571 (`instrNoteKind`: info XI03–XI06 XI08 XI09 XI14, warn il resto) |
 | X06 | Assunzione dello strumento detta subito (XE04) | fatto in v571 (tolto dai risultati alla vista, il motore lo scrive ancora); v572: non per un pattern riaperto senza i suoi byte (già detto dal banner) |
@@ -288,6 +288,47 @@ Le forme libere dette col loro nome, mai con la chiave dello stato (richiesta de
 | Nota sotto il grafico delle dimensioni (Results, per campione) con una forma libera | `Free shape: its dimensions, each measured one with its esd (dimensions not told apart, their mean): …` | `… (dimensions not told apart, their mean; a cube, an octahedron or a rhombic dodecahedron, its edge): …`; il grafico mostra lo spigolo solo, le dimensioni derivate (vertex to vertex, long diagonal, face to face) restano nei risultati e in rietveld_results.csv | grigio |
 | Finestra delle card Scherrer e Rietveld e delle finestre dello standard: il controllo | due chip `Whole` e `Partial`; i due campi solo con Partial | un menu `Whole` / `Partial` (tooltip `Whole: the whole pattern, its range in the fields below. Partial: the part between two 2θ, set by dragging its two lines on the plot or typed in the fields below`); sotto, i due campi sempre presenti, disabilitati con Whole e con l'intervallo del pattern, con Partial gli estremi della finestra (tooltip `The window's {low\|high} end (°2θ), typed while it is Partial; while Whole, the pattern's`); linee e bande sul grafico solo con Partial | — |
 | Linee della finestra sul grafico Rietveld di un pattern raffinato (larghezze dei picchi misurate) | non disegnate: i segni dei picchi della tabella le toglievano dal grafico (passando a un altro pattern e tornando, scegliendo Partial su un risultato, riaprendo il progetto) | disegnate in ogni caso, accanto al segno del picco scelto | — |
+
+## Dopo (v603)
+
+Scherrer con CIF: tolta la regola Kα2 di v576–v577 (decisione dell'utente: i picchi li sceglie l'utente; ogni picco della lista prende le riflessioni a λ entro la sua tolleranza, un Kα2 risolto come ogni altro, e la × lo toglie).
+
+| Cosa | Prima (v602) | Dopo (v603) | Tipo |
+|---|---|---|---|
+| Regola sotto la tabella dei picchi | `hkl: the reflections of {species} at λ {λ} Å within 0.5 FWHM of a peak's 2θ, 0.1° at least[; {u} of {n} peaks unassigned, left out of its sizes]; {k} of {n} peaks at a reflection's Kα2 (λ {λ2} Å), the nearest line within {its\|their} tolerance, with a taller peak below at that reflection's λ: named so and left out of its sizes, as {it\|each} repeats its Kα1 peak.` | senza la parte Kα2: `hkl: … 0.1° at least[; {u} of {n} peaks unassigned, left out of its sizes].` | grigio |
+| Colonna hkl della tabella, `Peak_hkl_` di peaks.csv | `(hkl) Kα2`, tooltip `Calculated 2θ at Kα2: {2θ}°` | mai; `(hkl)` col tooltip `Calculated 2θ: {2θ}°`, o `unassigned` | — |
+| Info della card (i) | il paragrafo sulla Kα2 (`Where λ is a tube's Kα1 or Kα mean … is named (hkl) Kα2 …`) | tolto; al suo posto `Every peak of the table is named so, a resolved Kα2 peak too: its × takes it out of the table and the sizes.` | testo |
+
+## Dopo (v604)
+
+File i cui byte il browser non conserva più, caricati di nuovo (richiesta dell'utente): lo stesso file riprende i suoi byte, la sua analisi resta com'era (nessun passo della cronologia, nessun calcolo rifatto, la scheda non diventa non salvata, i record della scheda e del progetto nella loro revisione); fino a v603 era rifiutato come `Already loaded, not loaded again:`. Lo stesso file: il nome, e i byte che il lettore del modulo legge come i dati che il progetto conserva (il pattern XRPD, lo spettro DRS ed EPR, le iniezioni della tabella GC); le immagini SEM e i cromatogrammi grezzi GC, di cui il progetto non conserva i dati, per un hash dei byte che il progetto tiene accanto (l'id dell'immagine; la chiave dei risultati dell'integrazione: senza risultati non si possono dire gli stessi, e restano rifiutati). Iodometria e Custom non conservano di un file che i byte: senza byte il file è lasciato fuori all'apertura come prima, e caricato di nuovo è un file nuovo.
+
+Nessuna riga informativa nuova nel box della drop: basta l'avviso che si aggiorna (la riga del file esce da `Opened, to check:`, il box va via quando non ne resta nessuna; in SEM l'immagine torna nella lista, al suo posto), e un'intestazione nuova uscirebbe dal vocabolario approvato (U7).
+
+| Cosa | Prima (v603) | Dopo (v604) | Tipo |
+|---|---|---|---|
+| Banner dei file non più salvati (C09): progetto aperto, scheda risvegliata, export dalla lista | `“{title}”: {n} of its files are not stored in this browser any more: {it opens \| it comes back \| the file holds them} without their bytes.` | `… without their bytes; load them again to take their bytes back.` (uno: `… without its bytes; load it again to take its bytes back.`) | banner |
+| Banner delle schede all'avvio | `Your open tabs: {n} of their files are not stored in this browser any more: they come back without their bytes.` | `…; load them again to take their bytes back.` (uno: `…; load it again to take its bytes back.`) | banner |
+| Download di un file senza byte | `“{file}”: its original bytes are not stored in this browser any more: it cannot be downloaded.` | `…: it cannot be downloaded; load it again to take its bytes back.` | banner |
+| `Opened, to check:` di un file senza byte (U8: XRPD, standard compreso, DRS, GC, EPR) | `{file}: its bytes are not stored: its data are those the project holds.` | `{file}: its bytes are not stored: its data are those the project holds; load it again to take its bytes back.` (byte che non si leggono più: com'era) | warn |
+| `Opened, to check:` delle immagini SEM senza byte (C07) | `{n} files left out: their stored bytes no longer read.` | `…; load them again to take them back.` (una: `…; load it again to take it back.`), dove tutte quelle lasciate fuori sono senza byte; tenute nello stato al loro posto, nella lista e nel gruppo | warn |
+| Lo stesso file caricato di nuovo | `Already loaded, not loaded again:` `{file}.` | nessun avviso: riprende i byte, la sua riga esce da `Opened, to check:` | — |
+| Un file con lo stesso nome e altro contenuto | `Already loaded, not loaded again:` `{file}.` | com'era, senza motivo (R4: il doppione si dice col nome solo) | info |
+| Drop misto (file da riprendere, doppioni, file nuovi) | tutti i nomi già caricati rifiutati | ognuno a modo suo: ripresi, rifiutati, caricati (solo i nuovi sono un passo e una modifica) | — |
+
+## Dopo (v605)
+
+Perché una forma libera non è tenuta, detto in parole che il lettore può pesare (richiesta dell'utente): le frasi sono del motore (`xrd-rietveld.js` `shapeRejected`, `SHAPE_NAME`), il suo id rv-3; i numeri dei risultati invariati, un risultato di rv-2 ricalcolato all'apertura (i messaggi quelli nuovi). La card non riscrive più le chiavi (il rimedio di v602 tolto: il motore dice il nome).
+
+| Cosa | Prima (v604 e precedenti) | Dopo (v605) | Tipo |
+|---|---|---|---|
+| Forma libera non sostenuta, decisa sulle prove brevi, nessuna migliore dell'isotropa (es. un box su una sfera) | `{phase}: the free shape (box) is not supported by the data (its gain over the isotropic size, about -3204.1 χ²_ν from the trial shapes, needs over 13.2 for its Laue class): the isotropic size is kept.` | `{phase}: the free shape (box) is not supported by the data: refined briefly, none of its trial shapes fits the pattern as well as the isotropic size. The isotropic size is kept.` (nessun numero) | info compatto |
+| Idem, guadagno positivo sotto metà della soglia | `… (its gain over the isotropic size, about 2.2 χ²_ν from the trial shapes, needs over 13.2 for its Laue class): …` | `…: refined briefly, its trial shapes lower χ² by at most 2.2 times the isotropic fit's χ²_ν, under half the 13.2 its Laue class needs to stand above noise, so none was refined further. The isotropic size is kept.` (`by at most 2.2` senza `times …` quando il χ²_ν dell'isotropa è 1 o meno) | info compatto |
+| Forma raffinata fino in fondo, guadagno sotto la soglia | `… (its gain over the isotropic size, 9.8 χ²_ν, needs over 16.1 for its Laue class): …` | `…: it lowers χ² by 9.8 times the isotropic fit's χ²_ν, where its Laue class needs over 16.1 to stand above noise. The isotropic size is kept.`; guadagno nullo o negativo: `…: it fits the pattern no better than the isotropic size. …` | info compatto |
+| Guadagno sopra la soglia, controllo per riga scattato, ΔBIC non sotto −10 | `… (its gain over the isotropic size, 20.0 χ²_ν, passes the 16.1 its Laue class needs, but the fit misses some lines (the per-line check) and its ΔBIC, -4, is not under −10): …` | `…: it lowers χ² by 20.0 times the isotropic fit's χ²_ν, over the 16.1 its Laue class needs to stand above noise, but the fit misses some lines (the per-line check), so its ΔBIC must be under −10 as well, and it is −4. The isotropic size is kept.` | info compatto |
+| Forma tenuta isotropa dall'ultimo risultato (gruppo Free shape tenuto) | `… which kept the isotropic size: held so (the shape ticked), not searched again.` | `… which kept the isotropic size: kept so and not searched again, as Free shape is held (Settings…, Start).` | info compatto |
+| Forma non raffinabile | `{phase}: the free shape (…) could not be refined; the isotropic size is kept.` | `{phase}: the free shape (…) could not be refined: the isotropic size is kept.` | warn compatto |
+| Nome della forma in tutti questi messaggi | la chiave del motore, sostituita dalla card col nome (v602) | il nome scritto dal motore (`SHAPE_NAME`, lo stesso della pagina, del worker e della vista 3D) | — |
 
 ## Dopo (v606)
 

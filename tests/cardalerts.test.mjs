@@ -11,8 +11,9 @@
    - Iodometry's calibration (C19, C17): a field holding no number flashes as it is confirmed
      and is said in red under its group, the line's or the standards'; a line that is none, every
      field a number, a compact error; Apply held back as before.
-   - XRPD's Scherrer card (v576): peaks at a reflection's Kα2 alone, named "(hkl) Kα2", said in
-     the grey rule under its table (R1: how the data were treated, no box), in the rules' words.
+   - XRPD's Scherrer card (v576): the peaks no reflection is assigned to (v603: a resolved Kα2
+     peak among them, v576 to v602 named "(hkl) Kα2"), said in the grey rule under its table
+     (R1: how the data were treated, no box), in the rules' words.
    - A numeric field's rule said in red under it as a value is refused (utils.js
      guardNumericInput: GC's m), floating, so that nothing moves; gone as the field is typed in.
      (v576) Measured once the field's shake is over: the rule is placed under the field at rest
@@ -104,11 +105,12 @@ test('XRPD standard: the Caglioti fit not fitted, a compact warning in its box; 
   } finally { await close(); }
 });
 
-/* XRPD's Scherrer card (v576): a sample's peaks at a reflection's Kα2 alone (the fixture's
-   perovskite from 115° to 140°, its Kα2 peaks resolved), said in the grey rule under the table,
-   after the mean: how they were treated, no box (R1); no "!", no "—", no version, a period at
-   its end (R4); the Parameters' title still on the plot frame's top (CLAUDE.md). */
-test('XRPD Scherrer: peaks at a reflection\'s Kα2 alone said in the grey rule under the table, no box; Parameters\' top on the plot frame\'s', async ()=>{
+/* XRPD's Scherrer card (v576): a sample's peaks no reflection is assigned to (the fixture's
+   perovskite from 115° to 140°, its Kα2 peaks resolved: v603, each as any other peak; v576 to
+   v602 named "(hkl) Kα2"), said in the grey rule under the table, after the mean: how they were
+   treated, no box (R1); no "!", no "—", no version, a period at its end (R4); the Parameters'
+   title still on the plot frame's top (CLAUDE.md). */
+test('XRPD Scherrer: peaks unassigned said in the grey rule under the table, no box; Parameters\' top on the plot frame\'s', async ()=>{
   const { page, errors, csp, close } = await env.page();
   try {
     await openModule(page, 'xrd');
@@ -119,10 +121,10 @@ test('XRPD Scherrer: peaks at a reflection\'s Kα2 alone said in the grey rule u
       const w = document.querySelector('#xrdA1PeakTableWrap'), rule = w.querySelector('.xrd-hkl-rule');
       const grey = document.createElement('i'); grey.style.color = 'var(--muted)'; document.body.appendChild(grey); const muted = getComputedStyle(grey).color; grey.remove();
       return { text: rule.textContent, grey: getComputedStyle(rule).color === muted && rule.matches('p.txt-meta'), after: rule.previousElementSibling.matches('.size-summary'),
-        boxes: w.querySelectorAll('.alert').length, k2: [...w.querySelectorAll('.peak-row')].filter(t=> / Kα2$/.test(t.cells[2].textContent)).length };
+        boxes: w.querySelectorAll('.alert').length, un: [...w.querySelectorAll('.peak-row')].filter(t=> t.cells[2].textContent === 'unassigned').length };
     });
-    assert.deepEqual([r.grey, r.after, r.boxes, r.k2], [true, true, 0, 4]);
-    assert.match(r.text, /; 4 of 8 peaks at a reflection's Kα2 \(λ 1\.544426 Å\), the nearest line within their tolerance, with a taller peak below at that reflection's λ: named so and left out of its sizes, as each repeats its Kα1 peak\.$/);
+    assert.deepEqual([r.grey, r.after, r.boxes, r.un], [true, true, 0, 4]);
+    assert.match(r.text, /0\.1° at least; 4 of 8 peaks unassigned, left out of its sizes\.$/);
     assert.ok(!/[!—]|v\d{3}/.test(r.text), r.text);
     const t = await firstTop(page, '#tab-xrd .an-card:nth-child(1)', { frame: 'svg.plot', head: ':scope .col.mw280 > .param-head' });
     assert.ok(Math.abs(t.top - t.frame) <= 1, `the title's top ${t.top}, the plot frame's ${t.frame}`);

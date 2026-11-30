@@ -69,13 +69,13 @@ async function reopenOld(page, mod, files, title, old){
 // What the drop zone's alerts say a project opened holds of no bytes (U8): the names said so.
 async function heldSaid(page, mod){
   const t = await page.locator(`#${mod}Alerts`).innerText();
-  return [...t.matchAll(/^(.*): its bytes are not stored: its data are those the project holds\.$/gm)].map(m=> m[1]);
+  return [...t.matchAll(/^(.*): its bytes are not stored: its data are those the project holds; load it again to take its bytes back\.$/gm)].map(m=> m[1]);
 }
 // A file's download, its bytes not there: said so, nothing downloaded.
 async function noDownload(page, mod, i, name){
   await page.locator(`#${mod}FileTableWrap .dl-file`).nth(i).click();
   await page.waitForSelector('.pwa-confirm.show');
-  assert.equal((await banner(page)).text, `“${name}”: its original bytes are not stored in this browser any more: it cannot be downloaded.`);
+  assert.equal((await banner(page)).text, `“${name}”: its original bytes are not stored in this browser any more: it cannot be downloaded; load it again to take its bytes back.`);
   await answer(page, 'ok');
 }
 

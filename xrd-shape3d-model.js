@@ -15,6 +15,7 @@
 ========================================================= */
 import { fmtDeg, fmtOff } from './xrd-math.js';
 import { POLYHEDRA } from './xrd-broad.js';
+import { SHAPE_NAME } from './xrd-rietveld.js';
 
 export const DEG = Math.PI / 180;
 export const ESD_MAX = 60;          // a wider 1σ than this (or none) means the direction is not determined
@@ -26,8 +27,6 @@ export const OPEN_RATIO = 20;
 export const SIZE_MIN = 200, SIZE_MAX = 320;
 // A view given its height gives way sideways down to this width.
 export const SIZE_NARROW = 120;
-export const TYPE_NAMES = { ellipsoid: 'ellipsoid', spheroid: 'spheroid', cylinder: 'cylinder', ellcyl: 'elliptic cylinder', box: 'box', sqbox: 'square-based box',
-  cube: 'cube', octahedron: 'octahedron', rhombdod: 'rhombic dodecahedron' };
 // The regular polyhedra (v601) drawn as such: their base (xrd-broad.js POLYHEDRA, edge 1).
 const POLY_BASE = { octahedron: 'octa', rhombdod: 'rhombdod' };
 // The home view: the camera 38° round from body x towards y and 24° above the xy
@@ -293,7 +292,7 @@ function perpBasis(w){
 /* The model of one solid: clamped extents, the mesh, and the directions in the body
    frame with their lines and cones laid out (in body coordinates, projected per draw). */
 export function buildModel(solid){
-  const type = TYPE_NAMES[solid.type] ? solid.type : 'ellipsoid';
+  const type = SHAPE_NAME[solid.type] ? solid.type : 'ellipsoid';
   const kind = type === 'box' || type === 'sqbox' || type === 'cube' ? 'box' : (type === 'cylinder' || type === 'ellcyl') ? 'cyl' : POLY_BASE[type] ? 'poly' : 'ell';
   const raw = vec3(solid.dims) || [NaN, NaN, NaN];
   // A spheroid's and a round cylinder's cross-section is a circle: a missing Dy is Dx.
@@ -977,7 +976,7 @@ export function viewFromState(state){
 // writes with its sizes, or else its type and sizes), the directions as the canvas
 // gives them, and the keys.
 export function describeSolid(m, caption){
-  const what = caption || `${TYPE_NAMES[m.type]} ${m.raw.map(v => Number.isFinite(v) && v > 0 ? fmtNm(v) : '∞').join(' × ')} nm`;
+  const what = caption || `${SHAPE_NAME[m.type]} ${m.raw.map(v => Number.isFinite(v) && v > 0 ? fmtNm(v) : '∞').join(' × ')} nm`;
   const ds = m.dirs.map(d => { const pm = pmOf(d);
     return d.label + (d.about ? ' free about the axis' : !d.det ? ' not determined' : offShown(d) ? ` the axis ${fmtOff(d.off)}° off it${pm && ', ' + pm}` : pm && ' ' + pm); }).join('; ');
   return `Crystallite shape in 3D: ${what}${ds ? '. Directions: ' + ds : ''}. Drag or use the arrow keys to rotate, Home to reset.`;

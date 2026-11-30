@@ -28,22 +28,23 @@ was proposed; nothing here is in the code yet.
 - **Scherrer: a sample's CIF (v575, done: the matching across samples gone).** Each sample
   takes one CIF or none and its peaks are named by its phase's reflections (within half the
   FWHM, 0.1° at least). Left for later: (1) the hkl ticks drawn on the sample's plot, as the
-  Rietveld card draws them before a refinement; (2) the reflections at Kα2 too (v576, done:
-  where λ is a tube's Kα1 or Kα mean, a peak no reflection names at λ is looked for at the
-  tube's Kα2, named "(hkl) Kα2" there and left out of the sizes; with a λ of one's own,
-  nothing); (3) a sample's cell shifted from its CIF's (a solid solution, strain, a
-  displacement): a zero or a cell refined from the assigned peaks before they are named again,
-  as the tolerance is fixed. Seen in v576's tests (v577, done): a Kα1 peak of a cell smaller
-  than its CIF's fell on its line's Kα2 and was named "(hkl) Kα2", and a resolved Kα2 peak
-  whose valley stands above half its height, its FWHM read so wide that its tolerance reached
-  its line at λ, kept that line's hkl and was sized. A peak is now at Kα2 where its nearest
-  line within its tolerance is a reflection's Kα2 and a taller peak below it is assigned to
-  that reflection at λ; else it is named at λ, or unassigned. Left: such a Kα2 peak's width is
-  still read over its Kα1 peak (to try: on its own side only), and with λ the Kα mean a
-  resolved Kα1 peak can lie beyond its tolerance of the mean's line, so its Kα2 peak has no
-  partner and is named by the mean's line and sized. And the CIFs' texts kept once in a card's
-  state (v576), a file left out referring to that pool too in the state saved (v577: to v576
-  its text whole, once more for each such file).
+  Rietveld card draws them before a refinement; (2) a sample's cell shifted from its CIF's (a
+  solid solution, strain, a displacement): a zero or a cell refined from the assigned peaks
+  before they are named again, as the tolerance is fixed. The reflections at Kα2 (v576–v602: a
+  peak whose nearest line was a reflection's Kα2, with a taller peak below assigned to it,
+  named "(hkl) Kα2" and left out of the sizes) are gone (v603, the user's decision: the peaks
+  are the user's to choose, a Kα2 one too, removed by its ×): among dense reflections the rule
+  took peaks on their own lines for another's Kα2, and samples alike but for their
+  intensities had a peak named so in some and not in others. Left behind with the next engine
+  id: xrd-instr.js still exports ANODE_LINES for the rule's kAlpha2Of, its v576 note with it
+  (the file is among those hashed beside the Rietveld engine's id: a change there wants a new
+  one, every saved result computed again). Open, for the user: with λ the
+  Kα mean (Cu Kα, 1.541838 Å) the reflections sit at that λ, while a resolved Kα1 peak sits at
+  Kα1's, 0.0922·tanθ degrees below (0.11° at 100°, 0.16° at 120°, 0.25° at 140°): beyond
+  about 95° to 110° a narrow peak on its Rietveld tick lies beyond its tolerance (0.1°, or
+  half its FWHM) and is unassigned, or not, as noise moves its top and width. And the CIFs'
+  texts kept once in a card's state (v576), a file left out referring to that pool too in the
+  state saved (v577: to v576 its text whole, once more for each such file).
 - **Free shape: a size distribution and a texture refined with the solid (round 2's open
   limits).** Round 2 (research/free-shape/round2/VALIDATION.md) leaves both as model errors
   the solid takes up: a log-normal size distribution gives every sphere carrying one a

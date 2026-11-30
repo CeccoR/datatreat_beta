@@ -1,12 +1,13 @@
-import { esc, setupDropzone, renderUnifiedFileList, includedOf, setIncluded, removeFileAt, moveFileTo, fileAlertHtml, notesHtml, fileLine, NOT_READ, bytesOf, nextColor, colorOf, setTabLoaded, registerHistory, registerTabRedraw, registerCsvExport, registerBusy, busyChanged, registerModule, X_SVG, wireRowMenu, STD_ROWS } from './utils.js';
+import { esc, setupDropzone, renderUnifiedFileList, includedOf, setIncluded, removeFileAt, moveFileTo, fileAlertHtml, notesHtml, fileLine, NOT_READ, bytesOf, nextColor, colorOf, setTabLoaded, registerHistory, registerTabRedraw, registerCsvExport, registerBusy, busyChanged, registerModule, X_SVG, wireRowMenu, STD_ROWS, takeBack } from './utils.js';
 import { createRietveld, RV_INFO, RV_STD_INFO } from './xrd-rv.js';
+import { instrOf } from './xrd-rv-model.js';
 import { createPeakAnalysis, PEAKS_INFO, STD_INFO } from './xrd-peaks.js';
 import { readXrdmlScans, decodeXml } from './xrd-instr.js';
 import { createDeck, cardInfo, fileSafe } from './cards.js';
 import { isObj } from './modkit.js';
 import * as M from './xrd-model.js';
 import * as H from './xrd-html.js';
-import { markSeen, inKeys, thrownWhy } from './alerts.js';
+import { markSeen, inKeys, thrownWhy, withBytes, backFix } from './alerts.js';
 
 /* =========================================================
    XRD MODULE
@@ -250,27 +251,43 @@ function removeAll(S){
    the disk, anything thrown) is refused with why, the others loaded. Up to v484 a throw
    ended the batch: the files read before it were in the list, unseen, no card drawn. What
    the drop says (xrd-html.js dropAlerts) replaces what the last one said; what the reading
-   of the files said is the files' (fileNotes). */
+   of the files said is the files' (fileNotes). A pattern of the list without its file's bytes,
+   the same (xrd-model.js backOf), takes them back (v604, alerts.js BYTES BACK), its analysis
+   as it is: no longer "already loaded". */
 async function onDrop(S, fileList){
   // (by the patterns' names: a file of several scans is tested scan by scan, below)
   const existing = new Set(S.allFiles.map(f=> f.name));
-  const alreadyLoaded = [], invalidFiles = [];
+  const alreadyLoaded = [], invalidFiles = [], back = [], fresh = [];
+  const lacking = name => S.allFiles.some(f=> f.name === name && !(f.rawBytes instanceof Uint8Array));
   for (const f of fileList){
-    if (existing.has(f.name)){ alreadyLoaded.push(esc(f.name)); continue; }
+    if (existing.has(f.name) && !lacking(f.name)){ alreadyLoaded.push(esc(f.name)); continue; }
     let r;
     try { r = await readFile(f); } catch (e){ r = { error: thrownWhy(e) }; }
     if (r.error){ invalidFiles.push(esc(fileLine(f.name, r.error))); continue; }
-    // A scan whose name is in the list stays as it is (xrd-model.js freshOf), the others
-    // load; every scan there, the file is already loaded.
-    const fresh = M.freshOf(r, existing);
-    if (!fresh.length){ alreadyLoaded.push(esc(f.name)); continue; }
+    // A scan whose name is in the list stays as it is (xrd-model.js freshOf), its bytes taken
+    // back where it is one without them, the same (heldBack); the others load; every scan
+    // there and none taken back, the file is already loaded.
+    const named = r.pats.filter(q=> existing.has(q.f.name)), took = named.filter(q=> heldBack(S.allFiles, q, back)), more = M.freshOf(r, existing).filter(q=> !named.includes(q));
+    if (!more.length && !took.length){ alreadyLoaded.push(esc(f.name)); continue; }
     existing.add(f.name);
-    for (const q of r.pats) if (!fresh.includes(q)) alreadyLoaded.push(esc(q.f.name));
-    for (const q of fresh) addPattern(S, q.f, existing);
+    for (const q of named) if (!took.includes(q)) alreadyLoaded.push(esc(q.f.name));
+    for (const q of more){ existing.add(q.f.name); fresh.push(q.f); }
   }
+  // (the bytes taken back first: what the tab was saved as, with them, is its state then)
+  if (back.length){ const fix = backFix(back); S.allFiles = fix(S.allFiles); S.files = includedOf(S.allFiles); takeBack(S.key, fix); }
+  fresh.forEach(p=> addPattern(S, p, existing));
   const A = H.dropAlerts(invalidFiles, alreadyLoaded, HU);
   S.loadAlerts = A.load; S.uploadAlerts = A.upload;
   afterFilesChange(S);
+}
+/* A pattern dropped whose name is in `files`: where they hold it without its file's bytes, the
+   same (xrd-model.js backOf), its put (with its instrument read from them, as a pattern on show
+   takes it: instrOf) among `back`, and true. (the standard's window too: onStdDrop) */
+function heldBack(files, q, back){
+  const put = x =>{ const y = M.backOf(q, x); if (y) instrOf(y); return y; };
+  if (withBytes(files, put) === files) return false;
+  back.push(put);
+  return true;
 }
 // A pattern loaded: its colour and its entry in every card's per-sample arrays. A new file
 // comes in included, so it goes last among the included as well.
@@ -371,9 +388,20 @@ async function onStdDrop(S, m, fl){
   let r;
   try { r = await readFile(f); } catch (e){ r = { error: thrownWhy(e) }; }
   if (r.error){ S.stdSaid = { at: m, bad: fileAlertHtml('bad', [esc(fileLine(f.name, r.error))], 'xrd-std-dismiss-bad'), read: '' }; rebuildXrdAlerts(S); return; }
-  const p = r.pats[0].f;
-  p.color = '#d4a72c';
-  setStd(S, p);
+  // The standard without its file's bytes, the same: its bytes taken back, its analyses as they
+  // are (v604, heldBack), not a standard set anew.
+  const back = [];
+  if (S.stdFile && heldBack([S.stdFile], r.pats[0], back)){
+    const fix = backFix(back);
+    S.stdFile = fix(S.stdFile);
+    takeBack(S.key, fix);
+    syncStdFile(S);
+    S.stdRv.refresh();
+  } else {
+    const p = r.pats[0].f;
+    p.color = '#d4a72c';
+    setStd(S, p);
+  }
   // (after setStd, which lets the last drop's words go: these are the new file's)
   S.stdSaid = { at: m, bad: '', read: H.stdDropLine(fl.length, f.name, HU) };
   rebuildXrdAlerts(S);

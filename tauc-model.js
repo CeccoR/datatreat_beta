@@ -22,7 +22,7 @@
    the results an Urbach card reads off its reference).
 ========================================================= */
 import { textLines, readXY, readTable, splitFields, parseNum, isNum, SEPS, decodeText } from './textdata.js';
-import { heldLine, thrownWhy } from './alerts.js';
+import { heldLine, thrownWhy, sameKeys } from './alerts.js';
 
 /* Energies are hν = hc/λ, hc in eV·nm to the digits a third decimal of E_g needs: 1240 put
    every energy 0.013% high. A spectrum's energies are made once for its array of
@@ -581,6 +581,11 @@ export function restoredFile(U, f0){
   return { ...g, wl: p[0], FR: p[1], warn: f.warn === true && (read === 'R%' || col), ...(read === 'R%' ? { read } : {}), ...(col ? { head } : {}),
     ...(n.length ? { left: Object.fromEntries(n.map(k=> [k, left[k]])) } : {}) };
 }
+/* A file loaded again (v604, alerts.js BYTES BACK; modkit.js back): x, the record of that file
+   without its bytes whose spectrum is the one its bytes read as (`data`, readDrs's), given back
+   with them, its energies made (withHv); else null. */
+export const backOf = (file, x)=> x.name === file.name && !(x.rawBytes instanceof Uint8Array) && sameKeys(x, file.data, ['wl', 'FR'])
+  ? withHv({ ...x, rawBytes: file.bytes }) : null;
 /* What a project opened says of a file plotted from the spectrum it holds, not read again from
    its bytes (restoredFile: none stored, or what the reader says of them), or ''. */
 export function heldNote(f){

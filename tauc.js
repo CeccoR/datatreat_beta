@@ -144,6 +144,8 @@ function kitHooks(S, key, layer){
     // A file as a restore takes it (tauc-model.js restoredFile), its spectrum fixed and its
     // energies made from its wavelengths.
     file: f =>{ const g = M.restoredFile(U, f); return g && M.withHv(fixedSpectrum(g)); },
+    // A file of the list without its bytes, loaded again: its bytes taken back (v604).
+    back: M.backOf,
     // The notes are the restored files' own, shown again.
     restore: (s, gone)=> restoreState(S, s, gone),
     redrawTab: ()=> redrawTab(S),

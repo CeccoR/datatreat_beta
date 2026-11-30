@@ -1,4 +1,5 @@
-import { fmtNum, fmtData, setupDropzone, maxArr, minArr, NORM_OPTIONS, normOf, fileLine, NOT_READ, bytesOf, nextColor, guardNumericInput, esc, registerModule, keeper, objId, exactKey } from './utils.js';
+import { fmtNum, fmtData, setupDropzone, maxArr, minArr, NORM_OPTIONS, normOf, fileLine, NOT_READ, bytesOf, nextColor, guardNumericInput, esc, registerModule, keeper, objId, exactKey, takeBack } from './utils.js';
+import { backFix } from './alerts.js';
 import { autoPair } from './filelist-model.js';
 import { boxSmooth, widthText } from './smooth.js';
 import { Plot } from './plot.js';
@@ -146,19 +147,31 @@ function redrawTab(S){
    (epr-model.js rowNote; to v580 a lone half and a pair that could not be read were refused).
    Not loaded, each with why (utils.js FILE ALERTS): a file of another kind, one whose bytes
    cannot be read (gone from the disk); one of a name loaded (any case) is said as loaded
-   already. ---- */
+   already, but one a row holds without its bytes, the same file, takes them back (v604,
+   alerts.js BYTES BACK: its row's files, with it, read as the spectrum the row holds). ---- */
 async function onDrop(S, fileList){
-  const names = new Set(S.allFiles.flatMap(r=> M.rowFiles(r).map(f=> f.name.toLowerCase()))), bad = [], dup = [], got = [];
+  const names = new Set(S.allFiles.flatMap(r=> M.rowFiles(r).map(f=> f.name.toLowerCase()))), bad = [], dup = [], got = [], held = [];
   for (const f of fileList){
     if (!M.kindOf(f.name)){ bad.push(fileLine(f.name, 'not a .DTA or .DSC file')); continue; }
-    if (names.has(f.name.toLowerCase())){ dup.push(f.name); continue; }
+    const loaded = names.has(f.name.toLowerCase());
+    if (loaded && !M.lacks(S.allFiles, f.name)){ dup.push(f.name); continue; }
     names.add(f.name.toLowerCase());
     const bytes = await bytesOf(f);
-    if (bytes) got.push({ name: f.name, bytes }); else bad.push(fileLine(f.name, NOT_READ));
+    if (bytes) (loaded ? held : got).push({ name: f.name, bytes }); else bad.push(fileLine(f.name, NOT_READ));
   }
+  if (held.length) takeHeld(S, held, dup);
   if (got.length) regroup(S, autoPair(S.allFiles.map(M.rowFiles), got, M.sideOf));
   S.kit.said(bad, dup);
   afterFilesChange(S);
+}
+// The files dropped that rows hold without their bytes: taken back where they are the same, in the
+// list, then in every state and the project (utils.js takeBack); the others said as loaded already.
+function takeHeld(S, held, dup){
+  const fix = backFix([x => M.backOf(held, x)]), now = fix(S.allFiles), took = new Set(now.flatMap(r=> M.rowFiles(r).map(e=> e.bytes)));
+  held.forEach(h=>{ if (!took.has(h.bytes)) dup.push(h.name); });
+  if (now === S.allFiles) return;
+  S.allFiles.splice(0, S.allFiles.length, ...now);
+  takeBack(S.key, fix);
 }
 // The list's records made of its rows (epr-model.js regroup), a new row its colour after the others'.
 const regroup = (S, rows)=> M.regroup(S.allFiles, rows, nextColor);

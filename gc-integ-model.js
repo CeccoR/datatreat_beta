@@ -240,6 +240,16 @@ export function holds(U, s, fk){
 }
 // A state with a result written in, where it holds its file (holds).
 export const withResult = (U, s, fk, key, arr)=> holds(U, s, fk) ? { ...s, integ: { ...(U.isObj(s.integ) ? s.integ : {}), [key]: arr } } : s;
+/* Files' bytes taken back (v604, alerts.js BYTES BACK): whether results are kept by the key of
+   these bytes (their file told the same by it: a project holds no data of raw chromatograms but
+   their results); and a state with the results the cards use written in, for the files it holds
+   (those taken back too, the state the live one is), each where it does not hold that one yet. */
+export const keptFor = (U, S, bytes)=>{ const fk = U.bytesKey(bytes) + '|'; return [...S.store].some(([k, v])=> k.startsWith(fk) && v.some(Boolean)); };
+export function withUsed(U, S, s){
+  let t = s;
+  usedKeys(U, S).forEach(k=>{ const v = S.store.get(k); if (v && v.some(Boolean) && !(U.isObj(t.integ) && t.integ[k] === v)) t = withResult(U, t, k.slice(0, k.indexOf('|')), k, v); });
+  return t;
+}
 /* ---- The job: every (file, method) a card uses with a chromatogram not integrated ----
    First each card's files under the method its results come from (shown as they come: the
    files of a project first loaded, a file or a standard added since, the rest of a run
