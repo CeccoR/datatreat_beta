@@ -9,8 +9,8 @@
 ========================================================= */
 import { MODULES, MODULE_LABELS, esc, moduleStateKey, getModuleState,
          moduleHasData, runCsvExport, confirmBanner, normalizeProjIcons, refreshProjBar, onSectionChange,
-         moduleBusy, onAnyChange, withState, viewOnlyChange, saveBlob, wireRowMenu, ctlMenu } from './utils.js';
-import { allProjects, putProject, deleteProject, deleteProjectsNow, putProjectsNow, rehashProject, retitleProject, readProject, exportedProject, uid, encode, decode,
+         moduleBusy, onAnyChange, onBytesBack, withState, viewOnlyChange, saveBlob, wireRowMenu, ctlMenu } from './utils.js';
+import { allProjects, putProject, deleteProject, deleteProjectsNow, putProjectsNow, rehashProject, retitleProject, readProject, exportedProject, uid, encode, decode, park,
          hydrate, sweepSoon, dbBlocked, onDbBlocked, onDbClosing, onDbClosed, onProjectLost, lostAsWent } from './db.js';
 import { TABS, activeTab, tabById, tabByProject, openTab, closeTab, closeKept, reopenTab, setTabTitle,
          setTabDirty, setTabProject, onTabActivated, onTabLoaded, onTabTaken, onCloseSave, onCloseConflict, initTabs,
@@ -834,14 +834,35 @@ renderList();
 /* ---- Tab wiring ---- */
 // Every history's change, by its key: the tab whose instance changed, on show or not (a
 // job's end in a tab hidden). An instance of no tab (withState's) is none.
-onAnyChange(k=>{
+onAnyChange((k, derived)=>{
   const t = tabById(k);
   if (!t) return;
   scheduleAutosave(t);
   // A tab that was never saved is unsaved by definition; a saved one only while it
-  // differs from what was saved.
-  recheckDirty(t);
+  // differs from what was saved. (files' bytes taken back are no change: savedBack)
+  if (derived !== 'bytes') recheckDirty(t);
 });
+/* Files' bytes taken back in a tab (utils.js takeBack, v604: a file loaded again whose bytes were
+   not stored any more): no change of the user's. A tab saved and unchanged stays so, what it was
+   saved as now its state with them. Its project's record takes them too, on its revision (fix):
+   where it holds the file without them (saved since they were gone); one that holds them by their
+   key has them back already, the tab's record storing them. A tab with changes compares with that
+   record. */
+onBytesBack((k, fix)=>{ const t = tabById(k); if (t && t.projectId) savedBack(t, fix); });
+async function savedBack(t, fix){
+  const base = _savedKey.get(t.id), id = t.projectId;
+  if (!t.dirty && base && isLive(t)) _savedKey.set(t.id, { key: stateKey(t), title: base.title });
+  let got;
+  try { got = await readProject(id); } catch(e){ return; }
+  if (!got || !got.rec.state) return;
+  const was = decode(got.state), s = fix(was);
+  if (s !== was) await putProject({ ...got.rec, state: park(s) }, { base: got.rec.rev == null ? null : got.rec.rev }).catch(()=>{});
+  const now = _savedKey.get(t.id);
+  if (!tabById(t.id) || t.projectId !== id || !t.dirty || !now) return;
+  let key = null;
+  try { key = withState(t.module, s, moduleStateKey); } catch(e){}
+  if (key) _savedKey.set(t.id, { key, title: now.title });
+}
 
 /* ---- The single project bar ----
    One bar serves every module: it is the tab on show's, so its selectors (name field,

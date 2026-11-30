@@ -28,7 +28,7 @@ import { textLines, readTable, parseNum, width, commonWidth, decodeText } from '
 import { readTcd } from './gc-tcd.js';
 import { looksTcd } from './gc-pair.js';
 import { fixed } from './db.js';
-import { keepSeen, inKeys, heldLine, thrownWhy } from './alerts.js';
+import { keepSeen, inKeys, heldLine, thrownWhy, sameKeys } from './alerts.js';
 
 /* ---- The gases, the flow and the pressure (pure: the module's, for every instance) ---- */
 // Axis titles. The SVG form carries the superscripts (g⁻¹, cm⁻², h⁻¹); the plain form is
@@ -330,6 +330,14 @@ export function oneIn(U, f){
   if (isTcd(g)) return { ...g, tcd: { n: U.num(g.tcd.n, 0, v=> Number.isInteger(v) && v >= 0) }, rawBytes: g.rawBytes instanceof Uint8Array ? g.rawBytes : null };
   return tableIn(U, g);
 }
+/* A file loaded again (v604, alerts.js BYTES BACK; modkit.js back): x, the record of that file
+   without its bytes (a pair's second too), given back with them where it is the same file: a
+   table whose bytes read as the injections and gases it holds; raw chromatograms as many as it
+   holds, the results kept by the key of these bytes (`kept`: a project holds no other data of
+   them; none kept, they cannot be told the same). Else null. */
+export const backOf = (file, x, kept)=> x.name === file.name && !(x.rawBytes instanceof Uint8Array)
+  && (isTcd(x) ? isTcd(file.data) && x.tcd.n === file.data.tcd.n && kept(file.bytes) : isTable(x) && isTable(file.data) && sameKeys(x, file.data, ['injDates', 'gas']))
+  ? { ...x, rawBytes: file.bytes } : null;
 /* What a project opened says of a table whose injections it holds, not read again from its
    bytes (tableIn: none stored, or what the reader says of them), or ''. */
 export function heldOf(f){

@@ -1,3 +1,4 @@
+import { setOwn } from './db.js';
 /* =========================================================
    The alert boxes' markup that needs no page (v571, ALERTS-REVIEW.md R1): each kind's
    icon, and the compact box an analysis card says things in, beside what it speaks of.
@@ -55,9 +56,11 @@ export const keepSeen = g =>{ const s = seenIn(g.seen); if (s) g.seen = s; else 
 const withMarks = (f, marks)=> ({ ...f, seen: [...(Array.isArray(f.seen) ? f.seen : []), ...marks] });
 /* What a project opened says of a file whose data it holds, not read again from the file's own
    bytes (ALERTS-REVIEW.md U8; in the box 'opened', `{file}: {what}.`): bytes not stored (`why`
-   none: gone from this browser, or never held as bytes), or bytes the reader refuses (`why` its
-   reason). Its data are then those the project holds. */
-export const heldLine = why => `${why ? 'its bytes no longer read: ' + why : 'its bytes are not stored'}: its data are those the project holds`;
+   none: gone from this browser, or never held as bytes: the file loaded again takes them back,
+   v604, BYTES BACK below), or bytes the reader refuses (`why` its reason). Its data are then those
+   the project holds. */
+export const heldLine = why => why ? `its bytes no longer read: ${why}: its data are those the project holds`
+  : 'its bytes are not stored: its data are those the project holds; load it again to take its bytes back';
 // Why a file's reader gave nothing where it threw (e): a drop's refusal (modkit.js dropText,
 // xrd.js), or the reason a project's file is said with (heldLine).
 export const thrownWhy = e => `could not be read: ${e && e.message || e}`;
@@ -87,3 +90,53 @@ export function markSeen(hist, notes, what, { same = sameFile, put = inKeys(['fi
   const mark = v =>{ if (!Array.isArray(v)) return one(v); const w = v.map(one); return w.some((g, i)=> g !== v[i]) ? w : v; };
   hist.patch(s => put(s, mark), true);
 }
+
+/* ---- BYTES BACK (v604, the user's request) ----
+   A file loaded again whose bytes the project no longer stores (a record of the list without
+   them, said by heldLine): where it is the same file, its bytes are taken back, its analysis left
+   as it is, in place of "Already loaded" (to v603 refused so). The same file: its name, and its
+   bytes read by the module's reader as the data the project holds of it (its pattern, spectrum,
+   injections: sameData; SEM's images and GC's raw chromatograms, whose data a project does not
+   hold, by a hash of the bytes the project keeps beside them). A module tells its records by
+   `put(x)`: x, any object of a state, the record of such a file without its bytes, given back
+   with them (a copy); else null. */
+// (a number JSON writes as null: NaN or ±∞, a project file's)
+const noNum = v => v === null || (typeof v === 'number' && !Number.isFinite(v));
+// Two values of data the same: numbers to the bit (but one JSON lost: noNum), dates by their time,
+// arrays and typed arrays item by item, objects key by key.
+export function sameData(a, b){
+  if (a === b || Object.is(a, b) || (noNum(a) && noNum(b))) return true;
+  if (a instanceof Date || b instanceof Date) return a instanceof Date && b instanceof Date && a.getTime() === b.getTime();
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const list = x => Array.isArray(x) || ArrayBuffer.isView(x);
+  if (list(a) || list(b)){
+    if (!list(a) || !list(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!sameData(a[i], b[i])) return false;
+    return true;
+  }
+  const ka = Object.keys(a);
+  return ka.length === Object.keys(b).length && ka.every(k=> Object.prototype.hasOwnProperty.call(b, k) && sameData(a[k], b[k]));
+}
+// The keys `keys` of a record and of what the reader gave (`data`) all the same (sameData).
+export const sameKeys = (x, data, keys)=> keys.every(k=> sameData(x[k], data[k]));
+// A value (a state, a record, a list) with the records put(x) gives in place of theirs (and
+// within those, theirs: a pair's second): copies along the way to them, the value itself where
+// there is none.
+export function withBytes(v, put){
+  const go = x =>{
+    if (!x || typeof x !== 'object' || ArrayBuffer.isView(x) || x instanceof Date) return x;
+    if (Array.isArray(x)){
+      if (!x.some(e=> e && typeof e === 'object')) return x;
+      let o = null;
+      for (let i = 0; i < x.length; i++){ const e = go(x[i]); if (e !== x[i] && !o) o = x.slice(0, i); if (o) o.push(e); }
+      return o || x;
+    }
+    let o = put(x);
+    const y = o || x;
+    for (const k in y){ const e = go(y[k]); if (e !== y[k]){ if (!o) o = { ...y }; setOwn(o, k, e); } }
+    return o || x;
+  };
+  return go(v);
+}
+// The files of one drop taken back, each by its put: a value with all of them (withBytes).
+export const backFix = puts => v => withBytes(v, x =>{ for (const p of puts){ const y = p(x); if (y) return y; } return null; });

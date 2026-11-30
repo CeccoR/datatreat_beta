@@ -88,6 +88,9 @@ export function createInteg(ctx){
     load: obj => M.loadResults(U, S.store, obj),
     ensure: force => ensure(S, force),
     prime: (bytes, d)=> M.prime(S, bytes, d),
+    // (files' bytes taken back, v604: gc-integ-model.js keptFor, withUsed)
+    keptFor: bytes => M.keptFor(U, S, bytes),
+    withUsed: s => M.withUsed(U, S, s),
     opened: ()=> openedLines(S),
     // (a promise, done once nothing is being integrated, or the instance let go: v591)
     settled: ()=> S.job ? new Promise(r=> S.idle.push(r)) : Promise.resolve(),

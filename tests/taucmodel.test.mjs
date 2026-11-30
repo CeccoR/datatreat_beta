@@ -261,7 +261,7 @@ test('an old project: old fields ignored, the defaults, its spectra read again f
   assert.ok(!Object.keys(files[0]).includes('hv'), 'its energies no field of its own');
   // bytes as numbers: none; the spectrum it holds, read so by no reader of now: no word of how
   assert.deepEqual([files[1].rawBytes, files[1].wl, files[1].warn, M.fileNotes(files[1]).read], [null, [400, 500, 600], false, []]);
-  assert.deepEqual(files.map(M.heldNote), ['', 'its bytes are not stored: its data are those the project holds', 'its bytes are not stored: its data are those the project holds',
+  assert.deepEqual(files.map(M.heldNote), ['', 'its bytes are not stored: its data are those the project holds; load it again to take its bytes back', 'its bytes are not stored: its data are those the project holds; load it again to take its bytes back',
     'its bytes no longer read: no header naming its columns: the wavelength in nm, and F(R) or %R: its data are those the project holds']);
   assert.deepEqual(files[3].wl, [400, 500]);
   // a card's settings: the old fields ignored, the defaults; its lines and parameters of now kept

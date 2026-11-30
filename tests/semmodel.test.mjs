@@ -103,7 +103,7 @@ const fileOf = (k, name = IMG[k][0])=>{
   return M.newFile(name, readTescanTiff(b, name, { head: true }), new Ref(id, b));
 };
 // An instance's state, empty (sem.js S).
-const newS = ()=> ({ allFiles: [], files: [], cur: 0, groups: [], figures: {}, intensity: { ...M.INT_DEF }, groupInt: {}, line: 0, lines: 0, alertsOf: new Map(), ed: null });
+const newS = ()=> ({ allFiles: [], unstored: [], files: [], cur: 0, groups: [], figures: {}, intensity: { ...M.INT_DEF }, groupInt: {}, line: 0, lines: 0, alertsOf: new Map(), ed: null });
 // The files changed, as sem.js filesChanged has it: the included, the image shown, the groups.
 function filesChanged(S){
   S.files = PAGE.includedOf(S.allFiles);
@@ -114,7 +114,7 @@ function filesChanged(S){
 function restore(S, s){
   S.line = ++S.lines;
   const { lost, cur } = M.restoreInto(U, S, s);
-  if (lost.length) M.setAlerts(S, { bad: { names: [PAGE.esc(H.lostLine(lost.length))], ids: S.allFiles.map(f=> f.raw.id), opened: true } });
+  if (lost.length) M.setAlerts(S, { bad: { names: [PAGE.esc(H.lostLine(lost.length, S.unstored.length === lost.length))], ids: S.allFiles.map(f=> f.raw.id), opened: true } });
   S.cur = cur;
   filesChanged(S);
 }
@@ -469,7 +469,15 @@ test('an old project: old fields ignored, the defaults in their place (v583)', (
   assert.deepEqual([Y.allFiles[0].crop, Y.allFiles[0].cropDef], [{ x: 10, y: 10, w: 80, h: 70 }, false]);
   // the one figure: none of a group's (each its default); the image of no bytes left out, said
   assert.deepEqual([X.figures, X.allFiles.length], [{}, 2]);
-  assert.equal(alertsOf(X), PAGE.alertHtml('warn', 'Opened, to check:', ['1 file left out: its stored bytes no longer read.'], 'sem-dismiss-invalid'));
+  assert.equal(alertsOf(X), PAGE.alertHtml('warn', 'Opened, to check:', ['1 file left out: its stored bytes no longer read; load it again to take it back.'], 'sem-dismiss-invalid'));
+  // (v604) kept in the state at its place, as it was, till its bytes are taken back: then in the
+  // list there, its crop and box as the state held them
+  assert.equal(M.snapshotOf(X).files[2], old.files[2]);
+  const back = M.backOf([s.files[2].raw], M.snapshotOf(X).files[2]), Z = newS();
+  assert.equal(back.raw, s.files[2].raw);
+  restore(Z, { ...M.snapshotOf(X), files: [...M.snapshotOf(X).files.slice(0, 2), back] });
+  assert.deepEqual([Z.allFiles.map(f=> f.name), Z.unstored, alertsOf(Z)], [X.allFiles.concat(s.files[2]).map(f=> f.name), [], '']);
+  assert.equal(M.backOf([s.files[2].raw], s.files[2]), null, 'one with its bytes: none');
   // what it shows worked out from the images: their curves and CSV as a project of now's with those crops
   const N = newS(); restore(N, { ...s, files: [s.files[0], { ...s.files[1], cropDef: true }] });
   assert.deepEqual(M.csvOf(U, X), M.csvOf(U, N));

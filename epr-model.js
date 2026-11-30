@@ -19,7 +19,7 @@
 import { meanStep, widthText, ptsNum, ptsText } from './smooth.js';
 import { fixed } from './db.js';
 import { decodeText } from './textdata.js';
-import { heldLine } from './alerts.js';
+import { heldLine, sameKeys } from './alerts.js';
 
 /* ---- A spectrum fixed ----
    Its field and intensities, which nothing changes once read: fixed (db.js), the same
@@ -212,6 +212,24 @@ export function rowNote(r){
   const fs = rowFiles(r), x = readRow(fs);
   if (x.alone) return { key: 'alone', line: `${fs[0].name}: ${x.why}: not plotted until it is paired; drop it, or drag one onto it by its own grip.` };
   return { key: 'pair:' + fs[1].name, line: `${fs[0].name} + ${fs[1].name}: ${x.why}: not plotted${x.why.startsWith('two ') ? '; drag a file by its own grip to pair it' : ''}.` };
+}
+/* Files loaded again whose names the list holds (v604, alerts.js BYTES BACK): whether a row holds
+   one of that name (any case, as a drop matches them) without its bytes; and `files` those dropped
+   ({ name, bytes }), x a row plotted whose files without bytes are among them given back with
+   their bytes where, with them, its files read as the spectrum it holds (else null). */
+const named = (e, name)=> String(e.name).toLowerCase() === name.toLowerCase();
+export const lacks = (rows, name)=> rows.some(r=> rowFiles(r).some(e=> named(e, name) && !(e.bytes instanceof Uint8Array)));
+export function backOf(files, x){
+  if (!isSpectrum(x) || !Array.isArray(x.rawFiles)) return null;
+  let took = false;
+  const fs = x.rawFiles.map(e=>{
+    const d = kindAt(e) && !(e.bytes instanceof Uint8Array) && files.find(f=> named(e, f.name));
+    if (!d) return e;
+    took = true;
+    return { ...e, bytes: d.bytes };
+  });
+  const r = took && fs.every(e=> !kindAt(e) || e.bytes instanceof Uint8Array) ? readRow(ordered(fs.filter(kindAt))) : null;
+  return r && r.b && sameKeys(x, r, ['b', 'a']) ? { ...x, rawFiles: fs } : null;
 }
 /* What a project opened says of a row plotted from the spectrum it holds, not read again from
    its files' bytes (fileIn: none stored, or none the reader takes), or '': named by its files. */

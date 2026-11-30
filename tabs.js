@@ -212,8 +212,9 @@ function persistTab(t){
   try { writeTab(t, heldOf(t)).catch(()=>{}); } catch(e){}
 }
 // A change of its state made in this window: owed; one of the user's (not a job's working out while
-// the tab settles as it wakes: derived), a new revision at its next write (v599).
-function changed(t, derived){ t.ver++; if (!derived || !t.settling) t.fresh = true; t.quiet = false; }
+// the tab settles as it wakes: derived; nor files' bytes taken back, 'bytes', v604), a new revision
+// at its next write (v599).
+function changed(t, derived){ t.ver++; if (!derived || (derived !== 'bytes' && !t.settling)) t.fresh = true; t.quiet = false; }
 /* Its name given in this window (typed, its project renamed in the list): written alone, on its
    name's revision (db.js, v599: to v598 the record whole); not made where another window renamed it
    since, the tab given the stored name; none of its record yet (one opened just now), written with
@@ -632,9 +633,10 @@ async function underLoader(fn){
 // time, and a new one would answer a question asked (a delete, a close) with no.
 /* A project's files whose bytes are not stored in this browser any more, said one way
    wherever (v567: to v566 five sentences): `then` what happens to it ('it comes back', 'it
-   opens', 'the file holds them'). */
+   opens', 'the file holds them'); loaded again, they take them back (v604, alerts.js BYTES BACK). */
+const takeThem = n => n > 1 ? 'load them again to take their bytes back' : 'load it again to take its bytes back';
 function notStored(title, n, then){
-  return `“${title}”: ${n} of its files ${n > 1 ? 'are' : 'is'} not stored in this browser any more: ${n > 1 ? then : then.replace(/\bthem$/, 'it')} without ${n > 1 ? 'their' : 'its'} bytes.`;
+  return `“${title}”: ${n} of its files ${n > 1 ? 'are' : 'is'} not stored in this browser any more: ${n > 1 ? then : then.replace(/\bthem$/, 'it')} without ${n > 1 ? 'their' : 'its'} bytes; ${takeThem(n)}.`;
 }
 // (a question so: its answer, confirmBanner's)
 function ask(msg, ok, alt){
@@ -1061,7 +1063,7 @@ async function initTabs(){
   // bytes: read as it wakes, lighten; its files not stored are said then)
   try { ({ recs, states, missing } = await allTabStates(r=> dropsBytes(r.module) && !r.active)); kept = await takeConflicts(); }
   catch(e){ notice('Your open tabs could not be read from this browser\'s storage: they are kept as they are for the next load.'); }
-  if (missing) notice(`Your open tabs: ${missing} of their files ${missing > 1 ? 'are' : 'is'} not stored in this browser any more: ${missing > 1 ? 'they come back without their' : 'it comes back without its'} bytes.`);
+  if (missing) notice(`Your open tabs: ${missing} of their files ${missing > 1 ? 'are' : 'is'} not stored in this browser any more: ${missing > 1 ? 'they come back without their' : 'it comes back without its'} bytes; ${takeThem(missing)}.`);
   // (each its order, its being on show and what it showed as its record holds them, and what its
   // record holds of its place, its being on show and what it shows: rec, recShows, the records written
   // again only where those change, those alone (placeRec, v594), or whole where they hold bytes not

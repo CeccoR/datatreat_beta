@@ -355,19 +355,19 @@ test('bytes missing or unreadable: the other files and tabs back, said so; XRPD 
       t.objectStore('bytes').delete(a); t.objectStore('bytes').delete(b); t.objectStore('bytes').put('not bytes', c); t.oncomplete = ()=>{ q.result.close(); res(); }; }; }), [shaOf(s0), shaOf(S[0]), shaOf(S[1])]);
     await page.reload(); await ready(page);
     await page.waitForSelector('.pwa-confirm.show');
-    assert.equal((await banner(page)).text, 'Your open tabs: 3 of their files are not stored in this browser any more: they come back without their bytes.');
+    assert.equal((await banner(page)).text, 'Your open tabs: 3 of their files are not stored in this browser any more: they come back without their bytes; load them again to take their bytes back.');
     await answer(page, 'ok');
     await thumbs(page, 1);
     assert.equal(await page.locator('#semFileTableWrap tr.file-row').count(), 1);
     // (v567: counted, a warning of the project opened, utils.js FILE ALERTS)
-    assert.match(await page.locator('#semAlerts').innerText(), /Opened, to check:\s*2 files left out: their stored bytes no longer read\./);
+    assert.match(await page.locator('#semAlerts').innerText(), /Opened, to check:\s*2 files left out: their stored bytes no longer read; load them again to take them back\./);
     await same(page, 'sem', [S[2]]);
     await switchTab(page, 0);
     assert.equal(await page.locator('#xrdFileTableWrap tr.file-row').count(), 2);
     // (v567: a banner; to v566 the browser's alert())
     await page.locator('#xrdFileTableWrap .dl-file').nth(0).click();
     await page.waitForSelector('.pwa-confirm.show');
-    assert.equal((await banner(page)).text, '“s00.xrdml”: its original bytes are not stored in this browser any more: it cannot be downloaded.');
+    assert.equal((await banner(page)).text, '“s00.xrdml”: its original bytes are not stored in this browser any more: it cannot be downloaded; load it again to take its bytes back.');
     await answer(page, 'ok');
     assert.deepEqual(said, [], 'no dialog of the browser');
     assert.ok((await dl(page, 'xrd', 1)).buf.equals(fs.readFileSync(s1)));
@@ -375,7 +375,7 @@ test('bytes missing or unreadable: the other files and tabs back, said so; XRPD 
     await page.click('#nav button[data-tab="projects"]');
     const d = await download(page, ()=> row(page, 'S').locator('.pr-json').click());
     await page.waitForSelector('.pwa-confirm.show');
-    assert.equal((await banner(page)).text, '“S”: 2 of its files are not stored in this browser any more: the file holds them without their bytes.');
+    assert.equal((await banner(page)).text, '“S”: 2 of its files are not stored in this browser any more: the file holds them without their bytes; load them again to take their bytes back.');
     await answer(page, 'ok');
     assert.deepEqual(JSON.parse(d.buf.toString()).state.files.map(f=> f.raw.b64 === null), [true, true, false]);
     assert.deepEqual(errors, []);
@@ -398,7 +398,7 @@ test('XRPD: a pattern back without its bytes is said so, not as a file of no ins
       t.objectStore('bytes').delete(h); t.oncomplete = ()=>{ q.result.close(); res(); }; }; }), shaOf(s1));
     await page.reload(); await ready(page);
     await page.waitForSelector('.pwa-confirm.show');
-    assert.equal((await banner(page)).text, 'Your open tabs: 1 of their files is not stored in this browser any more: it comes back without its bytes.');
+    assert.equal((await banner(page)).text, 'Your open tabs: 1 of their files is not stored in this browser any more: it comes back without its bytes; load it again to take its bytes back.');
     await answer(page, 'ok'); await settle(page);
     const notes = ()=> page.$$eval(P + 'InstrNotes .alert', as=> as.map(a=> [a.className, a.innerText]));
     assert.deepEqual((await notes()).map(n=> n[0]), ['alert info compact'], 's00, held: what its file says');
@@ -421,15 +421,15 @@ test('an EPR pair whose .DTA bytes are not stored: its download says so, not a z
       t.objectStore('bytes').delete(h); t.oncomplete = ()=>{ q.result.close(); res(); }; }; }), shaOf(E[1]));
     await page.reload(); await ready(page);
     await page.waitForSelector('.pwa-confirm.show');
-    assert.equal((await banner(page)).text, 'Your open tabs: 1 of their files is not stored in this browser any more: it comes back without its bytes.');
+    assert.equal((await banner(page)).text, 'Your open tabs: 1 of their files is not stored in this browser any more: it comes back without its bytes; load it again to take its bytes back.');
     await answer(page, 'ok');
     // (v583, U8: its spectrum the one the tab holds, said under the drop zone)
-    assert.match(await page.locator('#eprAlerts').innerText(), /Opened, to check:\s*e1\.DTA \+ e1\.DSC: its bytes are not stored: its data are those the project holds\./);
+    assert.match(await page.locator('#eprAlerts').innerText(), /Opened, to check:\s*e1\.DTA \+ e1\.DSC: its bytes are not stored: its data are those the project holds; load it again to take its bytes back\./);
     let got = null;
     page.once('download', ()=> got = 'downloaded');
     await page.locator('#eprFileTableWrap .dl-file').nth(0).click();
     await page.waitForSelector('.pwa-confirm.show');
-    assert.equal((await banner(page)).text, '“e1.DTA”: its original bytes are not stored in this browser any more: it cannot be downloaded.');
+    assert.equal((await banner(page)).text, '“e1.DTA”: its original bytes are not stored in this browser any more: it cannot be downloaded; load it again to take its bytes back.');
     await answer(page, 'ok');
     assert.deepEqual([said, got], [[], null]);
     const z = readZip((await dl(page, 'epr', 1)).buf);

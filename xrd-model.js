@@ -16,7 +16,7 @@
    parsed as XML, xrd-instr.js readXrdmlScans' scans, or why not).
 ========================================================= */
 import { fixed, own, setOwn } from './db.js';
-import { keepSeen, thrownWhy } from './alerts.js';
+import { keepSeen, thrownWhy, sameKeys } from './alerts.js';
 import { cifRef, cifIn, newEntry } from './xrd-peaks-model.js';
 
 /* A file's scans as read, kept by its bytes for every instance (the file's bytes are the
@@ -78,6 +78,10 @@ export function patternsOf(name, rawBytes, scans, sample = ''){
 // scan whose name is (one of the file's, dropped again after others were removed, or a
 // file loaded under that name: its results by it) stays as it is.
 export const freshOf = (r, existing)=> r.pats.filter(q=> !(q.f.src && existing.has(q.f.name)));
+/* A pattern of a file loaded again (v604, alerts.js BYTES BACK): x, the record of that pattern
+   without its file's bytes whose 2θ and intensities are the ones its scan reads as (q, a pattern
+   patternsOf gives), given back with them; else null. */
+export const backOf = (q, x)=> x.name === q.f.name && !(x.rawBytes instanceof Uint8Array) && sameKeys(x, q.f, ['x', 'y']) ? { ...x, rawBytes: q.f.rawBytes } : null;
 
 /* Restored, a file is read again from its own bytes (rawBytes), as a file loaded now is:
    its arrays those of its scan, whatever the project held; one whose bytes were not kept,

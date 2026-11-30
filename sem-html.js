@@ -35,8 +35,9 @@ export function alertsHtml(u, A, here, notes){
     + u.notesHtml(notes, w=> 'sem-dismiss-' + w)
     + u.fileAlertHtml('dup', dup.map(a=> a.html), 'sem-dismiss-upload');
 }
-// The images a project opened left out, their bytes no longer reading as a Tescan TIFF.
-export const lostLine = n => `${n} file${n > 1 ? 's' : ''} left out: ${n > 1 ? 'their' : 'its'} stored bytes no longer read.`;
+// The images a project opened left out, their bytes no longer reading as a Tescan TIFF; those
+// not stored any more (`back`, all of them) taken back as they are loaded again (v604).
+export const lostLine = (n, back)=> `${n} file${n > 1 ? 's' : ''} left out: ${n > 1 ? 'their' : 'its'} stored bytes no longer read${back ? `; load ${n > 1 ? 'them' : 'it'} again to take ${n > 1 ? 'them' : 'it'} back` : ''}.`;
 
 /* ---- The Image box ----
    An image's header (r: sem-read.js readTescanTiff's numbers), its crop, and what the

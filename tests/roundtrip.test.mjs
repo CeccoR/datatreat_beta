@@ -29,10 +29,10 @@ async function noBytes(page){
   assert.equal(await page.locator('#xrdFileTableWrap tr.file-row').count(), 2);
   const said = await page.locator('#xrdAlerts').innerText();
   assert.match(said, /Opened, to check:/);
-  assert.equal((said.match(/: its bytes are not stored: its data are those the project holds\./g) || []).length, 2, said);
+  assert.equal((said.match(/: its bytes are not stored: its data are those the project holds; load it again to take its bytes back\./g) || []).length, 2, said);
   await page.locator('#xrdFileTableWrap .dl-file').nth(0).click();
   await page.waitForSelector('.pwa-confirm.show');
-  assert.equal((await banner(page)).text, '“s00.xrdml”: its original bytes are not stored in this browser any more: it cannot be downloaded.');
+  assert.equal((await banner(page)).text, '“s00.xrdml”: its original bytes are not stored in this browser any more: it cannot be downloaded; load it again to take its bytes back.');
   await answer(page, 'ok');
 }
 

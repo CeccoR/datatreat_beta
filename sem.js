@@ -1,10 +1,10 @@
-import { esc, csvLine, fmtNum, setupDropzone, renderUnifiedFileList, includedOf, setIncluded, removeFileAt, moveFileTo, fileAlertHtml, notesHtml, NOT_READ, bytesOf, setTabLoaded, registerHistory, registerTabRedraw, registerCsvExport, registerBusy, busyChanged, registerModule, onSectionChange, flashFieldInvalid, numRule, confirmBanner, kept, getModuleHistory } from './utils.js';
+import { esc, csvLine, fmtNum, setupDropzone, renderUnifiedFileList, includedOf, setIncluded, removeFileAt, moveFileTo, fileAlertHtml, notesHtml, NOT_READ, bytesOf, setTabLoaded, registerHistory, registerTabRedraw, registerCsvExport, registerBusy, busyChanged, registerModule, onSectionChange, flashFieldInvalid, numRule, confirmBanner, kept, getModuleHistory, takeBack } from './utils.js';
 import { readTescanTiff, readFile, SemReadError, reducedCopy, cropStats, resample, cardKey, cardLevels } from './sem-read.js';
 import { snavHtml, snav } from './snav.js';
 import { isObj } from './modkit.js';
 import * as M from './sem-model.js';
 import * as H from './sem-html.js';
-import { markSeen } from './alerts.js';
+import { markSeen, backFix } from './alerts.js';
 
 /* =========================================================
    SEM MODULE
@@ -369,7 +369,7 @@ const drawable = S => S.shown() || !(S.stale = true);
 function createSem({ key, root, layer, shown }){
   const S = {
     key, root, layer, shown, $: id => root.querySelector('#' + id), ac: new AbortController(), dead: false,
-    allFiles: [], files: [], cur: 0, imgNext: null, groups: [], figures: {}, thumbs: new Map(), cardsCv: new Map(), stale: false,
+    allFiles: [], unstored: [], files: [], cur: 0, imgNext: null, groups: [], figures: {}, thumbs: new Map(), cardsCv: new Map(), stale: false,
     intensity: { ...M.INT_DEF }, groupInt: {}, lineOf: new WeakMap(), line: 0, lines: 0, alertsOf: new Map(),
     owner: {}, loading: null, waiting: 0, gen: 0, queue: Promise.resolve(), renderQueued: false, hist: null, nav: null,
     view: { s: 1, ox: 0, oy: 0 }, off: null, offKey: null, imgTimer: 0, canvas: null, host: null, ed: null, tool: null, drag: null, zoomBox: null,
@@ -490,7 +490,7 @@ function dropped(S, list){
   return drained(S, S.queue);
 }
 async function loadFiles(S, list){
-  const job = { ids: new Set(), stopped: false }, said = { bad: [], dup: [] }, add = [], mark = S.hist.hold();
+  const job = { ids: new Set(), stopped: false }, said = { bad: [], dup: [] }, add = [], back = [], mark = S.hist.hold();
   S.loading = job;
   try {
     for (const file of list){
@@ -500,28 +500,45 @@ async function loadFiles(S, list){
       if (ext !== 'tif' && ext !== 'tiff'){ said.bad.push(H.fileLine(HU, file.name, 'not a TIFF')); continue; }
       const res = await readOne(file, job, S.owner);
       if (job.stopped) return;
-      took(S, file, res, job, said, add);
+      took(S, file, res, job, said, add, back);
     }
   } finally { if (S.loading === job) S.loading = null; S.hist.release(mark); }
-  // The files read join the list as it is now, one step (an undo meanwhile may have put
-  // back one of them: already loaded then).
+  // Those whose bytes were not stored take them back (unstoredBack), no step; the files read
+  // join the list as it is now, one step (an undo meanwhile may have put back one of them:
+  // already loaded then). Where some are taken back and none refused, the images still left out
+  // still said.
+  const taken = back.length > 0 && unstoredBack(S, back), left = taken ? M.alertsNow(S).bad : null;
   const here = new Set(S.allFiles.map(f=> f.raw.id));
   add.forEach(f=>{ if (here.has(f.raw.id)) said.dup.push({ id: f.raw.id, html: esc(f.name) }); else S.allFiles.push(f); });
-  M.setAlerts(S, { bad: said.bad.length ? { names: said.bad, ids: S.allFiles.map(f=> f.raw.id) } : null, dup: said.dup });
-  afterFilesChange(S);
+  M.setAlerts(S, { bad: said.bad.length ? { names: said.bad, ids: S.allFiles.map(f=> f.raw.id) } : left, dup: said.dup });
+  if (add.length || !taken) afterFilesChange(S); else rebuildAlerts(S);
 }
-// A file read (res: readOne's): refused, already loaded, or kept and added (add), what the
-// reading made of it remembered.
-function took(S, file, res, job, said, add){
+// A file read (res: readOne's): refused, already loaded, or kept and added (add), or one of the
+// list whose bytes were not stored (back), what the reading made of it remembered.
+function took(S, file, res, job, said, add, back){
   if (res.error != null){ said.bad.push(H.fileLine(HU, file.name, res.error)); return; }
   if (res.fault != null){ said.bad.push(H.fileLine(HU, file.name, M.faultText(res))); return; }
-  const { id, r } = res;
-  if (S.allFiles.some(f=> f.raw.id === id) || job.ids.has(id)){ said.dup.push({ id, html: esc(file.name) }); return; }
+  const { id, r } = res, gone = S.unstored.some(u=> u.f.raw.id === id);
+  if (job.ids.has(id) || (!gone && S.allFiles.some(f=> f.raw.id === id))){ said.dup.push({ id, html: esc(file.name) }); return; }
   job.ids.add(id);
   remember(id, r, res.small, res.card, res.px);
   statsCache.set(statsKey(id, M.defaultCrop(r)), res.st);
   // (its bytes those another tab holds already, where one does: rawOf)
-  add.push(M.newFile(file.name, r, rawOf(id, res.bytes)));
+  const raw = rawOf(id, res.bytes);
+  if (gone) back.push(raw); else add.push(M.newFile(file.name, r, raw));
+}
+/* Images of the list whose bytes were not stored any more, loaded again (v604, alerts.js BYTES
+   BACK): their bytes taken back (sem-model.js backOf: by their ids), each back in the list at its
+   place with its crop, correction and name as the state held them, put back as an undo's (its
+   group the one of its scale: syncGroups), in every state of the history and the project
+   (utils.js takeBack), no step. Those an undo has put out of unstored meanwhile, none. Whether
+   any was taken back. */
+function unstoredBack(S, raws){
+  const fix = backFix([x => M.backOf(raws, x)]), now = M.snapshotOf(S), s = fix(now);
+  if (s === now) return false;
+  restore(S, s);
+  takeBack(S.key, fix);
+  return true;
 }
 
 /* ---- File list ---- */
@@ -534,7 +551,7 @@ function fileCallbacks(S){
     // Everywhere the label shows: the groups' captions and the Reference menu too (to
     // v474 only the navigator and the thumbnails).
     onLabelChange(i, v){ S.allFiles[i].label = v; renderNav(S); renderThumbs(S); renderGroups(S); renderIntensity(S); S.hist.commit(); },
-    onRemoveAll(){ S.allFiles.length = 0; M.setAlerts(S, { bad: null, dup: [] }); afterFilesChange(S); },
+    onRemoveAll(){ S.allFiles.length = 0; S.unstored = []; M.setAlerts(S, { bad: null, dup: [] }); afterFilesChange(S); },
   };
 }
 function afterFilesChange(S){
@@ -580,7 +597,7 @@ function restore(S, s){
   S.line = S.lineOf.has(s) ? S.lineOf.get(s) : ++S.lines;
   const { lost, cur } = M.restoreInto(U, S, s);
   // (on this state's line: one read in and out again keeps its own, never shown)
-  if (lost.length) M.setAlerts(S, { bad: { names: [esc(H.lostLine(lost.length))], ids: S.allFiles.map(f=> f.raw.id), opened: true } });
+  if (lost.length) M.setAlerts(S, { bad: { names: [esc(H.lostLine(lost.length, S.unstored.length === lost.length))], ids: S.allFiles.map(f=> f.raw.id), opened: true } });
   S.cur = cur;
   filesChanged(S);
   // (a wake's or a reload's: the image its tab showed, by its id, over the record's state,
