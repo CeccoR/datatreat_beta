@@ -21,8 +21,9 @@
      it), undone, redone, exported and opened again as before; a project of v575 (each sample
      its text) opened as it was; a card switched to Rietveld and back, a sample left out and
      taken back in meanwhile, its CIF kept;
-   - (v576) a pattern whose Kα2 peaks are resolved (115° to 140°): each named "(hkl) Kα2" (to
-     v575 unassigned), out of the sizes and the chart, the rule in grey saying so;
+   - (v603) a pattern whose Kα2 peaks are resolved (115° to 140°): each peak as any other, here
+     unassigned (v576 to v602 named "(hkl) Kα2"), out of the sizes and the chart, the rule in
+     grey saying how many; one removed by its ×;
    - (v577) a sample left out holding its CIF by the card's pool in the project (to v576 its
      text whole, once more), with the card a Scherrer and a Rietveld one, the text in the pool
      though no sample in use has it; the project opened again, the sample taken back in with
@@ -271,35 +272,36 @@ test('a sample left out holds its CIF by the card\'s pool in the project, its te
   } finally { await close(); }
 });
 
-/* v576: the fixture's perovskite from 115° to 140°, its Kα2 peaks resolved: each named "(hkl)
-   Kα2" at its reflection's Kα2 (to v575 unassigned), in the table and peaks.csv, out of the
-   sizes (the mean, the chart by peak), the rule in grey saying so. λ a Kα2 itself (Cu Kα2): no
-   Kα2 to look at, the peaks named at λ alone, as before. */
-test('Kα2 peaks resolved: each "(hkl) Kα2", in the table and peaks.csv, out of the sizes and the chart, the rule saying so; λ a Kα2 itself, none (v576)', async ()=>{
+/* v603: the fixture's perovskite from 115° to 140°, its Kα2 peaks resolved: no Kα2 rule (to
+   v602 each named "(hkl) Kα2" and left out of the sizes): each peak takes the reflections within
+   its tolerance at λ, a Kα2 peak as any other, here none, unassigned, in the table and
+   peaks.csv, out of the sizes (the mean, the chart by peak), the rule in grey saying how many.
+   The peaks are the user's: a Kα2 peak removed by its ×, the table and the rule without it. */
+test('Kα2 peaks resolved: each peak as any other, unassigned where no line at λ is within its tolerance; out of the sizes; removed by its × (v603)', async ()=>{
   const { page, errors, csp, close } = await env.page({ viewport: { width: 1400, height: 1000 } });
   try {
     await openModule(page, 'xrd');
     await loadFiles(page, 'xrd', [env.fx.put('hi.xrdml', xrdml(0, { lo: 115, hi: 140, n: 1924, refl: PEROV_HI }))]);
     await addCif(page, env.fx.cif);
-    const K2 = ['(331)', '(331) Kα2', '(420)', '(420) Kα2', '(421)', '(421) Kα2', '(332)', '(332) Kα2'];
+    const HI = ['(331)', 'unassigned', '(420)', 'unassigned', '(421)', 'unassigned', '(332)', 'unassigned'];
     let t = await table(page);
-    assert.deepEqual(t.rows.map(r=> r[2]), K2);
-    assert.equal(t.rule, 'hkl: the reflections of SrTiO3 at λ 1.540598 Å within 0.5 FWHM of a peak\'s 2θ, 0.1° at least; 4 of 8 peaks at a reflection\'s Kα2 (λ 1.544426 Å), the nearest line within their tolerance, with a taller peak below at that reflection\'s λ: named so and left out of its sizes, as each repeats its Kα1 peak.');
-    // The mean over the Kα1 peaks' sizes alone (the table's own, rows 1, 3, 5, 7).
+    assert.deepEqual(t.rows.map(r=> r[2]), HI);
+    assert.equal(t.rule, 'hkl: the reflections of SrTiO3 at λ 1.540598 Å within 0.5 FWHM of a peak\'s 2θ, 0.1° at least; 4 of 8 peaks unassigned, left out of its sizes.');
+    // The mean over the assigned peaks' sizes alone (the table's own, rows 1, 3, 5, 7).
     const sizes = t.rows.filter((_, i)=> i % 2 === 0).map(r=> +r[5]), mean = sizes.reduce((a, v)=> a + v, 0)/sizes.length;
     const said = await page.$eval(P + 'PeakTableWrap .size-summary b', b=> parseFloat(b.textContent));
-    assert.ok(Math.abs(said - mean) < 0.1, `the mean ${said}, the Kα1 peaks' ${mean}`);
+    assert.ok(Math.abs(said - mean) < 0.1, `the mean ${said}, the assigned peaks' ${mean}`);
     await page.click(P + 'SizeBy [data-size-by="peak"]'); await settle(page);
     const c = await chart(page);
     assert.deepEqual([c.names, c.boxes.length, c.least >= 6.5], [['(331)', '(420)', '(421)', '(332)'], 4, true]);
     const z = filesOf(await download(page, ()=> page.click('.proj-csv')));
     const pk = z['peaks.csv'];
-    assert.deepEqual(pk.slice(1).map(r=> r[pk[0].indexOf('Peak_hkl_hi')]).filter(v=> v !== ''), K2);
+    assert.deepEqual(pk.slice(1).map(r=> r[pk[0].indexOf('Peak_hkl_hi')]).filter(v=> v !== ''), HI);
     assert.deepEqual(z['crystallite_size_by_peak.csv'].slice(1).map(r=> r[1]), ['(331)', '(420)', '(421)', '(332)']);
-    // λ Cu Kα2: no Kα2 to look at; the peaks named at λ alone.
-    await page.selectOption(P + 'LambdaSel', '1.544426'); await settle(page);
+    // (331)'s Kα2 peak removed by its ×: the table and the rule without it.
+    await page.locator(P + 'PeakTableWrap .peak-row').nth(1).locator('.peak-del').click(); await settle(page);
     t = await table(page);
-    assert.ok(t.rows.every(r=> !/Kα2/.test(r[2])) && !/Kα2/.test(t.rule), t.rows.map(r=> r[2]).join(' | '));
+    assert.deepEqual([t.rows.map(r=> r[2]), t.rule.endsWith('; 3 of 7 peaks unassigned, left out of its sizes.')], [HI.slice(0, 1).concat(HI.slice(2)), true]);
     assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
   } finally { await close(); }
 });
