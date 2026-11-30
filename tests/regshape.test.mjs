@@ -27,7 +27,12 @@
      exact ray test, the directions' cones; the view drawn on page3d.mjs's page).
    - Old projects: the six solids' settings and names as before; a result of v600's engine
      (rv-1) is not this engine's, so computed again as its project opens.
-   Every test fails on v600 (and v599), which have none of these solids. About 2 min. */
+   Every test fails on v600 (and v599), which have none of these solids.
+   - v602 (the user's request), each failing on v601: the Results' size chart charts a regular
+     solid by its edge alone, the extents beside it in its lines and the CSV; a free shape said by
+     its name, never its key, in the results' messages (the engine's words, unchanged, name the
+     key: the card says the name), what a phase was refined with, the caption, the CSV.
+   About 2.5 min. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -168,11 +173,14 @@ const worker = data => { posted = []; handler({ data }); return posted.at(-1); }
 const TRUE = { cube: 5, octahedron: 5, rhombdod: 4 };
 const HABIT = { cube: '⟨100⟩', octahedron: '⟨111⟩', rhombdod: '⟨110⟩' };
 const EXTENTS = { cube: [], octahedron: [['vertex to vertex', Math.SQRT2]], rhombdod: [['long diagonal', 4/Math.sqrt(3)], ['face to face', 2*Math.sqrt(2/3)]] };
+// Each solid on its habit refined through the worker, once (read again by the size chart's test).
+const habit = new Map();
+const onHabit = type => habit.get(type) || habit.set(type, worker({ id: 1, x: X, y: draw(type, solidAt(type, TRUE[type])), varMul: null, instr: INSTR, phases: [phase(type)],
+  opts: { standard: false, irf: IRF, fit: EXACT } })).get(type);
 
 test('each on its cubic habit (fourfold axes on ⟨100⟩): kept, held, its faces on {100}, {111}, {110}, its edge within its esd; the card\'s lines and rows, the solid drawn', ()=>{
   for (const type of ['cube', 'octahedron', 'rhombdod']){
-    const D = TRUE[type], y = draw(type, solidAt(type, D));
-    const out = worker({ id: 1, x: X, y, varMul: null, instr: INSTR, phases: [phase(type)], opts: { standard: false, irf: IRF, fit: EXACT } });
+    const D = TRUE[type], out = onHabit(type);
     assert.equal(out.type, 'result', type + ': ' + (out.message || ''));
     const res = out.res, info = res.shapes && res.shapes[1];
     assert.ok(info, type + ': the shape kept: ' + (res.warnings || []).map(m=> m.text).join(' | '));
@@ -209,6 +217,35 @@ test('each on its cubic habit (fourfold axes on ⟨100⟩): kept, held, its face
     const n = v => v < 10 ? v.toFixed(1) : v.toFixed(0);
     assert.equal(H.solidCaption(s), `${NAMES[type]}: edge ${n(edge.value)} nm${EXTENTS[type].map(([nm, k])=> `, ${nm} ${n(k*edge.value)} nm`).join('')}`);
   }
+});
+
+// A pattern's result as the card keeps it (xrd-rv-model.js resultRecord), and its CSV of results.
+const LIST = [{ id: 1, color: '#888', prep: SRT }], FILE = { name: 's.xrdml', label: 's', x: X };
+const kept = out => M.resultRecord({ ...out.res, irfRefused: false }, LIST, false, 1);
+const resultsCsv = r => M.csvTables('', [{ ...FILE, y: X }], { [FILE.name]: r }, { curves: ()=> ({ c: { yc: X, bg: X } }), stale: ()=> false },
+  { data: (v, d)=> v.toFixed(d), line: q => q.join(';') + '\n', decimal: '.' }).find(e=> e.name === 'rietveld_results.csv').text;
+
+test('the Results\' size chart (v602): a regular solid by its one size, its edge, alone; the extents beside it in its lines and the CSV; the other solids each dimension', ()=>{
+  for (const type of ['cube', 'octahedron', 'rhombdod']){
+    const out = onHabit(type), r = kept(out), edge = r.table.find(t=> t.name === 'shape_edge_nm');
+    assert.deepEqual([...M.sizesOf(r)], [[SRT.name, [{ v: edge.value, e: edge.esd, shape: true, kind: 'shape' }]]], type + ': the edge alone');
+    const { marks, series } = M.sizeMarks([FILE], { [FILE.name]: r }, 'sample', ()=> '#888');
+    assert.deepEqual(marks.filter(m=> m.v != null).map(m=> [m.v, m.e]), [[edge.value, edge.esd]], type + ': one point');
+    assert.deepEqual([marks.filter(m=> m.label).map(m=> m.label), series.map(q=> q.name)], [[`${edge.value.toFixed(1)}±${edge.esd.toFixed(1)}`], [`${SRT.name}: free shape's dimensions`]]);
+    // the extents beside it, the edge's scaled: in its lines and the CSV's rows
+    const lines = out.res.phaseResults.find(g=> g.phase).lines.map(l=> l.label), csv = resultsCsv(r);
+    for (const [nm, k] of EXTENTS[type]){
+      const row = r.table.find(t=> t.name === `shape_${nm.replace(/ /g, '_')}_nm`);
+      near(row.value, k*edge.value, 1e-9, `${type}: ${nm}`);
+      assert.ok(lines.includes(nm), `${type}: its ${nm} said`);
+      assert.ok(csv.includes(`s;${SRT.name};${row.name};${row.value.toFixed(8)};${row.esd.toFixed(8)};`), `${type}: its ${nm} in the CSV`);
+    }
+  }
+  // The other solids keep each dimension measured (the worker's rows): a box's three edges, a
+  // cylinder's diameter and height, a square box's sides' mean and its height.
+  const rows = (...ns)=> ({ table: ns.map((name, i)=> ({ phase: 'P', name, value: 10 + i, esd: 0.5 })) });
+  for (const ns of [['shape_edge_a_nm', 'shape_edge_b_nm', 'shape_edge_c_nm'], ['shape_height_axis_nm', 'shape_diameter_nm'], ['shape_side_a_b_mean_nm', 'shape_height_axis_nm']])
+    assert.deepEqual(M.sizesOf(rows(...ns)).get('P').map(q=> q.v), ns.map((_, i)=> 10 + i), ns.join());
 });
 
 // The largest angle (°) of a frame's axes from the truth's, modulo the cubic class and the solid's own
@@ -322,6 +359,39 @@ test('the settings and the words: the three in the size\'s list, the engine\'s o
   }
   assert.match(H.solidCaption({ type: 'rhombdod', kind: 'regular', dims: [9.2, 9.2, 9.2], edge: 4, extents: [['long diagonal', 9.24], ['face to face', 6.53]] }),
     /^rhombic dodecahedron: edge 4\.0 nm, long diagonal 9\.2 nm, face to face 6\.5 nm$/);
+});
+
+// Every solid by its name, never its key (v602): the key is the state's and the engine's alone.
+const ALL_NAMES = { ellipsoid: 'ellipsoid', spheroid: 'spheroid', cylinder: 'cylinder', ellcyl: 'elliptic cylinder', box: 'box', sqbox: 'square-based box', ...NAMES };
+const KEYED = /\b(ellcyl|sqbox|rhombdod)\b/;
+test('a free shape said by its name, never its key (v602): the results\' messages, what a phase was refined with, the solid\'s caption, the CSV', ()=>{
+  // A 5 nm sphere searched as a square box, an elliptic cylinder, a rhombic dodecahedron: not
+  // kept, the engine's message (its words name the key: xrd-rietveld.js, unchanged) said with
+  // the solid's name, as what the phase was refined with says it.
+  const y = draw(false, { 'p1.Ys': widthOf(5) }), irf = ()=> IRF, stale = ()=> false;
+  for (const type of ['sqbox', 'ellcyl', 'rhombdod']){
+    const out = worker({ id: 1, x: X, y, varMul: null, instr: INSTR, phases: [phase(type)], opts: { standard: false, irf: IRF, fit: EXACT } });
+    assert.equal(out.type, 'result', type + ': ' + (out.message || ''));
+    const r = kept(out);
+    assert.ok(r.warnings.some(m=> m.text.includes(`the free shape (${type}) is not supported by the data`)), type + ': the engine\'s words');
+    const html = H.resultsHtml({ r, std: false, shown: LIST, n: 1, any: 1, irf, stale }), line = H.fitLineHtml(LIST, r, true, M.fitUsed(r), false);
+    assert.match(html, new RegExp(`${SRT.name}: the free shape \\(${ALL_NAMES[type]}\\) is not supported by the data \\(`), type + ': said by its name');
+    assert.match(line, new RegExp(`isotropic size \\(a free ${ALL_NAMES[type]} searched, not kept\\)`));
+    for (const t of [html, line, resultsCsv(r)]) assert.doesNotMatch(t, KEYED, type + ': its key nowhere');
+  }
+  // Each solid's every message so (the engine's four: carried, kept isotropic, not supported,
+  // not refined), after its box's icon; a key not a solid's, and words of no free shape, as they are.
+  const said = text => H.resultsHtml({ r: { params: {}, stats: {}, irf: IRF, warnings: [{ kind: 'info', text }] }, std: false, shown: [], n: 1, any: 1, irf, stale });
+  for (const [type, name] of Object.entries(ALL_NAMES)){
+    for (const t of ['is the last result\'s, held at its values and not searched again.', 'was not supported by the data in the last result, which kept the isotropic size: held so (the shape ticked), not searched again.',
+      'is not supported by the data (its gain over the isotropic size, 3.1 χ²_ν, needs over 13.2 for its Laue class): the isotropic size is kept.', 'could not be refined; the isotropic size is kept.'])
+      assert.ok(said(`P: the free shape (${type}) ${t}`).includes(`</svg>P: the free shape (${name}) ${t}`), type + ': ' + t);
+    assert.ok(H.solidCaption({ type, kind: type in NAMES ? 'regular' : 'plate', dims: [5, 5, 2], edge: 5, extents: [] }).startsWith(name + (type in NAMES ? ':' : ', plate:')), type + ': its caption');
+  }
+  assert.ok(said('P: the free shape (x) could not be refined.').includes('</svg>P: the free shape (x) could not be refined.'));
+  assert.ok(said('Refined from the last result.').includes('</svg>Refined from the last result.'));
+  // the settings' list, by name
+  assert.deepEqual(M.MODE.size.list.slice(1), Object.entries(ALL_NAMES).map(([k, t])=> [k, 'free shape: ' + t]));
 });
 
 test('the drawing: the polyhedra\'s meshes and exact ray test, the cube a box, their directions\' cones; each drawn by the view', async ()=>{

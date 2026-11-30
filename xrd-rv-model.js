@@ -20,6 +20,7 @@ import { fixed, isFixed, isObj, own, setOwn } from './db.js';
 import { MSG } from './xrd-math.js';
 import { decodeText } from './textdata.js';
 import { WHOLE, winOf, winAt, winIdx, winKey, winText, winNum, winState, rangeOf } from './xrd-win.js';
+import { TYPE_NAMES } from './xrd-shape3d-model.js';
 
 const PHASE_COLORS = ['#d4a72c', '#c77dff', '#ff8a65', '#7cc4ff', '#e05f8a', '#9ccc65'];
 
@@ -122,10 +123,8 @@ function frozen(v){
   return v;
 }
 
-// The crystallite shapes (xrd-rietveld SHAPE_TYPES): none (the isotropic size) or a free
-// solid; the texture's axes; and a result's models as the engine takes them (curvesOf).
-const SHAPES = [['', 'isotropic size'], ['ellipsoid', 'ellipsoid'], ['spheroid', 'spheroid (two axes equal)'], ['cylinder', 'cylinder'], ['ellcyl', 'elliptic cylinder'], ['box', 'box'], ['sqbox', 'square-based box'],
-  ['cube', 'cube'], ['octahedron', 'octahedron'], ['rhombdod', 'rhombic dodecahedron']];
+// The texture's axes, and a result's models as the engine takes them (curvesOf). (The
+// crystallite shapes, xrd-rietveld SHAPE_TYPES, by their names: xrd-shape3d-model.js TYPE_NAMES.)
 const TEXTURE_AXES = ['100', '010', '001', '110', '111'];
 const profileOpt = v => v === 'wppm' || v === 'lognormal' ? v : 'lorentz';
 const strainOpt = v => v === 'aniso' ? 'aniso' : 'iso';
@@ -141,7 +140,7 @@ const adpOpt = v => v === 'overall' || v === 'site' || v === 'aniso' ? v : 'cif'
    'off'), the Lorentzian profile, no faults, the CIF's B, no texture. The defaults are
    v428's: an isotropic size and strain, the rest off. */
 const MODES = [
-  { k: 'size', label: 'Crystallite size', on: true, list: [['iso', 'isotropic'], ...SHAPES.filter(([k])=> k).map(([k, t])=> [k, 'free shape: ' + t.replace(' (two axes equal)', '')])],
+  { k: 'size', label: 'Crystallite size', on: true, list: [['iso', 'isotropic'], ...Object.entries(TYPE_NAMES).map(([k, t])=> [k, 'free shape: ' + t])],
     title: "The crystallites' size broadening, Y_s/cosθ above the instrument's. Off: none (Y_s held at 0). Isotropic: one size. Free shape: a solid of any proportions and orientation (a cube, an octahedron or a rhombic dodecahedron: of one size, its edge), each reflection of a family with its own width, drawn by the size line the Refinement settings choose (Shape size line: a Lorentzian by default, or its exact line, WPPM, the more accurate; WPPM always under the WPPM profile); it tries several starting shapes (tens of seconds a sample, minutes with many reflections or log-normal sizes) and is kept only when its gain over the isotropic size is over what noise gives a sphere in the phase's Laue class. Size models need the standard's profile" },
   { k: 'wppm', label: 'WPPM (size profile)', on: false, list: [['wppm', 'one size'], ['lognormal', 'log-normal sizes']],
     title: "The size broadening's profile. Off: a Lorentzian, the size read with Scherrer's K = 0.9 (an apparent size: spheres of one size read 1.0–1.7 times theirs); a free shape is drawn so too unless the Refinement settings ask for its exact line (Shape size line). On: Whole Powder Pattern Modelling, each line the Fourier transform of the crystallites' own common-volume function with the instrument's, the strain's and the faults' coefficients: the true dimensions, of one size or over a log-normal distribution of sizes (σ refined). Needs the crystallite size and the standard's profile" },
@@ -299,7 +298,7 @@ const SIZE_KINDS = {
   scherrer: ['Scherrer size', "Scherrer size: the Lorentzian's, K = 0.9, an apparent size (spheres of one size read 1.0–1.7 times their diameter).", 'Scherrer'],
   sphere: ['sphere diameter (WPPM)', 'Sphere diameter (WPPM): the true diameter of spheres of one size.', 'sphere'],
   volume: ['volume-weighted mean diameter (WPPM)', 'Volume-weighted mean diameter (WPPM, log-normal sizes): what the breadth measures; the median and the number-weighted mean are in the results.', 'volume mean'],
-  shape: ["free shape's dimensions", "Free shape: its dimensions, each measured one with its esd (dimensions not told apart, their mean): with WPPM the solid's own, else read as the Scherrer size is.", 'shape'],
+  shape: ["free shape's dimensions", "Free shape: its dimensions, each measured one with its esd (dimensions not told apart, their mean; a cube, an octahedron or a rhombic dodecahedron, its edge): with WPPM the solid's own, else read as the Scherrer size is.", 'shape'],
 };
 /* Reflections at one 2θ (a cubic phase's 300 and 221: the same h² + k² + l²) are one peak,
    the sum of both: written "300 + 221" (up to v462 "300/221", which read as a division).
@@ -573,13 +572,19 @@ function groupTicks(ticks, list){
    sphere diameter, or over a log-normal distribution its volume-weighted mean diameter,
    what the Results give first (the median and the number mean beside it are not
    charted) — or the free shape's dimensions that were measured (those with an esd: a
-   mean of dimensions not told apart, not each). Each with its kind (SIZE_KINDS). Up to
-   v483 WPPM's sizes were left out: a WPPM phase had no point. */
+   mean of dimensions not told apart, not each; of a regular solid its one size, its edge,
+   alone: the extents the results give beside it, an octahedron's vertex to vertex, a rhombic
+   dodecahedron's long diagonal and face to face, are the edge's scaled, charted beside it to
+   v601). Each with its kind (SIZE_KINDS). Up to v483 WPPM's sizes were left out: a WPPM phase
+   had no point. */
+const REG_EDGE = 'shape_edge_nm';
 function sizesOf(r){
-  const by = new Map();
-  (r.table || []).forEach(q=>{
+  const by = new Map(), rows = r.table || [];
+  const regular = new Set(rows.filter(q=> q.name === REG_EDGE).map(q=> q.phase));
+  rows.forEach(q=>{
     if (!q.phase || !Number.isFinite(q.value) || !Number.isFinite(q.esd)) return;
     const shape = /^shape_.*_nm$/.test(q.name) && !/_min_nm$/.test(q.name);
+    if (shape && regular.has(q.phase) && q.name !== REG_EDGE) return;
     const kind = shape ? 'shape' : SIZE_ROWS[q.name];
     if (!kind) return;
     if (!by.has(q.phase)) by.set(q.phase, []);

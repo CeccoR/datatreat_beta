@@ -310,9 +310,12 @@ class Plot{
   clearData(){
     this._stored=[]; this.gData.innerHTML=''; this.gOverlay.innerHTML='';
   }
-  clearOverlay(){
-    this._stored = this._stored.filter(e=>e.type!=='vline');
-    this.gOverlay.innerHTML='';
+  /* The vlines of a class (vline's cls) taken off, the others left: the Rietveld card's peaks
+     picked beside its window's lines (v602: to v601 its clearOverlay took every one off, the
+     window's lines too, as a result's widths marked its peaks, so they were not drawn). */
+  clearVlines(cls){
+    this._stored = this._stored.filter(e=> e.type !== 'vline' || e.cls !== cls);
+    this.gOverlay.querySelectorAll('.' + cls).forEach(el=> el.remove());
   }
   setMode(mode){
     if (mode!=='pan' && mode!=='zoom') mode = null; // enforce a single, valid state

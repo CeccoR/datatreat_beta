@@ -278,6 +278,17 @@ La finestra delle card XRPD (Scherrer e Rietveld, e le loro finestre dello stand
 | Picco aggiunto a mano fuori dalla finestra (Scherrer) | — | rifiutato senza parole: fuori dalla finestra la guida non c'è e il clic non aggiunge nulla, la modalità resta attiva; un picco aggiunto prima e ora fuori è lasciato fuori finché lo è | muto |
 | Pattern fuori dalla finestra sul grafico | — | banda grigia su ciascun lato, le due linee magenta trascinabili (fisse durante un raffinamento), `window` nella leggenda | — |
 
+## Dopo (v602)
+
+Le forme libere dette col loro nome, mai con la chiave dello stato (richiesta dell'utente); la finestra delle card XRPD scelta in un menu, i suoi due campi sempre presenti (richiesta dell'utente); le linee della finestra Rietveld su un pattern raffinato (bug segnalato dall'utente). Le parole del motore restano le sue (il suo id, rv-2, e il suo hash invariati): la card le dice col nome della forma.
+
+| Cosa | Prima (v601) | Dopo (v602) | Tipo |
+|---|---|---|---|
+| Forma libera nei messaggi di un risultato Rietveld (non sostenuta dai dati, non raffinata, presa dall'ultimo risultato, tenuta isotropa dall'ultimo risultato) | `{phase}: the free shape (sqbox) …`, `(ellcyl)`, `(rhombdod)`: la chiave interna | `{phase}: the free shape (square-based box) …`, `(elliptic cylinder)`, `(rhombic dodecahedron)`: il nome, come nella lista delle impostazioni e nella riga dei modelli; anche nei risultati salvati da v601 | info, warn compatti |
+| Nota sotto il grafico delle dimensioni (Results, per campione) con una forma libera | `Free shape: its dimensions, each measured one with its esd (dimensions not told apart, their mean): …` | `… (dimensions not told apart, their mean; a cube, an octahedron or a rhombic dodecahedron, its edge): …`; il grafico mostra lo spigolo solo, le dimensioni derivate (vertex to vertex, long diagonal, face to face) restano nei risultati e in rietveld_results.csv | grigio |
+| Finestra delle card Scherrer e Rietveld e delle finestre dello standard: il controllo | due chip `Whole` e `Partial`; i due campi solo con Partial | un menu `Whole` / `Partial` (tooltip `Whole: the whole pattern, its range in the fields below. Partial: the part between two 2θ, set by dragging its two lines on the plot or typed in the fields below`); sotto, i due campi sempre presenti, disabilitati con Whole e con l'intervallo del pattern, con Partial gli estremi della finestra (tooltip `The window's {low\|high} end (°2θ), typed while it is Partial; while Whole, the pattern's`); linee e bande sul grafico solo con Partial | — |
+| Linee della finestra sul grafico Rietveld di un pattern raffinato (larghezze dei picchi misurate) | non disegnate: i segni dei picchi della tabella le toglievano dal grafico (passando a un altro pattern e tornando, scegliendo Partial su un risultato, riaprendo il progetto) | disegnate in ogni caso, accanto al segno del picco scelto | — |
+
 ## Dopo (v603)
 
 Scherrer con CIF: tolta la regola Kα2 di v576–v577 (decisione dell'utente: i picchi li sceglie l'utente; ogni picco della lista prende le riflessioni a λ entro la sua tolleranza, un Kα2 risolto come ogni altro, e la × lo toglie).
