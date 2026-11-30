@@ -78,6 +78,7 @@ The document follows the code as of v425. Functions are named with their file, e
 | `xrd-widths.js` | 697 | Single-peak widths after the refinement; Williamson–Hall, order and prediction tests. |
 | `xrd-rv.js` | 1235 | The card's wiring: phases, runs (one at a time per instrument profile, on the workers' pool, going on in a tab left), the settings window, plots, results, state, exports; from v559 no longer one closure: the card's instance a state object the functions at module level take. |
 | `xrd-rv-pool.js` | 170 | The Rietveld workers' pool: a run's patterns on several workers at once, written in the patterns' order; one cap of jobs at once for every run of the browser, through Web Locks (v518). |
+| `xrd-win.js` | 160 | A card's window (v600, §2.6), the Scherrer card's and the Rietveld card's: its values made valid and placed on a pattern, its markup, its controls and its lines on the plot. |
 | `xrd-rv-model.js` | 1012 | The card's calculations, with no DOM: phases from CIFs, the settings made valid, the worker's payload, the result written, curves, ticks, sizes, CSVs, the state saved and read back (v513: taken out of `xrd-rv.js`); from v559 the card's state: a phase added and removed, a Refinement entry taken or refused, what a run takes and says, the keys its views are kept under and what they are drawn from, the state put back, what the card shows beside it. |
 | `xrd-rv-html.js` | 450 | The card's words and markup that need no page (v513: taken out of `xrd-rv.js`); from v559 also its instructions, its frame, its section of the Results, its settings window, the legends and the results' box. |
 | `xrd-shape3d.js` | 622 | The rotatable 3D view of a crystallite solid (2D canvas, no WebGL): its canvases, events and paint. |
@@ -382,6 +383,24 @@ The standard's refinement gives the instrument's profile and zero, not its inten
 - Its CIF, as written in `xrd-rv.js` (`LAB6_CIF`), is downloaded from the standard's phase list as `LaB6_NIST-SRM-660c.cif` (§13.2).
 - Its cell is held at the certified value throughout. No thermal-expansion correction is applied to the laboratory's temperature.
 
+### 2.6 The window (v600)
+
+A card's **Window**, over its buttons (the standard's window has its own): *Whole* refines every point of the pattern, as before; *Partial* only the points between two 2θ. Its ends are set by dragging two lines on the plot (the Tauc card's draggable lines, `plot.js` `vline`) or typed in two fields under the selector, each following the other, and kept within the pattern's range and at least 1° apart (half the pattern's span on a pattern shorter than 2°): a value typed beyond is clamped, its field flashing and saying so. Partial first opens at 10 % and 90 % of the range of the pattern on show; back to Whole, its ends are kept for the next Partial. The model, its values and its controls are `xrd-win.js`'s.
+
+It is the card's, as the Refinement settings are: one window for every pattern, its range on a pattern the part of it within that pattern's own. A change is a step of the history and goes into the project (a project of v599 or older has none: Whole, nothing said; a state saves it only once it has been Partial, so an untouched card's is v599's to the byte); like the settings it applies to the next refinement and is locked while one runs (its controls disabled, its lines no longer dragged).
+
+**What a refinement takes** (`payloadFor`, `partOf` in `xrd-rv-model.js`). The worker is sent the points within the window alone, and refines them as a pattern of their own: the engine is unchanged (its id stays `rv-1`, the golden digests of tests/rvengine.test.mjs and of the card's 60 cases in tests/rvmodel.test.mjs as they were), so that Whole gives v599's results to the last bit, and on Partial everything it does is done on those points:
+- χ², R_wp and R_exp (§3.10) sum over them; the cell search (§6.3), the standard's zero scan (§6.2), the stages and the free shape's search (§10) see nothing else;
+- the Chebyshev background (§3.9) is mapped over the window, 2θ₀ and 2θ₁ its first and last points, and the automatic 1/2θ term reads where it starts (`bgInvOn` on its first point: a scan from 10° refined from 30° has none);
+- the reflection list (§3.2) reaches 2° past the window's end, further as a cell may stretch, and holds every reflection below it as always: a line outside the window whose profile reaches into it is computed with the others (its own window, ±max(40 FWHM, 1.5°), §3.6). SrTiO₃'s (110), 0.06° below a window's start, its upper half inside it, is fitted so: χ²_ν 1.0 (tests/xrdwindow.test.mjs);
+- the peak widths (§12) are those of the reflections within it, and one whose top (±H/2) is not all inside it is flagged *at an edge*, as at the pattern's end.
+
+On a synthetic SrTiO₃ pattern from 10° to 100° with junk below 29° (a foreign line at 45 % of the strongest, and an amorphous hump), Whole gives χ²_ν 28.1, its parameters moved; Partial from 30° gives the clean pattern's result to the last bit (the window's points are the same), χ²_ν 1.01 and the size 25.0 nm of 25.
+
+**What a result keeps.** The range it was refined on (`range`, within the pattern; none for Whole), as it keeps its settings (`fit`), and it is drawn by it: its curves (calculated, background, difference; the Results' observed less background) are computed on those points and are none outside them (NaN: not drawn, blank in `rietveld_pattern.csv`), the observed pattern drawn whole and shaded outside the card's window as it is now. Its title says the range first among the settings that are not the defaults (*window 2θ 30–100°*), and `rietveld_results.csv` has `window_from_deg` and `window_to_deg` (§13.3). A result refined on another window keeps its own, as a result refined with other settings does; computed again as a project of another engine opens (`resultAt`, the worker's *evaluate*: `evalPayload`), it is on the same points; refined from it (§6.8) on another window, its scales and background are a changed group, refined, not held (the series is mapped over other points).
+
+A window that holds none of a pattern stops the run there and says so: "Refinement failed: the window, 2θ 120–130°, lies outside s01, from 10 to 100°."
+
 ## 3. The calculated pattern
 
 ### 3.1 The model
@@ -434,7 +453,7 @@ The list is made once, in `buildModel`, with `reflections` in `xrd-cryst.js`.
   d_min = min(0.9, 1/s_max) · λ_max / (2 sin θ_lim),    θ_lim = min(89.9°, (2θ_end + 2°)/2)
   ```
 
-  A cell that grows brings lines from beyond the end into the range (one that shrinks only takes lines out), so the list must reach every d that a cell within the bounds can stretch to the end's. The lattice lengths are bounded to ±10 % of the file's (`LAT_RANGE`; ±2·range for a cell search range set over 5 %, §6.3), the angles to ±15° (`LAT_ANGLE`, inside 1–179°). s_max is the most any d can grow over those bounds (`latticeStretch`):
+  2θ_end is the pattern's end, or its window's (§2.6). A cell that grows brings lines from beyond the end into the range (one that shrinks only takes lines out), so the list must reach every d that a cell within the bounds can stretch to the end's. The lattice lengths are bounded to ±10 % of the file's (`LAT_RANGE`; ±2·range for a cell search range set over 5 %, §6.3), the angles to ±15° (`LAT_ANGLE`, inside 1–179°). s_max is the most any d can grow over those bounds (`latticeStretch`):
   - max over **h** of d/d₀ is max over real vectors **t** of |**t**|/|**t**|₀ in the direct metrics, √ of the largest eigenvalue of G relative to G₀ (L⁻¹GL⁻ᵀ, G₀ = LLᵀ);
   - **t**ᵀG**t** is a quadratic with a positive leading term in each length and linear in each angle's cosine, so over the bounds' box its largest value lies at a vertex, whatever **t**: the 2ⁿ vertices of the refined lattice parameters suffice.
 
@@ -702,8 +721,8 @@ Kα2 is weighted by the file's ratio, and its F² has its own f′ and f″ (§3
 b(2\theta) = \sum_{k=0}^{6} c_k\, T_k(u) \;+\; \frac{c_{\text{inv}}}{2\theta},\qquad u = 2\,\frac{2\theta - 2\theta_0}{2\theta_1 - 2\theta_0} - 1
 ```
 
-- **Chebyshev terms.** T₀ … T₆ over the whole pattern mapped to [−1, 1]. The degree is a Refinement setting (`bgDegree`, 0–20, default 6: T₀ … Tₙ, §6.6).
-- **The 1/2θ term** (2θ in degrees; it takes up air scatter) is used by default when the pattern starts below 20°. A setting (`bgInv`) turns it on or off; "automatic" is that rule.
+- **Chebyshev terms.** T₀ … T₆ over the whole pattern (its window's points, §2.6) mapped to [−1, 1]. The degree is a Refinement setting (`bgDegree`, 0–20, default 6: T₀ … Tₙ, §6.6).
+- **The 1/2θ term** (2θ in degrees; it takes up air scatter) is used by default when the pattern (its window, §2.6) starts below 20°. A setting (`bgInv`) turns it on or off; "automatic" is that rule.
 - **Linear.** All terms are linear parameters. c₀ starts at the 10th percentile of the counts.
 - **Collinearity.** The 1/2θ term and the Chebyshev terms are nearly collinear. §5.3 says how the solver deals with that.
 
@@ -2069,7 +2088,7 @@ Rows are flagged, listed, and not used by the tests when the peak is:
 |---|---|
 | not read | fewer than 15 points in its window (masked, or past the pattern's end), no fit within its expected position and width, or a peak found more than half its FWHM from the model's position, or outside 0.25–4 times its width with an intensity more than 3 times off the model's: the row is kept, with the reason and no widths |
 | overlapped | the other reflections together (of every phase, as the isotropic model draws them) hold more than 30 % of its own calculated intensity across its top (±H/2), less the straight line through them over the window, which the fit's own line takes up; or the reflections of a phase whose isotropic model does not predict its widths read (below), off as their widths were measured, could move its width by more than 2 of its esds (from half an esd to 2 the row is used, its esds widened by that much in quadrature) |
-| at an edge | its top, between its half-maximum points (±H/2), is not all inside the pattern |
+| at an edge | its top, between its half-maximum points (±H/2), is not all inside the pattern (its window, §2.6) |
 | weak | its amplitude is under 3 esd |
 | not broadened | the whole width less the instrument's is under 2 of its esds; the corrected FWHM is then given as an upper limit ("< 0.012"): the widest sample, Lorentzian, Gaussian or any mix, whose whole peak is at most 2 esd wider than found (2 esd above the instrument's when it came out below), the whole width and its esd taken from the fit with the Gaussian part |
 
@@ -2245,6 +2264,7 @@ The fixed names in `rietveld_results.csv` include:
 - `WH_chi2nu`, `WH_size_nm`, `WH_strain`, `order_ratio_110_220` (the indices run together, e.g. `order_ratio_1-10_2-20`); for an isotropic WPPM phase, `WH_size_model_nm`, the line through the model's own widths read as `WH_size_nm` is (§12.4).
 - `standard_changed_since` = 1 for a sample refined with an earlier refinement of the standard (§7.1);
 - `fit_maxIter`, `fit_bgDegree`… for each Refinement setting the result was refined with that is not the default (§13.5), in the engine's units (`fit_cellRange` a fraction, `fit_zeroRange` in degrees, `fit_bgInv` 1 or 0).
+- `window_from_deg` and `window_to_deg`: the window a result was refined on, its ends in °2θ (v600, §2.6); none for the whole pattern. `rietveld_pattern.csv` leaves its calculated, background and difference blank outside it.
 
 Without a standard, `rietveld_peaks.csv` notes on every row that the corrected columns are not corrected.
 

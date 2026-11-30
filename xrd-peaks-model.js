@@ -18,6 +18,7 @@ import { boxSmooth, boxWeights, meanStep, widthText, ptsText } from './smooth.js
 import { prepOf, phaseReflections } from './xrd-rv-model.js';
 import { hklText } from './xrd-math.js';
 import { ANODE_LINES } from './xrd-instr.js';
+import { WHOLE, winOf, winAt, winIdx, winKey, winText } from './xrd-win.js';
 
 // Index of the grid point nearest to a 2θ, by bisection: an axis need not be even (a scan
 // with points left out, xrd-instr.js, or listed positions). Up to v484 it was taken as
@@ -114,9 +115,13 @@ function peakProminence(y, idx){
    v567 at the mean step there too, so that it was shorter where the points are denser than
    the mean and longer where they are sparser). Even: every point within a quarter step of
    the grid the mean step makes, as listed positions written to a few decimals are (the
-   mean step then measures every distance to under half a step: the results are v567's). */
-function findPeaks(x, y, minHeightPct, minPromPct, minDistDeg, { maxArr }){
-  const mx = maxArr(y);
+   mean step then measures every distance to under half a step: the results are v567's).
+   Within the points from i0 to i1 (v600: the card's window, xrd-win.js; every one by
+   default): the peaks there, the height and the prominence in % of the highest there; the
+   prominence and the distance measured on the whole pattern, so that the window's ends make
+   no peak nor cut one short. */
+function findPeaks(x, y, minHeightPct, minPromPct, minDistDeg, { maxArr }, [i0, i1] = [0, y.length - 1]){
+  const mx = maxArr(y.slice(i0, i1 + 1));
   if (!mx) return [];
   const minH = mx * minHeightPct / 100;
   const minP = mx * minPromPct   / 100;
@@ -125,7 +130,7 @@ function findPeaks(x, y, minHeightPct, minPromPct, minDistDeg, { maxArr }){
   let even = true;
   for (let i = 1; even && i < x.length; i++) even = Math.abs(x[i] - x[0] - i*step) <= 0.25*Math.abs(step);
   const candidates = [];
-  for (let i=1; i<y.length-1; i++){
+  for (let i=Math.max(1, i0); i<=Math.min(y.length-2, i1); i++){
     if (y[i]>y[i-1] && y[i]>=y[i+1] && y[i]>=minH){
       const prom = peakProminence(y, i);
       if (prom >= minP) candidates.push({pos:x[i], height:y[i], prominence:prom, idx:i});
@@ -234,18 +239,22 @@ function smoothingOf(x, yraw, pr){
 /* Its peaks on that smoothing and baseline (sm: smoothingOf's), the processing the card
    keeps (with its keys): those the peak search finds, those added by hand (manual, their
    2θ) and the detected ones removed (removed, their detected 2θ) marked so, each with its
-   FWHM and that width's counting uncertainty (f.varMul: the counts' variance factors). */
+   FWHM and that width's counting uncertainty (f.varMul: the counts' variance factors).
+   Within its window (pr.win, v600): the peaks searched there, those added by hand outside it
+   left out while they are (kept: the window widened, or Whole, brings them back); their
+   widths read on the whole pattern, as the smoothing and the baseline are made. */
 function processingOf(f, sm, pr, manual, removed, u){
   const x = f.x;
   const yraw       = f.y;
   const { smoothed, snip, detSub } = sm;
+  const r = winAt(pr.win, x);
   // (to v517 also the raw pattern less the baseline, a fourth array a pattern that nothing read)
   // Peak detection on the smoothed, SNIP-subtracted profile (robust to noise)
-  const peaks      = findPeaks(x, detSub, pr.pkHeight, pr.pkProm, pr.pkDist, u);
+  const peaks      = findPeaks(x, detSub, pr.pkHeight, pr.pkProm, pr.pkDist, u, winIdx(x, r));
   // Re-inject manually added peaks (survive param changes, cleared on reset); one with
   // no position (an add on a stale index could store one, to v473, and a save keep it)
   // is skipped.
-  (manual||[]).filter(Number.isFinite).forEach(pos=>{
+  (manual||[]).filter(pos=> Number.isFinite(pos) && (!r || (pos >= r[0] && pos <= r[1]))).forEach(pos=>{
     const idx = nearestIdx(x, pos);
     peaks.push({pos, height:detSub[idx], prominence:peakProminence(detSub, idx), idx, manual:true});
   });
@@ -569,16 +578,18 @@ const poolAt = (pool, q)=> q ? pool.findIndex(p=> p.file === q.file && p.cif ===
 
 /* ---- The settings ----
    Per-field mode: 'shared' | 'per'. Defaults: peak-search fields per-sample, rest shared.
-   (N is the smoothing's chip, blWin the baseline's: its width and its box.) */
-const modeDef = std => std ? { N:'shared', blWin:'shared', pkHeight:'shared', pkProm:'shared', pkDist:'shared', K:'shared', lambda:'shared' }
-  : { N:'shared', blWin:'shared', pkHeight:'per', pkProm:'per', pkDist:'per', K:'shared', lambda:'shared' };
+   (N is the smoothing's chip, blWin the baseline's: its width and its box; win the window's,
+   v600.) */
+const modeDef = std => std ? { N:'shared', blWin:'shared', pkHeight:'shared', pkProm:'shared', pkDist:'shared', K:'shared', lambda:'shared', win:'shared' }
+  : { N:'shared', blWin:'shared', pkHeight:'per', pkProm:'per', pkDist:'per', K:'shared', lambda:'shared', win:'shared' };
 /* Shared param values (defaults); the standard's own start unsmoothed, and never
    share anything (one file), nor size anything (K, λ unused). blOn: the baseline's box.
    smoothW, the smoothing's width, and snipW, the SNIP's half-width, are in °2θ: 0.25°
    is about 19 points at a step of 0.013°; 2.5°, its field showing the whole width, 5°
    (SHOWN), about 385 points there, 299 at 0.0167° (to v515 0.13° and 2°, the field the
-   half-width; to v510 numbers of points, N 10 and blWin 150, whatever the step). */
-const FIELD_DEF = { smoothW:0.25, snipW:2.5, pkHeight:5, pkProm:3, pkDist:0.3, K:0.9, lambda:1.540598, blOn:true };
+   half-width; to v510 numbers of points, N 10 and blWin 150, whatever the step). win: the
+   window the peaks are searched in (v600, xrd-win.js), the whole pattern. */
+const FIELD_DEF = { smoothW:0.25, snipW:2.5, pkHeight:5, pkProm:3, pkDist:0.3, K:0.9, lambda:1.540598, blOn:true, win:WHOLE };
 // (what a width's field shows of the value stored: the SNIP's, its whole width)
 const SHOWN = { smoothW:1, snipW:2 };
 const sharedDef = std => std ? { ...FIELD_DEF, smoothW:0 } : FIELD_DEF;
@@ -594,11 +605,13 @@ const modeOf = k => k === 'smoothW' ? 'N' : k === 'snipW' || k === 'blOn' ? 'blW
    value), another below its least that least. */
 const objOf = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
 const numOf = (q, k)=> !Number.isFinite(q[k]) ? undefined : WIDTHS.has(k) ? (q[k] >= FIELD_MIN[k] ? q[k] : undefined) : Math.max(FIELD_MIN[k], q[k]);
-// A sample's own settings: its numbers, its baseline's box on unless it says off.
+// A sample's own settings: its numbers, its baseline's box on unless it says off, its window
+// where it has one (an entry of a project before v600 has none: Whole, the shared one).
 function entryOf(q){
   const o = {};
   for (const k in FIELD_MIN){ const v = numOf(q, k); if (v !== undefined) o[k] = v; }
   o.blOn = q.blOn !== false;
+  if (q.win !== undefined) o.win = winOf(q.win);
   return o;
 }
 /* A sample's own settings as it comes into a card: its shared values (shared), as an entry.
@@ -611,7 +624,7 @@ const newEntry = shared => entryOf(objOf(shared));
 // A file's params (pp: its own entry; respects per-field shared/per mode)
 function fileParams(pp, paramMode, shared){
   const g = k => paramMode[modeOf(k)]==='shared' ? shared[k] : (pp[k] ?? shared[k]);
-  return { smoothW:g('smoothW'), snipW:g('snipW'), blOn:g('blOn') !== false, pkHeight:g('pkHeight'), pkProm:g('pkProm'), pkDist:g('pkDist'), K:g('K'), lambda:g('lambda') };
+  return { smoothW:g('smoothW'), snipW:g('snipW'), blOn:g('blOn') !== false, pkHeight:g('pkHeight'), pkProm:g('pkProm'), pkDist:g('pkDist'), K:g('K'), lambda:g('lambda'), win:g('win') || WHOLE };
 }
 
 /* The card's state as saved (c: its settings, its peaks added and removed by hand, the
@@ -644,6 +657,7 @@ function readState(s, std, n){
   const shared = {}, paramMode = {};
   for (const k in FIELD_MIN) shared[k] = numOf(sh, k) ?? SHARED_DEF[k];
   shared.blOn = sh.blOn !== false;
+  shared.win = winOf(sh.win);
   for (const k in MODE_DEF) paramMode[k] = pm[k] === 'shared' || pm[k] === 'per' ? pm[k] : MODE_DEF[k];
   const perParams = arr(s.perParams, ()=> null).map(q=> q == null ? newEntry(shared) : entryOf(obj(q)));
   const posOf = a => Array.isArray(a) ? a.filter(Number.isFinite) : [];
@@ -676,12 +690,12 @@ function diffractoCols(f, pr, kp, mx, { fmtNum }){
 /* Classic peak-search block: 2θ, a sample's species and hkl (sp; v575: A its assignment,
    sampleAssign's, both empty with none; a peak of none, unassigned), rel. intensity, FWHM (the
    standard's with its σ: sig), crystallite size [, corrected by the standard's model m:
-   withCorr]. */
+   withCorr]. The peaks of a window (v600) say it in their 2θ's head. */
 function peakCols(f, pr, kp, { withCorr, sig, m, sp, A }, { fmtNum }){
-  const pks=pr.peaks.filter(pk=>!pk.removed);
+  const pks=pr.peaks.filter(pk=>!pk.removed), r = winAt(kp.win, f.x);
   const maxH=Math.max(...pks.map(pk=>pk.height))||1;
   const cols=[
-    {h:'Peak_2Theta_'+f.label,       v:pks.map(pk=>fmtNum(pk.pos,6))},
+    {h:'Peak_2Theta_'+f.label+(r ? ` (window ${winText(r)})` : ''), v:pks.map(pk=>fmtNum(pk.pos,6))},
     ...(sp ? [{h:'Peak_Species_'+f.label, v:pks.map(()=> A ? A.sp : '')}, {h:'Peak_hkl_'+f.label, v:A ? A.rows.map(r=> r.label || 'unassigned') : pks.map(()=> '')}] : []),
     {h:'Peak_RelIntensity_'+f.label, v:pks.map(pk=>fmtNum(pk.height/maxH,6))},
     {h:'Peak_FWHM_deg_'+f.label,     v:pks.map(pk=>isFinite(pk.fwhmClassic)?fmtNum(pk.fwhmClassic,5):'')},
@@ -768,7 +782,7 @@ const guardsOf = std => [ ['Smooth',0,sharedDef(std).smoothW], ['BlWin',1e-6,FIE
 // Per-field shared/per-sample toggles (one segmented control per editable field): a chip's
 // id's end → its mode's key; the fields that change the sizes alone (K, λ: no processing),
 // and those of the peak search (a change of one brings its removed peaks back).
-const TOGGLES = { N:'N', Bl:'blWin', H:'pkHeight', P:'pkProm', D:'pkDist', K:'K', L:'lambda' };
+const TOGGLES = { W:'win', N:'N', Bl:'blWin', H:'pkHeight', P:'pkProm', D:'pkDist', K:'K', L:'lambda' };
 const SIZE_ONLY = new Set(['K','lambda']);
 const PEAK_SEARCH = new Set(['pkHeight','pkProm','pkDist']);
 
@@ -800,6 +814,11 @@ function takeInputs(S, k, vals, on, n){
   if (!own('blWin')) S.shared.blOn = on;
   else { if (!S.perParams[k]) S.perParams[k] = {}; S.perParams[k].blOn = on; }
 }
+// The window chosen (w: xrd-win.js's) for the sample on show (k), as a field is (takeInputs).
+function setWin(S, k, w, n){
+  if (S.paramMode.win === 'shared' || !n) S.shared.win = w;
+  else { if (!S.perParams[k]) S.perParams[k] = {}; S.perParams[k].win = w; }
+}
 /* What a width's field (id: Smooth, BlWin) spans in points of the pattern on show, at its
    step st (label: the pattern's), from the value as it is typed (text; the width stored,
    exact, while the field shows it unchanged: one converted from points is that many steps,
@@ -828,10 +847,11 @@ function presetOf(text, values){
 /* A pattern's processing's keys (xrd-peaks.js keeps it by them): the smoothing and the
    baseline by the 2θ, the intensities and their widths (k1; to v510, in points, not the
    2θ), the peaks by those, the variance factors, the peak search and the peaks added and
-   removed by hand (k2). pr: its settings (fileParams); idOf: an object's own number. */
+   removed by hand and the window, Partial (k2, v600). pr: its settings (fileParams); idOf: an
+   object's own number. */
 function procKeys(f, pr, manual, removed, idOf){
   const k1 = [idOf(f.y), idOf(f.x), pr.smoothW, pr.blOn ? pr.snipW : 'off'].join('|');
-  return { k1, k2: [k1, idOf(f.varMul), pr.pkHeight, pr.pkProm, pr.pkDist, (manual||[]).join(), (removed||[]).join()].join('|') };
+  return { k1, k2: [k1, idOf(f.varMul), pr.pkHeight, pr.pkProm, pr.pkDist, (manual||[]).join(), (removed||[]).join(), ...(pr.win.on ? [winKey(pr.win)] : [])].join('|') };
 }
 
 /* ---- The plot: raw, smoothed, SNIP baseline, peaks (no fit), each pattern normalised to
@@ -1023,7 +1043,7 @@ export { nearestIdx, computeBaseline, findPeaks, computeFWHM, fwhmSigma, fwhmGeo
   cifRef, cifIn, phaseOfCif, ASSIGN, assignTol, peakRefl, reflLabel, K2_TOL, kAlpha2Of, sampleAssign, speciesOf, sizeRows, cifPool, poolAt,
   modeDef, FIELD_DEF, SHOWN, sharedDef, FIELD_MIN, WIDTHS, modeOf, objOf, entryOf, newEntry, fileParams, stateOf, readState,
   csvTables,
-  fieldInputs, guardsOf, TOGGLES, SIZE_ONLY, PEAK_SEARCH, numIn, fieldIn, takeInputs, widthHint, presetOf, procKeys,
+  fieldInputs, guardsOf, TOGGLES, SIZE_ONLY, PEAK_SEARCH, numIn, fieldIn, takeInputs, setWin, widthHint, presetOf, procKeys,
   PEAK_BASE, PEAK_HOVER, PEAK_SEL, FWHM_BASE, FWHM_HOVER, FWHM_SEL, anaOf, nearestOf, markStyles, toggled, nudge,
   stackShown, stackOf, sizeLab, barLayout, barYmax, sizeDlNames,
   switchMode, clearRemoved, dropPeak, slotsOf, addEntry, freshEntries, clearEntries, setCif, takeState, showsOf, showNext };

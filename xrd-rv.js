@@ -16,8 +16,10 @@
    saved and put back) and its markup (xrd-rv-html.js) beside it.
    A project's result of another engine (v590) is computed again at its saved parameters as
    the project opens (recompute, below), in the same pool.
+   (v600) Its window (xrd-win.js), the card's: Refine refines the points within it alone, a
+   result keeps the range it was refined on and is drawn there.
 ========================================================= */
-import { fmtData, csvLine, X_SVG, DL_SVG as DL_ICON, downloadBytes, flashFieldInvalid, settings, fitCsvIcons, maxArr, barNames, barChipYmax, NORM_OPTIONS, normOf, confirmModal, keeper, boxHtml, quickPress, runProgress, wireRowMenu, ctlMenu } from './utils.js';
+import { fmtData, csvLine, X_SVG, DL_SVG as DL_ICON, downloadBytes, flashFieldInvalid, guardNumericInput, settings, fitCsvIcons, maxArr, barNames, barChipYmax, NORM_OPTIONS, normOf, confirmModal, keeper, boxHtml, quickPress, runProgress, wireRowMenu, ctlMenu } from './utils.js';
 import { fileSafe } from './cards.js';
 import { Plot } from './plot.js';
 import { PLOT_DL_ICON, CSV_ICON } from './modcharts.js';
@@ -29,6 +31,7 @@ import * as M from './xrd-rv-model.js';
 import * as H from './xrd-rv-html.js';
 import { lanes, job } from './xrd-rv-pool.js';
 import { own, setOwn } from './db.js';
+import { WHOLE, winControls, winDraw } from './xrd-win.js';
 
 // The card's instructions and the standard's window's (xrd-rv-html.js; xrd.js takes them here).
 export { RV_INFO, RV_STD_INFO } from './xrd-rv-html.js';
@@ -139,6 +142,7 @@ export function createRietveld(host, root, o){
   S.stdTitle = S.std ? '' : S.$('Std').title;
   makeSettings(S);
   wireSettings(S);
+  wireWin(S);
   wireCifs(S);
   wirePhaseList(S);
   wireButtons(S);
@@ -162,6 +166,9 @@ function cardState(host, root, o){
     results: {},           // file name → { params, esd, stats, stages, free, held, detected, shapes, isoParams, at, … }
     startFrom: 'cif', hold: M.HOLD_DEFAULT.slice(),   // where Refine starts (HOLDS)
     fit: {},               // the Refinement settings changed from their defaults (FITS)
+    // Its window (v600, xrd-win.js): the card's, every pattern's, for the next refinement; its
+    // controls; whether the plot's lines were drawn fixed (a run going on).
+    win: WHOLE, winC: null, winFixed: null,
     busy: false, cur: null, curP: null,   // the run going on (refine's) and its promise
     waiting: null,         // a sample's Refine waiting for the standard's run ("Refine the standard first")
     mark: null, wrote: null,              // the history held by the run or the wait (host.hold), and the patterns the run wrote (name → result)
@@ -361,20 +368,20 @@ function laneHooks(S, run, todo){
   const lbl = k => todo[k].label, from = [];
   return {
     payload: k =>{
-      const f = todo[k], pay = M.payloadFor(f, run, S.results, S.std), ph = pay.list;
-      delete pay.list;
+      const f = todo[k], pay = M.payloadFor(f, run, S.results, S.std), { list: ph, range } = pay;
+      delete pay.list; delete pay.range;
       from[k] = pay.opts.start ? ' from its last result' : '';
-      return { pay, ctx: { f, ph } };
+      return { pay, ctx: { f, ph, range } };
     },
     write: (k, res, ctx)=> written(S, run, res, ctx),
     progress: (frac, on, k, stage, what)=> progressed(S, run, { frac, on, k, stage, what, lbl, from }),
   };
 }
-function written(S, run, res, { f, ph }){
+function written(S, run, res, { f, ph, range }){
   // (a file taken away meanwhile: its result has no pattern to go with)
   if (!S.host.allFiles().some(g=> g.name === f.name)) return;
   // (by the file's name, its own key: a file named constructor or __proto__ too, v581)
-  const rec = setOwn(S.results, f.name, M.resultRecord(res, ph, S.std, Date.now()));
+  const rec = setOwn(S.results, f.name, M.resultRecord(res, ph, S.std, Date.now(), range));
   if (S.wrote) setOwn(S.wrote, f.name, rec);
   run.done++;
   // (by name: a module read out and in again gives the same files as new objects)
@@ -651,6 +658,10 @@ function drawPattern(S, f, r, svg, preserve){
   plot.setRange(...fr.range);
   if (prev){ plot.xmin = prev.xmin; plot.xmax = prev.xmax; }
   plot.drawAxes();
+  // (the card's window, Partial: the pattern shaded outside it, its lines dragged but while a
+  // run goes on, v600)
+  const fixed = S.winFixed = M.locked(S);
+  winDraw(plot, S.win, f.x, { fixed, drag: w => S.winC.show(w), drop: w =>{ if (w !== S.win) winChosen(S, w); } });
   plot.line(f.x, ys, 'var(--plot-errbar)', 1, undefined, { label: f.label, key: f.name });
   if (c){
     plot.line(f.x, c.bg, '#ff9933', 1, undefined, { label: 'background', key: 'background' });
@@ -658,7 +669,7 @@ function drawPattern(S, f, r, svg, preserve){
     plot.line(f.x, diff.map(v=> v + fr.off), '#3aa0ff', 1, undefined, { label: 'difference', key: 'difference' });
   }
   groups.forEach((g, k)=>{ const { xs, yv } = M.tickSegs(g, k, fr); plot.segments(xs, yv, g.color, 1.2, { label: g.name, key: 'ticks/' + g.name }); });
-  S.$('Legend').innerHTML = H.patternLegendHtml(!!c, groups);
+  S.$('Legend').innerHTML = H.patternLegendHtml(!!c, groups, S.win.on);
 }
 // The curves of a pattern's result, with the phases it was refined with, or none (not
 // refined; the phases changed since: drawn as not refined, their ticks where the cells are).
@@ -1087,6 +1098,29 @@ function syncButtons(S){
   lockRows(S);
   syncStd(S);
   syncSettings(S);
+  syncWin(S);
+}
+/* ---- the window (v600, xrd-win.js): Whole or Partial, the card's, its ends typed or its
+   lines dragged on the pattern on show, a step; for the next refinement (a result keeps the
+   range it was refined on), as the settings are: locked while a run goes on. ---- */
+function wireWin(S){
+  S.winC = winControls(S.$, {
+    get: ()=>{ const f = curFile(S); return { w: S.win, x: f ? f.x : null }; },
+    set: w => winChosen(S, w),
+  }, { guardNumericInput, flashFieldInvalid });
+}
+function winChosen(S, w){
+  if (M.locked(S)) return;
+  S.win = w;
+  draw(S, true);
+  S.host.commit();
+}
+// The controls as the window is; the plot drawn again where its lines were drawn otherwise
+// dragged (a run started or ended).
+function syncWin(S){
+  const lock = M.locked(S), f = curFile(S);
+  S.winC.sync(lock || !f);
+  if (S.plot && f && S.winFixed !== lock && !S.host.hidden() && !S.host.unseen()) drawPlot(S, f, shownResult(S, f), true);
 }
 /* The standard's refinement on every sample card's Instrumental standard… (one standard
    for all), its window open or not: a spinner before the label, as the drop zones' while
@@ -1192,7 +1226,7 @@ function syncModes(S, secEl, q, lock){
   });
 }
 // What the automatic 1/2θ term gives for the pattern on show (autoInvOf).
-const autoInv = S => M.autoInvOf(curFile(S));
+const autoInv = S => M.autoInvOf(curFile(S), S.win);
 // The Refinement section as the settings are: each field its value (the default when
 // not set), a field being typed in left as it is.
 function syncFit(S){

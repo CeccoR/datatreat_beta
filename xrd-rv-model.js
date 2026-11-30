@@ -9,7 +9,8 @@
    added and removed, the Refinement entries taken or refused, a run's start and its words,
    the keys its views are kept under and what they are drawn from (the pattern's frame, the
    stacked plot, the sizes' points, Williamson–Hall's), the state saved and put back, what it
-   shows beside it.
+   shows beside it. (v600) Its window (xrd-win.js): the points a refinement takes, those a
+   result was refined on.
 ========================================================= */
 import { parseCif, expandAtoms, structureCell, checkComposition, cellMass, metric, reflections } from './xrd-cryst.js';
 import { readXrdmlInstrumentText } from './xrd-instr.js';
@@ -18,6 +19,7 @@ import { spaceGroupName, spaceGroupSymbol } from './xrd-sg.js';
 import { fixed, isFixed, isObj, own, setOwn } from './db.js';
 import { MSG } from './xrd-math.js';
 import { decodeText } from './textdata.js';
+import { WHOLE, winOf, winAt, winIdx, winKey, winText, winNum, winState, rangeOf } from './xrd-win.js';
 
 const PHASE_COLORS = ['#d4a72c', '#c77dff', '#ff8a65', '#7cc4ff', '#e05f8a', '#9ccc65'];
 
@@ -427,17 +429,30 @@ function lastUnusable(f, r, list, std){
   if (list.some(q=> r.cells[q.id] !== cellKey(q.prep.cell))) return 'a phase refined in another cell since';
   return '';
 }
-// A pattern's background terms under fit settings: the Chebyshev degree and whether the
-// 1/2θ term is used (the engine's rule, bgInvOn: 'auto' is on from below 20°, never from 0°).
-const bgTerms = (fs, f) => fs.bgDegree + (bgInvOn(scanRange(f)[0], fs.bgInv) ? '+inv' : '');
+/* The points a refinement takes of pattern f (v600): those within the range r of the card's
+   window (xrd-win.js winAt's; null, every one), as the engine takes them (plain arrays), with
+   the place of the first in the pattern (i0); and the lowest 2θ among them (lowAt: where the
+   engine's 1/2θ rule reads the scan's start, model.x0). */
+function partOf(f, r){
+  const [i0, i1] = winIdx(f.x, r), sl = a => Array.from(a).slice(i0, i1 + 1);
+  return { i0, x: sl(f.x), y: sl(f.y), varMul: f.varMul ? sl(f.varMul) : null };
+}
+const lowAt = (f, r)=>{ const [i0, i1] = winIdx(f.x, r); return i0 <= i1 ? Math.min(f.x[i0], f.x[i1]) : NaN; };
+// A pattern's background terms under fit settings, on the range r of its window: the Chebyshev
+// degree, whether the 1/2θ term is used (the engine's rule, bgInvOn: 'auto' is on from below
+// 20°, never from 0°) and the range the series is mapped on.
+const bgTerms = (fs, f, r) => fs.bgDegree + (bgInvOn(lowAt(f, r), fs.bgInv) ? '+inv' : '') + (r ? '@' + r.join() : '');
 // run (refine's, xrd-rv.js): the phases, the start and the standard's profile as they
 // were when the run started, the same for all its files (an undo during a run would
 // otherwise change them between files; up to v477 the profile was read per file, and the
 // standard refined during a batch gave the patterns after it another); run.fell collects
 // the patterns refined from the CIF instead, run.bgFreed those whose scales and
-// background are refined rather than held.
+// background are refined rather than held. The points within its window alone (v600: range,
+// which the card keeps with the result; a window outside the pattern's range refused).
 function payloadFor(f, run, results, std){
   const list = std ? [run.std] : run.ph.filter(q=> !own(q.off, f.name)), opts = { standard: std, irf: run.irf, fit: { ...run.fit } };
+  const range = winAt(run.win, f.x), part = partOf(f, range);
+  if (range && !(range[1] > range[0])) throw new Error(outsideText(run.win, f));
   if (run.start === 'last'){
     const r = own(results, f.name), why = lastUnusable(f, r, list, std);
     if (why) run.fell.push(`${f.label} (${why})`);
@@ -447,23 +462,26 @@ function payloadFor(f, run, results, std){
       /* The background's terms changed since (its degree, or the 1/2θ term): the scales and
          background are a changed group, refined. Held, the terms kept would keep values
          fitted beside those dropped. */
-      const bgMoved = bgTerms(fitSettings(r.fit), f) !== bgTerms(fitSettings(run.fit), f);
+      const bgMoved = bgTerms(fitSettings(r.fit), f, rangeOf(r.range)) !== bgTerms(fitSettings(run.fit), f, range);
       if (bgMoved && run.hold.includes('linear')) run.bgFreed.push(f.label);
       opts.hold = run.hold.filter(k=> k !== 'linear' || !bgMoved); }
   }
-  return { x: Array.from(f.x), y: Array.from(f.y), varMul: f.varMul ? Array.from(f.varMul) : null, instr: instrOf(f),
-    phases: phaseData(list, std), opts, list };
+  return { x: part.x, y: part.y, varMul: part.varMul, instr: instrOf(f), phases: phaseData(list, std), opts, list, ...(range ? { range } : {}) };
 }
+// A window that holds none of pattern f (payloadFor; failText says it).
+const outsideText = (w, f)=>{ const [a, b] = scanRange(f); return `The window, ${winText([w.lo, w.hi])}, lies outside ${f.label}, from ${winNum(a)} to ${winNum(b)}°`; };
 // A result as the card keeps it (refine), frozen: the phases it was refined with (a CIF
 // added meanwhile is not among them), the standard's profile as the worker used it (kept
 // to tell when the standard changes); free, held, detected, shapes, isoParams: what the
-// next start from it needs; the engine's stamp (current).
-const resultRecord = (res, ph, std, at) => frozen({ ...res, standard: std, phases: ph.map(q=> q.id), irf: std ? null : res.irf || null, at,
-  cells: Object.fromEntries(ph.map(q=> [q.id, cellKey(q.prep.cell)])), engine: ENGINE_ID });
+// next start from it needs; the engine's stamp (current); the range of the window it was
+// refined on (v600: payloadFor's; none, the whole pattern).
+const resultRecord = (res, ph, std, at, range = null) => frozen({ ...res, standard: std, phases: ph.map(q=> q.id), irf: std ? null : res.irf || null, at,
+  cells: Object.fromEntries(ph.map(q=> [q.id, cellKey(q.prep.cell)])), engine: ENGINE_ID, ...(range ? { range: range.slice() } : {}) });
 // A result of another engine (r) computed again at its parameters (res, the worker's), as the
-// card keeps it: in its role, with its phases and cells, stamped, and marked so (the card says
-// it has no record of its run: xrd-rv-html.js resultsHtml).
-const recomputedRecord = (res, r, at) => frozen({ ...res, standard: !!r.standard, phases: r.phases, irf: r.standard ? null : res.irf || null, at, cells: r.cells, engine: ENGINE_ID, recomputed: true });
+// card keeps it: in its role, with its phases and cells, on its window, stamped, and marked so
+// (the card says it has no record of its run: xrd-rv-html.js resultsHtml).
+const recomputedRecord = (res, r, at) => frozen({ ...res, standard: !!r.standard, phases: r.phases, irf: r.standard ? null : res.irf || null, at, cells: r.cells, engine: ENGINE_ID,
+  ...(rangeOf(r.range) ? { range: r.range.slice() } : {}), recomputed: true });
 
 /* The phases as the result was refined: those it was refined with (a phase added
    since, or one unticked, would draw its default scale in the curve), in the cells it
@@ -490,26 +508,31 @@ const resultPhaseData = (r, list, std) => phaseData(list, std).map(q=>{
 // reflection list are those of the fit settings it was refined with (r.fit), not the
 // settings now — a background of degree 12 drawn with 6 terms is wrong; its axial divergence
 // as the standard's profile it used had it (to v589 a pattern whose file gives its Sollers,
-// refined with the profile of a standard refined with FCJ's, was drawn by the Soller model).
+// refined with the profile of a standard refined with FCJ's, was drawn by the Soller model);
+// on the window it was refined on (v600: its range), the curves over the whole pattern none
+// (NaN) outside it.
 function curvesFrom(f, r, list, std){
-  const fs = fitSettings(r.fit);
-  const model = buildModel({ x: f.x, y: f.y, varMul: f.varMul || null, instr: instrOf(f), phases: resultPhaseData(r, list, std), bgDegree: fs.bgDegree, bgInv: fs.bgInv, cellRange: fs.cellRange });
+  const fs = fitSettings(r.fit), range = rangeOf(r.range), p = range ? partOf(f, range) : { x: f.x, y: f.y, varMul: f.varMul || null };
+  const model = buildModel({ x: p.x, y: p.y, varMul: p.varMul, instr: instrOf(f), phases: resultPhaseData(r, list, std), bgDegree: fs.bgDegree, bgInv: fs.bgInv, cellRange: fs.cellRange });
   model.axialOff = axialOffWith(model, std ? null : r.irf);
-  return calc(model, r.params);
+  const c = calc(model, r.params);
+  if (!range) return c;
+  const pad = a =>{ const o = new Float64Array(f.x.length).fill(NaN); o.set(a, p.i0); return o; };
+  return { ...c, yc: pad(c.yc), bg: pad(c.bg), perPhase: c.perPhase.map(pad) };
 }
 /* What the worker computes a result of another engine again from (its message 'evaluate',
-   xrd-rietveld.js resultAt): the pattern, its instrument, the phases as the result was
-   refined (resultPhaseData), the standard, the profile and the fit settings it used, and its
-   parameters kept (at). One that cannot be computed again throws: no parameters or what
-   they were refined with, its phases changed or refined in other cells since (resultPhases),
-   no pattern. all: the card's phases. */
+   xrd-rietveld.js resultAt): the pattern (within the window it was refined on, v600), its
+   instrument, the phases as the result was refined (resultPhaseData), the standard, the
+   profile and the fit settings it used, and its parameters kept (at). One that cannot be
+   computed again throws: no parameters or what they were refined with, its phases changed or
+   refined in other cells since (resultPhases), no pattern. all: the card's phases. */
 function evalPayload(f, r, all, std){
   if (!isObj(r) || !isObj(r.params) || !Array.isArray(r.free) || !isObj(r.models) || !isObj(r.fit) || !Array.isArray(r.detected)) throw new Error('Not a result to compute again.');
   if (!(f.x && f.x.length && f.y && f.y.length === f.x.length)) throw new Error('No pattern.');
   const list = resultPhases(r, all);
   if (!list.length) throw new Error('No phase.');
-  const arr = v => Array.isArray(v) ? v : [];
-  return { type: 'evaluate', x: Array.from(f.x), y: Array.from(f.y), varMul: f.varMul ? Array.from(f.varMul) : null, instr: instrOf(f), phases: resultPhaseData(r, list, std),
+  const arr = v => Array.isArray(v) ? v : [], p = partOf(f, rangeOf(r.range));
+  return { type: 'evaluate', x: p.x, y: p.y, varMul: p.varMul, instr: instrOf(f), phases: resultPhaseData(r, list, std),
     opts: { standard: std, irf: std || !isObj(r.irf) ? null : r.irf, fit: r.fit },
     at: { params: r.params, free: r.free, held: arr(r.held), detected: r.detected, models: r.models, textures: isObj(r.textures) ? r.textures : {}, shapes: isObj(r.shapes) ? r.shapes : {},
       isoParams: isObj(r.isoParams) ? r.isoParams : null, irfRefused: !!r.irfRefused } };
@@ -613,11 +636,12 @@ function sizeMarks(fs, results, sizeBy, colorOf){
 
 // The Refinement settings a result was refined with that are not the defaults (r.fit,
 // the worker's), those that acted on it: the cell search's range on a sample, the zero
-// scan's on the standard, the shape's with a shape.
+// scan's on the standard, the shape's with a shape; first, the range of its window (v600).
 function fitUsed(r){
-  const fs = fitSettings(r.fit), isS = !!r.standard, shaped = Object.values(r.models || {}).some(m=> m && m.shape);
-  return FITS.filter(m=> fs[m.k] !== FIT_DEF[m.k] && (m.role !== 'std' || isS) && (m.role !== 'sample' || !isS) && (!m.shape || shaped))
-    .map(m=> ({ k: m.k, v: fs[m.k], said: m.said(fs[m.k]) }));
+  const fs = fitSettings(r.fit), isS = !!r.standard, shaped = Object.values(r.models || {}).some(m=> m && m.shape), w = rangeOf(r.range);
+  return [...(w ? [{ k: 'window', v: w, said: 'window ' + winText(w) }] : []),
+    ...FITS.filter(m=> fs[m.k] !== FIT_DEF[m.k] && (m.role !== 'std' || isS) && (m.role !== 'sample' || !isS) && (!m.shape || shaped))
+      .map(m=> ({ k: m.k, v: fs[m.k], said: m.said(fs[m.k]) }))];
 }
 // The CSVs (the card's csvEntries): every refined pattern's curves (curves: the card's
 // curvesOf), one row per pattern and phase (stale: the card's staleOf), and the peak
@@ -651,8 +675,10 @@ function csvTables(pre, files, results, { curves, stale }, { data: fmtData, line
     if (stale(f, r)) s += csvLine([f.label, '', 'standard_changed_since', '1', '', num(st.Rwp*100, 3), num(st.Rexp*100, 3), num(st.chi2, 3)]);
     // The Refinement settings it was refined with, those not the defaults (as the card
     // says them): the engine's values and units (cellRange a fraction, bgInv 1 or 0), in
-    // full, with the export's decimal mark.
-    fitUsed(r).forEach(u=> s += csvLine([f.label, '', 'fit_' + u.k, typeof u.v === 'boolean' ? (u.v ? '1' : '0') : typeof u.v === 'string' ? u.v : fitTxt(u.v).replace('.', decimal), '', num(st.Rwp*100, 3), num(st.Rexp*100, 3), num(st.chi2, 3)]));
+    // full, with the export's decimal mark; its window's ends, in °2θ (v600).
+    const row = (k, v)=> csvLine([f.label, '', k, v, '', num(st.Rwp*100, 3), num(st.Rexp*100, 3), num(st.chi2, 3)]);
+    fitUsed(r).forEach(u=> s += u.k === 'window' ? row('window_from_deg', fitTxt(u.v[0]).replace('.', decimal)) + row('window_to_deg', fitTxt(u.v[1]).replace('.', decimal))
+      : row('fit_' + u.k, typeof u.v === 'boolean' ? (u.v ? '1' : '0') : typeof u.v === 'string' ? u.v : fitTxt(u.v).replace('.', decimal)));
   });
   out.push({ name: pre + 'rietveld_results.csv', text: s });
   // The peak widths of every refined sample.
@@ -695,11 +721,12 @@ const fitShown = (fit, std, fits) => std ? fits.some(m=> m.k in fit) : !!Object.
 // standard's rows that never apply are not shown: to v493 they were, disabled, said so.)
 const naOf = (q, k) => k === 'wppm' && !q.on.size ? 'WPPM is a profile of the crystallite size: switch the size on first'
   : k === 'occ' && siteList(q).length < 2 ? "A phase of one site: its occupancy is the scale, which the pattern cannot tell from it" : '';
-// What the automatic 1/2θ term gives for the pattern on show (the engine's rule, bgInvOn).
-function autoInvOf(f){
+// What the automatic 1/2θ term gives for the pattern on show (the engine's rule, bgInvOn),
+// on the card's window w (v600: where it starts).
+function autoInvOf(f, w = WHOLE){
   if (!f) return { on: false, why: '' };
-  const x0 = scanRange(f)[0], on = bgInvOn(x0, 'auto');
-  return { on, why: ` Here automatic gives ${on ? 'on' : 'off'}: ${f.label} starts at ${fitTxt(+x0.toFixed(2))}°.` };
+  const r = winAt(w, f.x), x0 = lowAt(f, r), on = bgInvOn(x0, 'auto'), at = Number.isFinite(x0) ? `starts at ${fitTxt(+x0.toFixed(2))}°` : 'holds none of its points';
+  return { on, why: ` Here automatic gives ${on ? 'on' : 'off'}: ${f.label}${r ? '\'s window' : ''} ${at}.` };
 }
 // A Refinement entry not taken (commitFit), said in red under its field (v571, ALERTS-REVIEW.md
 // C19, X17: to v570 in amber in the section's note, its name first): what is allowed, the
@@ -710,12 +737,13 @@ function fitRefusal(m, value, shown){
 }
 
 /* The card's state as saved (snapshot). Each phase's settings (on, dep) and the patterns it
-   is not refined on. c: the card's phases, std, lab6, pick, start, hold, fit, nextId, sel and
-   results, and view: a sample card's { sizeBy, resNorm }. */
+   is not refined on. c: the card's phases, std, lab6, pick, start, hold, fit, win (its window,
+   v600: kept once it was Partial, as the Refinement settings only where changed), nextId, sel
+   and results, and view: a sample card's { sizeBy, resNorm }. */
 function stateOf(c){
-  const { phases, std, lab6, pick, hold, fit, nextId, sel, results } = c;
+  const { phases, std, lab6, pick, hold, fit, win, nextId, sel, results } = c;
   return { phases: phases.map(q=> ({ id: q.id, cif: q.cif, file: q.file, color: q.color, on: { ...q.on }, dep: { ...q.dep }, off: { ...q.off } })),
-  ...(std ? { std: { on: { ...lab6.on }, dep: { ...lab6.dep } }, pick } : {}), start: c.start, hold: hold.slice(), fit: { ...fit },
+  ...(std ? { std: { on: { ...lab6.on }, dep: { ...lab6.dep } }, pick } : {}), start: c.start, hold: hold.slice(), fit: { ...fit }, ...(winOf(win).lo != null ? { win: winState(winOf(win)) } : {}),
   // (the results as they are: each frozen, shared by the states it is in; up to v486
   // every commit copied them all through JSON)
   nextId, sel, results: { ...results }, ...(c.view || {}) };
@@ -723,9 +751,9 @@ function stateOf(c){
 /* A state read back (restore, unless a step during a run keeps the card's): the phases,
    each with its settings made valid (a flag or depth missing, its default) and its CIF read
    (one that is not read is left out), the standard's own settings and the
-   phase chosen, the start, the Refinement settings and the next id. Phases that are no list
-   are none (v568; to v567 they threw, and a project holding them stopped halfway through
-   its restore). */
+   phase chosen, the start, the Refinement settings, the window (v600: none, a project before
+   it, Whole) and the next id. Phases that are no list are none (v568; to v567 they threw, and
+   a project holding them stopped halfway through its restore). */
 function readState(s, std){
   const phases = (Array.isArray(s.phases) ? s.phases : []).flatMap(q=>{ try { return [{ id: q.id, cif: q.cif, file: q.file, color: q.color,
     ...cleanSettings(q, std ? stdSettings() : defSettings()), prep: prepOf(q.cif, q.file),
@@ -740,6 +768,7 @@ function readState(s, std){
   out.start = s.start === 'last' ? 'last' : 'cif';
   out.hold = Array.isArray(s.hold) ? HOLD_KEYS.filter(k=> s.hold.includes(k)) : HOLD_DEFAULT.slice();
   out.fit = cleanFit(s.fit);
+  out.win = winOf(s.win);
   out.nextId = s.nextId || phases.reduce((m, q)=> Math.max(m, q.id + 1), 1);
   return out;
 }
@@ -775,9 +804,9 @@ const idOf = o => o == null ? '-' : typeof o !== 'object' && typeof o !== 'funct
 const resKey = r => !r ? '-' : Number.isFinite(r.at) ? 'at' + r.at : 'r' + idOf(r);
 // The key a refined pattern's curves are kept under (xrd-rv.js curvesKept): all they are made
 // from — the 2θ and variance factors, the instrument, what they take from the result
-// (exactly: exactJson), each phase's structure (its prep, one object for one CIF text) and
-// colour, and the role.
-const curveKey = (f, r, list, std) => exactJson([idOf(f.x), idOf(f.varMul), instrOf(f), [r.params, r.models, r.textures, r.fit, r.phases, r.cells],
+// (exactly: exactJson; its window's range, v600), each phase's structure (its prep, one object
+// for one CIF text) and colour, and the role.
+const curveKey = (f, r, list, std) => exactJson([idOf(f.x), idOf(f.varMul), instrOf(f), [r.params, r.models, r.textures, r.fit, r.phases, r.cells, rangeOf(r.range)],
   list.map(q=> [q.id, idOf(q.prep), q.color]), !!std]);
 // The card's phases (the standard's: the built-in LaB6 first); the one the standard is refined
 // with; those refined on a pattern f (the standard's the one chosen; a sample's those ticked
@@ -839,15 +868,15 @@ function fitEntry(fit, m, e, autoOn){
 /* ---- A run (xrd-rv.js refine) ----
    What it takes as it starts, the same for all its files (an undo during a run would
    otherwise change them between files): copies of the phases with their settings and
-   ticks, of the standard's phase, the start, the groups held, the Refinement settings, and
-   the standard's profile (irf: none for the standard; up to v477 read per file, and the
+   ticks, of the standard's phase, the start, the groups held, the Refinement settings, the
+   window (v600), and the standard's profile (irf: none for the standard; up to v477 read per file, and the
    standard refined during a batch gave the patterns after it another); fell and bgFreed, the
    patterns refined from the CIF instead and those whose scales and background are refined
    rather than held (payloadFor); n patterns, done so far; tell, the standard's run's
    progress for a sample waiting on it. */
 function runOf(S, irf, n, tell){
   const copy = q => ({ ...q, on: { ...q.on }, dep: { ...q.dep }, off: { ...q.off } });
-  return { ph: S.phases.map(copy), std: copy(stdPhase(S)), start: S.startFrom, hold: S.hold.slice(), fit: { ...S.fit }, irf,
+  return { ph: S.phases.map(copy), std: copy(stdPhase(S)), start: S.startFrom, hold: S.hold.slice(), fit: { ...S.fit }, win: S.win, irf,
     fell: [], bgFreed: [], n, done: 0, tell };
 }
 // Why Refine has nothing to refine (no pattern with a phase): the standard's, a sample's (the
@@ -927,8 +956,9 @@ const rowLock = (k, lock, f) => ({ off: k === 'del' ? lock : k === 'on' && !f, t
 
 /* ---- What the card's views are drawn from ---- */
 // The pattern's plot (xrd-rv.js drawPlot): the pattern, its instrument, its result, the phases
-// (each one's structure, colour and tick on it, the standard's chosen) and the plot's size.
-const plotKeyOf = (S, f, r, size) => [f.name, idOf(f.x), idOf(f.y), idOf(f.varMul), idOf(instrOf(f)), resKey(r), S.std ? S.pick : '',
+// (each one's structure, colour and tick on it, the standard's chosen), the window and whether
+// its lines are dragged (v600: not while a run goes on), and the plot's size.
+const plotKeyOf = (S, f, r, size) => [f.name, idOf(f.x), idOf(f.y), idOf(f.varMul), idOf(instrOf(f)), winKey(S.win), locked(S), resKey(r), S.std ? S.pick : '',
   allPhases(S).map(q=> [q.id, q.color, idOf(q.prep), own(q.off, f.name) ? 0 : 1].join(':')).join(), size].join('|');
 /* The pattern's plot's frame (drawPattern): from the pattern's lowest to its highest count,
    a row of ticks a phase (nRows) under it and, with a fit, the difference (diff) under them;
@@ -939,7 +969,8 @@ function patternFrame(ys, nRows, diff, [xa, xb]){
   const tickTop = lo - rowGap, tickBottom = tickTop - nRows*(rowH + rowGap);
   let off = 0, range;
   if (diff){
-    const dHi = Math.max(...diff), dLo = Math.min(...diff);
+    // (a window's, v600: none outside it)
+    const d = Array.from(diff).filter(Number.isFinite), dHi = Math.max(...d), dLo = Math.min(...d);
     off = tickBottom - rowGap - dHi;
     range = [xa, xb, off + dLo - 0.03*A, hi + 0.05*A];
   } else range = [xa, xb, tickBottom - rowGap, hi + 0.05*A];
@@ -1025,7 +1056,7 @@ const cellKeyOf = q => q.id + '|' + cellKey(q.prep.cell) + '|' + q.prep.src + '|
 
 /* ---- The card's state saved and read back ---- */
 // As saved (stateOf), with its view: a sample card's { sizeBy, resNorm }.
-const snapshotOf = S => stateOf({ phases: S.phases, std: S.std, lab6: S.lab6, pick: S.pick, start: S.startFrom, hold: S.hold, fit: S.fit, nextId: S.nextId, sel: S.sel,
+const snapshotOf = S => stateOf({ phases: S.phases, std: S.std, lab6: S.lab6, pick: S.pick, start: S.startFrom, hold: S.hold, fit: S.fit, win: S.win, nextId: S.nextId, sel: S.sel,
   results: S.results, view: S.res ? { sizeBy: S.sizeBy, resNorm: S.resNorm } : null });
 /* A state put back into the card (xrd-rv.js restore; keep: a step of the history while a run
    goes on here or waits, which keeps what the run takes as it starts and the patterns it has
@@ -1037,7 +1068,7 @@ function restoreInto(U, S, s, keep){
     if (S.std){ Object.assign(S.lab6, t.std); S.pick = t.pick; }
     S.startFrom = t.start; S.hold = t.hold;
     // (a note on an entry not taken is about the settings before)
-    S.fit = t.fit; S.fitNote = null;
+    S.fit = t.fit; S.fitNote = null; S.win = t.win;
     S.nextId = t.nextId;
     // (the settings' body built anew: to v567 '', the key of no phase, which left a body
     // open on the phases undone)

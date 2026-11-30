@@ -523,7 +523,7 @@ test('the card\'s state: its phases, a phase added and removed, the Refinement e
   // A run takes copies of what it refines with.
   S.phases = [q1]; S.startFrom = 'last'; S.fit = { maxIter: 9 };
   const run = M.runOf(S, { U: 1 }, 3, null);
-  assert.deepEqual(Object.keys(run), ['ph', 'std', 'start', 'hold', 'fit', 'irf', 'fell', 'bgFreed', 'n', 'done', 'tell']);
+  assert.deepEqual(Object.keys(run), ['ph', 'std', 'start', 'hold', 'fit', 'win', 'irf', 'fell', 'bgFreed', 'n', 'done', 'tell']);
   assert.ok(run.ph[0] !== q1 && run.ph[0].on !== q1.on && run.ph[0].off !== q1.off && run.ph[0].prep === q1.prep && run.fit !== S.fit && run.hold !== S.hold && run.std.id === 0);
   assert.deepEqual([run.start, run.hold, run.fit, run.irf, run.n, run.done], ['last', HOLD_DEFAULT, { maxIter: 9 }, { U: 1 }, 3, 0]);
   // Its words.

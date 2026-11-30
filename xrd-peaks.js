@@ -15,13 +15,16 @@
    (v575) Each sample's CIF, chosen among the tab's or read here, names its peaks by its
    phase's reflections, and the Results chart the sizes by species. (v576) At its tube's Kα2
    too, a peak none names at λ; the boxes of one size seen, the reflections by their hkl.
+   (v600) Its window (xrd-win.js): the peaks searched in a part of the pattern alone, under its
+   all / one as the other settings.
 ========================================================= */
-import { esc, fmtNum, csvLine, linspace, interpLinear, meanArr, stdArr, boxStats, maxArr, minArr, X_SVG, guardNumericInput, guardNumberInputs, fitCsvIcons, barNames, barChipYmax, NORM_OPTIONS, normOf, keeper, boxHtml, wireRowMenu, ctlMenu } from './utils.js';
+import { esc, fmtNum, csvLine, linspace, interpLinear, meanArr, stdArr, boxStats, maxArr, minArr, X_SVG, guardNumericInput, guardNumberInputs, flashFieldInvalid, fitCsvIcons, barNames, barChipYmax, NORM_OPTIONS, normOf, keeper, boxHtml, wireRowMenu, ctlMenu } from './utils.js';
 import { svgEl, Plot, axisReadout } from './plot.js';
 import { meanStep, widthText } from './smooth.js';
 import { PLOT_DL_ICON, CSV_ICON } from './modcharts.js';
 import { snavHtml, snav } from './snav.js';
 import { readCifs, notAddedLines, phaseReflections } from './xrd-rv-model.js';
+import { winControls, winDraw, winAt, winIdx } from './xrd-win.js';
 import * as M from './xrd-peaks-model.js';
 import * as H from './xrd-peaks-html.js';
 
@@ -87,6 +90,7 @@ export function createPeakAnalysis(host, root, o){
   wireNotes(S);
   wireModes(S);
   wireFields(S);
+  wireWin(S);
   wireNav(S);
   wireCif(S);
   wirePeaks(S);
@@ -136,6 +140,7 @@ export function createPeakAnalysis(host, root, o){
      pool, cifSaid        the CIFs its selector offers (xrd-peaks-model.js cifPool), and what
                           the last CIF read said (its refusal), under it
      hoverRaf             the frame a mark's hover is cleared in
+     winC                 its window's controls (xrd-win.js winControls)
      nav                  its sample selector (snav.js; none on the standard's)
      A                    its add-peak mode: { on, idx (the guide's index on the pattern),
                           btn, svg, onKey (its document listener) }
@@ -158,7 +163,7 @@ function makeState(host, root, o){
     sizeBy: 'sample', norm: 'global',
     panel: { sel:null, hov:null }, ana: null, stack: null, fullView: false,
     K: { ana: '', table: '', cag: '', stack: '', stackLeg: '', size: '', chips: '', note: '', cif: '', cifNote: '' },
-    cardName: '', pool: [], cifSaid: '', hoverRaf: null, nav: null, A: null,
+    cardName: '', pool: [], cifSaid: '', hoverRaf: null, winC: null, nav: null, A: null,
   };
 }
 // What it gives xrd.js.
@@ -318,6 +323,23 @@ function writeStoreToInputs(S){
   S.$('BlOn').checked = pr.blOn; S.$('BlWin').disabled = !pr.blOn;
   if (!S.std){ S.$('Norm').value = S.norm; syncLambdaSelect(S); syncCif(S); }
   syncHints(S);
+  syncWin(S);
+}
+/* The window (xrd-win.js): Whole or Partial, its ends typed or its lines dragged, for the
+   sample on show (its own under one, every sample's under all), a step; the peaks searched
+   again where it applies, as a field's change does. With no file it is not chosen: Partial
+   opens on a pattern's range. */
+function wireWin(S){
+  S.winC = winControls(S.$, {
+    get: ()=>{ const k = curIdx(S), f = files(S)[k]; return { w: paramsOf(S, k).win, x: f ? f.x : null }; },
+    set: w => winChosen(S, w),
+  }, { guardNumericInput, flashFieldInvalid });
+}
+const syncWin = S => S.winC.sync(!files(S).length);
+function winChosen(S, w){
+  M.setWin(S, curIdx(S), w, files(S).length);
+  syncWin(S);
+  rerun(S, 'win');
 }
 // What each width spans in points of the pattern on show (the standard's: its file), in
 // its field after the value (xrd-peaks-model.js widthHint).
@@ -456,6 +478,10 @@ function drawAnalysisInto(S, idx, preserveView){
   plot.setRange(minArr(f.x), maxArr(f.x), 0, 1.1);
   if (prev){ plot.xmin=prev.xmin; plot.xmax=prev.xmax; plot.ymin=prev.ymin; plot.ymax=prev.ymax; }
   plot.drawAxes();
+  // (its window, Partial: the pattern shaded outside it, its lines dragged, v600)
+  const w = paramsOf(S, idx).win;
+  winDraw(plot, w, f.x, { fixed: false, drag: nw => S.winC.show(nw), drop: nw =>{ if (nw !== w) winChosen(S, nw); } });
+  S.root.querySelectorAll('.lg-win').forEach(e=>{ e.hidden = !w.on; });
   plot.line(f.x, D.raw,      '#6a7585', 1);
   plot.line(f.x, D.smoothed, '#3aa0ff', 1.4);
   if (D.base) plot.line(D.dense, D.base, '#ff9933', 1.2);
@@ -488,7 +514,7 @@ function updateView(S, preserveView){
 // (matched by shared _value = peak position: xrd-peaks-model.js markStyles).
 function highlightPanel(S){
   const plot = S.ana; if (!plot) return;
-  const all = [...plot.gOverlay.querySelectorAll('line')];
+  const all = [...plot.gOverlay.querySelectorAll('line:not(.xrd-win)')];
   const peakLines = all.filter(el=>el._value!==undefined && !el._fwhm && !el._hit);
   const fwhmSegs  = all.filter(el=>el._fwhm && !el._hit);
   const st = M.markStyles(peakLines.map(el=> el._value), fwhmSegs.map(el=> el._value), S.panel.sel, S.panel.hov);
@@ -900,17 +926,29 @@ function confirmAdd(S){
   const idx = curIdx(S), x = files(S)[idx] && files(S)[idx].x;
   // (an index past the end of the pattern on show, as a stale one could be, adds nothing)
   if (!x || !Number.isFinite(x[A.idx])){ setAddMode(S, false); return; }
+  // (none outside the window, v600: refused, the mode left on)
+  const r = winAt(paramsOf(S, idx).win, x);
+  if (r && (x[A.idx] < r[0] || x[A.idx] > r[1])) return;
   if (!S.manualPeaks[idx]) S.manualPeaks[idx] = [];
   S.manualPeaks[idx].push(x[A.idx]);
   setAddMode(S, false);
   refreshAfterPeakEdit(S, idx);
 }
+/* The point a peak is placed at, under the pointer: within the window (v600; a peak placed by
+   hand outside it is refused: none there, the guide gone, the mode on); null outside it. */
 function pointToIdx(S, e){
-  const plot = S.ana;
+  const plot = S.ana, k = curIdx(S), x = files(S)[k].x, r = winAt(paramsOf(S, k).win, x);
   const rect = plot.svg.getBoundingClientRect();
   let xv = plot.invX(e.clientX - rect.left);
   xv = Math.max(plot.xmin, Math.min(plot.xmax, xv));
-  return M.nearestIdx(files(S)[curIdx(S)].x, xv);
+  if (r && (xv < r[0] || xv > r[1])) return null;
+  const [i0, i1] = winIdx(x, r);
+  return Math.min(i1, Math.max(i0, M.nearestIdx(x, xv)));
+}
+// The span the arrows move the guide in: the plot's view, within the window.
+function addSpan(S, plot, f){
+  const r = winAt(paramsOf(S, curIdx(S)).win, f.x);
+  return r ? [Math.max(plot.xmin, r[0]), Math.min(plot.xmax, r[1])] : [plot.xmin, plot.xmax];
 }
 /* On show: the panel in the page (a card closed, switched to the other kind or rebuilt
    by an undo is out of it), laid out (its tab on show, the standard's window open, the
@@ -944,7 +982,7 @@ function onAddKey(S, e){
   if (e.key==='ArrowLeft' || e.key==='ArrowRight'){
     e.preventDefault(); e.stopImmediatePropagation();
     if (onBtn) t.blur();
-    A.idx = M.nudge(f.x, plot.xmin, plot.xmax, A.idx, e.key==='ArrowRight'?1:-1);
+    A.idx = M.nudge(f.x, ...addSpan(S, plot, f), A.idx, e.key==='ArrowRight'?1:-1);
     drawGuide(S);
   } else if (e.key==='Enter'){ e.preventDefault(); e.stopImmediatePropagation(); confirmAdd(S); }
 }
