@@ -2187,9 +2187,13 @@ button.btn.plot-dl-btn.is-on:active:not(:disabled) {
 .xrd-std-side > .plot-action-btn { margin-top: 8px; }
 .xrd-cag > .pg-result { margin-top: auto; flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; row-gap: 6px; }
 :root.narrow-layout .xrd-std-side > .xrd-cag { flex: none; }
-/* The phases' list and the structure: boxes like the peak table's, scrolling inside. */
-.rv-boxes > .peak-box { margin-top: 0; padding: 10px 10px 10px; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
-.rv-boxes .peak-box-head { flex: none; margin-bottom: 6px; min-width: 0; }
+/* The phases' list and the structure: boxes like the peak table's, scrolling inside. The
+   list the Scherrer card's too (v606, xrd-phases.js), under its parameters: as tall as its
+   rows, seven at most (the drop zone, while it has none, at its own height). */
+.rv-boxes > .peak-box, .peak-box.rv-cifs { margin-top: 0; padding: 10px 10px 10px; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
+.rv-boxes .peak-box-head, .rv-cifs > .peak-box-head { flex: none; margin-bottom: 6px; min-width: 0; }
+.xrd-side > .rv-cifs { margin-top: 12px; }
+.xrd-side .rv-ciflist { max-height: 196px; }
 .rv-ciflist { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .rv-cif { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 4px; border-radius: 6px; cursor: pointer; font-size: 13px; min-width: 0; }
 .rv-cif:hover { background: var(--panel); }
@@ -2303,9 +2307,9 @@ button.btn.plot-dl-btn.is-on:active:not(:disabled) {
 /* The Scherrer card's two actions under its parameters, side by side. */
 .xrd-pk-btns { display: flex; gap: 8px; }
 .xrd-pk-btns > .plot-action-btn { flex: 1 1 0; min-width: 0; }
-/* (v575) The notes under a sample's CIF, a compact box each (an older version's matching, a
-   CIF not read); a peak with no reflection, unassigned, and the rule the hkl follow, in the
-   notes' grey. */
+/* (v575) The notes under the card's CIFs, a compact box each (v606: under its list; a CIF not
+   read); a peak with no reflection, unassigned, and the rule the hkl follow, in the notes'
+   grey. */
 .xrd-cif-note:not(:empty) { display: grid; row-gap: 6px; margin-top: 10px; }
 .xrd-peak-wrap .xrd-unassigned { color: var(--muted); }
 .xrd-hkl-rule { margin: 4px 0 0; line-height: 1.5; }

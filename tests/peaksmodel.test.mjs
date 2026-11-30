@@ -35,7 +35,11 @@
    the names under the size chart by peak, the hkl alone. And (v577) which peak is at Kα2: the
    nearest line within its tolerance a reflection's Kα2, a taller peak below at its λ; a resolved
    Kα2 peak whose valley stands above half its height, a cell smaller than its CIF's, a partner
-   removed or not taller.
+   removed or not taller. And (v606) the card's list of CIFs (the Rietveld card's phases' list):
+   its CIFs and every sample's, each once, taken in and removed, saved and read back (a state
+   of before, the samples' alone), its rows; the 60 cases written anew, the CIFs' selector's
+   options become the list's rows and the state holding the list, checked field by field
+   against v605's: nothing else changed.
    utils.js's, snav.js's and modcharts.js's helpers, which need a page to load, are taken
    from their source as they stand there. */
 import { test } from 'node:test';
@@ -48,6 +52,7 @@ import { boxSmooth, meanStep, widthText, ptsText } from '../smooth.js';
 import * as M from '../xrd-peaks-model.js';
 import * as H from '../xrd-peaks-html.js';
 import * as XM from '../xrd-model.js';
+import { phaseRowsHtml } from '../xrd-rv-html.js';
 import { prepOf, phaseReflections, readCifs } from '../xrd-rv-model.js';
 
 // The page's declarations as they stand there (utils.js, snav.js, modcharts.js need a page to
@@ -65,10 +70,10 @@ function decl(name, file = 'utils.js'){
   assert.ok(i >= 0, name + ' in ' + file);
   return src.slice(i, src.indexOf('\n', i)).replace(/^export /, '');
 }
-const NAMES = ['maxArr', 'minArr', 'meanArr', 'stdArr', 'boxStats', 'fmtNum', 'csvField', 'csvJoin', 'csvLine', 'esc', 'X_SVG', 'linspace', 'interpLinear', 'NORM_OPTIONS',
+const NAMES = ['maxArr', 'minArr', 'meanArr', 'stdArr', 'boxStats', 'fmtNum', 'csvField', 'csvJoin', 'csvLine', 'esc', 'X_SVG', 'DL_SVG', 'linspace', 'interpLinear', 'NORM_OPTIONS',
   'BAR_NAME_MAX', 'TILT_MIN', 'cutToWidth', 'tiltFits', 'tiltFor', 'barNames'];
 const U = new Function('settings', NAMES.map(n=> decl(n)).join('\n') + '\n' + decl('snavHtml', 'snav.js') + '\n' + decl('PLOT_DL_ICON', 'modcharts.js') + '\n' + decl('CSV_ICON', 'modcharts.js')
-  + '\nreturn { maxArr, minArr, meanArr, stdArr, boxStats, fmtNum, csvLine, esc, X_SVG, linspace, interpLinear, NORM_OPTIONS, barNames, snavHtml, PLOT_DL_ICON, CSV_ICON };')({ decimal: '.', field: ';' });
+  + '\nreturn { maxArr, minArr, meanArr, stdArr, boxStats, fmtNum, csvLine, esc, X_SVG, DL_SVG, linspace, interpLinear, NORM_OPTIONS, barNames, snavHtml, PLOT_DL_ICON, CSV_ICON };')({ decimal: '.', field: ';' });
 const sha = s => createHash('sha1').update(s).digest('hex');
 // A CSV's column j, its head left out.
 const col = (t, j)=> t.split('\n').slice(1, -1).map(r=> r.split(';')[j]);
@@ -294,24 +299,25 @@ test('the settings: a sample\'s own, a malformed state, the state saved and read
   assert.deepEqual([M.objOf(null), M.objOf([1]), M.objOf(5)], [{}, {}, {}]);
   // Saved and read back.
   const c = { perParams: [{ ...SH, pkHeight: 7 }, { ...SH, blOn: false }], manualPeaks: [[33.3], []], removedPeaks: [[], [40, 41]], cifs: [{ file: 'a.cif', cif: 'data_a' }, null],
-    shared: { ...SH, K: 0.95 }, paramMode: { ...PM, blWin: 'per' }, sizeBy: 'peak', norm: 'local' };
+    list: [{ file: 'b.cif', cif: 'data_b' }], shared: { ...SH, K: 0.95 }, paramMode: { ...PM, blWin: 'per' }, sizeBy: 'peak', norm: 'local' };
   const s = M.stateOf(c);
-  assert.deepEqual(s, { perParams: c.perParams, manualPeaks: c.manualPeaks, removedPeaks: c.removedPeaks, cif: [{ file: 'a.cif', ref: 0 }, null], cifTexts: ['data_a'], shared: c.shared, paramMode: c.paramMode, sizeBy: 'peak', norm: 'local' });
+  assert.deepEqual(s, { perParams: c.perParams, manualPeaks: c.manualPeaks, removedPeaks: c.removedPeaks, cif: [{ file: 'a.cif', ref: 0 }, null], cifList: [{ file: 'b.cif', ref: 1 }, { file: 'a.cif', ref: 0 }],
+    cifTexts: ['data_a', 'data_b'], shared: c.shared, paramMode: c.paramMode, sizeBy: 'peak', norm: 'local' });
   assert.ok(s.perParams[0] !== c.perParams[0] && s.manualPeaks[0] !== c.manualPeaks[0] && s.shared !== c.shared, 'copies');
-  assert.equal('cif' in M.stateOf({ ...c, std: true }), false, 'the standard: no CIF');
+  assert.deepEqual(['cif', 'cifList', 'cifTexts'].map(k=> k in M.stateOf({ ...c, std: true })), [false, false, false], 'the standard: no CIF');
   const back = M.readState(JSON.parse(JSON.stringify(s)), false, 2);
-  assert.deepEqual(back, { shared: c.shared, paramMode: c.paramMode, perParams: c.perParams, manualPeaks: c.manualPeaks, removedPeaks: c.removedPeaks, cifs: c.cifs, sizeBy: 'peak' });
+  assert.deepEqual(back, { shared: c.shared, paramMode: c.paramMode, perParams: c.perParams, manualPeaks: c.manualPeaks, removedPeaks: c.removedPeaks, cifs: c.cifs, list: [...c.list, c.cifs[0]], sizeBy: 'peak' });
   // A malformed state: every value of another type, the defaults; lists cut or filled to the files.
   const bad = { shared: { smoothW: 'x', snipW: -1, pkHeight: null, K: -3, lambda: 'Mo', blOn: 0 }, paramMode: { N: 'per', blWin: 7, pkHeight: 'shared' },
     perParams: [{ smoothW: 0.3, pkDist: 'a' }, 5, null], manualPeaks: [[30, 'x', null], 'q'], removedPeaks: { a: 1 }, sizeBy: 'peak', norm: 'weird' };
   assert.deepEqual(M.readState(bad, false, 2), { shared: { ...SH, K: 1e-6 }, paramMode: { ...PM, N: 'per', pkHeight: 'shared' },
-    perParams: [{ smoothW: 0.3, blOn: true }, { blOn: true }], manualPeaks: [[30], []], removedPeaks: [[], []], cifs: [null, null], sizeBy: 'peak' });
+    perParams: [{ smoothW: 0.3, blOn: true }, { blOn: true }], manualPeaks: [[30], []], removedPeaks: [[], []], cifs: [null, null], list: [], sizeBy: 'peak' });
   // (a sample it holds no entry for, a new one's: the shared values, v587)
   for (const v of [null, 5, 'x', []]) assert.deepEqual(M.readState(v, false, 1),
-    { shared: SH, paramMode: PM, perParams: [SH], manualPeaks: [[]], removedPeaks: [[]], cifs: [null], sizeBy: 'sample' });
+    { shared: SH, paramMode: PM, perParams: [SH], manualPeaks: [[]], removedPeaks: [[]], cifs: [null], list: [], sizeBy: 'sample' });
   // The standard's: its own defaults, everything shared whatever the state says; no CIF.
-  const std = M.readState({ paramMode: { N: 'per', pkHeight: 'per' }, perParams: [{}, {}], cif: [{ file: 'a', cif: 'b' }] }, true, 2);
-  assert.deepEqual([std.shared.smoothW, Object.values(std.paramMode).every(v=> v === 'shared'), std.cifs], [0, true, [null, null]]);
+  const std = M.readState({ paramMode: { N: 'per', pkHeight: 'per' }, perParams: [{}, {}], cif: [{ file: 'a', cif: 'b' }], cifList: [{ file: 'a', cif: 'b' }] }, true, 2);
+  assert.deepEqual([std.shared.smoothW, Object.values(std.paramMode).every(v=> v === 'shared'), std.cifs, std.list], [0, true, [null, null], []]);
 });
 
 /* v586: an old project's Scherrer settings as this version reads them. Made here as older
@@ -328,7 +334,7 @@ test('an old project: widths in points, the steps\' note, no CIFs: the default w
   let t;
   assert.doesNotThrow(()=>{ t = M.readState(old, false, 3); });
   assert.deepEqual(t, { shared: { ...SH, pkHeight: 4, blOn: false }, paramMode: { ...PM, N: 'per', blWin: 'per' },
-    perParams: [{ pkHeight: 7, blOn: true }, { blOn: true }, { blOn: true }], manualPeaks: [[30], [], [31]], removedPeaks: [[], [40], []], cifs: [null, null, null], sizeBy: 'peak' });
+    perParams: [{ pkHeight: 7, blOn: true }, { blOn: true }, { blOn: true }], manualPeaks: [[30], [], [31]], removedPeaks: [[], [40], []], cifs: [null, null, null], list: [], sizeBy: 'peak' });
   // Taken: each sample's widths the shared defaults; saved, nothing of the old fields.
   const S = { std: false, shared: {}, paramMode: {}, panel: { sel: 1, hov: 2 } };
   M.takeState(S, t, 'global');
@@ -373,6 +379,14 @@ test('the CIFs read back; kept while the card is a Rietveld one', ()=>{
   assert.deepEqual(XM.keptState({ isObj }, 'scherrer', { ...v, cif: [q, null, q] }, new Set([1])).cif, [q, q]);
   const ks = XM.keptSlots('A1', { ...v, cif: [q] });
   assert.deepEqual([ks.map(x=> x.key).pop(), ks[3].make(undefined), ks[3].out(q)], ['A1:cif', null, q], 'its text in it: held as it is');
+  // (v606) Every file removed while the card is a Rietveld one: the entries gone, the card's list
+  // kept with the samples' CIFs, its pool their texts alone; none, neither.
+  const kc = { ...v, cif: [{ file: 'a.cif', ref: 0 }, null, { file: 'c.cif', ref: 2 }], cifList: [{ file: 'b.cif', ref: 1 }, { file: 'a.cif', ref: 0 }], cifTexts: ['data_a', 'data_b', 'data_c', 'data_x'] };
+  XM.keptClear(kc);
+  assert.deepEqual([kc.perParams, kc.manualPeaks, kc.cif, kc.cifList, kc.cifTexts], [[], [], [], [{ file: 'b.cif', ref: 0 }, { file: 'a.cif', ref: 1 }, { file: 'c.cif', ref: 2 }], ['data_b', 'data_a', 'data_c']]);
+  const bare = { ...v, cif: [null] };
+  XM.keptClear(bare);
+  assert.deepEqual([bare.cif, 'cifList' in bare, 'cifTexts' in bare], [[], false, false]);
 });
 
 /* v575: a sample's CIF, read as the Rietveld card reads its phases. Its phase's reflections
@@ -427,7 +441,11 @@ test('a sample\'s CIF: read, its phase\'s reflections (cubic, face-centred, tetr
   const TET = { file: 'BaTiO3_tetra.cif', cif: TETRA_CIF }, STO2 = { file: 'other.cif', cif: STO.cif };
   const pool = M.cifPool([STO, TET, { ...STO }, { file: 'bad.cif', cif: 'x' }, null, 5, STO2]);
   assert.deepEqual(pool.map(p=> [p.file, p.name, p.text]), [['SrTiO3.cif', 'SrTiO3', 'SrTiO3 (SrTiO3.cif)'], ['BaTiO3_tetra.cif', 'BaTiO3', 'BaTiO3'], ['other.cif', 'SrTiO3', 'SrTiO3 (other.cif)']]);
-  assert.deepEqual([M.poolAt(pool, { ...TET }), M.poolAt(pool, STO2), M.poolAt(pool, null), M.poolAt(pool, { file: 'x', cif: 'y' })], [1, 2, -1, -1]);
+  // (v606) The card's list: its own CIFs, then every sample's not among them, each once (by its
+  // file's name and text); its rows those that read as a CIF, each by its place in it.
+  assert.deepEqual(M.cifList([TET, { ...STO, extra: 1 }, null, 5], [STO2, { ...TET }, null, STO]), [TET, STO, STO2]);
+  assert.deepEqual([M.sameCif(TET, { ...TET }), M.sameCif(STO, STO2), M.sameCif(null, null), M.sameCif(STO, null)], [true, false, false, false]);
+  assert.deepEqual(M.cifPhases([{ file: 'bad.cif', cif: 'x' }, STO], [TET]).map(q=> [q.id, q.file, q.prep.name, q.cif === STO.cif]), [[1, 'SrTiO3.cif', 'SrTiO3', true], [2, 'BaTiO3_tetra.cif', 'BaTiO3', false]]);
 });
 
 // The fixture's patterns as xrd.js keeps them (read by xrd-instr.js; x running up already).
@@ -674,10 +692,11 @@ test('a Kα1 peak of a cell smaller than its CIF\'s on its line\'s Kα2, no part
    goes into the pool (once), a pool made where there is none. */
 test('the samples\' CIFs saved once each: the pool, read back, v575\'s states, a card switched to Rietveld (v576)', ()=>{
   const TET = { file: 'BaTiO3_tetra.cif', cif: TETRA_CIF }, OTHER = { file: 'other.cif', cif: STO.cif };
-  const c = { perParams: [{}, {}, {}, {}, {}], manualPeaks: [[], [], [], [], []], removedPeaks: [[], [], [], [], []], cifs: [STO, TET, null, { ...STO }, OTHER],
+  const c = { perParams: [{}, {}, {}, {}, {}], manualPeaks: [[], [], [], [], []], removedPeaks: [[], [], [], [], []], cifs: [STO, TET, null, { ...STO }, OTHER], list: [],
     shared: { ...M.FIELD_DEF }, paramMode: M.modeDef(false), sizeBy: 'sample', norm: 'global' };
   const s = M.stateOf(c), json = JSON.stringify(s);
   assert.deepEqual([s.cif, s.cifTexts], [[{ file: 'SrTiO3.cif', ref: 0 }, { file: 'BaTiO3_tetra.cif', ref: 1 }, null, { file: 'SrTiO3.cif', ref: 0 }, { file: 'other.cif', ref: 0 }], [STO.cif, TETRA_CIF]]);
+  assert.deepEqual(s.cifList, [{ file: 'SrTiO3.cif', ref: 0 }, { file: 'BaTiO3_tetra.cif', ref: 1 }, { file: 'other.cif', ref: 0 }], 'the list (v606): the samples\' CIFs, each once');
   assert.equal(json.split('data_SrTiO3').length - 1, 1, 'SrTiO3\'s text once, given three samples');
   const back = M.readState(JSON.parse(json), false, 5);
   assert.deepEqual(back.cifs, [STO, TET, null, STO, OTHER]);
@@ -688,7 +707,7 @@ test('the samples\' CIFs saved once each: the pool, read back, v575\'s states, a
   const S = { std: false, shared: {}, paramMode: {}, panel: { sel: null, hov: null } };
   M.takeState(S, M.readState(v575, false, 5), 'global');
   const again = M.stateOf(S);
-  assert.deepEqual([again.cif, again.cifTexts], [s.cif, s.cifTexts], 'saved again as this version saves it');
+  assert.deepEqual([again.cif, again.cifList, again.cifTexts], [s.cif, s.cifList, s.cifTexts], 'saved again as this version saves it');
   assert.deepEqual(M.readState({ cif: [{ file: 'a', ref: 0 }, { file: 'b', ref: 2 }, { file: 'c', ref: '0' }, { file: 4, ref: 0 }, STO], cifTexts: ['data_a'] }, false, 5).cifs,
     [{ file: 'a', cif: 'data_a' }, null, null, null, STO], 'beyond the pool, not a place, no name: none');
   assert.deepEqual(M.readState({ cif: [{ file: 'a', ref: 0 }], cifTexts: 'data_a' }, false, 1).cifs, [null], 'a pool that is none');
@@ -758,10 +777,15 @@ test('the words: the warnings under the table, the chips, the note under the cha
   const tb = H.peakTableHtml([pk, { ...pk, pos: 50, detPos: 50 }], { std: false, m: null, fp: { K: 0.9, lambda: 1.5406 }, picked: null, st: { ...st, below: 0, outside: 0 }, A }, U);
   assert.ok(tb.includes('<td title="Calculated 2θ: 50.000°">(1<span class="hkl-bar"><span class="hkl-sign">-</span>1</span>0)</td>'));
   assert.ok(/at least\.<\/p>$/.test(tb), 'every peak assigned: no count');
-  // The CIF selector's options (none, the pool's by name, their files in the titles, Add
-  // CIF…), escaped.
-  assert.equal(H.cifOptionsHtml([{ file: 'a<b>.cif', text: 'SrTiO3' }, { file: 'x.cif', text: evil }], U), '<option value="">none</option><option value="0" title="a&lt;b&gt;.cif">SrTiO3</option>'
-    + '<option value="1" title="x.cif">&quot;&#39;&gt;&lt;i data-x=1&gt;&lt;/i&gt;</option><option value="add">Add CIF…</option>');
+  // The card's CIFs in its phases' list (v606; to v605 a selector's options): the sample's
+  // chosen by its round button, named and titled; the ×'s title; no key, no row selected; with
+  // no sample, none to choose (each round button disabled).
+  const TET = { file: 'BaTiO3_tetra.cif', cif: TETRA_CIF }, rows = M.cifPhases([STO], [{ ...TET }, null]);
+  const html = phaseRowsHtml(rows, { p: 'xrdA4', ...H.cifRows({ ...TET }, 2), dlIcon: U.DL_SVG, xIcon: U.X_SVG });
+  assert.deepEqual([...html.matchAll(/<input type="radio" name="xrdA4Pick" data-pick="(\d)"( checked)? title="([^"]+)" aria-label="([^"]+)">/g)].map(m=> [m[1], !!m[2], m[3].slice(-35), m[4]]),
+    [['0', false, 'The one chosen, clicked again: none', 'This sample\'s CIF: SrTiO3'], ['1', true, 'The one chosen, clicked again: none', 'This sample\'s CIF: BaTiO3']]);
+  assert.ok(!/rv-key|is-sel| disabled/.test(html) && html.includes('<button class="peak-del is-danger idle-dim rv-del" data-del="0" title="Remove the CIF: the samples that have it are left with none" aria-label="Remove SrTiO3">'));
+  assert.equal(phaseRowsHtml(rows, { p: 'xrdA4', ...H.cifRows(null, 0), dlIcon: U.DL_SVG, xIcon: U.X_SVG }).split(' disabled title=').length, 3, 'no sample: none to choose');
   // The Caglioti box with no standard, no peaks, too few peaks, peaks at too few angles, an exact fit, a curve dropping to zero.
   assert.match(H.cagliotiHtml(null, 0).box, /No standard loaded: no instrumental correction/);
   assert.match(H.cagliotiHtml({ pts: [], fit: null }, 1).box, /No peaks: no instrumental correction/);
@@ -887,7 +911,7 @@ test('the plot: its curves and marks and their colours; the Results\' stack, the
 test('the state changed: a chip switched, peaks removed and placed, the per-sample arrays, a state taken', ()=>{
   const Q = { file: 'a.cif', cif: 'data_a' };
   const mk = ()=> ({ std: false, paramMode: M.modeDef(false), shared: { ...M.FIELD_DEF }, perParams: [{ snipW: 1 }, undefined, {}],
-    manualPeaks: [[30], [], [40, 41]], removedPeaks: [[], [33], []], cifs: [Q, null, null], panel: { sel: 3, hov: 4 }, processed: [1] });
+    manualPeaks: [[30], [], [40, 41]], removedPeaks: [[], [33], []], cifs: [Q, null, null], list: [], panel: { sel: 3, hov: 4 }, processed: [1] });
   // To one: every sample from the value on show; to all, theirs the one on show's (the
   // baseline's box with its width).
   const S = mk(), cur = { ...DEF, snipW: 3, blOn: false };
@@ -925,12 +949,25 @@ test('the state changed: a chip switched, peaks removed and placed, the per-samp
   assert.deepEqual([Y.perParams, Y.manualPeaks, Y.removedPeaks, Y.cifs, Y.panel], [[M.FIELD_DEF, M.FIELD_DEF], [[], []], [[], []], [null, null], { sel: null, hov: null }]);
   M.clearEntries(Y);
   assert.deepEqual([Y.processed, Y.perParams, Y.manualPeaks, Y.removedPeaks, Y.cifs, Y.panel], [[], [], [], [], [], { sel: null, hov: null }]);
+  // (v606) The card's list: CIFs taken in at its end, the first chosen for the sample (none:
+  // -1), one there already not twice; one removed, gone from the samples that had it; every
+  // file gone, the list stays, the samples' CIFs in it.
+  const R = { file: 'r.cif', cif: 'data_r' }, Lc = mk();
+  M.takeCifs(Lc, 1, [R, { ...Q }]);
+  assert.deepEqual([Lc.list, Lc.cifs], [[Q, R], [Q, R, null]]);
+  M.takeCifs(Lc, -1, [{ file: 's.cif', cif: 'data_s' }, R]);
+  assert.deepEqual([Lc.list.map(q=> q.file), Lc.cifs], [['a.cif', 'r.cif', 's.cif'], [Q, R, null]]);
+  M.dropCif(Lc, 1); M.dropCif(Lc, 7);
+  assert.deepEqual([Lc.list.map(q=> q.file), Lc.cifs], [['a.cif', 's.cif'], [Q, null, null]]);
+  Lc.list = []; M.clearEntries(Lc);
+  assert.deepEqual([Lc.list, Lc.cifs], [[Q], []]);
   // A state read, taken: the objects of S kept (its shared and modes), the rest replaced; nothing picked.
   const Z = mk(), sh = Z.shared, t = M.readState({ shared: { pkHeight: 2 }, sizeBy: 'peak', manualPeaks: [[30.5]], cif: [Q] }, false, 1);
   M.takeState(Z, t, 'none');
   assert.ok(Z.shared === sh && Z.perParams === t.perParams && Z.manualPeaks === t.manualPeaks && Z.cifs === t.cifs);
   assert.deepEqual([Z.shared.pkHeight, Z.sizeBy, Z.norm, Z.manualPeaks, Z.cifs, Z.panel], [2, 'peak', 'none', [[30.5]], [Q], { sel: null, hov: null }]);
-  assert.deepEqual(M.stateOf(Z), { perParams: [{ ...M.FIELD_DEF, pkHeight: 2 }], manualPeaks: [[30.5]], removedPeaks: [[]], cif: [{ file: 'a.cif', ref: 0 }], cifTexts: ['data_a'], shared: Z.shared, paramMode: M.modeDef(false), sizeBy: 'peak', norm: 'none' });
+  assert.deepEqual(M.stateOf(Z), { perParams: [{ ...M.FIELD_DEF, pkHeight: 2 }], manualPeaks: [[30.5]], removedPeaks: [[]], cif: [{ file: 'a.cif', ref: 0 }], cifList: [{ file: 'a.cif', ref: 0 }], cifTexts: ['data_a'],
+    shared: Z.shared, paramMode: M.modeDef(false), sizeBy: 'peak', norm: 'none' });
   M.setCif(Z, 0, null);
   assert.deepEqual(M.stateOf(Z).cif, [null]);
   const P = { sel: null };
@@ -944,11 +981,13 @@ test('the card\'s markup: the samples\' and the standard\'s, the Results\' secti
   const card = H.cardHtml('xrdA4', false, U), std = H.cardHtml('xrdStdA', true, U), res = H.resHtml('xrdA4', U);
   // Every element the wiring looks up, once each.
   for (const id of ['Svg', 'Prev', 'Next', 'CurrentLabel', 'Norm', 'Smooth', 'SmoothPts', 'BlOn', 'BlWin', 'BlWinPts', 'PkHeight', 'PkProm', 'PkDist', 'K', 'LambdaSel', 'Lambda',
-    'Cif', 'CifInput', 'CifNote', 'AddPeak', 'Std', 'PeakBox', 'PkReset', 'PeakTableWrap', ...Object.keys(M.TOGGLES).map(k=> 'Mode' + k)]) assert.equal(ids(card).filter(x=> x === 'xrdA4' + id).length, 1, id);
+    'Cifs', 'PhaseList', 'CifDz', 'AddCif', 'CifInput', 'CifNote', 'AddPeak', 'Std', 'PeakBox', 'PkReset', 'PeakTableWrap', ...Object.keys(M.TOGGLES).map(k=> 'Mode' + k)]) assert.equal(ids(card).filter(x=> x === 'xrdA4' + id).length, 1, id);
   for (const id of ['Svg', 'Smooth', 'BlOn', 'BlWin', 'PkHeight', 'PkProm', 'PkDist', 'Cag', 'CagAlert', 'AddPeak', 'PeakBox', 'PkReset', 'PeakTableWrap']) assert.ok(ids(std).includes('xrdStdA' + id), id);
   assert.ok(!/Norm|Lambda|Mode|Prev|Cif/.test(ids(std).join()), 'the standard: no normalisation, no λ, no chips, no selector, no CIF');
-  // The CIF's row (v575): its name and its field, a row of the grid as the others, the last.
-  assert.match(card, /<label class="txt-label" for="xrdA4Cif" title="[^"]+">CIF<\/label>\s*<select id="xrdA4Cif" class="pg-field" title="[^"]+"><\/select>\s*<\/div>/);
+  // The card's CIFs (v606; to v605 a row of the grid, its selector): the Rietveld card's
+  // Phases box under the grid, its + CIF offering the tab's other CIFs, the note under it.
+  assert.match(card, /<\/div>\s*<div class="peak-box rv-cifs" id="xrdA4Cifs">[\s\S]*a menu offers them first[\s\S]*<\/div>\s*<div id="xrdA4CifNote" class="xrd-cif-note"><\/div>/);
+  assert.ok(!card.includes('<select id="xrdA4Cif"'));
   assert.deepEqual(ids(res), ['xrdA4ResSvg', 'xrdA4ResLegend', 'xrdA4SizeBarSvg', 'xrdA4SizeBy', 'xrdA4SizeBarLegend', 'xrdA4SizeByNote']);
   // The fields' values as the store's defaults write them; the chips as modeDef sets them.
   assert.match(card, /id="xrdA4Smooth" value="0\.25"/); assert.match(std, /id="xrdStdASmooth" value="0"/);
@@ -992,7 +1031,12 @@ test('the card\'s markup: the samples\' and the standard\'s, the Results\' secti
    the points held, the note of the matching across samples) read as this version reads them,
    their old fields ignored: the step note and that note gone from what the card shows (the
    step note's ×, stepX, a step of nothing, kept so that the cases' random numbers stay as
-   they were); checked field by field against v584's. */
+   they were); checked field by field against v584's. v606 wrote 48 of the 60 anew (the card's
+   CIFs in the Rietveld card's phases' list), checked field by field against v605's over their
+   540 steps: the selector's options become the list's rows (432 steps: cif), the state holds
+   the list (67: cifList, 18 of them keeping in cifTexts the text of a CIF the list keeps and no
+   sample has now); nothing else (the tables, plots, charts, CSVs, fields) changed. A step that
+   chooses a CIF takes it into the list first, as + CIF does. */
 // The patterns: the fixture's, shorter (one at another step, one labelled with markup), and a standard.
 const casePat = (k, n, label, color)=>{ const sc = readXrdmlScanText(new Uint8Array(xrdml(k, { n }))); return { name: 's' + k + '.xrdml', label, color, x: sc.x, y: sc.y, ...(sc.varMul ? { varMul: sc.varMul } : {}) }; };
 export const CASE_PATS = [casePat(0, 900, 's0', '#3aa0ff'), casePat(1, 900, 's1', '#ff7a59'), casePat(2, 700, 'S<2> & "b"', 'red<"'), casePat(5, 900, 's5', '#5fcf6a'), casePat(11, 900, 's11', '#d4a72c')];
@@ -1049,7 +1093,7 @@ function stdModel(){
 }
 export function caseEnv(c){
   const std = c.std, fs = c.files.map(i=> CASE_PATS[i]);
-  const S = { std, fields: M.fieldInputs(std), processed: [], manualPeaks: [], removedPeaks: [], perParams: [], cifs: [], paramMode: { ...M.modeDef(std) }, shared: { ...M.sharedDef(std) },
+  const S = { std, fields: M.fieldInputs(std), processed: [], manualPeaks: [], removedPeaks: [], perParams: [], cifs: [], list: [], paramMode: { ...M.modeDef(std) }, shared: { ...M.sharedDef(std) },
     sizeBy: 'sample', norm: 'global', panel: { sel: null, hov: null } };
   const T = { Smooth: std ? '0' : '0.25', BlWin: '5', PkHeight: '5', PkProm: '3', PkDist: '0.3', ...(std ? {} : { K: '0.9', Lambda: '1.540598' }) };
   const E = { std, fs, S, idx: 0, T, shown: {}, exact: {}, last: Object.fromEntries(Object.entries(T).map(([k, v])=> [k, parseFloat(v)])),
@@ -1144,7 +1188,9 @@ export function step(E, [op, a, b]){
     const V = sizeView(E, E.instr);
     if (V.A.some(Boolean) && (a === 'sample' || V.ok) && a !== S.sizeBy) S.sizeBy = a;
   }
-  else if (op === 'cif' && !E.std && n) M.setCif(S, cur(E), CASE_CIFS[a]);
+  // (v606: a CIF chosen in the card's list, taken into it first, as + CIF takes one; none, the
+  // one chosen clicked again)
+  else if (op === 'cif' && !E.std && n){ if (a) M.takeCifs(S, cur(E), [CASE_CIFS[a]]); else M.setCif(S, cur(E), null); }
   else if (op === 'restore'){ restore(E, a && typeof a === 'object' ? JSON.parse(JSON.stringify(a)) : a); refresh(E); }
   else if (op === 'showNext'){ M.showNext(S.panel, a); refresh(E); }
 }
@@ -1159,7 +1205,7 @@ export function outputs(E){
   o.hints = ['Smooth', 'BlWin'].map(id=> M.widthHint(id, E.T[id], E.shown[id], E.exact[id], f ? meanStep(f.x) : NaN, f && f.label));
   o.chips = E.std ? null : Object.values(M.TOGGLES).map(k=> S.paramMode[k] === 'shared' ? 'all' : 'one');
   const pr = n ? S.processed[ci] : null, instr = E.std ? null : E.instr, A = n ? asgOf(E, ci) : null;
-  if (!E.std){ const pool = M.cifPool(S.cifs.filter(Boolean)); o.cif = [H.cifOptionsHtml(pool, U), n ? M.poolAt(pool, S.cifs[ci]) : -1]; }
+  if (!E.std) o.cif = phaseRowsHtml(M.cifPhases(S.list, S.cifs), { p: 'xrdA1', ...H.cifRows(n ? S.cifs[ci] : null, n), dlIcon: U.DL_SVG, xIcon: U.X_SVG });
   if (pr){
     const D = M.anaOf(f, pr, fpOf(E, ci).blOn, U), pos = D.peakMarks.map(m=> m.pos);
     o.plot = [[U.minArr(f.x), U.maxArr(f.x)], dg(f.x), dg(D.raw), dg(D.smoothed), D.base ? [dg(D.dense), dg(D.base)] : null, pos, D.fwhmMarks, M.markStyles(pos, D.fwhmMarks.map(m=> m.pos), S.panel.sel, S.panel.hov)];

@@ -5,12 +5,14 @@
    and the note under it, each from plain values; and (v561, to v560 in xrd-peaks.js) the
    instructions, the card's markup (the samples' and the standard's) and its section of the
    Results, the table with no peak, the legends of the Results' plots; and (v575) a sample's
-   CIF: its selector's options, the hkl in the table and the rule they follow.
+   CIF: the hkl in the table and the rule they follow; (v606) the card's CIFs, its phases'
+   list (the Rietveld card's, xrd-rv-html.js phasesBoxHtml and phaseRowsHtml): its box under
+   the parameters, its rows' options (cifRows).
    utils.js's esc, X_SVG and NORM_OPTIONS, modcharts.js's icons and snav.js's snavHtml,
    which need a page to load, are handed in (u: xrd-peaks.js U).
 ========================================================= */
-import { scherrerD, sizeCorr, belowInstr, cagAt, ASSIGN } from './xrd-peaks-model.js';
-import { barIdx } from './xrd-rv-html.js';
+import { scherrerD, sizeCorr, belowInstr, cagAt, ASSIGN, sameCif } from './xrd-peaks-model.js';
+import { barIdx, phasesBoxHtml } from './xrd-rv-html.js';
 import { boxHtml } from './alerts.js';
 import { winHtml, WIN_COLOR } from './xrd-win.js';
 
@@ -131,14 +133,16 @@ const sizeChipsHtml = (n, ok, by)=> n < 1 ? '' : [['sample', 'by sample'], ['pea
 // What the chart leaves out: the samples with no CIF (labels: theirs; v575: to v574 the
 // reflections not in every sample, by peak).
 const sizeNoteHtml = (labels, { esc })=> labels.length ? `Not charted, no CIF: ${labels.map(esc).join(', ')}.` : '';
-/* The CIF selector's options (pool: xrd-peaks-model.js cifPool's): none, each CIF the tab
-   has, by its phase's name, its file in its title, and the one that reads another. */
-const cifOptionsHtml = (pool, { esc })=> '<option value="">none</option>'
-  + pool.map((q, i)=> `<option value="${i}" title="${esc(q.file)}">${esc(q.text)}</option>`).join('') + '<option value="add">Add CIF…</option>';
+/* The card's CIFs in its phases' list (v606; to v605 a selector, none, the tab's CIFs and Add
+   CIF…): one chosen for the sample on show (q: its CIF) by its round button, or none (the one
+   chosen clicked again: xrd-phases.js); with no sample (n), none to choose. */
+const CIF_PICK = "The sample's CIF, one or none: its species, whose reflections name its peaks and by which the Results chart its sizes. The one chosen, clicked again: none";
+const cifRows = (q, n)=> ({ radio: true, on: r => sameCif(r, q), label: r => `This sample's CIF: ${r.prep.name}`, off: !n,
+  titles: { pick: CIF_PICK, del: 'Remove the CIF: the samples that have it are left with none' } });
 
 /* ---- The instructions: over the cards (PEAKS_INFO) and in the standard's window (STD_INFO);
    xrd-peaks.js gives them to xrd.js as before ---- */
-const PEAKS_INFO = `Per-sample view. Raw pattern (grey), smoothing (blue), SNIP baseline (orange) and detected peaks (green). The <b>smoothing</b> takes at each point the mean of the line through the points over a window w wide (°2θ) centred on it, a box convolution, cut short at the ends of the pattern; 0 is none. The <b>SNIP</b> (Statistics-sensitive Non-linear Iterative Peak-clipping) baseline iteratively clips each point downward toward the average of the curve on either side at decreasing distances, from half its width W (°2θ) down to one step, so the peaks are cut away and the slowly varying background is left; its box unticked, there is none, and the pattern is read from zero as it is. Both are widths on the 2θ axis, so that one setting treats alike patterns measured at different steps; each field shows beside its value the points it spans at the step of the pattern on show. Peaks are searched on the smoothed pattern with the baseline taken off: a peak must reach the minimum height and stand out by the minimum prominence (both in % of the highest), and two peaks closer than the minimum distance keep the taller. The FWHM is read where the profile crosses half its height, interpolated between points; the crystallite size is Scherrer's, D = Kλ / (β·cosθ). With an instrumental standard (<b>Instrumental standard…</b>), the instrument's width at each angle is taken off in quadrature, β² = β<sub>obs</sub>² − β<sub>instr</sub>², for the corrected size. <b>Window</b>, a list: <i>Whole</i> searches the whole pattern, its two fields under the list showing the pattern's range, disabled; <i>Partial</i> only the part between two 2θ, set by dragging its two lines on the plot or typed in those fields, held within the pattern and at least 1° apart (first at 10 % and 90 % of its range; back to Whole, its ends are kept for the next Partial). The pattern is shaded outside it, where its lines are, only while it is Partial. The smoothing and the baseline are still made on the whole pattern, and each peak's width read there, so that the window's ends cut no peak short; the minimum height and prominence are in % of the highest within it. The table, the sizes, the Results and peaks.csv take the window's peaks alone. A peak is added by hand within it (outside, a click adds none); one added before, now outside, is left out while it is, and comes back as the window takes it in again. <b>+ Add peak</b> places a peak by hand on the plot; the × in a row removes one. Use the <b>all / one</b> toggles to share a value across samples or set it per sample. <b>CIF</b> gives the sample on show its species, one or none: a CIF of the tab's Rietveld cards or of its other samples, or one read by <b>Add CIF…</b>. Its peaks are named by the reflections of that phase's cell and symmetry at λ: those within half a peak's FWHM of its 2θ (0.1° at least), all of them where several fall there, unassigned where none does. Where λ is a tube's Kα1 or Kα mean (Cu, Co, Mo, Cr, Fe, Ag), the reflections are placed at that tube's Kα2 too: a peak whose nearest line within that tolerance is a reflection's Kα2, with a taller peak below it named by that reflection at λ, is named <b>(hkl) Kα2</b>; it stays in the table but is left out of the sizes, as it repeats its Kα1 peak. Any other peak is named at λ alone. The Results chart the sizes of the samples with a CIF, each species a series, by sample (its assigned peaks) or by peak (each reflection, over its samples, named by its hkl, its species by the boxes' colour); a box of one size is drawn as a short box at it. A sample with no CIF is listed but not charted.`;
+const PEAKS_INFO = `Per-sample view. Raw pattern (grey), smoothing (blue), SNIP baseline (orange) and detected peaks (green). The <b>smoothing</b> takes at each point the mean of the line through the points over a window w wide (°2θ) centred on it, a box convolution, cut short at the ends of the pattern; 0 is none. The <b>SNIP</b> (Statistics-sensitive Non-linear Iterative Peak-clipping) baseline iteratively clips each point downward toward the average of the curve on either side at decreasing distances, from half its width W (°2θ) down to one step, so the peaks are cut away and the slowly varying background is left; its box unticked, there is none, and the pattern is read from zero as it is. Both are widths on the 2θ axis, so that one setting treats alike patterns measured at different steps; each field shows beside its value the points it spans at the step of the pattern on show. Peaks are searched on the smoothed pattern with the baseline taken off: a peak must reach the minimum height and stand out by the minimum prominence (both in % of the highest), and two peaks closer than the minimum distance keep the taller. The FWHM is read where the profile crosses half its height, interpolated between points; the crystallite size is Scherrer's, D = Kλ / (β·cosθ). With an instrumental standard (<b>Instrumental standard…</b>), the instrument's width at each angle is taken off in quadrature, β² = β<sub>obs</sub>² − β<sub>instr</sub>², for the corrected size. <b>Window</b>, a list: <i>Whole</i> searches the whole pattern, its two fields under the list showing the pattern's range, disabled; <i>Partial</i> only the part between two 2θ, set by dragging its two lines on the plot or typed in those fields, held within the pattern and at least 1° apart (first at 10 % and 90 % of its range; back to Whole, its ends are kept for the next Partial). The pattern is shaded outside it, where its lines are, only while it is Partial. The smoothing and the baseline are still made on the whole pattern, and each peak's width read there, so that the window's ends cut no peak short; the minimum height and prominence are in % of the highest within it. The table, the sizes, the Results and peaks.csv take the window's peaks alone. A peak is added by hand within it (outside, a click adds none); one added before, now outside, is left out while it is, and comes back as the window takes it in again. <b>+ Add peak</b> places a peak by hand on the plot; the × in a row removes one. Use the <b>all / one</b> toggles to share a value across samples or set it per sample. <b>Phases</b>, under the parameters, is the card's list of CIFs, as the Rietveld card's is, each its formula and space group: CIFs dropped anywhere on it, several at once, or selected by its drop zone while it is empty, then by <b>+ CIF</b> at its foot, which first offers in a menu the CIFs of the tab's other cards that this list has not; the first read is given to the sample on show. A CIF's round button gives the sample on show its species, one or none: the one chosen clicked again (or Space on it) leaves the sample with none, and a click on a row presses its round button. The download button left of a CIF's × saves it as read (in UTF-8); the × removes it, and the samples that had it are left with none. A sample's peaks are named by the reflections of its CIF's cell and symmetry at λ: those within half a peak's FWHM of its 2θ (0.1° at least), all of them where several fall there, unassigned where none does. Where λ is a tube's Kα1 or Kα mean (Cu, Co, Mo, Cr, Fe, Ag), the reflections are placed at that tube's Kα2 too: a peak whose nearest line within that tolerance is a reflection's Kα2, with a taller peak below it named by that reflection at λ, is named <b>(hkl) Kα2</b>; it stays in the table but is left out of the sizes, as it repeats its Kα1 peak. Any other peak is named at λ alone. The Results chart the sizes of the samples with a CIF, each species a series, by sample (its assigned peaks) or by peak (each reflection, over its samples, named by its hkl, its species by the boxes' colour); a box of one size is drawn as a short box at it. A sample with no CIF is listed but not charted.`;
 const STD_INFO = `A measured standard (large, strain-free crystallites: LaB₆, Si…) characterises the instrumental broadening β<sub>instr</sub>(2θ). It is analysed here on its own, always normalised to its highest peak (= 1), with parameters of its own. Its peaks' FWHM are fitted with the Caglioti function, FWHM² = U·tan²θ + V·tanθ + W, which gives the instrument's width at any angle: the samples' corrected sizes take it off in quadrature. Its <b>Window</b>, as a card's (Whole or Partial in its list, the two fields under it typed while it is Partial): Partial fits the standard's peaks within it alone. One file at a time: a file dropped replaces the one there.`;
 
 /* ---- The card's markup (to v560 in xrd-peaks.js), and its section of the Results ----
@@ -156,8 +160,6 @@ const LEGEND = `<div class="legend">
 const BL_TITLE = 'Subtract a SNIP baseline (the background) before the peak search and the FWHM; unticked, none: the pattern is taken as it is, from zero';
 const CHIP_TITLE = "Switch all / one: to one, every sample starts from the common value; back to all, the common value is the shown sample's";
 const chip = (p, k, mode)=> `<button type="button" class="mode-chip" id="${p}Mode${k}" title="${CHIP_TITLE}">${mode}</button>`;
-// The sample's CIF (v575): its title, on its name and on its selector.
-const CIF_TITLE = "The sample's CIF, one or none: its species, whose reflections name its peaks and by which the Results chart its sizes";
 /* A width's field (the smoothing's, the SNIP's): its value in °2θ and, in the same box after
    it, muted, what it spans in points of the pattern on show (syncHints). The box is a
    label: a click on the points is one in the field. */
@@ -222,10 +224,11 @@ function sampleCardHtml(p, u){
         </div>`
     + peakBoxHtml(p, 'data-csv-base="peaks.csv" data-csv-names="peaks.csv"', CSV_ICON);
 }
-// The samples' parameters, each field with its all / one chip; the CIF's note and the buttons under them.
+// The samples' parameters, each field with its all / one chip; under them the card's CIFs (v606:
+// to v605 a row of the grid, its selector), what the last CIFs read said, and the buttons.
 function sampleParamsHtml(p, { NORM_OPTIONS }){
   return `
-          <div class="col mw280" style="align-self:flex-start">
+          <div class="col mw280 xrd-side" style="align-self:flex-start">
             <div class="txt-mini param-head aligned cap-title"><span>Parameters</span></div>
             <div class="param-grid">
               <label class="txt-label" for="${p}Norm">Normalization</label>
@@ -255,10 +258,8 @@ function sampleParamsHtml(p, { NORM_OPTIONS }){
                 </select>
                 <input type="text" inputmode="decimal" class="lambda-val" id="${p}Lambda" value="1.540598" readonly title="Wavelength (Å)">
               </div>
-              <label class="txt-label" for="${p}Cif" title="${CIF_TITLE}">CIF</label>
-              <select id="${p}Cif" class="pg-field" title="${CIF_TITLE}"></select>
             </div>
-            <input type="file" id="${p}CifInput" accept=".cif,.CIF" style="display:none">
+            ${phasesBoxHtml(p, true)}
             <div id="${p}CifNote" class="xrd-cif-note"></div>
             <div class="xrd-pk-btns">
               <button class="btn plot-action-btn" id="${p}AddPeak" title="Add a peak by clicking on the plot">+ Add peak</button>
@@ -313,4 +314,4 @@ const stackLegendHtml = (fs, shown, { esc })=> shown.map(k=> `<span><i style="ba
 const sizeLegendHtml = (SER, { esc })=> SER.map(m=> `<span><i class="mk-box" style="background:${m.color}"></i>${esc(m.name)}</span>`).join('');
 
 export { fmtMeanStd, fmtPar, fmtCell, outsideStdHtml, belowInstrHtml, peakTableHtml, cagliotiHtml, sizeChipsHtml, sizeNoteHtml,
-  cifOptionsHtml, PEAKS_INFO, STD_INFO, cardHtml, resHtml, NO_PEAKS, stackLegendHtml, sizeLegendHtml };
+  cifRows, PEAKS_INFO, STD_INFO, cardHtml, resHtml, NO_PEAKS, stackLegendHtml, sizeLegendHtml };

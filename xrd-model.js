@@ -17,7 +17,7 @@
 ========================================================= */
 import { fixed, own, setOwn } from './db.js';
 import { keepSeen, thrownWhy } from './alerts.js';
-import { cifRef, cifIn, newEntry } from './xrd-peaks-model.js';
+import { cifRef, cifIn, newEntry, cifList, listIn } from './xrd-peaks-model.js';
 
 /* A file's scans as read, kept by its bytes for every instance (the file's bytes are the
    same array in the tabs, their histories and their parked states): a tab woken, or an
@@ -174,6 +174,15 @@ export const keptSlots = (key, s)=> [{ key: key + ':params', arr: s.perParams, m
   { key: key + ':cif', arr: s.cif, make: v=>{ const q = cifIn(v, s.cifTexts); return q && cifRef(q, textsOf(s)); }, out: v=> cifIn(v, s.cifTexts) }];
 // A file added: its entries in those settings, as a Scherrer card's own (xrd-peaks-model.js addEntry).
 export const keptAdd = s =>{ s.perParams.push(newEntry(s.shared)); s.manualPeaks.push([]); s.removedPeaks.push([]); s.cif.push(null); };
+/* Every file gone: their entries in those settings, the card's list of CIFs kept (v606), the
+   samples' with it, as a Scherrer card's own (xrd-peaks-model.js clearEntries), the texts in its
+   pool those of the list alone (to v605 none). */
+export function keptClear(s){
+  const list = cifList(listIn(s), s.cif.map(v=> cifIn(v, s.cifTexts))), texts = [];
+  Object.assign(s, { perParams: [], manualPeaks: [], removedPeaks: [], cif: [] });
+  delete s.cifList; delete s.cifTexts;
+  if (list.length) Object.assign(s, { cifList: list.map(q=> cifRef(q, texts)), cifTexts: texts });
+}
 /* A file left out holds its sample's CIF whole while the page has it (held, under its card's
    key: a reference to the text the card's samples share), and the state saved holds it as
    a sample's (v577; to v576 its text whole, one copy more in the state, the history's steps

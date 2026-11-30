@@ -288,3 +288,15 @@ Le forme libere dette col loro nome, mai con la chiave dello stato (richiesta de
 | Nota sotto il grafico delle dimensioni (Results, per campione) con una forma libera | `Free shape: its dimensions, each measured one with its esd (dimensions not told apart, their mean): …` | `… (dimensions not told apart, their mean; a cube, an octahedron or a rhombic dodecahedron, its edge): …`; il grafico mostra lo spigolo solo, le dimensioni derivate (vertex to vertex, long diagonal, face to face) restano nei risultati e in rietveld_results.csv | grigio |
 | Finestra delle card Scherrer e Rietveld e delle finestre dello standard: il controllo | due chip `Whole` e `Partial`; i due campi solo con Partial | un menu `Whole` / `Partial` (tooltip `Whole: the whole pattern, its range in the fields below. Partial: the part between two 2θ, set by dragging its two lines on the plot or typed in the fields below`); sotto, i due campi sempre presenti, disabilitati con Whole e con l'intervallo del pattern, con Partial gli estremi della finestra (tooltip `The window's {low\|high} end (°2θ), typed while it is Partial; while Whole, the pattern's`); linee e bande sul grafico solo con Partial | — |
 | Linee della finestra sul grafico Rietveld di un pattern raffinato (larghezze dei picchi misurate) | non disegnate: i segni dei picchi della tabella le toglievano dal grafico (passando a un altro pattern e tornando, scegliendo Partial su un risultato, riaprendo il progetto) | disegnate in ogni caso, accanto al segno del picco scelto | — |
+
+## Dopo (v606)
+
+La selezione dei CIF della card Scherrer come la lista Phases della card Rietveld, con lo stesso codice (richiesta dell'utente: `xrd-phases.js`). Al posto del selettore (none, i CIF della scheda, `Add CIF…`): la lista dei CIF della card, un pulsante tondo per il campione mostrato.
+
+| Cosa | Prima (v605) | Dopo (v606) | Tipo |
+|---|---|---|---|
+| CIF che non si legge (Scherrer) | sotto il selettore `Not added: {file}: {why}.` | sotto la lista Phases, stesso testo (più file: `Not added:` e una riga ciascuno, come la Rietveld) | error (box compatto) |
+| Scelta del CIF del campione | selettore, tooltip `The sample's CIF, one or none: its species, whose reflections name its peaks and by which the Results chart its sizes` | pulsante tondo di ogni riga, nome `This sample's CIF: {phase}`, tooltip `… by which the Results chart its sizes. The one chosen, clicked again: none` | tooltip |
+| × di un CIF (Scherrer) | — | nome `Remove {phase}`, tooltip `Remove the CIF: the samples that have it are left with none`; i campioni che lo avevano restano senza | tooltip |
+| + CIF (Scherrer) | — | tooltip `Add phases from CIF files: a click selects them (where the tab's other cards have CIFs, a menu offers them first), or drop them anywhere on Phases`; il menu: `CIF files…` e i CIF delle altre card che la lista non ha | tooltip |
+| Card senza CIF (Scherrer) | `none` nel selettore | la drop zone della lista, `Drag here CIF files, or click to select them.` (come la Rietveld) | grigio |

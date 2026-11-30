@@ -19,14 +19,14 @@
    (v600) Its window (xrd-win.js), the card's: Refine refines the points within it alone, a
    result keeps the range it was refined on and is drawn there.
 ========================================================= */
-import { fmtData, csvLine, X_SVG, DL_SVG as DL_ICON, downloadBytes, flashFieldInvalid, guardNumericInput, settings, fitCsvIcons, maxArr, barNames, barChipYmax, NORM_OPTIONS, normOf, confirmModal, keeper, boxHtml, quickPress, runProgress, wireRowMenu, ctlMenu } from './utils.js';
-import { fileSafe } from './cards.js';
+import { fmtData, csvLine, flashFieldInvalid, guardNumericInput, settings, fitCsvIcons, maxArr, barNames, barChipYmax, NORM_OPTIONS, normOf, confirmModal, keeper, boxHtml, quickPress, runProgress } from './utils.js';
 import { Plot } from './plot.js';
 import { PLOT_DL_ICON, CSV_ICON } from './modcharts.js';
 import { snavHtml, snav } from './snav.js';
 import { fitSettings } from './xrd-rietveld.js';
 import { shapeView } from './xrd-shape3d.js';
 import { cellView } from './xrd-cell3d.js';
+import { phaseList } from './xrd-phases.js';
 import * as M from './xrd-rv-model.js';
 import * as H from './xrd-rv-html.js';
 import { lanes, job } from './xrd-rv-pool.js';
@@ -69,7 +69,7 @@ B4 B 0.5 -0.1992 0.5 0.35
 B5 B 0.5 0.5 0.1992 0.35
 B6 B 0.5 0.5 -0.1992 0.35
 `;
-// The name its CIF is downloaded under (the list's download button: cifFile).
+// The name its CIF is downloaded under (the list's download button: wirePhaseList).
 const LAB6_FILE = 'LaB6_NIST-SRM-660c.cif';
 // A plot's size on the page, in a view's key (xrd-rv-model.js idOf's note): 0 out of sight,
 // so one drawn hidden is drawn again when shown.
@@ -143,7 +143,6 @@ export function createRietveld(host, root, o){
   makeSettings(S);
   wireSettings(S);
   wireWin(S);
-  wireCifs(S);
   wirePhaseList(S);
   wireButtons(S);
   return cardApi(S);
@@ -194,7 +193,8 @@ function cardState(host, root, o){
     // What each view was last drawn from (drawPlot, drawStacked, drawSizes, renderSolids,
     // renderWidths) and the markup each box was last given.
     plotKey: '', instrTxt: '', instrNotes: '', stackKey: '', stackPlot: null, stackLeg: '', sizeKey: '', sizeChips: '', sizeLeg: '', sizeNote: '',
-    fitSetShown: null, resultsShown: null, phasesShown: null, cellInfoShown: null,
+    fitSetShown: null, resultsShown: null, cellInfoShown: null,
+    phaseList: null,       // the phases' list (xrd-phases.js)
     // resNorm: the stacked patterns' normalisation (Settings…, Results), as the Scherrer card's.
     sizeBy: 'sample', resNorm: 'global',
     // The crystallites' solids in 3D, and how each was last turned (xrd-shape3d getView), by
@@ -972,23 +972,12 @@ function putResults(S, h){ if (h !== S.resultsShown){ S.resultsShown = h; S.$('R
 
 /* ---- the phases: a short list beside the pattern (formula and space group), each
    ticked for the pattern on show (the standard's: one chosen), and the structure of the
-   one selected ---- */
-// (the list and the details written again only when their markup changed: up to v490 at
-// every draw; its handlers are the list's own, delegated)
+   one selected; the list the Scherrer card's too (v606: xrd-phases.js) ---- */
+// (the details written again only when their markup changed: up to v490 at every draw)
 function renderPhases(S){
-  const el = S.$('PhaseList'), list = M.allPhases(S), f = curFile(S);
+  const list = M.allPhases(S);
   if (!list.some(q=> q.id === S.sel)) S.sel = list.length ? (S.std ? S.pick : list[0].id) : null;
-  const html = H.phaseRowsHtml(list, { p: S.p, std: S.std, pick: S.pick, sel: S.sel, f, lab6: S.lab6, dlIcon: DL_ICON, xIcon: X_SVG });
-  if (html !== S.phasesShown){ S.phasesShown = html; el.innerHTML = html; }
-  lockRows(S);
-  /* No phase: the drop zone in the list's place; with one, the list and + CIF, a drop zone
-     of one line, at the box's foot (to v498 "No phase yet: + CIF adds one…" and + CIF, a
-     button, in the box's head). A zone hidden with the focus in it gives it to the other. */
-  const none = !list.length, dz = S.$('CifDz'), mini = S.$('AddCif'), had = [dz, mini].find(z=> z.contains(document.activeElement));
-  if (el.hidden !== none) el.hidden = none;
-  if (dz.hidden === none) dz.hidden = !none;
-  if (mini.hidden !== none) mini.hidden = none;
-  if (had && had.hidden) (none ? dz : mini).focus({ preventScroll: true });
+  S.phaseList.render();
   renderCell(S);
 }
 /* A row's × and tick (the standard's: its choice) are locked while a run goes on here (in
@@ -1091,10 +1080,8 @@ function syncButtons(S){
   S.$('Clear').disabled = on || !(f && own(S.results, f.name));
   if (!S.std) S.$('ClearAll').disabled = on || !Object.keys(S.results).length;
   // (the phases are read when a run starts: one added meanwhile would not be in it) The
-  // drop zones as + CIF was, a button disabled then; the box refuses a drop then (cifDragged).
-  const off = String(on);
-  [S.$('CifDz'), S.$('AddCif')].forEach(z=>{ if (z.getAttribute('aria-disabled') !== off) z.setAttribute('aria-disabled', off); });
-  // (the rows' × and tick with them, at once: lockRows)
+  // drop zones disabled then (xrd-phases.js sync), the rows' × and tick with them, at once.
+  S.phaseList.sync();
   lockRows(S);
   syncStd(S);
   syncSettings(S);
@@ -1306,85 +1293,28 @@ function settingClicked(S, e){
   S.host.commit(); syncSettings(S);
 }
 
-/* CIFs in: a click, Enter or Space on the drop zone (no phase yet) or on + CIF (the
-   zone of one line at the box's foot) selects them; files dropped anywhere on the Phases
-   box are taken, several at once, the box lit while they are dragged over it. While a run
-   goes on neither selects, and a drop is refused (the pointer says so), as + CIF was
-   disabled then. Up to v498 only + CIF, a button, took CIFs in. */
-function wireCifs(S){
-  const sig = { signal: S.ac.signal }, pickCifs = ()=>{ if (!M.locked(S)) S.$('CifInput').click(); };
-  [S.$('CifDz'), S.$('AddCif')].forEach(z=>{
-    z.addEventListener('click', pickCifs, sig);
-    z.addEventListener('keydown', e=>{ if ((e.key === 'Enter' || e.key === ' ') && !e.altKey && !e.ctrlKey && !e.metaKey){ e.preventDefault(); if (!e.repeat) pickCifs(); } }, sig);
-  });
-  const box = S.$('Cifs');
-  ['dragenter', 'dragover'].forEach(t=> box.addEventListener(t, e=> cifDragged(S, box, e), sig));
-  box.addEventListener('dragleave', e=>{ if (!box.contains(e.relatedTarget)) box.classList.remove('dragover'); }, sig);
-  box.addEventListener('drop', e=> cifDropped(S, box, e), sig);
-  S.$('CifInput').addEventListener('change', e=>{ const fl = [...e.target.files]; e.target.value = ''; if (fl.length) addCifs(S, fl); }, sig);
-}
-const withFiles = e => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
-function cifDragged(S, box, e){
-  if (!withFiles(e)) return;
-  e.preventDefault();
-  e.dataTransfer.dropEffect = M.locked(S) ? 'none' : 'copy';
-  box.classList.toggle('dragover', !M.locked(S));
-}
-function cifDropped(S, box, e){
-  if (!withFiles(e)) return;
-  e.preventDefault();
-  box.classList.remove('dragover');
-  const fl = [...e.dataTransfer.files];
-  if (!M.locked(S) && fl.length) addCifs(S, fl);
-}
-/* A phase's CIF downloaded (its button left of its ×; up to v502 none): its text as the
-   card read it, which is the file's in UTF-8 whatever its encoding (decodeText: a UTF-16
-   file comes out in UTF-8, a UTF-8 one's mark dropped), under its file's name, else its
-   name's; the built-in LaB6's as written here (LAB6_CIF). As bytes, as the file list gives
-   a file's: as text (downloadBlob, typed CSV) the browser adds '.csv' to a name with no
-   extension. Nothing changes: no step of the history, a run going on or not; the row is
-   not selected. */
-const cifFile = (S, q) => q === S.lab6 ? LAB6_FILE : q.file || fileSafe(q.prep.name || 'phase') + '.cif';
-/* A row's menu (v585, utils.js wireRowMenu): its tick (the standard's: its choice), its
-   download and its × in red, read off the row's own controls (locked while a run goes on, as
-   they are: lockRows), named by its phase. */
+/* The phases' list (xrd-phases.js): CIFs in, by the drop zones or dropped on the box; a
+   row's tick (the standard's: its choice), its download (the built-in LaB6's as written here,
+   LAB6_CIF) and its ×, locked while a run goes on as they are (lockRows); a click on a row
+   shows its structure. */
 function wirePhaseList(S){
-  const sig = { signal: S.ac.signal }, el = S.$('PhaseList');
-  el.addEventListener('click', e=> phaseClicked(S, e), sig);
-  el.addEventListener('change', e=> phaseChanged(S, e), sig);
-  wireRowMenu(el, { rows: '.rv-cif', ...ctlMenu('input, button'), signal: S.ac.signal,
-    label: r =>{ const q = M.allPhases(S).find(x=> x.id === +r.dataset.sel); return q ? q.prep.name : ''; } });
+  S.phaseList = phaseList(S.$, { p: S.p, list: ()=> M.allPhases(S), rows: ()=> H.rvRows(S, curFile(S)),
+    select: id =>{ if (id !== S.sel){ S.sel = id; renderPhases(S); } }, file: q => q === S.lab6 ? LAB6_FILE : '',
+    locked: ()=> M.locked(S), add: fl => addCifs(S, fl), pick: (id, on)=> phasePicked(S, id, on), drop: id => phaseDropped(S, id),
+    drawn: ()=> lockRows(S), signal: S.ac.signal });
 }
-function phaseClicked(S, e){
-  const dl = e.target.closest('[data-dl]');
-  if (dl){ const q = M.allPhases(S).find(x=> x.id === +dl.dataset.dl); if (q && typeof q.cif === 'string') downloadBytes(cifFile(S, q), new TextEncoder().encode(q.cif)); return; }
-  const del = e.target.closest('[data-del]');
-  if (del){
-    if (M.locked(S) || del.disabled) return;
-    M.dropPhase(S, +del.dataset.del);
-    draw(S, true); renderSettings(S); S.host.commit();
-    if (S.std) S.host.changed();
-    return;
-  }
-  /* A tick or choice locked (lockRows): its click cancelled, which puts its state back,
-     a click's, Space's or an arrow key's between the choices, and no change follows. */
-  if (e.target.closest('input')){ if (M.locked(S)) e.preventDefault(); return; }
-  const row = e.target.closest('[data-sel]');
-  if (!row || +row.dataset.sel === S.sel) return;
-  S.sel = +row.dataset.sel;
-  renderPhases(S);
+function phaseDropped(S, id){
+  M.dropPhase(S, id);
+  draw(S, true); renderSettings(S); S.host.commit();
+  if (S.std) S.host.changed();
 }
 // A phase ticked or not for the pattern on show; the standard's chosen.
-function phaseChanged(S, e){
-  const t = e.target;
-  if (M.locked(S)) return;
-  if (t.dataset.pick != null){ S.pick = +t.dataset.pick; draw(S, true); S.host.commit(); return; }
-  if (t.dataset.on != null){
-    const q = S.phases.find(x=> x.id === +t.dataset.on), f = curFile(S);
-    if (!q || !f) return;
-    if (t.checked) delete q.off[f.name]; else setOwn(q.off, f.name, true);
-    draw(S, true); S.host.commit();
-  }
+function phasePicked(S, id, on){
+  if (S.std){ S.pick = id; draw(S, true); S.host.commit(); return; }
+  const q = S.phases.find(x=> x.id === id), f = curFile(S);
+  if (!q || !f) return;
+  if (on) delete q.off[f.name]; else setOwn(q.off, f.name, true);
+  draw(S, true); S.host.commit();
 }
 // Refine (Cancel while a run goes on or waits), Clear; a sample's card's Refine all, Clear
 // all (every pattern's result, those of the files left out too: an undo brings them back),

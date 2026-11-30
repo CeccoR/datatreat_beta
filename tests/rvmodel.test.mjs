@@ -440,7 +440,7 @@ test('the words: indices barred, formulae, what a phase is refined with, the ins
   // A CIF's name, file and notes go in as text: no element made, an apostrophe as it is (xrd-rv.js's own esc).
   assert.equal(H.esc(`<a href="x">it's & co</a>`), '&lt;a href=&quot;x&quot;&gt;it\'s &amp; co&lt;/a&gt;');
   const evil = `"'><i data-x=1></i>`, q = { id: 3, color: '#000', file: evil + '.cif', ...M.defSettings(), off: {}, prep: { ...M.prepOf(SRT, 'SrTiO3.cif'), name: evil, notes: [evil] } };
-  const rows = H.phaseRowsHtml([q], { p: 'zz', std: false, pick: 0, sel: 3, f: null, lab6: null, dlIcon: ()=> '', xIcon: ()=> '' });
+  const rows = H.phaseRowsHtml([q], { p: 'zz', ...H.rvRows({ std: false, pick: 0, sel: 3, lab6: null }, null), dlIcon: ()=> '', xIcon: ()=> '' });
   const cell = H.cellDetailsHtml(q, false), body = H.settingsBodyHtml([q], { p: 'zz', std: false, lab6: null, ...M.rowsFor(false), normOptions: '' });
   for (const html of [rows, cell, body]) assert.ok(!html.includes('<i data-x') && html.includes('&quot;\'&gt;&lt;i data-x=1&gt;&lt;/i&gt;'), 'escaped');
   assert.ok(cell.includes('<div class="rv-ci-note">&quot;\'&gt;&lt;i data-x=1&gt;&lt;/i&gt;.</div>'));
@@ -939,7 +939,7 @@ function outputs(C, said){
   if (!all.some(q=> q.id === S.sel)) S.sel = all.length ? (S.std ? S.pick : all[0].id) : null;
   if (!S.std && S.sizeBy === 'peak' && !fs.some(g=> M.current(S.results[g.name]) && S.results[g.name].params && S.results[g.name].widths)) S.sizeBy = 'sample';
   const o = { said, state: M.snapshotOf(S) };
-  o.rows = H.phaseRowsHtml(all, { p: C.p, std: S.std, pick: S.pick, sel: S.sel, f, lab6: S.lab6, dlIcon: PAGE.DL_SVG, xIcon: PAGE.X_SVG });
+  o.rows = H.phaseRowsHtml(all, { p: C.p, ...H.rvRows(S, f), dlIcon: PAGE.DL_SVG, xIcon: PAGE.X_SVG });
   let cv = null;
   if (r && r.params){ try { cv = curvesOf(C, f, r); } catch(e){ cv = null; } }
   const shown = r && r.params ? (cv ? cv.list : M.phasesFor(S, f)) : M.phasesFor(S, f), done = !!(r && r.params);

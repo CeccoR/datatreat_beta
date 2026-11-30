@@ -10,7 +10,8 @@
    chart's layout, the changes to its state (below: THE CARD'S WIRING, WORKED OUT). And
    (v575) each sample's CIF, its species, and its peaks assigned to its phase's reflections
    (below: THE SAMPLES' CIFS), which the sizes by species and by reflection are drawn from;
-   (v576) a peak at a reflection's Kα2 alone named so, and the CIFs' texts saved once.
+   (v576) a peak at a reflection's Kα2 alone named so, and the CIFs' texts saved once; (v606)
+   the card's list of CIFs, each sample's chosen among them.
    utils.js's helpers (maxArr, meanArr, stdArr, boxStats, fmtNum, csvLine, linspace,
    interpLinear), which need a page to load, are handed in (u: xrd-peaks.js U).
 ========================================================= */
@@ -559,10 +560,25 @@ function sizeRows(by, fs, A, procs, fps, m, u){
   return [...groups.values()].sort((g, h)=> g.sp - h.sp || g.tt - h.tt).map(g=> ({ name: `${g.species} ${g.hkl}`, label: g.hkl,
     sp: g.sp, species: g.species, hkl: g.hkl, ps: g.ps, ...sizeSummary(g.ps.map(q=> q.raw), g.ps.map(q=> q.corr).filter(isFinite), false, !!m, u) }));
 }
-/* The CIFs a sample can be given: those of the tab's cards (list, { file, cif }: every
-   Rietveld card's phases' and every Scherrer card's samples', in the cards' order: xrd.js
-   cifPool), each once (by its file's name and text), those that read as a CIF, each with its
-   phase's name and the text of its option (the name; with its file's where two share it). */
+/* The card's CIFs (v606, its phases' list, xrd-phases.js; to v605 a selector offered the tab's):
+   those it holds (list) and every sample's (cifs) not among them, in that order, each once (by
+   its file's name and text: sameCif). Its list as saved holds them all, so that one a sample
+   brings in (a project of before, a sample taken back in) stays as it was placed. */
+const sameCif = (a, b)=> !!a && !!b && a.file === b.file && a.cif === b.cif;
+function cifList(list, cifs){
+  const out = [];
+  for (const v of [...list, ...cifs]){ const q = cifEntry(v); if (q && !out.some(o=> sameCif(o, q))) out.push(q); }
+  return out;
+}
+// The list a state holds (cifList, its texts in cifTexts: cifIn), none where it has none.
+const listIn = s => (Array.isArray(s.cifList) ? s.cifList : []).map(v=> cifIn(v, s.cifTexts));
+// The list's CIFs as its rows take them (xrd-phases.js): those that read as one (phaseOfCif),
+// each its place in the list as its id.
+const cifPhases = (list, cifs)=> cifList(list, cifs).map((q, i)=> ({ id: i, ...q, prep: phaseOfCif(q) })).filter(q=> q.prep);
+/* The CIFs of the tab's cards (list, { file, cif }: every Rietveld card's phases' and every
+   Scherrer card's list's, in the cards' order: xrd.js cifPool), each once (by its file's name
+   and text), those that read as a CIF, each with its phase's name and the text it is offered
+   under (+ CIF's menu: the name; with its file's where two share it). */
 function cifPool(list){
   const seen = new Set(), out = [];
   for (const v of list){
@@ -573,8 +589,6 @@ function cifPool(list){
   }
   return out.map(p=> ({ ...p, text: out.filter(o=> o.name === p.name).length > 1 ? `${p.name} (${p.file})` : p.name }));
 }
-// The pool's entry of a sample's CIF (q), or -1: none.
-const poolAt = (pool, q)=> q ? pool.findIndex(p=> p.file === q.file && p.cif === q.cif) : -1;
 
 /* ---- The settings ----
    Per-field mode: 'shared' | 'per'. Defaults: peak-search fields per-sample, rest shared.
@@ -628,13 +642,15 @@ function fileParams(pp, paramMode, shared){
 }
 
 /* The card's state as saved (c: its settings, its peaks added and removed by hand, the
-   samples' CIFs (v575: none for the standard), what the size chart is by, the
-   normalisation). The samples' CIFs (cif) each its file's name and its text's place in
-   cifTexts, where each text is once (v576: cifRef; none, no cifTexts). */
-function stateOf({ std, perParams, manualPeaks, removedPeaks, cifs, shared, paramMode, sizeBy, norm }){
+   samples' CIFs (v575: none for the standard), its list of CIFs (v606), what the size chart
+   is by, the normalisation). The samples' CIFs (cif) and the list's (cifList, where it has
+   any) each its file's name and its text's place in cifTexts, where each text is once
+   (v576: cifRef; none, no cifTexts). */
+function stateOf({ std, perParams, manualPeaks, removedPeaks, cifs, list, shared, paramMode, sizeBy, norm }){
   const texts = [], cif = std ? null : cifs.map(v=>{ const q = cifEntry(v); return q && cifRef(q, texts); });
+  const listed = std ? [] : cifList(list, cifs).map(q=> cifRef(q, texts));
   return { perParams: perParams.map(q=>({...q})), manualPeaks: manualPeaks.map(a=>a.slice()), removedPeaks: removedPeaks.map(a=>a.slice()),
-    ...(cif ? { cif } : {}), ...(texts.length ? { cifTexts: texts } : {}),
+    ...(cif ? { cif } : {}), ...(listed.length ? { cifList: listed } : {}), ...(texts.length ? { cifTexts: texts } : {}),
     shared: {...shared}, paramMode: {...paramMode}, sizeBy, norm };
 }
 /* Every setting from the state s (the card's restore), each set whether the state holds
@@ -647,7 +663,8 @@ function stateOf({ std, perParams, manualPeaks, removedPeaks, cifs, shared, para
    widths and sizes changed), and a list holding something else than lists (a project
    read in) threw. n: the files included. The normalisation is the card's to read
    (utils.js normOf). The samples' CIFs (v575), each a file's name and text or none (its
-   text in the state's pool, cifTexts, or in its entry: cifIn). */
+   text in the state's pool, cifTexts, or in its entry: cifIn); the card's list (v606), its
+   own and every sample's (cifList: a state of before has the samples' alone). */
 function readState(s, std, n){
   const obj = objOf;
   s = obj(s);
@@ -665,7 +682,8 @@ function readState(s, std, n){
   const removedPeaks = arr(s.removedPeaks, ()=> []).map(posOf);
   const sizeBy = s.sizeBy === 'peak' ? 'peak' : 'sample';
   const cifs = arr(std ? null : s.cif, ()=> null).map(v=> cifIn(v, s.cifTexts));
-  return { shared, paramMode, perParams, manualPeaks, removedPeaks, cifs, sizeBy };
+  const list = std ? [] : cifList(listIn(s), cifs);
+  return { shared, paramMode, perParams, manualPeaks, removedPeaks, cifs, list, sizeBy };
 }
 
 /* ---- The CSVs ---- */
@@ -1019,15 +1037,30 @@ function freshEntries(S, fs){
   S.perParams = fs.map(()=> newEntry(S.shared)); S.manualPeaks = fs.map(()=> []); S.removedPeaks = fs.map(()=> []); S.cifs = fs.map(()=> null);
   S.panel.sel = S.panel.hov = null;
 }
-// Every file gone.
-function clearEntries(S){ S.processed=[]; S.perParams=[]; S.manualPeaks=[]; S.removedPeaks=[]; S.cifs=[]; S.panel.sel=S.panel.hov=null; }
-// A sample's CIF chosen (k: its index; q: { file, cif }, or none).
+// Every file gone (the card's list of CIFs stays, the samples' with it, as the Rietveld card's
+// phases do).
+function clearEntries(S){ S.list = cifList(S.list, S.cifs); S.processed=[]; S.perParams=[]; S.manualPeaks=[]; S.removedPeaks=[]; S.cifs=[]; S.panel.sel=S.panel.hov=null; }
+// A sample's CIF chosen (k: its index; q: { file, cif }, one of the list's, or none).
 function setCif(S, k, q){ S.cifs[k] = cifEntry(q); }
-/* A state read (readState's t) taken: every setting, the peaks by hand, the samples' CIFs, the
-   chart's choice, the normalisation (norm, made valid by the card); nothing picked. */
+// CIFs taken into the list (qs: { file, cif } each, at its end; one there already not twice),
+// the first chosen for sample k (none: -1).
+function takeCifs(S, k, qs){
+  S.list = cifList(S.list, [...S.cifs, ...qs]);
+  if (k >= 0 && qs.length) setCif(S, k, qs[0]);
+}
+// The list's CIF i removed (its ×): the samples that had it left with none.
+function dropCif(S, i){
+  const all = cifList(S.list, S.cifs), q = all[i];
+  if (!q) return;
+  S.list = all.filter(v=> v !== q);
+  S.cifs = S.cifs.map(v=> sameCif(v, q) ? null : v);
+}
+/* A state read (readState's t) taken: every setting, the peaks by hand, the samples' CIFs and
+   the list's, the chart's choice, the normalisation (norm, made valid by the card); nothing
+   picked. */
 function takeState(S, t, norm){
   Object.assign(S.shared, t.shared); Object.assign(S.paramMode, t.paramMode);
-  ({ perParams: S.perParams, manualPeaks: S.manualPeaks, removedPeaks: S.removedPeaks, cifs: S.cifs, sizeBy: S.sizeBy } = t);
+  ({ perParams: S.perParams, manualPeaks: S.manualPeaks, removedPeaks: S.removedPeaks, cifs: S.cifs, list: S.list, sizeBy: S.sizeBy } = t);
   S.norm = norm;
   S.panel.sel = S.panel.hov = null;
 }
@@ -1040,10 +1073,10 @@ function showNext(panel, v){ if (v && Number.isFinite(v.sel)) panel.sel = v.sel;
 export { nearestIdx, computeBaseline, findPeaks, computeFWHM, fwhmSigma, fwhmGeom, smoothingOf, processingOf,
   cagAt, fitCaglioti, instrModelOf, instrBetaOf, stdSpanOf, scherrerD, sizeCorr, belowInstr, sizeSummary, sampleSizes,
   lighter, sizeSeries, seriesOf, boxTop, sizeTops, topOf,
-  cifRef, cifIn, phaseOfCif, ASSIGN, assignTol, peakRefl, reflLabel, K2_TOL, kAlpha2Of, sampleAssign, speciesOf, sizeRows, cifPool, poolAt,
+  cifRef, cifIn, phaseOfCif, ASSIGN, assignTol, peakRefl, reflLabel, K2_TOL, kAlpha2Of, sampleAssign, speciesOf, sizeRows, sameCif, cifList, listIn, cifPhases, cifPool,
   modeDef, FIELD_DEF, SHOWN, sharedDef, FIELD_MIN, WIDTHS, modeOf, objOf, entryOf, newEntry, fileParams, stateOf, readState,
   csvTables,
   fieldInputs, guardsOf, TOGGLES, SIZE_ONLY, PEAK_SEARCH, numIn, fieldIn, takeInputs, setWin, widthHint, presetOf, procKeys,
   PEAK_BASE, PEAK_HOVER, PEAK_SEL, FWHM_BASE, FWHM_HOVER, FWHM_SEL, anaOf, nearestOf, markStyles, toggled, nudge,
   stackShown, stackOf, sizeLab, barLayout, barYmax, sizeDlNames,
-  switchMode, clearRemoved, dropPeak, slotsOf, addEntry, freshEntries, clearEntries, setCif, takeState, showsOf, showNext };
+  switchMode, clearRemoved, dropPeak, slotsOf, addEntry, freshEntries, clearEntries, setCif, takeCifs, dropCif, takeState, showsOf, showNext };

@@ -1,36 +1,46 @@
 /* XRPD's Scherrer card: each sample's CIF (v575), one or none, in place of v574's peaks
-   matched across samples.
-   - a CIF read for a sample by its selector's Add CIF… (the file chooser opened from it),
-     another sample given another (the tetragonal one) and a third none: the first's peaks
-     named (100) to (310), the second's with (101)/(110) where two reflections fall within half
-     a FWHM, the third's listed with no hkl; the rule in grey under the table; the size chart
-     by sample, a series a species (two), the third not charted and said so; by peak, a box per
-     species' reflection; the CSVs with the species and hkl;
-   - the pool: a sample's CIF offered to the others, a Rietveld card's phase too;
-   - a choice undone and redone, the selector, the table and the state with it;
-   - the project exported and opened again: the CIFs, the table, the chart as they were;
+   matched across samples; (v606, the user's request) chosen in the card's list of CIFs, the
+   Rietveld card's phases' list (xrd-phases.js), in place of v605's selector.
+   - CIFs read by the list's drop zone and + CIF (the file chooser opened by a click), the first
+     chosen for the sample on show: s00 the fixture's SrTiO₃, s01 the tetragonal one, s02 none;
+     the first's peaks named (100) to (310), the second's with (101)/(110) where two reflections
+     fall within half a FWHM, the third's listed with no hkl; the rule in grey under the table;
+     the size chart by sample, a series a species (two), the third not charted and said so; by
+     peak, a box per species' reflection; the CSVs with the species and hkl;
+   - each sample its own round button, the one on show's; s02 given s00's CIF by its round
+     button; the one chosen clicked again: none; a click on a row, its round button;
+   - the tab's other CIFs: a Rietveld card's phase offered by + CIF's menu, beside files,
+     taken as a file read is;
+   - choices undone and redone, the list, the table and the state with them;
+   - the project exported and opened again: the CIFs, the list, the table, the chart as they
+     were;
    - a project of an older version (no CIFs: its peaks were matched across samples): opened
      with no error, no CIF, its peaks not grouped, nothing said but the chart's "Not charted, no
      CIF" (v586: to v585 an info box in the card until a CIF was chosen); a CIF chosen, its
-     sample charted, undone;
-   - the right column's first title level with the plot frame's top (CLAUDE.md), with the CIF's
-     row and the note under it;
+     sample charted, undone; one that is no CIF said under the list;
+   - the right column's first title level with the plot frame's top (CLAUDE.md), the list under
+     the parameters, the note under it;
    - (v576) by peak, each reflection by its hkl alone, whole (to v575 its species before it, cut
      in the middle), each box of one sample seen in its colour (to v575 its lines alone);
    - (v576) the CIFs' texts saved once (a pool in the card's state, the samples referring to
      it), undone, redone, exported and opened again as before; a project of v575 (each sample
-     its text) opened as it was; a card switched to Rietveld and back, a sample left out and
-     taken back in meanwhile, its CIF kept;
+     its text) and one of v605 (no list) opened as they were, the list the samples' CIFs; a card
+     switched to Rietveld and back, a sample left out and taken back in meanwhile, its CIF kept;
    - (v576) a pattern whose Kα2 peaks are resolved (115° to 140°): each named "(hkl) Kα2" (to
      v575 unassigned), out of the sizes and the chart, the rule in grey saying so;
    - (v577) a sample left out holding its CIF by the card's pool in the project (to v576 its
      text whole, once more), with the card a Scherrer and a Rietveld one, the text in the pool
      though no sample in use has it; the project opened again, the sample taken back in with
-     its CIF, undone and redone.
+     its CIF, undone and redone;
+   - (v606) the list the Rietveld card's, row for row: CIFs dropped on it, several at once; a
+     row's download (its text as read) and its × (gone from the samples that had it, undone);
+     its menu; the keyboard; with no sample, CIFs taken in, none chosen; every file removed, the
+     list kept.
    No page error, no CSP violation. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { start, openModule, loadFiles, settle, moduleState, undo, download, readZip, parseCsv, exportProject, importProject, projectFile, openProject, firstTop } from './helpers.mjs';
+import fs from 'node:fs';
+import { start, openModule, loadFiles, settle, moduleState, undo, download, readZip, parseCsv, exportProject, importProject, projectFile, openProject, firstTop, answer } from './helpers.mjs';
 import { xrdml, PEROV_HI } from './fixtures.mjs';
 
 let env;
@@ -38,10 +48,18 @@ before(async ()=>{ env = await start(); });
 after(()=> env && env.close());
 
 const P = '#xrdA1';
-// The table's head and its rows' cells; the selector's value, its options' texts; the card's state.
+// The table's head and its rows' cells; the card's state.
 const table = page => page.$eval(P + 'PeakTableWrap', w=> ({ head: [...w.querySelectorAll('th')].map(t=> t.textContent), rows: [...w.querySelectorAll('.peak-row')].map(r=> [...r.cells].map(c=> c.textContent)),
   rule: (w.querySelector('.xrd-hkl-rule') || {}).textContent || null }));
-const sel = page => page.$eval(P + 'Cif', s=> ({ value: s.value, shown: s.selectedOptions[0] ? s.selectedOptions[0].textContent : null, options: [...s.options].map(o=> o.textContent), disabled: s.disabled }));
+/* The card's CIFs (v606): its rows, each its formula, "●" after it where its round button is on
+   (the sample on show's), "(off)" where it is disabled; which of the list, the drop zone and
+   + CIF are on show. */
+const cifs = page => page.evaluate(p=>{
+  const on = id =>{ const e = document.querySelector(p + id); return !!e && !e.hidden && e.getBoundingClientRect().height > 0; };
+  return { rows: [...document.querySelectorAll(p + 'PhaseList .rv-cif')].map(r=>{ const b = r.querySelector('input[type="radio"]'); return r.querySelector('.rv-cif-f').textContent + (b.checked ? ' ●' : '') + (b.disabled ? ' (off)' : ''); }),
+    list: on('PhaseList'), zone: on('CifDz'), mini: on('AddCif') };
+}, P);
+const shown = async page => ((await cifs(page)).rows.find(r=> r.endsWith(' ●')) || 'none').replace(' ●', '');
 const scherrer = async page => (await moduleState(page, 'xrd')).cards[0].states.scherrer;
 const cifFiles = async page => (await scherrer(page)).cif.map(q=> q && q.file);
 // The size chart: its legend, its names under it, its boxes' colours and least height (px), the note under it.
@@ -53,12 +71,22 @@ const chart = page => page.evaluate(p=>{
     chips: [...document.querySelectorAll(p + 'SizeBy [data-size-by]')].map(b=> b.dataset.sizeBy + (b.disabled ? ':off' : '')) };
 }, P);
 const step = async page =>{ await page.click(P + 'Next'); await settle(page); };
-// A CIF read for the sample on show, as a person does: Add CIF… chosen by the keyboard (a
-// gesture: the file chooser opens), the file given to it.
-async function addCif(page, file){
-  const [fc] = await Promise.all([page.waitForEvent('filechooser'), (async ()=>{ await page.focus(P + 'Cif'); await page.keyboard.press('End'); })()]);
-  await fc.setFiles(file);
-  await page.waitForFunction(p=> [...document.querySelectorAll(p + 'PeakTableWrap th')].some(t=> t.textContent === 'hkl'), P);
+// A row of the list by its formula; its round button pressed (a click on it, or on its row).
+const row = (page, f)=> page.locator(P + 'PhaseList .rv-cif').filter({ has: page.locator('.rv-cif-f', { hasText: new RegExp('^' + f + '$') }) });
+async function choose(page, f, on = 'input'){ await row(page, f).locator(on).click(); await settle(page); }
+// The items of the menu + CIF opens (where the tab's other cards have CIFs this one has not).
+const menu = page => page.locator('.an-menu:not([hidden]) [data-kind]').allTextContents();
+/* CIFs read for the sample on show, as a person reads them: the drop zone (no CIF yet) or + CIF
+   clicked (a gesture: the file chooser opens), its menu's "CIF files…" chosen where it opens
+   one, the files given to the chooser. */
+async function addCif(page, files){
+  const zone = (await cifs(page)).zone ? P + 'CifDz' : P + 'AddCif';
+  const fc = page.waitForEvent('filechooser');
+  await page.click(zone);
+  if ((await menu(page)).length) await page.click('.an-menu:not([hidden]) [data-kind="files"]');
+  const chooser = await fc;
+  assert.equal(chooser.isMultiple(), true, 'several CIFs at once');
+  await chooser.setFiles(files);
   await settle(page);
 }
 // The card made another kind; a file left out or taken back in (what: its box ticked after).
@@ -66,33 +94,35 @@ async function kindOf(page, k){ await page.click('#tab-xrd .an-card[data-an="1"]
 async function leave(page, i, what){ await page.locator('#xrdFileTableWrap .file-incl').nth(i).click(); await settle(page); assert.ok(what === await page.locator('#xrdFileTableWrap .file-incl').nth(i).isChecked()); }
 const HKL = ['(100)', '(110)', '(111)', '(200)', '(211)', '(220)', '(310)'];
 const filesOf = d => Object.fromEntries(readZip(d.buf).map(e=> [e.name.replace(/^.* - /, ''), parseCsv(e.data.toString('utf8').replace(/^﻿/, ''), ';')]));
+const CU = "data_Cu\n_cell_length_a 3.615\n_cell_length_b 3.615\n_cell_length_c 3.615\n_cell_angle_alpha 90\n_cell_angle_beta 90\n_cell_angle_gamma 90\n_chemical_formula_sum 'Cu4'\n"
+  + "loop_\n_symmetry_equiv_pos_as_xyz\n'x, y, z'\nloop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\nCu1 Cu 0 0 0\nCu2 Cu 0.5 0.5 0\nCu3 Cu 0.5 0 0.5\nCu4 Cu 0 0.5 0.5\n";
 
-test('a CIF a sample: the hkl, the species\' series, the samples with none, the pool, the CSVs, undo and redo, the project opened again', async ()=>{
-  const { page, errors, close } = await env.page({ viewport: { width: 1400, height: 1000 } });
+test('a CIF a sample, chosen in the card\'s list (v606): the hkl, the species\' series, the samples with none, the tab\'s other CIFs, the CSVs, undo and redo, the project opened again', async ()=>{
+  const { page, errors, csp, close } = await env.page({ viewport: { width: 1400, height: 1000 } });
   try {
     await openModule(page, 'xrd');
     await loadFiles(page, 'xrd', env.fx.files.xrd);
-    assert.deepEqual(await sel(page), { value: '', shown: 'none', options: ['none', 'Add CIF…'], disabled: false });
+    assert.deepEqual(await cifs(page), { rows: [], list: false, zone: true, mini: false }, 'no CIF: the drop zone');
     assert.deepEqual((await chart(page)).shown, false, 'no CIF: nothing charted');
     assert.equal((await chart(page)).note, 'Not charted, no CIF: s00, s01, s02.');
-    // s00: the fixture's SrTiO₃, read by Add CIF….
+    // s00: the fixture's SrTiO₃, read by the drop zone.
     await addCif(page, env.fx.cif);
     let t = await table(page);
     assert.deepEqual(t.head.slice(0, 4), ['#', '2θ (°)', 'hkl', 'Relative Intensity']);
     assert.deepEqual(t.rows.map(r=> r[2]), HKL);
     assert.equal(t.rule, 'hkl: the reflections of SrTiO3 at λ 1.540598 Å within 0.5 FWHM of a peak\'s 2θ, 0.1° at least.');
-    assert.deepEqual(await sel(page), { value: '0', shown: 'SrTiO3', options: ['none', 'SrTiO3', 'Add CIF…'], disabled: false });
-    // s01: the tetragonal one (its (101) and (110) both within half the FWHM of a peak).
+    assert.deepEqual(await cifs(page), { rows: ['SrTiO₃ ●'], list: true, zone: false, mini: true });
+    // s01: its own round button, none on; the tetragonal one read by + CIF, chosen for it.
     await step(page);
-    assert.deepEqual((await sel(page)).shown, 'none');
+    assert.deepEqual((await cifs(page)).rows, ['SrTiO₃']);
     await addCif(page, env.fx.tetra);
     t = await table(page);
     assert.deepEqual(t.rows.map(r=> r[2]), ['(100)', '(101)/(110)', '(111)', '(200)', '(211)', '(220)', '(301)/(310)']);
-    assert.deepEqual((await sel(page)).options, ['none', 'SrTiO3', 'BaTiO3', 'Add CIF…']);
+    assert.deepEqual((await cifs(page)).rows, ['SrTiO₃', 'BaTiO₃ ●']);
     // s02: none: its peaks listed, no hkl, not charted.
     await step(page);
     t = await table(page);
-    assert.deepEqual([t.head.includes('hkl'), t.rows.length, t.rule], [false, 7, null]);
+    assert.deepEqual([t.head.includes('hkl'), t.rows.length, t.rule, await shown(page)], [false, 7, null, 'none']);
     assert.deepEqual(await cifFiles(page), ['SrTiO3.cif', 'BaTiO3_tetra.cif', null]);
     let c = await chart(page);
     assert.deepEqual([c.shown, c.legend, c.names, c.boxes, c.note, c.chips], [true, ['SrTiO3', 'BaTiO3'], ['s00', 's01'], ['#3aa0ff', '#ff7a59'], 'Not charted, no CIF: s02.', ['sample', 'peak']]);
@@ -111,44 +141,64 @@ test('a CIF a sample: the hkl, the species\' series, the samples with none, the 
     assert.deepEqual(z['crystallite_size.csv'].map(r=> r.slice(0, 2)), [['Sample', 'Species'], ['s00', 'SrTiO3'], ['s01', 'BaTiO3'], ['s02', '']]);
     const bp = z['crystallite_size_by_peak.csv'];
     assert.deepEqual([bp[0].slice(0, 3), bp[0].slice(-2), bp.slice(1).map(r=> r[0] + ' ' + r[1])], [['Species', 'hkl', 'Crystallite_size_nm'], ['Crystallite_size_nm_s00', 'Crystallite_size_nm_s01'], byPeak]);
-    // The pool: s02 given s00's CIF from its selector; a Rietveld card's phase offered too.
-    await page.selectOption(P + 'Cif', { label: 'SrTiO3' }); await settle(page);
-    assert.deepEqual([(await table(page)).rows.map(r=> r[2]).filter(h=> h !== 'unassigned').length > 0, await cifFiles(page)], [true, ['SrTiO3.cif', 'BaTiO3_tetra.cif', 'SrTiO3.cif']]);
-    // Its text saved once (v576): the state's pool, two texts for three samples.
+    // s02 given s00's CIF by its round button.
+    await choose(page, 'SrTiO₃');
+    assert.deepEqual([(await table(page)).rows.map(r=> r[2]).filter(h=> h !== 'unassigned').length > 0, await cifFiles(page), (await cifs(page)).rows], [true, ['SrTiO3.cif', 'BaTiO3_tetra.cif', 'SrTiO3.cif'], ['SrTiO₃ ●', 'BaTiO₃']]);
+    // Its text saved once (v576): the state's pool, two texts for three samples and the list.
     const sc = await scherrer(page);
-    assert.deepEqual([sc.cif.map(q=> q.ref), sc.cifTexts.length, JSON.stringify(sc).split('data_SrTiO3').length - 1], [[0, 1, 0], 2, 1]);
+    assert.deepEqual([sc.cif.map(q=> q.ref), sc.cifList, sc.cifTexts.length, JSON.stringify(sc).split('data_SrTiO3').length - 1],
+      [[0, 1, 0], [{ file: 'SrTiO3.cif', ref: 0 }, { file: 'BaTiO3_tetra.cif', ref: 1 }], 2, 1]);
     assert.deepEqual((await chart(page)).note, '');
-    const cu = env.fx.put('Cu_fcc.cif', "data_Cu\n_cell_length_a 3.615\n_cell_length_b 3.615\n_cell_length_c 3.615\n_cell_angle_alpha 90\n_cell_angle_beta 90\n_cell_angle_gamma 90\n_chemical_formula_sum 'Cu4'\n"
-      + "loop_\n_symmetry_equiv_pos_as_xyz\n'x, y, z'\nloop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\nCu1 Cu 0 0 0\nCu2 Cu 0.5 0.5 0\nCu3 Cu 0.5 0 0.5\nCu4 Cu 0 0.5 0.5\n");
-    await page.setInputFiles('#xrdR2CifInput', cu);
+    // A Rietveld card's phase: + CIF offers it, beside files; taken, chosen for s02.
+    await page.setInputFiles('#xrdR2CifInput', env.fx.put('Cu_fcc.cif', CU));
     await page.waitForSelector('#xrdR2PhaseList input[data-on]'); await settle(page);
-    assert.deepEqual((await sel(page)).options, ['none', 'SrTiO3', 'BaTiO3', 'Cu4', 'Add CIF…'], 'the cards\' in their order, each once');
-    // Undo and redo, a step each: the Rietveld card's phase, then s02's CIF.
+    assert.deepEqual((await cifs(page)).rows, ['SrTiO₃ ●', 'BaTiO₃'], 'the list the card\'s own');
+    await page.click(P + 'AddCif');
+    assert.deepEqual(await menu(page), ['CIF files…', 'Cu4'], 'the tab\'s CIFs this card has not, each once');
+    await page.click('.an-menu:not([hidden]) [data-kind="c0"]'); await settle(page);
+    assert.deepEqual([(await cifs(page)).rows, await cifFiles(page)], [['SrTiO₃', 'BaTiO₃', 'Cu ●'], ['SrTiO3.cif', 'BaTiO3_tetra.cif', 'Cu_fcc.cif']]);
+    const fc = page.waitForEvent('filechooser');
+    await page.click(P + 'AddCif'); await fc;
+    assert.deepEqual(await menu(page), [], 'none left to offer: the file chooser, no menu');
+    // Undo and redo, a step each: Cu₄ taken, then the Rietveld card's phase, then s02's CIF.
     await undo(page);
-    assert.deepEqual((await sel(page)).options, ['none', 'SrTiO3', 'BaTiO3', 'Add CIF…']);
+    assert.deepEqual([(await cifs(page)).rows, await cifFiles(page)], [['SrTiO₃ ●', 'BaTiO₃'], ['SrTiO3.cif', 'BaTiO3_tetra.cif', 'SrTiO3.cif']]);
     await undo(page);
-    assert.deepEqual([await cifFiles(page), (await sel(page)).value, (await table(page)).head.includes('hkl'), (await chart(page)).note], [['SrTiO3.cif', 'BaTiO3_tetra.cif', null], '', false, 'Not charted, no CIF: s02.']);
+    assert.equal(await page.locator('#xrdR2PhaseList .rv-cif').count(), 0);
+    await undo(page);
+    assert.deepEqual([await cifFiles(page), await shown(page), (await table(page)).head.includes('hkl'), (await chart(page)).note], [['SrTiO3.cif', 'BaTiO3_tetra.cif', null], 'none', false, 'Not charted, no CIF: s02.']);
     await undo(page, true);
-    assert.deepEqual([await cifFiles(page), (await sel(page)).shown, (await table(page)).head.includes('hkl')], [['SrTiO3.cif', 'BaTiO3_tetra.cif', 'SrTiO3.cif'], 'SrTiO3', true]);
-    // None again for s02, then the project exported and opened again from its file.
-    await page.selectOption(P + 'Cif', ''); await settle(page);
+    assert.deepEqual([await cifFiles(page), await shown(page), (await table(page)).head.includes('hkl')], [['SrTiO3.cif', 'BaTiO3_tetra.cif', 'SrTiO3.cif'], 'SrTiO₃', true]);
+    // The one chosen clicked again: none (a step), the CIF kept in the list.
+    await choose(page, 'SrTiO₃');
+    assert.deepEqual([await cifFiles(page), (await cifs(page)).rows, (await table(page)).head.includes('hkl')], [['SrTiO3.cif', 'BaTiO3_tetra.cif', null], ['SrTiO₃', 'BaTiO₃'], false]);
+    await undo(page);
+    assert.deepEqual(await shown(page), 'SrTiO₃');
+    await undo(page, true);
+    assert.deepEqual(await shown(page), 'none');
+    // A click on a row: its round button.
+    await choose(page, 'BaTiO₃', '.rv-cif-f');
+    assert.deepEqual([await cifFiles(page), await shown(page)], [['SrTiO3.cif', 'BaTiO3_tetra.cif', 'BaTiO3_tetra.cif'], 'BaTiO₃']);
+    await choose(page, 'BaTiO₃', '.rv-cif-sg');
+    assert.deepEqual(await shown(page), 'none');
+    // The project exported and opened again from its file.
     const { obj } = await exportProject(page);
     await importProject(page, projectFile(env, 'cifs.datatreat', { ...obj, title: 'CIFs again' }));
     await openProject(page, 'xrd', 'CIFs again');
-    assert.deepEqual(await cifFiles(page), ['SrTiO3.cif', 'BaTiO3_tetra.cif', null]);
+    assert.deepEqual([await cifFiles(page), (await cifs(page)).rows], [['SrTiO3.cif', 'BaTiO3_tetra.cif', null], ['SrTiO₃', 'BaTiO₃']]);
     assert.equal((await table(page)).head.includes('hkl'), false, 's02 on show, as it was saved');
-    for (const want of [HKL, ['(100)', '(101)/(110)', '(111)', '(200)', '(211)', '(220)', '(301)/(310)']]){
+    for (const [want, on] of [[HKL, 'SrTiO₃'], [['(100)', '(101)/(110)', '(111)', '(200)', '(211)', '(220)', '(301)/(310)'], 'BaTiO₃']]){
       await step(page);
-      assert.deepEqual((await table(page)).rows.map(r=> r[2]), want);
+      assert.deepEqual([(await table(page)).rows.map(r=> r[2]), await shown(page)], [want, on]);
     }
     c = await chart(page);
     assert.deepEqual([c.legend, c.note, c.chips, c.names.length], [['SrTiO3', 'BaTiO3'], 'Not charted, no CIF: s02.', ['sample', 'peak'], 14], 'by peak, as it was left');
-    assert.deepEqual(errors, []);
+    assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
   } finally { await close(); }
 });
 
-test('an older version\'s project: no CIF, its peaks not grouped, not charted, nothing else said (v586); the tops aligned (CLAUDE.md)', async ()=>{
-  const { page, errors, close } = await env.page({ viewport: { width: 1400, height: 1000 } });
+test('an older version\'s project: no CIF, its peaks not grouped, not charted, nothing else said (v586); the tops aligned, the list under the parameters (CLAUDE.md)', async ()=>{
+  const { page, errors, csp, close } = await env.page({ viewport: { width: 1400, height: 1000 } });
   try {
     await openModule(page, 'xrd');
     await loadFiles(page, 'xrd', env.fx.files.xrd);
@@ -161,54 +211,64 @@ test('an older version\'s project: no CIF, its peaks not grouped, not charted, n
     const note = page => page.$eval(P + 'CifNote', n=> [...n.querySelectorAll('.alert')].map(a=> a.className + ': ' + a.textContent));
     assert.deepEqual(await note(page), [], 'no box in the card: the chart says why the sizes are not charted');
     assert.deepEqual([await cifFiles(page), 'oldGroups' in (await scherrer(page)), (await table(page)).head.includes('hkl'), (await table(page)).rows.length], [[null, null, null], false, false, 7]);
+    assert.deepEqual(await cifs(page), { rows: [], list: false, zone: true, mini: false });
     let c = await chart(page);
     assert.deepEqual([c.shown, c.chips, c.note], [false, [], 'Not charted, no CIF: s00, s01, s02.']);
-    // The right column's first title on the plot frame's top, the note under the CIF's row.
+    // The right column's first title on the plot frame's top; the list under the parameters, in
+    // the column, the note under it, the buttons under that.
     const top = await firstTop(page, '#tab-xrd .an-card:nth-child(1)', { frame: 'svg.plot', head: ':scope .col.mw280 > .param-head' });
     assert.ok(Math.abs(top.top - top.frame) <= 1, `the title ${top.text}'s top ${top.top}, the plot frame's ${top.frame}`);
-    const order = await page.$eval(P + 'Cif', s=>{ const col = s.closest('.col'), at = e => e.getBoundingClientRect(); return { below: at(col.querySelector('[id$="CifNote"]')).top >= at(s).bottom, inCol: at(s).right <= at(col).right + 0.5 }; });
-    assert.deepEqual(order, { below: true, inCol: true });
+    const order = await page.$eval(P + 'Cifs', b=>{ const col = b.closest('.col'), at = e => e.getBoundingClientRect();
+      return { under: at(b).top >= at(col.querySelector('.param-grid')).bottom, inCol: at(b).left >= at(col).left - 0.5 && at(b).right <= at(col).right + 0.5,
+        note: at(col.querySelector('[id$="CifNote"]')).top >= at(b).bottom, btns: at(col.querySelector('.xrd-pk-btns')).top >= at(b).bottom }; });
+    assert.deepEqual(order, { under: true, inCol: true, note: true, btns: true });
     // A CIF chosen: its sample charted, the others said; undone, none.
     await addCif(page, env.fx.cif);
     c = await chart(page);
     assert.deepEqual([await note(page), c.shown, c.legend, c.note], [[], true, ['SrTiO3'], 'Not charted, no CIF: s01, s02.']);
     await undo(page);
-    assert.deepEqual([await cifFiles(page), (await chart(page)).note, await note(page)], [[null, null, null], 'Not charted, no CIF: s00, s01, s02.', []]);
-    // A CIF that cannot be read: said under the selector, nothing chosen.
-    const bad = env.fx.put('bad.cif', 'nothing here');
-    const [fc] = await Promise.all([page.waitForEvent('filechooser'), (async ()=>{ await page.focus(P + 'Cif'); await page.keyboard.press('End'); })()]);
-    await fc.setFiles(bad);
-    await page.waitForSelector(P + 'CifNote .alert.bad'); await settle(page);
+    assert.deepEqual([await cifFiles(page), (await chart(page)).note, await note(page), (await cifs(page)).rows], [[null, null, null], 'Not charted, no CIF: s00, s01, s02.', [], []]);
+    // A CIF that cannot be read: said under the list, nothing chosen.
+    await addCif(page, env.fx.put('bad.cif', 'nothing here'));
+    await page.waitForSelector(P + 'CifNote .alert.bad');
     assert.deepEqual((await note(page)).pop(), 'alert bad compact: ✕ Not added: bad.cif: not a CIF: no data_ block found.');
-    assert.deepEqual([await cifFiles(page), (await sel(page)).value], [[null, null, null], '']);
-    assert.deepEqual(errors, []);
+    assert.deepEqual([await cifFiles(page), (await cifs(page)).rows], [[null, null, null], []]);
+    assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
   } finally { await close(); }
 });
 
 /* v576: the CIFs' texts saved once. A project of v575 (each sample its CIF's text in its entry)
-   opened as it was, saved anew with the pool; the card switched to Rietveld (its Scherrer
+   opened as it was, saved anew with the pool; so one of v605 (no list: v606's list the samples'
+   CIFs, each sample's chosen as it was); the card switched to Rietveld (its Scherrer
    settings kept, the samples referring to the pool), a sample left out, the card a Scherrer one
    again, the sample taken back in: its CIF with it (held whole, as the pool it comes back to
    may be another); undone and redone. */
-test('the CIFs\' texts once: a project of v575 opened as it was; a card switched to Rietveld and back, a sample left out meanwhile, its CIF kept (v576)', async ()=>{
+test('the CIFs\' texts once: a project of v575 and one of v605 opened as they were; a card switched to Rietveld and back, a sample left out meanwhile, its CIF kept (v576)', async ()=>{
   const { page, errors, csp, close } = await env.page({ viewport: { width: 1400, height: 1000 } });
   try {
     await openModule(page, 'xrd');
     await loadFiles(page, 'xrd', env.fx.files.xrd);
     await addCif(page, env.fx.cif);
     await step(page);
-    await page.selectOption(P + 'Cif', { label: 'SrTiO3' }); await settle(page);
+    await choose(page, 'SrTiO₃');
     const rows = (await table(page)).rows.map(r=> r[2]);
     const { obj } = await exportProject(page), st = obj.state, sc = st.cards[0].states.scherrer;
     assert.deepEqual([sc.cif, sc.cifTexts.length, JSON.stringify(obj).split('data_SrTiO3').length - 1], [[{ file: 'SrTiO3.cif', ref: 0 }, { file: 'SrTiO3.cif', ref: 0 }, null], 1, 1], 'the text once in the project');
     // As v575 saved it: each sample its text.
-    const inline = (({ cifTexts, ...s })=> ({ ...s, cif: s.cif.map(q=> q && { file: q.file, cif: cifTexts[q.ref] }) }))(sc);
+    const inline = (({ cifTexts, cifList, ...s })=> ({ ...s, cif: s.cif.map(q=> q && { file: q.file, cif: cifTexts[q.ref] }) }))(sc);
     const cards = st.cards.map((a, i)=> i ? a : { ...a, states: { ...a.states, scherrer: inline } });
     await importProject(page, projectFile(env, 'v575cifs.datatreat', { ...obj, title: 'Inline CIFs', appVersion: 'v575', state: { ...st, cards } }, { sign: true }));
     await openProject(page, 'xrd', 'Inline CIFs');
-    assert.deepEqual([await cifFiles(page), (await sel(page)).shown, (await table(page)).rows.map(r=> r[2])], [['SrTiO3.cif', 'SrTiO3.cif', null], 'SrTiO3', rows], 'opened as it was');
+    assert.deepEqual([await cifFiles(page), (await cifs(page)).rows, (await table(page)).rows.map(r=> r[2])], [['SrTiO3.cif', 'SrTiO3.cif', null], ['SrTiO₃ ●'], rows], 'opened as it was');
     const again = await scherrer(page);
-    assert.deepEqual([again.cif, again.cifTexts], [sc.cif, sc.cifTexts], 'saved with the pool');
+    assert.deepEqual([again.cif, again.cifList, again.cifTexts], [sc.cif, sc.cifList, sc.cifTexts], 'saved with the pool and the list');
+    // As v605 saved it: the pool, no list (v606's the samples' CIFs, each sample's chosen as it was).
+    const v605 = st.cards.map((a, i)=> i ? a : { ...a, states: { ...a.states, scherrer: (({ cifList, ...s })=> s)(sc) } });
+    await importProject(page, projectFile(env, 'v605cifs.datatreat', { ...obj, title: 'No list', appVersion: 'v605', state: { ...st, cards: v605 } }, { sign: true }));
+    await openProject(page, 'xrd', 'No list');
+    assert.deepEqual([await cifFiles(page), (await cifs(page)).rows, (await table(page)).rows.map(r=> r[2]), (await scherrer(page)).cifList], [['SrTiO3.cif', 'SrTiO3.cif', null], ['SrTiO₃ ●'], rows, sc.cifList], 'opened as it was');
+    await step(page);
+    assert.deepEqual([(await cifs(page)).rows, (await table(page)).head.includes('hkl')], [['SrTiO₃'], false], 's02: none');
     // The card a Rietveld one, s00 left out, the card a Scherrer one again, s00 back in: its CIF kept.
     await kindOf(page, 'rietveld');
     assert.deepEqual([(await scherrer(page)).cif, (await scherrer(page)).cifTexts.length], [sc.cif, 1], 'kept with the pool');
@@ -243,11 +303,11 @@ test('a sample left out holds its CIF by the card\'s pool in the project, its te
     await loadFiles(page, 'xrd', env.fx.files.xrd);
     await addCif(page, env.fx.cif);
     await step(page);
-    await page.selectOption(P + 'Cif', { label: 'SrTiO3' }); await settle(page);
+    await choose(page, 'SrTiO₃');
     await leave(page, 0, false);
     let o = await saved();
     assert.deepEqual([o.held, o.cif, o.texts, o.n], [REF, [REF, null], 1, 1], 'left out: by the pool, the text once');
-    await page.selectOption(P + 'Cif', { label: 'none' }); await settle(page);
+    await choose(page, 'SrTiO₃');
     assert.deepEqual(await cifFiles(page), [null, null]);
     o = await saved();
     assert.deepEqual([o.held, o.cif, o.texts, o.n], [REF, [null, null], 1, 1], 'its text in the pool for it alone');
@@ -266,7 +326,7 @@ test('a sample left out holds its CIF by the card\'s pool in the project, its te
     await undo(page, true);
     assert.deepEqual(await cifFiles(page), ['SrTiO3.cif', null, null]);
     for (let k = 0; k < 3 && !(await page.textContent(P + 'CurrentLabel')).includes('s00'); k++) await step(page);
-    assert.deepEqual([(await sel(page)).shown, (await table(page)).rows.map(r=> r[2])], ['SrTiO3', HKL], 's00 shown, its peaks named');
+    assert.deepEqual([await shown(page), (await table(page)).rows.map(r=> r[2])], ['SrTiO₃', HKL], 's00 shown, its peaks named');
     assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
   } finally { await close(); }
 });
@@ -300,6 +360,76 @@ test('Kα2 peaks resolved: each "(hkl) Kα2", in the table and peaks.csv, out of
     await page.selectOption(P + 'LambdaSel', '1.544426'); await settle(page);
     t = await table(page);
     assert.ok(t.rows.every(r=> !/Kα2/.test(r[2])) && !/Kα2/.test(t.rule), t.rows.map(r=> r[2]).join(' | '));
+    assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
+  } finally { await close(); }
+});
+
+/* v606: the card's list the Rietveld card's (xrd-phases.js), row for row: the same box, rows and
+   zones as the Rietveld card's beside it (its tick a round button, no key: the Scherrer plot
+   draws no phase); CIFs dropped on it, several at once, the first chosen for the sample on show,
+   the box lit while they are dragged over it; a row's download (its CIF as read) and its × (the
+   CIF gone from the list and from the samples that had it; undone); its menu (its round button,
+   the download, the × in red, last); its round button chosen and cleared by Space; every file
+   removed, the list kept, none to choose, as the Rietveld card's phases. */
+test('the Rietveld card\'s list, row for row: CIFs dropped, the download, the ×, the menu, the keyboard; every file removed, none to choose (v606)', async ()=>{
+  const { page, errors, csp, close } = await env.page({ viewport: { width: 1400, height: 1000 } });
+  try {
+    await openModule(page, 'xrd');
+    await loadFiles(page, 'xrd', env.fx.files.xrd);
+    await addCif(page, env.fx.cif);
+    assert.deepEqual([(await cifs(page)).rows, await cifFiles(page)], [['SrTiO₃ ●'], ['SrTiO3.cif', null, null]]);
+    await choose(page, 'SrTiO₃');
+    // The Rietveld card's box beside it, the same CIF in each: the same parts, the same rows (but
+    // the tick, the key and the row whose structure is on show).
+    await page.setInputFiles('#xrdR2CifInput', env.fx.cif); await settle(page);
+    const shape = pre => page.$eval(pre + 'Cifs', b=> [...b.querySelectorAll('*')].filter(e=> !e.matches('.rv-key')).map(e=> e.tagName + [...e.classList].filter(c=> c !== 'is-sel').map(c=> '.' + c).join('')).join(' '));
+    const look = pre => page.$eval(pre + 'PhaseList .rv-cif', r=> [r.getBoundingClientRect().height, getComputedStyle(r).fontSize, r.querySelector('input').type, r.querySelector('.rv-cif-f').textContent,
+      r.querySelector('.rv-cif-sg').textContent, [...r.querySelectorAll('button')].map(b=> b.getAttribute('aria-label'))]);
+    assert.equal(await shape(P), await shape('#xrdR2'));
+    const both = ['SrTiO₃', 'Pm-3m', ['Download the CIF of SrTiO3', 'Remove SrTiO3']];
+    assert.deepEqual([await look(P), await look('#xrdR2')], [[28, '13px', 'radio', ...both], [28, '13px', 'checkbox', ...both]]);
+    // Two CIFs dropped on the box at once: both in the list, the first chosen for s00.
+    const dropped = await page.evaluate(([sel, files])=>{
+      const el = document.querySelector(sel), dt = new DataTransfer();
+      files.forEach(f=> dt.items.add(new File([f.text], f.name)));
+      const ev = t =>{ const e = new DragEvent(t, { dataTransfer: dt, bubbles: true, cancelable: true }); el.dispatchEvent(e); return e; };
+      ev('dragenter');
+      const over = ev('dragover'), lit = el.classList.contains('dragover');
+      ev('drop');
+      return { taken: over.defaultPrevented, lit, after: el.classList.contains('dragover') };
+    }, [P + 'Cifs', [{ name: 'BaTiO3_tetra.cif', text: fs.readFileSync(env.fx.tetra, 'utf8') }, { name: 'Cu_fcc.cif', text: CU }]]);
+    assert.deepEqual(dropped, { taken: true, lit: true, after: false });
+    await page.waitForFunction(p=> document.querySelectorAll(p + 'PhaseList .rv-cif').length === 3, P); await settle(page);
+    assert.deepEqual([(await cifs(page)).rows, await cifFiles(page)], [['SrTiO₃', 'BaTiO₃ ●', 'Cu'], ['BaTiO3_tetra.cif', null, null]]);
+    // s01 and s02 given SrTiO₃; its row's download: its CIF as read, under its file's name, nothing changed.
+    await step(page); await choose(page, 'SrTiO₃'); await step(page); await choose(page, 'SrTiO₃');
+    assert.deepEqual(await cifFiles(page), ['BaTiO3_tetra.cif', 'SrTiO3.cif', 'SrTiO3.cif']);
+    const d = await download(page, ()=> row(page, 'SrTiO₃').locator('[data-dl]').click());
+    assert.deepEqual([d.name, d.buf.toString('utf8') === fs.readFileSync(env.fx.cif, 'utf8'), await cifFiles(page), (await cifs(page)).rows], ['SrTiO3.cif', true, ['BaTiO3_tetra.cif', 'SrTiO3.cif', 'SrTiO3.cif'], ['SrTiO₃ ●', 'BaTiO₃', 'Cu']]);
+    // Its ×: gone from the list and from s01 and s02; undone, back.
+    await row(page, 'SrTiO₃').locator('[data-del]').click(); await settle(page);
+    assert.deepEqual([(await cifs(page)).rows, await cifFiles(page), (await table(page)).head.includes('hkl')], [['BaTiO₃', 'Cu'], ['BaTiO3_tetra.cif', null, null], false]);
+    await undo(page);
+    assert.deepEqual([(await cifs(page)).rows, await cifFiles(page), (await table(page)).head.includes('hkl')], [['SrTiO₃ ●', 'BaTiO₃', 'Cu'], ['BaTiO3_tetra.cif', 'SrTiO3.cif', 'SrTiO3.cif'], true]);
+    // A row's menu: its round button, its download, its × in red, last; its round button pressed from it.
+    await row(page, 'Cu').click({ button: 'right' });
+    assert.deepEqual(await page.$$eval('.row-menu [data-ctl]', bs=> bs.map(b=> (b.getAttribute('aria-checked') === 'true' ? '✓ ' : '') + b.textContent + (b.classList.contains('is-danger') ? ' (red)' : ''))),
+      ['This sample\'s CIF: Cu4', 'Download the CIF of Cu4', 'Remove Cu4 (red)']);
+    await page.click('.row-menu [data-ctl="0"]'); await settle(page);
+    assert.deepEqual(await shown(page), 'Cu');
+    // The keyboard: Space on the round button chosen, none; again, chosen (the focus kept on it
+    // as the rows are written anew).
+    await row(page, 'Cu').locator('input').focus();
+    for (const want of ['none', 'Cu']){
+      await page.keyboard.press('Space'); await settle(page);
+      assert.deepEqual([await shown(page), await page.evaluate(()=> document.activeElement.getAttribute('aria-label'))], [want, 'This sample\'s CIF: Cu4']);
+    }
+    // Every file removed: the list kept (none to choose: the card is on show again with a file), as
+    // the Rietveld card's phases.
+    await page.click('#xrdFileTableWrap .remove-all'); await answer(page, 'ok');
+    assert.deepEqual([(await cifs(page)).rows, (await scherrer(page)).cif], [['SrTiO₃ (off)', 'BaTiO₃ (off)', 'Cu (off)'], []]);
+    await undo(page);
+    assert.deepEqual([(await cifs(page)).rows, await cifFiles(page)], [['SrTiO₃', 'BaTiO₃', 'Cu ●'], ['BaTiO3_tetra.cif', 'SrTiO3.cif', 'Cu_fcc.cif']]);
     assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
   } finally { await close(); }
 });

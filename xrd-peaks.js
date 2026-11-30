@@ -16,7 +16,8 @@
    phase's reflections, and the Results chart the sizes by species. (v576) At its tube's Kα2
    too, a peak none names at λ; the boxes of one size seen, the reflections by their hkl.
    (v600) Its window (xrd-win.js): the peaks searched in a part of the pattern alone, under its
-   all / one as the other settings.
+   all / one as the other settings. (v606) The card's CIFs in the Rietveld card's phases' list
+   (xrd-phases.js), each sample's one of them or none.
 ========================================================= */
 import { esc, fmtNum, csvLine, linspace, interpLinear, meanArr, stdArr, boxStats, maxArr, minArr, X_SVG, guardNumericInput, guardNumberInputs, flashFieldInvalid, fitCsvIcons, barNames, barChipYmax, NORM_OPTIONS, normOf, keeper, boxHtml, wireRowMenu, ctlMenu } from './utils.js';
 import { svgEl, Plot, axisReadout } from './plot.js';
@@ -24,6 +25,7 @@ import { meanStep, widthText } from './smooth.js';
 import { PLOT_DL_ICON, CSV_ICON } from './modcharts.js';
 import { snavHtml, snav } from './snav.js';
 import { readCifs, notAddedLines, phaseReflections } from './xrd-rv-model.js';
+import { phaseList } from './xrd-phases.js';
 import { winControls, winDraw, winAt, winIdx } from './xrd-win.js';
 import * as M from './xrd-peaks-model.js';
 import * as H from './xrd-peaks-html.js';
@@ -81,7 +83,8 @@ export const STD_INFO = H.STD_INFO;
      unseen()         its module's instance not on show (a card's; the standard's none): its
                       table and Results not drawn either, the tab's redraw draws them
      cifs()           the tab's CIFs, { file, cif } (samples: every Rietveld card's phases'
-                      and every Scherrer card's samples', v575)
+                      and every Scherrer card's list's, v575)
+     layer            where + CIF's menu goes (the instance's layer)
    }
    o: { prefix, standard } */
 export function createPeakAnalysis(host, root, o){
@@ -121,6 +124,8 @@ export function createPeakAnalysis(host, root, o){
                           (projects before v463) is on.
      cifs                 per file: its CIF, { file, cif }, or null (v575: its species, whose
                           reflections name its peaks)
+     list                 the card's CIFs, { file, cif } (v606: its phases' list, xrd-phases.js,
+                          with every sample's: xrd-peaks-model.js cifList)
      sizeBy               what the crystallite-size box plot is by: each sample's peaks of its
                           species ('sample'), or each reflection of a species, over its
                           samples ('peak'; to v574 each reflection the samples shared)
@@ -134,16 +139,17 @@ export function createPeakAnalysis(host, root, o){
                           out, taken in or removed, or a state loaded (refresh: v569)
      K                    each view's key or markup as last drawn (ana: the plot's, table,
                           cag: the Caglioti box's, stack, stackLeg: its legend's, size: the
-                          size chart's, chips, note: its note's; cif: the CIF selector's
-                          options, cifNote: the note under it)
+                          size chart's, chips, note: its note's; cifNote: the note under the
+                          CIFs' list)
      cardName             the card's name, its downloads'
-     pool, cifSaid        the CIFs its selector offers (xrd-peaks-model.js cifPool), and what
-                          the last CIF read said (its refusal), under it
+     cifBox, cifSaid      its CIFs' list (xrd-phases.js), and what the last CIFs read said
+                          (their refusal), under it
      hoverRaf             the frame a mark's hover is cleared in
      winC                 its window's controls (xrd-win.js winControls)
      nav                  its sample selector (snav.js; none on the standard's)
      A                    its add-peak mode: { on, idx (the guide's index on the pattern),
                           btn, svg, onKey (its document listener) }
+     ac                   the listeners of its CIFs' list (+ CIF's menu among them), off as it goes
 ========================================================= */
 function makeState(host, root, o){
   const p = o.prefix, std = !!o.standard;
@@ -158,12 +164,12 @@ function makeState(host, root, o){
     host, root, res, p, std,
     $: id => root.querySelector('#' + p + id) || (res && res.querySelector('#' + p + id)),
     fields: M.fieldInputs(std),
-    processed: [], manualPeaks: [], removedPeaks: [], perParams: [], cifs: [],
+    processed: [], manualPeaks: [], removedPeaks: [], perParams: [], cifs: [], list: [],
     paramMode: { ...M.modeDef(std) }, shared: { ...M.sharedDef(std) },
     sizeBy: 'sample', norm: 'global',
     panel: { sel:null, hov:null }, ana: null, stack: null, fullView: false,
-    K: { ana: '', table: '', cag: '', stack: '', stackLeg: '', size: '', chips: '', note: '', cif: '', cifNote: '' },
-    cardName: '', pool: [], cifSaid: '', hoverRaf: null, winC: null, nav: null, A: null,
+    K: { ana: '', table: '', cag: '', stack: '', stackLeg: '', size: '', chips: '', note: '', cifNote: '' },
+    cardName: '', cifBox: null, cifSaid: '', hoverRaf: null, winC: null, nav: null, A: null, ac: new AbortController(),
   };
 }
 // What it gives xrd.js.
@@ -192,10 +198,8 @@ function apiOf(S){
     shows: ()=> M.showsOf(S.panel),
     showNext: v => M.showNext(S.panel, v),
     instrModel: ()=> instrModel(S),
-    // Its samples' CIFs, among those of the tab (xrd.js cifPool), and its selector's
-    // options made again as they change (v575).
-    cifs: ()=> S.cifs.filter(Boolean),
-    syncCifs: ()=> syncCif(S),
+    // Its CIFs, for the tab's other cards' + CIF (xrd.js cifPool; v575, v606 its list's).
+    cifs: ()=> M.cifList(S.list, S.cifs),
     // The downloads named after the card ("<name> - peaks.csv"), the size chart's by what it shows.
     setName: n => setName(S, n),
     csvEntries: pre => csvEntries(S, pre),
@@ -321,7 +325,7 @@ function writeStoreToInputs(S){
   }
   // (disabled, not hidden: the width means nothing with no baseline)
   S.$('BlOn').checked = pr.blOn; S.$('BlWin').disabled = !pr.blOn;
-  if (!S.std){ S.$('Norm').value = S.norm; syncLambdaSelect(S); syncCif(S); }
+  if (!S.std){ S.$('Norm').value = S.norm; syncLambdaSelect(S); renderCifs(S); }
   syncHints(S);
   syncWin(S);
 }
@@ -788,51 +792,53 @@ function setName(S, n){
 // (xrd-peaks-model.js csvTables).
 const csvEntries = (S, pre)=> M.csvTables(pre, { files: files(S), procs: S.processed, fps: paramsAll(S), asg: assignAll(S), m: instrOf(S), norm: S.norm, std: S.std }, U);
 
-/* ---- The sample's CIF (v575) ----
-   Its selector: none, the tab's CIFs (host.cifs: every Rietveld card's phases' and every
-   Scherrer card's samples', each once: xrd-peaks-model.js cifPool), and Add CIF…, which reads
-   one for the sample on show as the Rietveld card reads its phases (xrd-rv-model.js
-   readCifs). Its options made again as the card is drawn, as another card's change is
-   committed (xrd.js syncCifs) and as it is focused or pressed; under it, what the last CIF
-   read said (its refusal, until the next CIF chosen or read, or a state put back). */
+/* ---- The card's CIFs (v575; v606 in the Rietveld card's phases' list, xrd-phases.js) ----
+   Its list: its CIFs and every sample's (xrd-peaks-model.js cifList), each by its formula and
+   space group, its download and its ×; the sample on show's chosen by its round button, or
+   none (the one chosen clicked again). CIFs dropped on it or selected by its zones are read as
+   the Rietveld card reads its phases (xrd-rv-model.js readCifs), the first chosen for the
+   sample on show; where the tab's other cards have CIFs it has not (host.cifs: every Rietveld
+   card's phases' and every Scherrer card's list's, each once: xrd-peaks-model.js cifPool), + CIF
+   offers them first in a menu, one taken as a file read is. A CIF removed goes from the
+   samples that had it. Under the list, what the last CIFs read said (their refusal, until the
+   next CIF chosen or read, or a state put back). To v605 a selector under the parameters:
+   none, the tab's CIFs, and Add CIF…, which read one. */
 function wireCif(S){
   if (S.std) return;
-  const sel = S.$('Cif'), inp = S.$('CifInput');
-  ['focus', 'pointerdown'].forEach(t=> sel.addEventListener(t, ()=> syncCif(S)));
-  sel.addEventListener('change', ()=> onCif(S));
-  inp.addEventListener('change', ()=>{ const fl = [...inp.files]; inp.value = ''; if (fl.length) addCif(S, fl, files(S)[curIdx(S)]); });
+  S.cifBox = phaseList(S.$, { p: S.p, list: ()=> M.cifPhases(S.list, S.cifs), rows: ()=> H.cifRows(S.cifs[curIdx(S)], files(S).length), none: true,
+    locked: ()=> false, add: fl => addCifs(S, fl), offers: ()=> offersOf(S), layer: S.host.layer,
+    pick: (id, on)=> pickCif(S, id, on), drop: id =>{ M.dropCif(S, id); S.cifSaid = ''; cifChanged(S); }, signal: S.ac.signal });
 }
-function syncCif(S){
-  const sel = S.$('Cif');
-  if (!sel) return;
-  S.pool = M.cifPool(S.host.cifs());
-  const opts = H.cifOptionsHtml(S.pool, U), k = curIdx(S), at = files(S)[k] ? M.poolAt(S.pool, S.cifs[k]) : -1;
-  if (opts !== S.K.cif){ S.K.cif = opts; sel.innerHTML = opts; }
-  sel.value = at >= 0 ? String(at) : '';
-  sel.disabled = !files(S).length;
+function renderCifs(S){
+  S.cifBox.render();
   if (S.cifSaid !== S.K.cifNote){ S.K.cifNote = S.cifSaid; S.$('CifNote').innerHTML = S.cifSaid; }
 }
-// A choice: none, one of the pool's, or Add CIF… (the selector set back to the sample's own
-// until one is read).
-function onCif(S){
-  const v = S.$('Cif').value, k = curIdx(S);
-  if (v === 'add'){ syncCif(S); S.$('CifInput').click(); return; }
-  if (!files(S)[k]) return;
-  M.setCif(S, k, v === '' ? null : S.pool[+v]);
+// The list's CIF i chosen for the sample on show, or (on false) none.
+function pickCif(S, i, on){
+  const k = curIdx(S), q = M.cifList(S.list, S.cifs)[i];
+  if (!files(S)[k] || !q) return;
+  M.setCif(S, k, on ? q : null);
   S.cifSaid = '';
   cifChanged(S);
 }
-// CIFs read (the first that reads, for the sample f on show as they were picked; one not read
-// said in a compact box under the selector, "Not added: …", as the Rietveld card says it).
-async function addCif(S, fl, f){
-  const { got, errs } = await readCifs(fl);
-  S.cifSaid = errs.length ? boxHtml('bad', notAddedLines(errs).map(esc)) : '';
-  const k = files(S).indexOf(f);
-  if (got.length && k >= 0){ M.setCif(S, k, { file: got[0].file, cif: got[0].text }); cifChanged(S); }
-  else syncCif(S);
+/* The tab's other cards' CIFs this one has not, by their names (cifPool), each taken as a file
+   read is (takeCifs: for the sample f on show as it was picked). */
+function offersOf(S){
+  const own = M.cifList(S.list, S.cifs), f = files(S)[curIdx(S)];
+  return M.cifPool(S.host.cifs()).filter(q=> !own.some(o=> M.sameCif(o, q))).map(q=> ({ text: q.text, take: ()=>{ S.cifSaid = ''; takeCifs(S, [q], f); } }));
 }
-// A sample's CIF changed: the views that show it, a step of the history.
-function cifChanged(S){ syncCif(S); renderTable(S); renderResults(S); S.host.commit(); }
+// CIFs read (the first that reads for the sample on show; one not read said in a compact box
+// under the list, "Not added: …", as the Rietveld card says it).
+async function addCifs(S, fl){
+  const f = files(S)[curIdx(S)], { got, errs } = await readCifs(fl);
+  S.cifSaid = errs.length ? boxHtml('bad', notAddedLines(errs).map(esc)) : '';
+  if (got.length) takeCifs(S, got.map(c=> ({ file: c.file, cif: c.text })), f);
+  else renderCifs(S);
+}
+// (f: none, or one gone meanwhile, -1: no sample's)
+function takeCifs(S, qs, f){ M.takeCifs(S, files(S).indexOf(f), qs); cifChanged(S); }
+// A sample's CIF changed, or the list: the views that show it, a step of the history.
+function cifChanged(S){ renderCifs(S); renderTable(S); renderResults(S); S.host.commit(); }
 
 /* ---- The peaks by hand: reset, the add-peak mode, the plot's and the table's clicks ---- */
 function wirePeaks(S){
@@ -992,7 +998,7 @@ function onAddKey(S, e){
 // listener goes, and the add mode with it (to v473 it stayed, and kept the card's
 // closure, its arrays with it, for as long as the page).
 function destroy(S){
-  document.removeEventListener('keydown', S.A.onKey, true); setAddMode(S, false);
+  document.removeEventListener('keydown', S.A.onKey, true); setAddMode(S, false); S.ac.abort();
   if (S.hoverRaf){ cancelAnimationFrame(S.hoverRaf); S.hoverRaf = null; }
 }
 /* Every setting from the state (xrd-peaks-model.js readState: each set whether the state

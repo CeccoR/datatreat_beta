@@ -37,11 +37,12 @@ export const cardInfo = (several, results) => `Each analysis card can be renamed
    some systems draw with the select's own styling. Its keys are the row menu's (v582,
    utils.js menuKeys: to v581 Escape alone): open, the focus on its kind (else its first),
    ↓ ↑ Home End along its kinds shown, Enter or Space pick, Escape or Tab close it, the
-   focus given back to its anchor from inside it, as the row menu gives it to its row. */
+   focus given back to its anchor from inside it, as the row menu gives it to its row.
+   (v606: the Scherrer card's + CIF offers the tab's other CIFs in one too, xrd-phases.js.) */
 // (in `layer`: the module's instance's, which is in the page while its instance is. Its
 // listeners on the document and the window come off with destroy.) Its state K: the menu
 // (el), its listeners' controller, the anchor it is open from, what a pick does, centred.
-function kindMenu(kinds, layer){
+export function kindMenu(kinds, layer){
   const el = document.createElement('div');
   el.className = 'an-menu';
   el.setAttribute('role', 'menu');

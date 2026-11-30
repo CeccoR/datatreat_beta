@@ -123,27 +123,52 @@ function fitLineHtml(list, r, done, used, std){
   return list.map(q=> `<span class="rv-fs">${list.length > 1 ? `<span class="rv-key-sm" style="background:${esc(q.color)}"></span>${esc(q.prep.name)}: ` : ''}${barIdx(esc(done ? refinedOf(q, r, std) : summaryOf(q, std)))}</span>`).join('')
     + (used.length ? `<span class="rv-fs" title="${used.some(u=> u.k === 'window') ? 'The window this result was refined on, and the Refinement settings (Settings…) it was refined with that are not the defaults' : 'The Refinement settings (Settings…) this result was refined with that are not the defaults'}">${esc(used.map(u=> u.said).join(', '))}</span>` : '');
 }
-// The phases' list (renderPhases): a row a phase, ticked for the pattern on show f (the
-// standard's: the one chosen, pick), the one whose structure is on show (sel) marked;
-// dlIcon and xIcon: utils.js DL_SVG and X_SVG. A row takes the focus and has a menu of its
-// controls (v585: xrd-rv.js wirePhaseList).
-function phaseRowsHtml(list, { p, std, pick, sel, f, lab6, dlIcon: DL_ICON, xIcon: X_SVG }){
-  return list.length ? list.map(q=>{
-    const builtIn = q === lab6, on = std ? q.id === pick : !(f && own(q.off, f.name));
-    // (their disabled state and title are lockRows')
-    const pickEl = std
-      ? `<input type="radio" name="${p}Pick" data-pick="${esc(q.id)}"${on ? ' checked' : ''} aria-label="Refine the standard with ${esc(q.prep.name)}">`
-      : `<input type="checkbox" data-on="${esc(q.id)}"${on ? ' checked' : ''} aria-label="Refine ${esc(q.prep.name)} on this pattern">`;
-    return `<div class="rv-cif${q.id === sel ? ' is-sel' : ''}" data-sel="${esc(q.id)}" tabindex="-1" aria-haspopup="menu" title="${esc(q.prep.name)}${q.file ? ' · ' + esc(q.file) : builtIn ? ' · built in' : ''}">${pickEl}`
-      + `<span class="rv-key" style="background:${esc(q.color)}"></span><span class="rv-cif-f">${formulaPretty(formulaOf(q.prep))}</span>`
+/* ---- The phases' list (v606: one for the Rietveld card and the Scherrer card, its conduct
+   xrd-phases.js phaseList's) ----
+   The box (phasesBoxHtml): Phases, its list, the drop zone in the list's place while it is
+   empty, then + CIF, a zone of one line, at its foot (the file chooser takes several CIFs at
+   once). offers: + CIF offers the CIFs of the tab's other cards too (the Scherrer card's). */
+const phasesBoxHtml = (p, offers = false)=> `<div class="peak-box rv-cifs" id="${p}Cifs">
+                <div class="peak-box-head">
+                  <span class="txt-mini">Phases</span>
+                  <input type="file" id="${p}CifInput" accept=".cif,.CIF" multiple style="display:none">
+                </div>
+                <div class="rv-ciflist" id="${p}PhaseList"></div>
+                <div class="dropzone rv-cifdz" id="${p}CifDz" role="button" tabindex="0" hidden>
+                  <div class="dz-icon" aria-hidden="true">⤒</div>
+                  <div class="dz-title">Drag here CIF files, or click to select them.</div>
+                  <div class="txt-meta">.cif</div>
+                </div>
+                <div class="dropzone rv-cifdz rv-cifdz-mini" id="${p}AddCif" role="button" tabindex="0" aria-label="+ CIF: add phases from CIF files" title="Add phases from CIF files: a click selects them${offers ? " (where the tab's other cards have CIFs, a menu offers them first)" : ''}, or drop them anywhere on Phases"><span class="rv-cifdz-plus" aria-hidden="true">+</span> CIF: drop or click</div>
+              </div>`;
+/* Its rows: a phase a row (q: { id, file, prep, color }), its tick or, one chosen (radio), its
+   round button, on as on(q) says, named label(q); the one whose structure is on show (sel)
+   marked; its key in its colour where it has one (the Scherrer card's none: its plot draws no
+   phase); a built-in one's × disabled (builtIn); every tick or round button disabled (off: a
+   Scherrer card with no sample); its controls' titles (titles: { pick, del }) where the card
+   does not set them (the Rietveld card's lockRows does). dlIcon and xIcon: utils.js DL_SVG
+   and X_SVG. A row takes the focus and has a menu of its controls (v585, xrd-phases.js). */
+function phaseRowsHtml(list, { p, radio, on, label, sel, builtIn = ()=> false, off = false, titles = {}, dlIcon: DL_ICON, xIcon: X_SVG }){
+  const tip = k => titles[k] ? ` title="${esc(titles[k])}"` : '';
+  return list.map(q=>{
+    const built = builtIn(q);
+    const pickEl = `<input type="${radio ? 'radio' : 'checkbox'}"${radio ? ` name="${p}Pick"` : ''} data-${radio ? 'pick' : 'on'}="${esc(q.id)}"${on(q) ? ' checked' : ''}${off ? ' disabled' : ''}${tip('pick')} aria-label="${esc(label(q))}">`;
+    return `<div class="rv-cif${q.id === sel ? ' is-sel' : ''}" data-sel="${esc(q.id)}" tabindex="-1" aria-haspopup="menu" title="${esc(q.prep.name)}${q.file ? ' · ' + esc(q.file) : built ? ' · built in' : ''}">${pickEl}`
+      + `${q.color ? `<span class="rv-key" style="background:${esc(q.color)}"></span>` : ''}<span class="rv-cif-f">${formulaPretty(formulaOf(q.prep))}</span>`
       + `<span class="rv-cif-sg"${q.prep.sgFrom === 'atoms' ? ' title="Found from the atoms: the file is in P1"' : ''}>${esc(sgPretty(q.prep.sg) || '—')}</span>`
       // (its CIF downloaded, the built-in LaB6's too: never disabled, a run changes nothing of it)
       + `<button class="del-bare dl-bare idle-dim rv-dl" data-dl="${esc(q.id)}" title="Download the CIF" aria-label="Download the CIF of ${esc(q.prep.name)}">${DL_ICON(13)}</button>`
       // (named for its phase, as the download is; to v505 by its title, which says why when
       // it is disabled)
-      + `<button class="peak-del is-danger idle-dim rv-del" data-del="${esc(q.id)}"${builtIn ? ' data-built disabled title="Built in: it cannot be removed"' : ''} aria-label="Remove ${esc(q.prep.name)}">${X_SVG(13)}</button></div>`;
-  }).join('') : '';
+      + `<button class="peak-del is-danger idle-dim rv-del" data-del="${esc(q.id)}"${built ? ' data-built disabled title="Built in: it cannot be removed"' : tip('del')} aria-label="Remove ${esc(q.prep.name)}">${X_SVG(13)}</button></div>`;
+  }).join('');
 }
+// The Rietveld card's rows (xrd-rv.js renderPhases): each ticked for the pattern on show f,
+// the standard's the one chosen (S.pick) by its round button, the built-in LaB6's × disabled.
+// (their ticks' disabled state and the controls' titles are lockRows')
+const rvRows = (S, f)=> ({ radio: S.std, sel: S.sel, builtIn: q => q === S.lab6,
+  on: q => S.std ? q.id === S.pick : !(f && own(q.off, f.name)),
+  label: q => S.std ? `Refine the standard with ${q.prep.name}` : `Refine ${q.prep.name} on this pattern` });
 // The structure's details under its 3D cell (renderCell); builtIn: the standard's LaB6.
 function cellDetailsHtml(q, builtIn){
   const P = q.prep, K = P.constraint || {}, c = K.conv && K.basis ? K.conv : P.cell, r4 = v => +(+v).toFixed(4);
@@ -435,19 +460,7 @@ function cardHtml(p, std, u){
           </div>
           <div class="pside-col rv-side">
             <div class="rv-boxes">
-              <div class="peak-box rv-cifs" id="${p}Cifs">
-                <div class="peak-box-head">
-                  <span class="txt-mini">Phases</span>
-                  <input type="file" id="${p}CifInput" accept=".cif,.CIF" multiple style="display:none">
-                </div>
-                <div class="rv-ciflist" id="${p}PhaseList"></div>
-                <div class="dropzone rv-cifdz" id="${p}CifDz" role="button" tabindex="0" hidden>
-                  <div class="dz-icon" aria-hidden="true">⤒</div>
-                  <div class="dz-title">Drag here CIF files, or click to select them.</div>
-                  <div class="txt-meta">.cif</div>
-                </div>
-                <div class="dropzone rv-cifdz rv-cifdz-mini" id="${p}AddCif" role="button" tabindex="0" aria-label="+ CIF: add phases from CIF files" title="Add phases from CIF files: a click selects them, or drop them anywhere on Phases"><span class="rv-cifdz-plus" aria-hidden="true">+</span> CIF: drop or click</div>
-              </div>
+              ${phasesBoxHtml(p)}
               <div class="peak-box rv-cellbox">
                 <div class="peak-box-head"><span class="txt-mini">Structure</span><span class="rv-cell-name" id="${p}CellName"></span></div>
                 <div class="rv-cell" id="${p}Cell"></div>
@@ -519,6 +532,6 @@ const settingsModalHtml = (p, std) => `<div class="modal-box rvs-box" role="dial
     </div>`;
 
 export { esc, modelsLine, summaryOf, refinedOf, hklHtml, barIdx, optBars, formulaPretty,
-  f3, fmtP, solidCaption, instrLine, instrNotesHtml, widthsNote, group, fitLineHtml, phaseRowsHtml, cellDetailsHtml, settingsBodyHtml, widthsTableHtml, testsHtml,
+  f3, fmtP, solidCaption, instrLine, instrNotesHtml, widthsNote, group, fitLineHtml, phasesBoxHtml, phaseRowsHtml, rvRows, cellDetailsHtml, settingsBodyHtml, widthsTableHtml, testsHtml,
   RV_INFO, RV_STD_INFO, legendHtml, patternLegendHtml, sizeChipsHtml, solidsNoneHtml, solidHeadHtml, whLegendHtml, CELL_NONE, noPatternHtml, resultsHtml,
   resHtml, cardHtml, settingsModalHtml };
