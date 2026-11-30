@@ -18,53 +18,60 @@ import { writeFixtures } from './fixtures.mjs';
 let pw;
 try { pw = await import('playwright'); }
 catch(e){ pw = await import('/opt/node22/lib/node_modules/playwright/index.mjs'); }
-export const { chromium } = pw;
+const { chromium } = pw;
 
 // (fileURLToPath, not the URL's pathname: that one keeps a space as %20 and gives /C:/… on Windows)
-export const TESTS = path.dirname(fileURLToPath(import.meta.url));
+const TESTS = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(process.env.DT_ROOT || path.join(TESTS, '..'));
-export const OUT = path.join(TESTS, 'out');
+const OUT = path.join(TESTS, 'out');
 // (npm run test:update: npm names the script it runs in the environment, on every OS)
 export const UPDATE = !!process.env.UPDATE_GOLDEN || process.env.npm_lifecycle_event === 'test:update';
 
 /* ---- The static server ---- */
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
   json: 'application/json', webmanifest: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', ico: 'image/x-icon', md: 'text/plain; charset=utf-8' };
-export function serve(root = ROOT){
+// (exported: a copy of the app served apart, a test that changes it, bytestore.test.mjs; wait(path): the ms
+// a file's answer is held, a slow network)
+export function serve(root = ROOT, wait = ()=> 0){
   const server = http.createServer((req, res)=>{
     let p;
     try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch(e){ res.writeHead(400).end(); return; }
     if (p.endsWith('/')) p += 'index.html';
     const file = path.join(root, path.normalize(p));
     if (!file.startsWith(root + path.sep) || /[\\/](node_modules|\.git)[\\/]/.test(file)){ res.writeHead(403).end(); return; }
-    fs.readFile(file, (err, buf)=>{
+    setTimeout(()=> fs.readFile(file, (err, buf)=>{
       if (err){ res.writeHead(404, { 'Content-Type': 'text/plain' }).end('not found'); return; }
       res.writeHead(200, { 'Content-Type': TYPES[path.extname(file).slice(1)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
       res.end(buf);
-    });
+    }), wait(p));
   });
   return new Promise(ok=> server.listen(0, '127.0.0.1', ()=> ok({ base: 'http://127.0.0.1:' + server.address().port, close: ()=> new Promise(r=> server.close(r)) })));
 }
 
 /* ---- One test file's environment: the server, the browser, the fixtures ----
-   env.page() opens the app in a fresh context (its own IndexedDB and localStorage). */
+   env.page() opens the app in a fresh context (its own IndexedDB and localStorage);
+   env.page({ scrollbars: true }) in a browser that draws its scrollbars, as a desktop's does
+   (Playwright's headless Chromium hides them: the page's width is then the window's), launched
+   the first time it is asked for. */
 export async function start(){
   const srv = process.env.DT_BASE ? { base: process.env.DT_BASE.replace(/\/$/, ''), close: async ()=>{} } : await serve();
   // A browser that cannot start (Chromium not installed: npx playwright install chromium)
   // closes the server, whose open handle would keep the test file, and npm test, running.
-  let browser, fx;
+  let browser, fx, bars = null;
   try { browser = await chromium.launch({ headless: !process.env.DT_HEADED }); fx = writeFixtures(); }
   catch(e){ if (browser) await browser.close().catch(()=>{}); await srv.close(); throw e; }
+  const barsBrowser = async ()=> bars || (bars = await chromium.launch({ headless: !process.env.DT_HEADED, ignoreDefaultArgs: ['--hide-scrollbars'] }));
   return {
     base: srv.base, browser, fx,
-    page: opts => openApp(browser, srv.base, opts),
-    async close(){ await browser.close().catch(()=>{}); await srv.close(); fx.remove(); },
+    page: async opts => openApp(opts && opts.scrollbars ? await barsBrowser() : browser, srv.base, opts),
+    async close(){ await browser.close().catch(()=>{}); if (bars) await bars.close().catch(()=>{}); await srv.close(); fx.remove(); },
   };
 }
 
-export async function openApp(browser, base, { viewport = { width: 1400, height: 900 }, clipboard = false } = {}){
+// (touch: a touch screen as well, its fingers driven through CDP's Input.dispatchTouchEvent)
+async function openApp(browser, base, { viewport = { width: 1400, height: 900 }, clipboard = false, touch = false } = {}){
   const ctx = await browser.newContext({ viewport, timezoneId: 'UTC', locale: 'en-US', colorScheme: 'dark',
-    serviceWorkers: 'block', acceptDownloads: true });
+    serviceWorkers: 'block', acceptDownloads: true, hasTouch: touch });
   if (clipboard) await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
   const page = await ctx.newPage();
   const errors = [], csp = [];
@@ -97,10 +104,11 @@ export async function openApp(browser, base, { viewport = { width: 1400, height:
 export const ready = page => page.waitForFunction(()=> !document.documentElement.classList.contains('app-booting') && document.querySelector('#tabBar .ptab-add'));
 
 /* ---- Waiting ----
-   Nothing loading (the dropzone's "Loading…", the tab loader over a restore), then two
-   frames for the plots that draw a frame after. */
+   Nothing loading (the dropzone's "Loading…", the tab loader over a restore, a section busy
+   drawing what a restore put back in parts: XRPD's cards, v591), then two frames for the plots
+   that draw a frame after. */
 export async function settle(page){
-  await page.waitForFunction(()=> !document.querySelector('.dz-loading, .module-loader.show'));
+  await page.waitForFunction(()=> !document.querySelector('.dz-loading, .module-loader.show, .tab[aria-busy="true"]'));
   await page.evaluate(()=> new Promise(r=> requestAnimationFrame(()=> requestAnimationFrame(()=> setTimeout(r, 20)))));
 }
 // Poll fn (in Node) until it gives something truthy.
@@ -185,6 +193,29 @@ export async function answer(page, which){
   await settle(page);
 }
 
+/* ---- CLAUDE.md's alignment rule (v549) ----
+   A card with a plot on the left and boxes on the right: the first thing written in its
+   right column, its first title (`head`; null: none, its first box, `block`), has its top
+   on the plot frame's top edge (`frame`). A title's top is its letters' as they are seen:
+   its first text's baseline (a probe of no size set on it) less that text's ascent as a
+   canvas measures it in its font (its capitals'), whatever its box. `root` a selector, the
+   others under it. → { frame, top, text (the title's, as shown; null for a box) } in px. */
+export const firstTop = (page, root, { frame, head = null, block = null })=> page.evaluate(([root, frame, head, block])=>{
+  const base = document.querySelector(root), q = s => s ? base.querySelector(s) : null;
+  const f = q(frame).getBoundingClientRect().top, h = q(head);
+  if (!h) return { frame: f, top: q(block).getBoundingClientRect().top, text: null };
+  const t = document.createTreeWalker(h, NodeFilter.SHOW_TEXT, { acceptNode: n => n.textContent.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT }).nextNode();
+  const cs = getComputedStyle(t.parentElement), probe = document.createElement('span');
+  probe.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+  t.after(probe);
+  const baseline = probe.getBoundingClientRect().top;
+  probe.remove();
+  const c = document.createElement('canvas').getContext('2d');
+  c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const text = cs.textTransform === 'uppercase' ? t.textContent.trim().toUpperCase() : t.textContent.trim();
+  return { frame: f, top: baseline - c.measureText(text).actualBoundingBoxAscent, text };
+}, [root, frame, head, block]);
+
 /* ---- Downloads ---- */
 export async function download(page, act, timeout = 20000){
   const [d] = await Promise.all([page.waitForEvent('download', { timeout }), act()]);
@@ -243,6 +274,18 @@ export async function openProject(page, mod, nameEnd){
   await page.waitForSelector(`#tab-${mod}.active`);
   await settle(page);
 }
+/* ---- The database's writes ----
+   drain: every write and delete asked so far done (a sweep is queued behind them), and swept.
+   hold: the next file hashed waits for release(), and with it the writes asked for after it (as
+   the autosave of files just dropped holds them a second or so for eight big SEM images). */
+export const drain = page => page.evaluate(async ()=>{ await (await import('./db.js')).sweep(); });
+export const hold = page => page.evaluate(()=>{
+  const d = SubtleCrypto.prototype.digest; let go;
+  const gate = new Promise(r=> go = r);
+  window.__release = ()=>{ SubtleCrypto.prototype.digest = d; go(); };
+  SubtleCrypto.prototype.digest = async function(...a){ await gate; return d.apply(this, a); };
+});
+export const release = page => page.evaluate(()=> window.__release());
 // Keep a file the tests made, for a look after a failure.
 export function keep(name, data){ fs.mkdirSync(path.dirname(path.join(OUT, name)), { recursive: true }); fs.writeFileSync(path.join(OUT, name), data); return path.join(OUT, name); }
 
@@ -304,7 +347,7 @@ export const injected = page => page.evaluate(()=>{
 /* ---- Plot golden hashes ----
    Each plot's SVG markup, made comparable: the clip ids (random when the svg has no id)
    dropped, numbers rounded to 0.01, embedded images by their hash. */
-export function normSvg(s){
+function normSvg(s){
   return s.replace(/\bpc-[A-Za-z0-9]+/g, 'pc')
     .replace(/data:image\/[a-z]+;base64,[A-Za-z0-9+/=]+/g, m=> 'img:' + sha(m))
     .replace(/-?\d+\.\d{3,}(e-?\d+)?/g, m=>{ const v = +m; const r = Math.round(v*100)/100; return String(Object.is(r, -0) ? 0 : r); });

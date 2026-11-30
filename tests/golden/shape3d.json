@@ -1,0 +1,54 @@
+{
+ "ellipsoid": {
+  "digest": "058a066b2fcbbe5e0c6dc05c8936ec69b4a80a7a7442d11e5faf707cb42fadbf",
+  "calls": 100885
+ },
+ "plate": {
+  "digest": "b1608b146936e29001a859c3d7d3f5365534917bef709efe2f41a248dac1bba1",
+  "calls": 52243
+ },
+ "disc": {
+  "digest": "3318e331e8a130c6e0fbbc9d8fa06efc58db19aee5922ec160ff2646b175d472",
+  "calls": 52365
+ },
+ "needle": {
+  "digest": "f8fb2c0950f685694e9c72661bb9912dd8970a854254e374c561ed799b5af063",
+  "calls": 50641
+ },
+ "sheet": {
+  "digest": "c1d0e01ed65cc53cfce2ed42fa6edee8f1a24bdb7069bc397d65bb6fcd0e7c41",
+  "calls": 51542
+ },
+ "rod": {
+  "digest": "085093118d24a79603298c87be6274a0d2de0132942f776388876119e3d108f5",
+  "calls": 56441
+ },
+ "box": {
+  "digest": "010c7224b75b6d3af14af0eefc01401238414cd53d1decdb5e96d83d65eb77ad",
+  "calls": 76979
+ },
+ "ellcyl": {
+  "digest": "d78fb0dfe8c90c6d142287331bd2987e4270b5ad046a5be9afb9c600170f0380",
+  "calls": 86003
+ },
+ "boxsheet": {
+  "digest": "66adc3a60950de222ec4927004112914e2a31d582805aea4ec5e6122812a5cd0",
+  "calls": 35363
+ },
+ "boxrod": {
+  "digest": "8dd07e8f92ef015dda95071464e01af7d458f37206506d11b0e831671d8ccde5",
+  "calls": 79937
+ },
+ "degenerate": {
+  "digest": "9350bc27c9e381db499a1eec7ce952a2157dba7b0b0d7dd653c004a7297d82fc",
+  "calls": 47948
+ },
+ "five": {
+  "digest": "1277dda292b72dea16d1297b3d2e14f2fcadd842ffb35c0963abcaede496d86f",
+  "calls": 166187
+ },
+ "noframe": {
+  "digest": "9f771d96468f467bda73f6fc541c4067b0ce0ed04fbc17d6ee9490e84b6fee5f",
+  "calls": 41778
+ }
+}

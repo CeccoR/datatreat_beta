@@ -1,0 +1,279 @@
+# Avvisi ed errori: revisione (v565 → v581)
+
+Mappa rifatta dal codice di v565 (331 voci: 309 messaggi con testo, 3 flash, 4 solo tooltip, 15 casi muti). Sostituisce la revisione di v540: delle sue 79 proposte 73 valevano ancora, sono riprese qui sotto. I testi dell'interfaccia restano in inglese.
+
+## Regole
+
+**R1. Tipo: dice che cosa è successo ai dati.**
+
+| Tipo | Quando |
+|---|---|
+| error ✕ | L'azione non ha prodotto nulla (file non caricato, raffinamento, export o integrazione falliti, valore rifiutato) oppure il risultato è sbagliato |
+| warn ⚠ | Il risultato c'è, ma può essere sbagliato o incompleto e l'utente può controllare o correggere |
+| info ⓘ | Scelta automatica o lettura corretta nel caso normale: da sapere, niente da fare |
+| grigio | Stato, avanzamento, stato vuoto, come procedere. Mai un problema |
+
+Solo questi quattro aspetti: via le righe ambra senza box, il testo rosso senza box, il "⚠" in una riga grigia, `alert()`. Nelle card il box compatto (stessa icona e colori, padding ridotto: `.alert.compact`; markup `boxHtml` in `alerts.js`, senza ×).
+
+**R2. Posto.** Avvisi su un file: sotto la drop zone che lo ha ricevuto, un box per tipo, nell'ordine error → warn → info. Avvisi su un'analisi: nella card, sotto ciò di cui parlano, box compatti. Valore rifiutato: flash e, dove la regola non è ovvia, una riga rossa sotto il campo. Progetto, memoria del browser, altre finestre: banner in alto; domande: banner (finestra centrale solo prima di un lavoro lungo).
+
+**R3. Durata.** Box dei file calcolati dai file presenti; la × marca quel file come visto e regge undo e redo. Rifiuti e "già caricato" valgono fino alla drop successiva, che li sostituisce anche quando fallisce. Box nelle card ricalcolati col risultato, senza ×. Banner: OK o ×.
+
+**R4. Testo.**
+
+| Caso | Intestazione | Riga |
+|---|---|---|
+| Rifiuto (error) | `Not loaded:` | `{file}: {reason}.` col motivo scritto dall'app, mai il messaggio grezzo del browser |
+| Caricato, da controllare (warn) | `Loaded, to check:` | `{file}: {what happened}: {consequence}.` |
+| Lettura neutra (info) | `How these files were read:` | `{file}: {how}.` |
+| Doppione (info) | `Already loaded, not loaded again:` | `{file}.` |
+| Riapertura con perdite o letture cambiate (warn) | `Opened, to check:` | `{file}: {what}.` / `{n} files left out: {why}.` |
+
+Due punti tra nome e motivo, niente parentesi intorno al motivo, niente "—" né "!", niente numeri di versione, ogni riga col punto. Una cosa ha un nome solo (es. "the GC software's scale (k)"). In codice: `utils.js` FILE ALERTS (`fileAlertHtml`, `fileLine`, `NOT_READ`, `bytesOf`).
+
+## Decisioni (U1–U8)
+
+| U | Decisione |
+|---|---|
+| U1 | "Già caricato": ogni modulo tiene il suo criterio (nome, file sorgente, radice, contenuto); si unifica solo il testo |
+| U2 | Mezza coppia: il file aspetta l'altra metà, nella Calibration GC e (da v581, decisione dell'utente: "la lista dei file EPR come quella GC") in EPR, dove resta nella lista, non disegnato, detto in `Loaded, to check:` finché la sua metà non arriva o non gli viene trascinata sopra; fino a v580 in EPR era rifiutato, nel box `Not loaded:` (`its .DSC is missing: drop the two together.`) |
+| U3 | Avvisi di lettura calcolati dai file presenti in tutti i moduli, × per file che regge undo/redo (X04, S04, D02) |
+| U4 | Classificazione info/warn degli avvisi di Rietveld e CIF come in X11/X12; risultati salvati senza tipo letti come warn (superata in v590: un risultato salvato da un'altra versione è ricalcolato, i suoi messaggi quelli del motore attuale; parole sole, anche dello strumento di un file senza byte, non dette) |
+| U5 | Tassi negativi in GC: nessun nuovo avviso; domanda aperta all'utente (BACKLOG) |
+| U6 | Assunzioni dello strumento: riga grigia coi soli fatti, sotto un box compatto info (neutre) e uno warn (possono essere sbagliate) |
+| U7 | Vocabolario approvato: `Not loaded:`, `Loaded, to check:`, `How these files were read:`, `Already loaded, not loaded again:`, `Opened, to check:` |
+| U8 | File persi alla riapertura: warn (il progetto si apre) |
+
+## Modifiche
+
+ID della mappa tra parentesi. Fase: 1 file illeggibile, 2 drop zone e testi, 3 card e righe di stato, 4 persistenza e risultati salvati.
+
+### Condiviso
+
+| ID | Modifica | Stato |
+|---|---|---|
+| C01 | Rifiuti (SH01 e motivi di tutti i moduli, GI27) → `Not loaded:` + `{file}: {reason}.` | fatto in v567 |
+| C02 | Rifiuti senza motivo → GC `not a GC table: no injection date and H₂ or O₂ column under a header`, EPR `not a .DTA or .DSC file`, lettore che lancia `could not be read: {message}` | fatto in v567 |
+| C03 | File illeggibile (sparito dal disco, permessi; SH06 IO02 SE18 GI41 XR13 EP02) → `{file}: could not be read from the disk (moved, deleted or not accessible).`, gli altri file della drop caricati | fatto in v567 (tutti i moduli, finestre Calibration e standard comprese) |
+| C04 | Ogni drop sostituisce rifiuti e doppioni della drop precedente, anche quando fallisce | fatto in v567 |
+| C05 | "Already loaded" (SH03 XR24 SE10 GI31) → info `Already loaded, not loaded again:` | fatto in v567 |
+| C06 | Intestazione di default mai usata (SH02) → via (con `buildAlertsHtml`) | fatto in v567 |
+| C07 | File persi alla riapertura (SH05 XR29 SE14) → warn `Opened, to check:` + `{n} files left out: {no data in the project \| their stored bytes no longer read}.` | fatto in v567 |
+| C08 | `alert()` del download (SH08 SH09) → banner | fatto in v567 |
+| C09 | Byte non più salvati (SH15 SH19 SH27 SH30, GI07) → una frase: `“{title}”: {n} of its files are not stored in this browser any more: {it opens \| it comes back \| the file holds them} without their bytes.` | fatto in v567 |
+| C10 | `Project file list is empty.` → `No data loaded in {Module}.` | fatto in v567 |
+| C11 | CSV dalla lista progetti, byte illeggibili → `“{title}” could not be exported: …` | fatto in v567 |
+| C12 | `“{file}” is not a DataTreat project.` → `…: it cannot be read as one.` | fatto in v567 |
+| C13 | `Are you sure to delete…` → `Delete project “{title}”? This cannot be undone.` | fatto in v567 |
+| C14 | Salvataggio rifiutato da IndexedDB (muto) → banner `“{title}” could not be saved ({reason}): your work is still in its tab.` | fatto in v567 |
+| C15 | Rinomina su un nome esistente, palette con nome esistente (muti) → domanda | fatto in v567 |
+| C16 | Copy image fallito, compositore che non si carica (muti) → `Copy failed` accanto al bottone; banner | fatto in v567 |
+| C17 | Testo rosso senza box (compositore, GI02, IO09) → error compatto | fatto in v571 (IO09: la retta che non è una retta; il campo senza numero va in C19) |
+| C18 | `vNNN` nei testi (XR26–XR28 XS05 GI35 SH33 XE26) → `an older version` | fatto in v567 |
+| C19 | Campo rifiutato: flash + riga rossa sotto il campo (GC10 GI14 XV32 IO09) | fatto in v571; flash generico (`guardNumericInput`, compositore, SEM): la regola in rosso sotto il campo, fluttuante (`flashFieldInvalid(el, rule)`, `numRule`) |
+
+### XRPD
+
+| ID | Modifica | Stato |
+|---|---|---|
+| X01 | `Loaded, with a caveat:` → info `How these files were read:` (più scansioni, tempi diversi, tempo stimato) + warn `Loaded, to check:` (scansione non letta, punti tolti, fattori o tempi mancanti) | fatto in v567 |
+| X02 | Finestra dello standard: più file, più scansioni → info | fatto in v567; v573: calcolati dal file dello standard, × per file (sotto) |
+| X03 | `Restored, with a caveat:` → `Opened, to check:`, senza vNNN | fatto in v567 |
+| X04 | Avvisi di lettura calcolati dai file, × per file | fatto in v572 (dai byte letti: scansioni, note, scansioni non lette; `Opened, to check:` dal record, `oldData`; la riga dei file lasciati fuori resta della riapertura) |
+| X05 | Riga dello strumento "— ⚠ …" → fatti in grigio + box compatti info/warn | fatto in v571 (`instrNoteKind`: info XI03–XI06 XI08 XI09 XI14, warn il resto) |
+| X06 | Assunzione dello strumento detta subito (XE04) | fatto in v571 (tolto dai risultati alla vista, il motore lo scrive ancora); v572: non per un pattern riaperto senza i suoi byte (già detto dal banner) |
+| X07 | Fallimenti nella riga di stato → error compatto | fatto in v571 (anche XV10: gave no profile e failed; stopped resta grigio) |
+| X08 | `No phase ticked…` un testo solo | fatto in v571 |
+| X09 | XV02 XV03 → info compatto | fatto in v571 |
+| X10 | Profilo strumentale mancante detto una volta, warn | fatto in v571 (XE07 XE15 nel box; profilo rifiutato: solo l'elenco; tabella: titolo `(not corrected for the instrument)`); v572: riconosciuti dalla chiave del motore, le parole solo per i risultati salvati prima |
+| X11 | Avvisi del raffinamento → box info/warn (tipo dato dal motore) | fatto in v572 (`{ kind, text }`, `xrd-math.js` MSG: info XE01 XE05 XE06 XE10 XE16–XE18 XE23–XE27, error XE21, warn il resto; salvati così; risultati senza tipo letti come warn; XV20 nel box warn, XV22 nei box; anche il lettore dei CIF e dello strumento danno il tipo, `instrNoteKind` resta per gli strumenti salvati prima, `cifNoteKind` tolto) |
+| X12 | Avvisi dei CIF → box compatti per fase | fatto in v571 (`cifNoteKind`); v572: il tipo dal lettore dei CIF |
+| X13 | XV37 → warn | fatto in v571 (nel box Structure) |
+| X14 | Curva persa in silenzio (XV39) → warn | fatto in v571 |
+| X15 | XS07 → warn | fatto in v571 |
+| X16 | XS01 stile inline → txt-meta | fatto in v571 |
+| X17 | XV32 → riga rossa sotto il campo (C19) | fatto in v571 |
+
+### SEM, DRS
+
+| ID | Modifica | Stato |
+|---|---|---|
+| S01 | `{file} — {reason}` → `{file}: {reason}.` | fatto in v567 |
+| S02 | `Loaded, but check:` → `Loaded, to check:` | fatto in v567 |
+| S03 | `⚠ narrowed to fit` → ⓘ, info | fatto in v567 |
+| S04 | Avvisi calcolati dai file (non legati alla linea della storia) | fatto in v572 (l'avviso dell'immagine; rifiuti e doppioni restano della drop, per linea) |
+| D01 | `Verify how these files were read:` → info `How these files were read:` (formati) + warn `Loaded, to check:` (punti tolti) | fatto in v567 |
+| D02 | × per file che regge undo/redo | fatto in v572 |
+| D03 | `…for the regression!` → `…for the regression.` | fatto in v567 |
+| D04 | E_g o E_U negativi: warn → error | fatto in v567 |
+
+### GC
+
+| ID | Modifica | Stato |
+|---|---|---|
+| G01 | Date: info `{file}: dates read as day/month.` + warn `{file}: {n} rows left out: their injection date does not exist.` | fatto in v567 |
+| G02 | Righe senza gas → riga a parte `{file}: {n} rows with no gas value left out.` | fatto in v567 |
+| G03 | Export alternativo → `How these files were read:` + `{file}: the alternative export (Inject Time, Amount in ppm).` | fatto in v567 |
+| G04 | Coppie da controllare: warn alla drop zone e tooltip; nella card Integration solo `{label}: shown here, no injection times.` in grigio | fatto in v567 |
+| G05 | Sempre `{n} injections in the table, {m} chromatograms`; GC12 rimanda alla card Integration | fatto in v567 |
+| G06 | Un nome: `the GC software's scale (k)`; GI13 via, i rischi nominati nelle righe di GC11 | fatto in v567 |
+| G07–G12 | × che non regge (GI07 GI08), righe ambra → warn compatto, "Suspicious" in un colore, "Method changed" una volta, campi rifiutati (C19) | fatto in v571 (G07: ogni box della card Integration compatto, senza ×) |
+| G13 | `Light-on time is before first injection` → `Light-on at or before the first injection: no point before light-on.` | fatto in v567 (vedi nota) |
+| G14 | GI35 → `Opened, to check:` + `{file}: saved by an older version without its GC table: …`, con la sua × | fatto in v567; v573: la × marca il file e regge (sotto); v588: tolto, con la calibrazione senza tabella che non si apre più (compatibilità, CLAUDE.md) |
+| G15 | Results nascosta senza motivo → grigio `No rate to show: no sample's interval overlaps its injections.` sotto la card | fatto in v567 |
+
+Nota G13: la proposta diceva "at or after"; la condizione del codice (nessuna iniezione prima dell'accensione) è "at or before", ed è quella scritta.
+
+Trovati dopo la mappa, fatti in v571: (i) tabella GC con date ma nessun valore di gas → `no injection to read: {n} rows with an injection date and no gas value` (era "not a GC table…"; nella Calibration senza "neither… nor a GC table"); (ii) SE19 compositore SEM che non si carica → banner come C16; (iii) Calibration GC dopo un'integrazione fallita → error compatto col motivo (era "Stopped…").
+
+### EPR, Iodometria
+
+| ID | Modifica | Stato |
+|---|---|---|
+| E01 | Coppia che non si legge nominata dai file: `{stem}.DTA + {stem}.DSC: {reason}.` | fatto in v567 (nel box `Not loaded:`); da v581 la coppia resta nella lista, non disegnata, warn `Loaded, to check:` `{file}.DTA + {file}.DSC: {reason}: not plotted.` (una coppia fatta a mano che non si legge è detta allo stesso modo) |
+| E02 | Mezza coppia: `{file}: its .DSC is missing: …` (e simmetrico) | fatto in v567 (nel box `Not loaded:`, `…: drop the two together.`); da v581 (U2) aspetta nella lista, warn `Loaded, to check:` `{file}: its .DSC is missing: not plotted until it is paired; drop it, or drag one onto it by its own grip.`, la nota con la sua chiave (`alone`) come quelle delle coppie GC (v573) |
+| E03 | Senza MWFQ (muto) → info `{file}: no microwave frequency (MWFQ): plotted on the field measured, not at 9.5 GHz; no g axis.` | fatto in v567 |
+| I01 | Coppie di colonne scartate (muto) → warn `{file}: {n} pairs of columns left out: fewer than 3 points.` | fatto in v567 |
+| I02 | `none: click the plot` → `none` | fatto in v567 |
+| I03 | Lettura oltre la fine della traccia, calibrazione incompleta: grigio → warn compatto | fatto in v567 |
+| I04 | Meno di due standard: grigio → error compatto | fatto in v567 |
+
+Custom non ha modifiche proprie: le prende da C01–C05.
+
+## Fase 4 (v572): fatta
+
+Persistenza (U3, R3): in ogni modulo gli avvisi di lettura sono note calcolate dai file presenti (`alerts.js`: `{ what, line, files }`, `notesFor`, `markSeen`; `utils.js` `notesHtml`; modkit `o.notes`); la × marca i file della sua box (`seen` nel record), in tutti gli stati della storia (`UndoStack.patch`, nessun passo), quindi regge undo e redo e si salva col progetto (una modifica da salvare, come un'etichetta). GC: i segni in memoria (`S.seen`) sostituiti dal record. Iodometria: le coppie di colonne lasciate fuori dalla tabella letta (`pairsOut`). EPR e DRS: niente più flag del modulo. X11 come sopra.
+
+Restavano fuori, fatti in v573 (sotto): la box della finestra Calibration GC per le calibrazioni di v544–v548, gli avvisi della finestra dello standard XRPD, tre testi del motore con "—" (XE14, XE30, XE39).
+
+## Residui della fase 4 (v573): fatti
+
+| Cosa | Fatto |
+|---|---|
+| XE14 XE30 XE39 col "—" | `{fase}: where it is alone it shows n % of the intensity the fit gives it: its fraction rests mostly on peaks it shares.`; `{fase}: not detected: {perché}.` (i due punti in cui il motore lo scrive); `Not determined by the data (no esd): {parametri}: the pattern sees only a combination of {…}.` Trovato nello stesso giro e cambiato allo stesso modo: l'occupanza oltre 1 (`…alone can: a heavier species on it, …`). Golden: autorefine e stages cambiano solo in quelle stringhe (i loro dump, v572 con le stringhe sostituite, sono quelli di v573 byte per byte); gli altri tre testi non compaiono nei golden |
+| Finestra dello standard XRPD (X02, R3) | Avvisi calcolati dal file dello standard presente (`xrd-html.js` `stdNotes`: scansioni, quella presa, note della sua scansione), nelle due finestre; × per file (`seen` nel record `std`, `inKeys(['std'])`), regge undo/redo e la riapertura; tolto lo standard, tolti gli avvisi. Restano della drop, nella finestra che l'ha ricevuta, il rifiuto e la riga `{n} files dropped: …` (nella box info), fino alla drop successiva, allo standard tolto o a un ripristino |
+| Box della Calibration GC per v544–v548 (G14) | La × marca il file della calibrazione (`seen`, `gc-integ-model.js` `inCal`: la calibrazione della card in ogni stato della storia), senza passo; regge undo/redo, la finestra riaperta e il progetto riaperto. Golden integmodel: cambia solo la × di quella box (`data-action` al posto di `data-dismiss-alert`) |
+| `seen` letto da un progetto | Tenuti solo i segni che lo sono (`alerts.js` `seenIn`, `keepSeen`: stringhe `check`, `read`, `opened`, sole o seguite da `:` e una chiave), una volta; il resto tolto. In tutti i ripristini: modkit (DRS, GC, EPR, Iodometria, Custom; in GC anche il file in coppia), XRPD (file e standard), SEM, la calibrazione GC |
+| Segno legato al problema | Ogni nota può avere una `key`, il problema che nomina dove questo cambia restando il file (`alerts.js` `markOf`: `{box}:{key}`; senza key il nome della box, come in v572). La riga di una coppia GC ha `pair:{file in coppia}` o `alone`: rifatta male con un altro file, o lasciati soli i cromatogrammi, si dice di nuovo; la stessa coppia rifatta resta vista. Un segno di v572 (`check`) non nasconde più una coppia. Altri casi non ce ne sono: le altre note sono fissate dai byte del file (date, celle vuote, formati, scansioni, punti tolti, MWFQ, coppie di colonne, barra delle info SEM, ciò che ha trovato una riapertura) |
+
+## Residui di v573 (v574): fatti
+
+| Cosa | Fatto |
+|---|---|
+| Segno su un file in coppia in uno stato vecchio | GC: la × marca il file anche negli stati dove è il secondo di una coppia (`gc-model.js` `inRows`, modkit `markIn`); fino a v573 solo dove era in testa alla riga, e tornati con undo a quello stato e sciolta la coppia la sua nota tornava |
+| Ordine nella box info della finestra dello standard XRPD | La riga della drop (`{n} files dropped: …`) di nuovo prima, poi le note del file (`utils.js` `notesHtml`, `lead`); in v573 dopo |
+| "—" nei tooltip e nelle istruzioni | ":" o "," al suo posto: titoli delle righe del worker Rietveld, `T_TITLE` e `P_TITLE` e istruzioni GC, `RV_INFO`, `RV_STD_INFO`, `STD_INFO`, titoli delle impostazioni Rietveld, miniature SEM, chip dei grafici, composer. Golden: gcmodel, integmodel, rvmodel e stages cambiano solo in quelle stringhe (i dump di v573 con le stringhe sostituite sono quelli di v574 byte per byte). Restano il "—" che sta per un valore assente (celle, placeholder, l'opzione "—" dei ruoli di colonna), il footer e i meta della pagina |
+| Maniglie dei file GC con sole tabelle | Non cambiato: voluto da v544 ("as to v543", test "tables alone: no grip"); in BACKLOG la proposta |
+
+## Integrazione GC su richiesta (v578)
+
+Bug 20 (risultati del "metodo precedente" mostrati dopo un cambio delle finestre): non c'è più quello stato. Una finestra cambiata resta in attesa finché si preme **Integrate** (sotto Peaks e nella finestra Calibration, una sola esecuzione); i risultati, i grafici, la calibrazione e i CSV restano quelli delle finestre applicate. Le parole della riga di stato stanno ora dove stanno quelle del Rietveld (R2): sopra la barra e il bottone, in fondo alla colonna di destra; nella finestra Calibration sotto la tabella degli standard.
+
+| Prima (v577) | Dopo (v578) | Tipo |
+|---|---|---|
+| Box warn sopra il cromatogramma: `Method changed: the model and the values shown are the previous method's until this file is integrated again.` (G10) | tolto | — |
+| Grigio: `Method changed: integrating again in a moment…` | tolto | — |
+| — | Grigio: `The results shown come from H₂-O₂ fit 268–326 s, not from these windows.` (finestre in attesa; solo fatti, R4) | grigio |
+| Grigio: `Stopped: {n} chromatograms not integrated with this method.` | `Stopped: {n} chromatograms not integrated.`, e se ci sono finestre in attesa `…; the results shown come from {finestre}, not from these windows.` | grigio |
+| Grigio: `Integrating… {i} / {n} chromatograms · {file}` con la barra nella riga | la stessa frase; la barra è quella del Rietveld (`.rv-prog`) sotto la riga | grigio |
+| Calibration: `Stopped: {n} chromatograms of the standards not integrated (↻ Re-integrate on the card).` | `Stopped: {n} chromatograms of the standards not integrated.` (Integrate è anche nella finestra) | grigio |
+| Calibration: `Integrating the standards… ({n} left)` | in corsa la riga del lavoro (`Integrating… {i} / {n} chromatograms · {file}`); ferma `{n} chromatograms of the standards to integrate.` | grigio |
+| Calibration senza standard: `No standards: each pair takes the GC software's scale (k).` | tolto: la finestra vuota mostra solo la drop zone e ciò che una drop ha detto | — |
+
+I nomi nel box Windows hanno i pedici (`H₂-O₂ fit`, `H₂`, `O₂`; S310 com'è), anche nelle aria-label e nella riga delle finestre in attesa. Restano col nome della chiave la riga rossa di una finestra troppo corta (`The H2O2 window must start at least 5 s before it ends.`) e l'avviso di un bordo dentro un picco vicino (BACKLOG): fatti in v581, sotto.
+
+## Decisioni dell'utente (v581)
+
+| Cosa | Prima | Dopo (v581) | Tipo |
+|---|---|---|---|
+| Mezza coppia EPR (U2, E02) | error `Not loaded:` `{file}: its .DSC is missing: drop the two together.` | warn `Loaded, to check:` `{file}: its .DSC is missing: not plotted until it is paired; drop it, or drag one onto it by its own grip.` (e simmetrico); la riga resta nella lista con la sua maniglia | warn |
+| Coppia EPR che non si legge (E01) | error `Not loaded:` `{stem}.DTA + {stem}.DSC: {reason}.` | warn `Loaded, to check:` `{a}.DTA + {b}.DSC: {reason}: not plotted.` (anche fatta a mano, coi nomi diversi) | warn |
+| Due file EPR dello stesso tipo appaiati a mano | — | warn `{a}.DTA + {b}.DTA: two .DTA files paired: not plotted; drag a file by its own grip to pair it.` (come le due tabelle GC) | warn |
+| Le note delle righe EPR | — | con la loro chiave (`alone`, `pair:{file}`): la × marca quel problema; una riga rifatta (file cambiati) riparte senza segni | — |
+| Riga rossa di una finestra GC troppo corta | `The H2O2 window must start at least 5 s before it ends.` | `The H₂-O₂ window must start at least 5 s before it ends.` | riga rossa |
+| Bordo di una finestra GC dentro un picco vicino | `The H2O2 window (…) reaches S264 (…), which its model has no peak for: the fit degrades there.` | `The H₂-O₂ window (…) reaches …` | warn compatto |
+| GC, rate non normalizzate (m o A nell'intestazione della colonna; un valore vuoto è nessuno) | — | info compatto sotto i parametri: `No {m\|A} for {campioni}: the rates are not normalised, in µmol h⁻¹ and µmol.` | info (tolto in v585, sotto) |
+| Regola del campo m o A rifiutato (0, sotto, non un numero) | `A number, at least 0.001.` | `A number, at least 0.001, or none (empty).` (vuoto è un valore; tornata com'era in v585, sotto) | riga rossa |
+
+## Dopo (v584)
+
+| Cosa | Prima | Dopo (v584) | Tipo |
+|---|---|---|---|
+| Production Rate sotto un'integrazione GC fallita (R1–R4, come (iii) per la Calibration) | warn `The GC software's table used instead of the re-integration ({card}):` `{campione}: its integration is not done yet` fino alla fine (la card non era avvisata) | subito, error compatto in testa alla card: `The GC software's table used instead of the re-integration ({card}):` + `{campione}: the integration failed: {motivo}.` (il motivo del lavoro, come nello stato della card Integration); dopo uno Stop resta il warn `…: its integration was stopped before its end` | error compatto |
+
+## Dopo (v585)
+
+| Cosa | Prima (v584) | Dopo (v585) | Tipo |
+|---|---|---|---|
+| Da dove vengono i valori di una Production Rate GC (`gc-html.js` `srcAlertsHtml`): ri-integrati, tabella tenuta e perché | info e warn con la ×, come le box dei file sotto la drop zone; la × durava fino al disegno successivo | box compatti senza ×, come gli altri avvisi nelle card (R1–R3): parlano dell'analisi della card e sono ricalcolati con lei, non di un file letto, quindi restano in testa alla card (R2) e non vanno sotto la drop zone; testi uguali | info, warn compatti |
+| GC, m o A vuoto (decisione dell'utente: un campione incluso ha sempre il suo valore) | vuoto = nessuno, rate non normalizzate, info compatto `No {m\|A} for {campioni}: …` | vuoto, 0, sotto 0.001 o non un numero rifiutato: flash, `A number, at least 0.001.` in rosso sotto il campo, valore di prima, nessun passo; un campione senza valore prende 15 mg o 1 cm² (anche un progetto con null o senza il valore); l'info tolto | riga rossa |
+| Integrazione GC fallita senza motivo (promessa rifiutata con nulla o un errore senza messaggio) | `The integration failed: undefined.` | `The integration failed: its workers gave no reason.` (stato della card, finestra Calibration, Production Rate) | error compatto |
+
+## Dopo (v590)
+
+Compatibilità, fase 4 (Rietveld): un risultato di un altro motore, o salvato prima di v590, è ricalcolato dal motore attuale ai suoi parametri salvati all'apertura del progetto (README, XRPD, punto 10).
+
+| Cosa | Prima (v589) | Dopo (v590) | Tipo |
+|---|---|---|---|
+| Risultato in ricalcolo, nel box dei risultati del suo pattern | il risultato com'era salvato | `Being recomputed at its saved parameters by the current engine…` (poi il risultato ricalcolato) | grigio |
+| Stato della card mentre si ricalcola (R2: dove stanno le parole di Refine) | — | `Recomputing {n} saved results at their saved parameters by the current engine: {k} of {n} done…` (uno: `Recomputing a saved result at its saved parameters by the current engine…`); tolto alla fine | grigio |
+| Risultato ricalcolato, sotto i suoi valori (solo fatti, R4) | — | `Recomputed at its saved parameters by the current engine: refine again to see the run's stages and checks.` (le fasi della corsa, i suoi messaggi, il keep test, il ΔBIC e gli intervalli della forma libera non ci sono più) | grigio |
+| Risultato non ricalcolabile (fasi o celle cambiate, un parametro che il modello attuale non ha, come l'ellissoide di v420) | mostrato com'era | scartato, il pattern non raffinato (`Not refined yet.`), nessun avviso (decisione del coordinatore) | — |
+| Messaggi salvati come parole sole (≤ v571): di un risultato, di uno strumento di un file senza byte | warn (U4), lo strumento per le parole (INSTR_INFO) | il risultato è ricalcolato coi messaggi del motore; dello strumento non detti | — |
+| Raffinamento dall'ultimo risultato con l'altra divergenza assiale | info `… (by an older version, or for another standard) …` | info `… (for another standard) …` | info |
+
+## Dopo (v591)
+
+| Cosa | Prima (v590) | Dopo (v591) | Tipo |
+|---|---|---|---|
+| Calibrazione GC di un progetto senza i suoi dati (v544–v548, senza tabella; byte non salvati): ancora tolta, non si può rifare | tolta in silenzio (v588) | sotto la drop zone del modulo, `Opened, to check:` `Calibration of {card}, {file}: its data are not in the project, so it could not be computed again: calibrate again.` (più file: `{a}, {b}: their data … so they …`; U8) | warn |
+| Box `Opened, to check:` dei moduli del kit (DRS, GC, EPR, Iodometria, Custom) | i file lasciati fuori in un box a sé, la stessa intestazione due volte accanto alle note della riapertura | un box solo (R2): le note dei file, poi i file lasciati fuori e le calibrazioni, come XRPD; la × li toglie insieme | warn |
+| Risultato Rietveld il cui worker fallisce (non il rifiuto del motore) nel ricalcolo all'apertura | `Being recomputed at its saved parameters by the current engine…` fino alla riapertura | riprovato una volta su un altro worker; fallito ancora, nel box dei risultati del pattern `Its saved result could not be computed again: {why}. Refine again.` (senza motivo: `its workers gave no reason`); il risultato resta nello stato, la riapertura lo ricalcola | warn compatto |
+| Scansione XRPD di un pattern oltre quelle che i byte del file hanno (file letto in meno scansioni, progetto modificato a mano) | `{file}: its bytes no longer read: no such scan: its data are those the project holds.` | `…: its bytes no longer read: the file holds {n} scans, not scan {k}: its data are those the project holds.` (`one scan` per una) | warn |
+| CSV di un progetto dalla lista Projects, un progetto di una versione precedente | letti subito, senza i risultati Rietveld da ricalcolare e le integrazioni GC da rifare | dopo il ricalcolo, nei worker; il bottone CSV della riga una rotella intanto | grigio (stato) |
+
+## Dopo (v597)
+
+| Cosa | Prima (v596) | Dopo (v597) | Tipo |
+|---|---|---|---|
+| Cancellazione di un progetto rifiutata dalla memoria del browser (dalla lista, dalla barra, Delete selected) | muta, una promessa rifiutata senza gestione; la scheda chiusa, le sue modifiche non salvate perse, il progetto rimasto | banner `“{project}” was not deleted: this browser's storage refused it.` (piena: `this browser's storage is full`), la scheda di nuovo al suo posto com'era: `… Its tab is back as it was.` | error (banner) |
+| Rinomina dalla lista Projects rifiutata | muta, una promessa rifiutata senza gestione | banner `“{project}” was not renamed: {why}.`, la scheda col nome di prima | error (banner) |
+| Import di un progetto rifiutato | muto, una promessa rifiutata senza gestione | banner `“{file}” was not imported: {why}.` | error (banner) |
+
+## Dopo (v598)
+
+Due finestre sullo stesso database che scrivono lo stesso record (scheda aperta o progetto salvato): vince la versione più nuova dell'app, poi la modifica più recente (decisione dell'utente). La finestra che perde tiene le sue modifiche, non salvate; nessun avviso quando perde un salvataggio automatico, uno al Save, alla chiusura della scheda e della finestra (decisione dell'utente).
+
+| Cosa | Prima (v597) | Dopo (v598) | Tipo |
+|---|---|---|---|
+| Scheda in conflitto (un suo salvataggio automatico, o il Save del suo progetto, ha perso) | muta: l'ultima finestra a scrivere copriva l'altra | un punto nel colore degli avvisi accanto al nome sulla scheda; nel tooltip della scheda `… · not saved: changed in another window` (per versione: `… · not saved: saved by a newer version of DataTreat`); nessun banner | warn (segno) |
+| Save di una scheda in conflitto, per tempo (ogni Save la ridice: solo Save as o Discard chiudono il conflitto) | — | banner `“{title}”: the changes made here are not saved: it was changed in another window after them. Save them as a new project to keep them.`, bottoni `Discard and load most recent save`, `Save as`, × (le tiene qui, non salvate) | warn (banner, domanda) |
+| Save di una scheda in conflitto, per versione | — | banner `“{title}”: the changes made here are not saved: it was saved by a newer version of DataTreat. Save them as a new project to keep them.`, bottoni `Discard, update, and load most recent save`, `Save as and update` (l'app ricaricata nella versione nuova dopo la scelta), × | warn (banner, domanda) |
+| Chiusura di una scheda in conflitto con modifiche non salvate | `Save “{title}” before closing?` | il banner del Save, per tempo o per versione; la scheda si chiude dopo l'una o l'altra scelta, × la lascia aperta | warn (banner, domanda) |
+| Chiusura o ricarica della finestra con una scheda in conflitto | nessuna domanda | la domanda del browser (`beforeunload`, solo con un conflitto); restando, un banner per scheda `“{title}”: the changes made here are not saved: {it was changed in another window after them \| it was saved by a newer version of DataTreat}. Save them as a new project, or discard them, to close this window.`, bottoni `Discard and close anyway`, `Save as and close`, ×; se il browser non lascia chiudere la finestra: `Nothing is left unsaved here: this window can now be closed.` | warn (banner, domanda); info |
+| Cancellazione di un progetto cambiato dopo in un'altra finestra | il progetto cancellato | `“{project}” was not deleted: it was changed in another window since.` (e `Its tab is back as it was.` se la sua scheda era aperta) | error (banner) |
+| Rinomina dalla lista Projects di un progetto cambiato dopo in un'altra finestra | il nome scritto sopra | `“{project}” was not renamed: it was changed in another window since.`, la scheda col nome di prima | error (banner) |
+
+## Dopo (v599)
+
+Due finestre: vince il primo salvataggio, non più la modifica più recente (decisione dell'utente). Ogni finestra ricorda la revisione da cui è partita; una scrittura su una copia superata da un salvataggio dell'altra va in conflitto. I banner del conflitto restano quelli di v598, con due motivi: versione più nuova, o modifica in un'altra finestra.
+
+| Cosa | Prima (v598) | Dopo (v599) | Tipo |
+|---|---|---|---|
+| Motivo "tempo" dei banner del conflitto (Save, chiusura della scheda, chiusura della finestra) | `… it was changed in another window after them.` | `… it was changed in another window since this one opened it.` (stessi bottoni: `Discard and load most recent save`, `Save as`; alla chiusura della finestra `Discard and close anyway`, `Save as and close`) | warn (banner, domanda) |
+| Rinomina dalla lista di un progetto rinominato intanto in un'altra finestra | fatta se più recente | `“{project}” was not renamed: it was changed in another window since.` (solo se il nome stesso è cambiato; un salvataggio dell'altra finestra non la blocca e non la disfa) | error (banner) |
+| Uscita dalla pagina con la memoria del browser chiusa (WebKit in background) e una scheda troppo grande per sessionStorage | modifiche perse in silenzio | al caricamento seguente: `“{title}”: its latest changes were lost as the page went: too large to keep while this browser's storage was closed.` | warn (banner) |
+| Nuova versione dell'app all'apertura o al reload di una finestra | banner "nuova versione" qualche secondo dopo il caricamento | controllata per prima cosa, prima di leggere o scrivere: se è pronta (e nessun'altra finestra dell'app è aperta), presa e la pagina ricaricata subito, niente detto; altrimenti il banner di sempre | — |
+
+## Dopo (v600)
+
+La finestra delle card XRPD (Scherrer e Rietveld, e le loro finestre dello standard): il selettore `Whole` / `Partial` e, con Partial, le due linee sul grafico e i due campi (richiesta dell'utente).
+
+| Cosa | Prima (v599) | Dopo (v600) | Tipo |
+|---|---|---|---|
+| Estremo della finestra battuto oltre il pattern, o a meno di 1° dall'altro estremo | — | preso al limite, il campo scosso e sotto in rosso `Within the pattern's {a}–{b}°, at least {s}° from the other end: {v} taken.`; un valore che non è un numero: scosso e rimesso com'era, nessuna riga (come gli altri campi senza limiti) | riga rossa |
+| Raffinamento Rietveld su una finestra che non tocca il pattern (finestra della card, pattern di un altro intervallo) | — | nello stato della card `Refinement failed: the window, 2θ {lo}–{hi}°, lies outside {pattern}, from {a} to {b}°.`; i pattern non ancora presi non raffinati, come per ogni errore | error (stato) |
+| Risultato Rietveld raffinato su una finestra | — | nel titolo dei risultati, dopo i modelli e prima delle impostazioni non di default, `window 2θ {lo}–{hi}°` (tooltip `The window this result was refined on, and the Refinement settings (Settings…) it was refined with that are not the defaults`); in rietveld_results.csv `window_from_deg` e `window_to_deg` | grigio |
+| Tooltip del termine 1/2θ automatico (Settings…, Refinement) con la finestra Partial | `Here automatic gives {on\|off}: {pattern} starts at {x}°.` | `… {pattern}'s window starts at {x}°.` (nessun punto del pattern nella finestra: `… {pattern}'s window holds none of its points.`); Whole come prima | tooltip |
+| Picco aggiunto a mano fuori dalla finestra (Scherrer) | — | rifiutato senza parole: fuori dalla finestra la guida non c'è e il clic non aggiunge nulla, la modalità resta attiva; un picco aggiunto prima e ora fuori è lasciato fuori finché lo è | muto |
+| Pattern fuori dalla finestra sul grafico | — | banda grigia su ciascun lato, le due linee magenta trascinabili (fisse durante un raffinamento), `window` nella leggenda | — |

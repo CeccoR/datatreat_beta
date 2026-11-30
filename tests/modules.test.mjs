@@ -7,8 +7,8 @@
      is refused with, where it would end an interval before it starts (30c);
    - EPR: a .DSC with fewer than two points refused, with why; spectra all flat drawn under
      the global normalisation (30e);
-   - GC: the temperature T of the flow, all/one, 25 °C by default, 0 °C in a project saved
-     before it; V_m = RT/P; in the table and the CSVs (37);
+   - GC: the temperature T of the flow, all/one, 25 °C by default, in a project saved before
+     it too (v583: to v582 0 °C); V_m = RT/P; in the table and the CSVs (37);
    - DRS: R% recognised by its header and read as F(R) = (1 − R)²/2R; the standard format
      the Cary 5000's layout alone (the name, then "Wavelength (nm)" and "%R" or "F(R)" on the
      second line, the data from the third), any other file said with how it was read, from
@@ -23,7 +23,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { start, openModule, loadFiles, settle, moduleState, banner, answer, download, readZip, parseCsv, undo } from './helpers.mjs';
+import { start, openModule, loadFiles, settle, moduleState, banner, download, readZip, parseCsv, undo } from './helpers.mjs';
 import { drsCsv, caryCsv, eprPair } from './fixtures.mjs';
 
 let env;
@@ -148,22 +148,28 @@ test('30c: GC refuses an interval bound back to "all" that would end an interval
     await pair('start'); await pair('end');
     await cell(0, 'start', 10); await cell(1, 'end', 5);
     // alpha 10–24 h, beta 0–5 h: a start of 10 for both would end beta's before it starts.
+    // Refused: said in red under the parameter table, no banner (v571, ALERTS-REVIEW.md C19,
+    // G12: to v570 a banner), until the next change in the table.
+    const rule = ()=> page.evaluate(()=>{ const r = document.querySelector('#tab-gc .gc-param-rule'); return r && !r.hidden && r.offsetHeight ? r.textContent : null; });
     await pair('start');
-    const said = await banner(page);
-    assert.match(said && said.text || '', /^The interval must start before it ends: 10 h is not before the end of beta, 5 h\.$/);
-    await answer(page, 'ok');
+    assert.equal(await banner(page), null, 'no banner');
+    assert.match(await rule() || '', /^The interval must start before it ends: 10 h is not before the end of beta, 5 h\.$/);
     let c = await card();
     assert.equal(c.startMode, 'one', 'the flip refused');
     assert.deepEqual(c.startArr, [10, 0]);
-    // A value typed and refused: the same words.
+    // A value typed and refused: the same words, the field flashing.
     await cell(1, 'start', 7);
-    const typed = await banner(page);
-    assert.match(typed && typed.text || '', /^The interval must start before it ends: 7 h is not before the end of beta, 5 h\.$/);
-    await answer(page, 'ok');
+    assert.equal(await banner(page), null);
+    assert.match(await rule() || '', /^The interval must start before it ends: 7 h is not before the end of beta, 5 h\.$/);
     assert.deepEqual((await card()).startArr, [10, 0], 'the value typed refused');
+    // A value taken in the table: the rule gone.
+    await cell(0, 'start', 9);
+    assert.equal(await rule(), null, 'gone with the next change');
+    await cell(0, 'start', 10);
     // The end flipped back the same way: alpha's 24 for both is after both starts, taken.
     await pair('end');
     assert.equal(await banner(page), null);
+    assert.equal(await rule(), null);
     c = await card();
     assert.equal(c.endMode, 'all'); assert.equal(c.endShared, 24);
     // Now the start can go back to all.
@@ -174,17 +180,19 @@ test('30c: GC refuses an interval bound back to "all" that would end an interval
   } finally { await close(); }
 });
 
-test('30e: EPR refuses a .DSC of fewer than two points, saying why; flat spectra are drawn', async ()=>{
+test('30e: EPR does not plot a .DSC of fewer than two points, saying why (v581: its pair waits in the list; to v580 refused); flat spectra are drawn', async ()=>{
   const { page, errors, close } = await env.page();
   try {
     await openModule(page, 'epr');
     const e = eprPair({ title: 'x' }), dsc = e.dsc.toString('latin1');
     await page.setInputFiles('#eprFiles', [file('one.DSC', dsc.replace('XPTS 1024', 'XPTS 1')), file('one.DTA', e.dta),
       file('none.DSC', dsc.replace(/XPTS 1024\n/, '')), file('none.DTA', e.dta), file('ok.DSC', dsc), file('ok.DTA', e.dta)]);
-    await page.waitForFunction(()=> document.querySelectorAll('#eprFileTableWrap tr.file-row').length === 1); await settle(page);
+    await page.waitForFunction(()=> document.querySelectorAll('#eprFileTableWrap tr.file-row').length === 3); await settle(page);
     const alerts = await page.locator('#eprAlerts').textContent();
-    assert.match(alerts, /one \(XPTS 1: a spectrum needs two points at least\)/);
-    assert.match(alerts, /none \(its \.DSC gives no XPTS, the number of points\)/);
+    // (v567: the pair named by its files, R4's line: "{file}: {reason}."; v581: to check, not plotted)
+    assert.match(alerts, /one\.DTA \+ one\.DSC: XPTS 1: a spectrum needs two points at least: not plotted\./);
+    assert.match(alerts, /none\.DTA \+ none\.DSC: its \.DSC gives no XPTS, the number of points: not plotted\./);
+    assert.equal(await page.locator('#tab-epr .an-card svg.plot .plot-gdata path').count(), 1, 'ok alone plotted');
     // Two spectra all flat, global normalisation: each a line in its slot, no NaN.
     await openModule(page, 'epr');
     const flat = Buffer.alloc(1024*8);
@@ -197,7 +205,7 @@ test('30e: EPR refuses a .DSC of fewer than two points, saying why; flat spectra
   } finally { await close(); }
 });
 
-test('37: GC takes the flow at its temperature, 25 °C by default, 0 °C in a project saved before', async ()=>{
+test('37: GC takes the flow at its temperature, 25 °C by default, in a project saved before T too', async ()=>{
   const { page, errors, close } = await env.page();
   try {
     await openModule(page, 'gc');
@@ -219,17 +227,18 @@ test('37: GC takes the flow at its temperature, 25 °C by default, 0 °C in a pr
     // all/one: one sample at 25 °C of its own, the shared field off.
     await page.click('#tab-gc .gc-toggle[data-pair="t"]'); await settle(page);
     assert.equal((await moduleState(page, 'gc')).cards[0].tMode, 'one');
-    // A project saved before T: no T in its state, 0 °C, and its rates as they were.
+    // A project saved before T: no T in its state, the default, 25 °C (v583: to v582 0 °C, its
+    // rates as they were), its rates worked out at it.
     const st = await encoded(page, 'gc');
     for (const k of ['tMode', 'tShared', 'Ts']) delete st.cards[0][k];
     assert.equal(await restore(page, 'gc', st), 'ok');
-    assert.equal(await page.inputValue(shared), '0');
-    assert.ok(Math.abs((await mean()).h2 - at0.h2) < 1e-4, 'an old project keeps its rates');
+    assert.equal(await page.inputValue(shared), '25');
+    assert.ok(Math.abs((await mean()).h2 - at25.h2) < 1e-4, 'an old project\'s rates at 25 °C');
     // A file added to it in one mode starts at 25 °C, as a new file does.
     await page.click('#tab-gc .gc-toggle[data-pair="t"]'); await settle(page);
     await loadFiles(page, 'gc', [env.fx.files.gc[1]]);
     const c = (await moduleState(page, 'gc')).cards[0];
-    assert.deepEqual([c.tMode, c.Ts], ['one', [0, 25]]);
+    assert.deepEqual([c.tMode, c.Ts], ['one', [25, 25]]);
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });
@@ -295,16 +304,18 @@ test('38, 39: DRS reads R% by its header; only the Cary layout is standard, any 
     assert.equal(by['bad-f.csv'].wl.length, 548);
     assert.ok(!by['bad-f.csv'].wl.includes(251));
     const alerts = await page.locator('#taucAlerts').innerText();
-    assert.match(alerts, /Invalid file\(s\):\s*noheader\.csv \(no header naming its columns: the wavelength in nm, and F\(R\) or %R\)\s*all-bad\.csv \(no point with a physical value: 2 points left out \(1 with R outside 0–100 %, 1 with R = 0 %, where F\(R\) is infinite\)\)\s*meta-r\.csv \(its header names no F\(R\) or %R column\)\s*meta-r\.txt \(its header names no F\(R\) or %R column\)\s*jasco\.csv \(its header names no wavelength column in nm\)/);
-    assert.match(alerts, /Verify how these files were read:/);
+    assert.match(alerts, /Not loaded:\s*noheader\.csv: no header naming its columns: the wavelength in nm, and F\(R\) or %R\.\s*all-bad\.csv: no point with a physical value: 2 points left out: 1 with R outside 0–100 %, 1 with R = 0 %, where F\(R\) is infinite\.\s*meta-r\.csv: its header names no F\(R\) or %R column\.\s*meta-r\.txt: its header names no F\(R\) or %R column\.\s*jasco\.csv: its header names no wavelength column in nm\./);
+    // (v567: the points left out to check, a warning; how the files were read, an info, after it)
+    assert.match(alerts, /Loaded, to check:[\s\S]*How these files were read:/);
     // A header naming the reflectance in any other layout: read as %R, and said.
     for (const n of ['r.csv', 'refl.csv', 'spaced.txt', 'semi.csv', 'quoted.txt', 'pr1.csv', 'pr3.csv'])
-      assert.match(alerts, new RegExp('^' + n.replace('.', '\\.') + ': not a standard format: its header names the reflectance in %, read as %R$', 'm'), n);
-    for (const n of ['fr1', 'fru']) assert.match(alerts, new RegExp('^' + n + '\\.csv: not a standard format: its header names F\\(R\\), read as F\\(R\\)$', 'm'), n);
+      assert.match(alerts, new RegExp('^' + n.replace('.', '\\.') + ': not a standard format: its header names the reflectance in %, read as %R\\.$', 'm'), n);
+    for (const n of ['fr1', 'fru']) assert.match(alerts, new RegExp('^' + n + '\\.csv: not a standard format: its header names F\\(R\\), read as F\\(R\\)\\.$', 'm'), n);
     // The standard format, F(R) or %R, has no note on how it was read (the file list says it);
     // the points left out keep theirs.
-    assert.match(alerts, /^bad-r\.csv: not a standard format: its header names the reflectance in %, read as %R; 3 points left out \(2 with R outside 0–100 %, 1 with R = 0 %, where F\(R\) is infinite\)$/m);
-    assert.match(alerts, /^bad-f\.csv: 3 points left out \(1 with F\(R\) < 0, 2 with a value that is no finite number\)$/m);
+    assert.match(alerts, /^bad-r\.csv: not a standard format: its header names the reflectance in %, read as %R\.$/m);
+    assert.match(alerts, /^bad-r\.csv: 3 points left out: 2 with R outside 0–100 %, 1 with R = 0 %, where F\(R\) is infinite\.$/m);
+    assert.match(alerts, /^bad-f\.csv: 3 points left out: 1 with F\(R\) < 0, 2 with a value that is no finite number\.$/m);
     assert.doesNotMatch(alerts, /^(ref|pr|prsemi)\.csv/m, 'the standard format, read as such: no note');
     // The file itself is downloaded as it came.
     const d = await download(page, ()=> page.locator('#taucFileTableWrap tr.file-row:nth-child(2) .dl-file').click());
@@ -333,7 +344,7 @@ test('DRS: a Cary %R export loads with no alert, the file list says how each fil
     assert.equal((await page.locator('#taucAlerts').innerText()).trim(), '', 'standard formats: no alert');
     // (its header on the first line: not the standard format)
     await loadFiles(page, 'tauc', [file('nonstd.csv', ref.split('\n').slice(1).join('\n'))]);
-    assert.match(await page.locator('#taucAlerts').innerText(), /^⚠ Verify how these files were read:\s*nonstd\.csv: not a standard format: its header names F\(R\), read as F\(R\)\s*$/);
+    assert.match(await page.locator('#taucAlerts').innerText(), /^How these files were read:\s*nonstd\.csv: not a standard format: its header names F\(R\), read as F\(R\)\.\s*$/);
     const st = await moduleState(page, 'tauc', true), by = Object.fromEntries(st.files.map(f=> [f.name, f]));
     assert.deepEqual([by['cary.csv'].read, by['cary.csv'].warn, by['cary.csv'].wl.length], ['R%', false, 1201]);
     assert.deepEqual(by['cary.csv'].wl, cary.wl, 'its wavelengths, 800 down to 200 nm');
@@ -374,11 +385,12 @@ test('DRS: a Cary %R export loads with no alert, the file list says how each fil
     // (six decimals: within half the last of the value written)
     R.slice(1).forEach((r, i)=> assert.ok(Math.abs(+r[1] - cary.R[i]) <= 5.000001e-7 && +r[0] === cary.wl[i], `reflectance_R.csv row ${i + 1}: ${r}`));
     assert.deepEqual(await page.evaluate(()=> document.getElementById('taucResSvgR')._plot._stored.filter(e=> e.type === 'line').map(e=> e.key)), ['cary.csv', 'nonstd.csv']);
-    // A project from before the reading was kept (no `read`): F(R), as it was read.
+    // A project from before the reading was kept (no `read`): read again from its files' bytes,
+    // each as it reads now (v583: to v582 F(R), as it was read).
     const s = await encoded(page, 'tauc');
     s.files.forEach(f=>{ delete f.read; });
     assert.equal(await restore(page, 'tauc', s), 'ok');
-    assert.deepEqual(await page.$$eval('#taucFileTableWrap td.note-cell', cs=> cs.map(c=> c.textContent)), ['F(R)', 'F(R)', 'F(R)']);
+    assert.deepEqual(await page.$$eval('#taucFileTableWrap td.note-cell', cs=> cs.map(c=> c.textContent)), ['%R', 'F(R)', 'F(R)']);
     // The R (%) plot's figure composer opens with the samples' traces.
     await page.locator('#taucResSvgR').locator('xpath=..').locator('button[title="Figure composer (advanced export)"]').click();
     await page.waitForSelector('.fig-backdrop .fig-svg path');
@@ -433,7 +445,7 @@ for (const mod of ['tauc', 'gc', 'epr']){
       const st = structuredClone(good);
       st.files.splice(1, 0, { name: 'empty', label: 'empty' });
       assert.equal(await restore(page, mod, st), 'ok');
-      assert.match(await page.locator(`#${mod}Alerts`).textContent(), /1 file in the project with no data to show: left out\./);
+      assert.match(await page.locator(`#${mod}Alerts`).textContent(), /Opened, to check:\s*1 file left out: no data in the project\./);
       assert.deepEqual((await moduleState(page, mod)).files.map(f=> f.name), good.files.map(f=> f.name));
       // The true state again: drawn as before.
       assert.equal(await restore(page, mod, good), 'ok');

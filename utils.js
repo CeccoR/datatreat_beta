@@ -2,6 +2,10 @@
    GENERIC UTILITIES
 ========================================================= */
 import { fixed, isFixed } from './db.js';
+import { ALERT_ICON, boxHtml, notesFor } from './alerts.js';
+import { listHtml, menuHtml } from './filelist-html.js';
+import { downloadOf, zipEntries, gapFor, landing, outside, halfAt, movedFrom, rowMenu, menuOrder, menuKey, LONG_PRESS_MS } from './filelist-model.js';
+import { menuAt } from './cards-model.js';
 const COLORS = [
   '#3aa0ff','#ff7a59','#5fcf6a','#d050ff','#ffcc4d','#ff5050','#4dd0e1','#c0ca33','#9575cd','#f06292',
   '#ff9800','#00bcd4','#8bc34a','#e91e63','#00897b','#ff5722','#1565c0','#f9a825','#6a1b9a','#558b2f',
@@ -210,7 +214,9 @@ class ColorPickerUI {
     this._hNum = hslNums[0]; this._sNum = hslNums[1]; this._lNum = hslNums[2];
     this._recentEl = el.querySelector('.cp-recent');
 
-    // 2D map — pointer drag
+    // 2D map — pointer drag (the primary button alone, of any pointer: a touch's and a pen's
+    // tip are 0, a pen's barrel button and eraser are not, v571; to v569 the right one picked a
+    // colour too, v570)
     const onMapMove = e=>{
       const r = this._map.getBoundingClientRect();
       this._hsv.s = Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));
@@ -218,18 +224,20 @@ class ColorPickerUI {
       this._emit();
     };
     this._map.addEventListener('pointerdown', e=>{
+      if (e.button !== 0) return;
       e.preventDefault(); this._map.setPointerCapture(e.pointerId); onMapMove(e);
       this._map.addEventListener('pointermove', onMapMove);
       this._map.addEventListener('pointerup', ()=>this._map.removeEventListener('pointermove', onMapMove), {once:true});
     });
 
-    // Hue slider — pointer drag
+    // Hue slider — pointer drag (the primary button alone, as the map)
     const onHueMove = e=>{
       const r = this._hue.getBoundingClientRect();
       this._hsv.h = Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));
       this._emit();
     };
     this._hue.addEventListener('pointerdown', e=>{
+      if (e.button !== 0) return;
       e.preventDefault(); this._hue.setPointerCapture(e.pointerId); onHueMove(e);
       this._hue.addEventListener('pointermove', onHueMove);
       this._hue.addEventListener('pointerup', ()=>this._hue.removeEventListener('pointermove', onHueMove), {once:true});
@@ -351,14 +359,15 @@ class ColorPickerUI {
      window, level with its bottom instead, so that it keeps moving with the swatch as
      the page or a panel scrolls (pinned to the window's bottom, it stood still while
      a swatch low in a panel scrolled away under it). It stays open while scrolling.
-     In a figure composer it follows placeInComposer instead. */
+     In a figure composer its top is composerTop's instead. */
   _reposition(){
     if (!this._anchorBtn) return;
     const rect = this._anchorBtn.getBoundingClientRect();
     const pw = this._el.offsetWidth || 260, ph = this._el.offsetHeight || 430;
+    const v = viewport();
     let left = rect.right + 10, top = rect.top - 4;
-    if (left + pw > window.innerWidth - 8) left = rect.left - pw - 10;
-    if (top + ph > window.innerHeight - 8) top = rect.bottom + 4 - ph;
+    if (left + pw > v.w - 8) left = rect.left - pw - 10;
+    if (top + ph > v.h - 8) top = rect.bottom + 4 - ph;
     const inBox = composerTop(this._anchorBtn, rect, ph);
     if (inBox != null) top = inBox;
     this._el.style.left = Math.max(8,left)+'px';
@@ -490,19 +499,21 @@ class PalettePickerUI {
     });
     const nameIn = this._el.querySelector('.pp-save-name');
     const saveBtn = this._el.querySelector('.pp-save-btn');
-    if (saveBtn) saveBtn.addEventListener('click', ()=>{
+    if (saveBtn) saveBtn.addEventListener('click', async ()=>{
       const colors = (this._opts.colors ? this._opts.colors() : []).filter(Boolean);
       if (!colors.length) return;
       // The combination as it stands, each colour kept once and in the order it is used.
       const seen = new Set(), uniq = [];
       for (const c of colors){ const k = String(c).toLowerCase(); if (!seen.has(k)){ seen.add(k); uniq.push(c); } }
-      const list = userPalettes();
-      const name = (nameIn.value || '').trim() || `Palette ${list.length + 1}`;
-      const at = list.findIndex(p=> p.name === name);
+      const name = (nameIn.value || '').trim() || `Palette ${userPalettes().length + 1}`;
+      // A palette of that name is replaced only when the answer says so (to v566 with no word).
+      if (userPalettes().some(p=> p.name === name) && !await confirmBanner(`A palette named “${name}” exists. Replace it?`, 'Replace')) return;
+      const list = userPalettes(), at = list.findIndex(p=> p.name === name);
       if (at >= 0) list[at] = { name, colors: uniq }; else list.push({ name, colors: uniq });
       saveUserPalettes(list);
       nameIn.value = '';
-      this._render(); this._wire(); this._reposition();
+      // (the picker closed meanwhile, by the click on the question: drawn as it opens again)
+      if (this._el.style.display !== 'none'){ this._render(); this._wire(); this._reposition(); }
     });
   }
   open(anchorBtn, onChange, opts){
@@ -535,9 +546,10 @@ class PalettePickerUI {
     if (!this._anchorBtn) return;
     const rect = this._anchorBtn.getBoundingClientRect();
     const pw = this._el.offsetWidth || 236, ph = this._el.offsetHeight || 260;
+    const v = viewport();
     let left = rect.right + 10, top = rect.top - 4;
-    if (left + pw > window.innerWidth - 8) left = rect.left - pw - 10;
-    if (top + ph > window.innerHeight - 8) top = window.innerHeight - ph - 8;
+    if (left + pw > v.w - 8) left = rect.left - pw - 10;
+    if (top + ph > v.h - 8) top = v.h - ph - 8;
     const inBox = composerTop(this._anchorBtn, rect, ph);
     if (inBox != null) top = inBox;
     this._el.style.left = Math.max(8,left)+'px';
@@ -595,6 +607,8 @@ function fmtData(v, decimals){
   const t = v !== 0 && Math.abs(v) < Math.pow(10, 2 - d) ? String(parseFloat(v.toPrecision(Math.max(3, d)))) : v.toFixed(d);
   return t.replace('.', settings.decimal);
 }
+// A number as a CSV writes it whole: 12 significant digits, the Settings' decimal mark; '' for none.
+const csvNum = v => Number.isFinite(v) ? String(+v.toPrecision(12)).replace('.', settings.decimal) : '';
 /* A field holding the separator, a quote or a line break goes in quotes, its quotes
    doubled (RFC 4180): a label with a comma or a semicolon in it shifted every column
    after it, up to v471. */
@@ -631,13 +645,16 @@ function csvLine(vals){ return csvJoin(vals) + '\n'; }
   fmtSel.addEventListener('change', ()=>{ settings.plotFmt = fmtSel.value; saveSettings(); });
 })();
 
-function downloadBlob(filename, text){
-  const blob = new Blob([text], {type:'text/csv'});
+// A file saved: `data` a Blob, or text or bytes made one of type `mime`; a link to it
+// clicked, then let go.
+function saveBlob(filename, data, mime){
+  const blob = (data instanceof Blob) ? data : new Blob([data], { type: mime || 'application/octet-stream' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = filename; document.body.appendChild(a); a.click();
   setTimeout(()=>{document.body.removeChild(a); URL.revokeObjectURL(url);}, 200);
 }
+function downloadBlob(filename, text){ saveBlob(filename, text, 'text/csv'); }
 // --- Minimal ZIP writer (store / no compression) -------------------------
 // Bundles a list of {name, text} entries into a single .zip Blob. Pure client
 // side, no dependencies. Uses the "stored" method so no deflate is needed.
@@ -715,21 +732,10 @@ function zipBlob(entries){
   ];
   return new Blob([...chunks, ...centralParts, ...end], {type:'application/zip'});
 }
-function downloadZip(filename, entries){
-  const url = URL.createObjectURL(zipBlob(entries));
-  const a = document.createElement('a');
-  a.href = url; a.download = filename; document.body.appendChild(a); a.click();
-  setTimeout(()=>{document.body.removeChild(a); URL.revokeObjectURL(url);}, 200);
-}
+function downloadZip(filename, entries){ saveBlob(filename, zipBlob(entries)); }
 
 // Download raw bytes verbatim (byte-for-byte identical to the original upload).
-function downloadBytes(filename, bytes){
-  const arr = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes);
-  const url = URL.createObjectURL(new Blob([arr], {type:'application/octet-stream'}));
-  const a = document.createElement('a');
-  a.href = url; a.download = filename; document.body.appendChild(a); a.click();
-  setTimeout(()=>{document.body.removeChild(a); URL.revokeObjectURL(url);}, 200);
-}
+function downloadBytes(filename, bytes){ saveBlob(filename, bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes), 'application/octet-stream'); }
 
 /* =========================================================
    SHARED FILE DROPZONE
@@ -790,19 +796,27 @@ function setupDropzone(dropzone, inputEl, onFiles){
    never meets an excluded file, and needs no test for one anywhere. An excluded file
    takes its entries in those arrays with it (`held`), so including it again gives
    back what it had; a slot it holds nothing for (one added since) starts afresh.
-   slots: [{ key, arr, make(held, file) }] — make gives the entry to put back, from the
-   one held or, given undefined, a new one.
+   slots: [{ key, arr, make(held, file), out(entry) }] — make gives the entry to put back,
+   from the one held or, given undefined, a new one; out, where a slot has it, the entry as
+   the file holds it, taken out (v576: a CIF's that refers to its state's pool of texts,
+   written out whole: xrd-model.js keptSlots).
+   `isSample` (GC's raw chromatograms, v544): whether a record is a sample of the analysis
+   at all, included or not; one that is not (a file of raw chromatograms with no table)
+   has no entry in the per-sample arrays, whatever its box. By default every record is.
 ========================================================= */
 const isIncluded = f => f.included !== false;
+const anySample = ()=> true;
 // The name of the file a trace comes from (the trace list's FILE).
 const fileOf = f => typeof f.src === 'string' && f.src ? f.src : f.name;
-const includedOf = all => all.filter(isIncluded);
+const includedOf = (all, isSample = anySample)=> all.filter(f=> isIncluded(f) && isSample(f));
 // Where all[j] stands, or would stand, among the included files.
-function includedIndex(all, j){ let n = 0; for (let k = 0; k < j; k++) if (isIncluded(all[k])) n++; return n; }
-function setIncluded(all, j, on, slots){
+function includedIndex(all, j, isSample = anySample){ let n = 0; for (let k = 0; k < j; k++) if (isIncluded(all[k]) && isSample(all[k])) n++; return n; }
+function setIncluded(all, j, on, slots, isSample = anySample){
   const f = all[j];
   if (!f || isIncluded(f) === on) return;
-  const i = includedIndex(all, j);
+  // (no sample: its box alone, no entry to give or take)
+  if (!isSample(f)){ if (on){ delete f.held; delete f.included; } else f.included = false; return; }
+  const i = includedIndex(all, j, isSample);
   if (on){
     const held = f.held || {};
     // A slot shorter than the files ahead of this one is padded, not appended to,
@@ -811,20 +825,20 @@ function setIncluded(all, j, on, slots){
     delete f.held; delete f.included;
   } else {
     const held = {};
-    slots.forEach(s=>{ if (i < s.arr.length) held[s.key] = s.arr.splice(i, 1)[0]; });
+    slots.forEach(s=>{ if (i < s.arr.length){ const v = s.arr.splice(i, 1)[0]; held[s.key] = s.out ? s.out(v) : v; } });
     f.held = held; f.included = false;
   }
 }
-function removeFileAt(all, j, slots){
-  if (isIncluded(all[j])){ const i = includedIndex(all, j); slots.forEach(s=>{ if (i < s.arr.length) s.arr.splice(i, 1); }); }
+function removeFileAt(all, j, slots, isSample = anySample){
+  if (isIncluded(all[j]) && isSample(all[j])){ const i = includedIndex(all, j, isSample); slots.forEach(s=>{ if (i < s.arr.length) s.arr.splice(i, 1); }); }
   all.splice(j, 1);
 }
 // Reorder the list; an included file moves its entries to its new place among the included.
-function moveFileTo(all, from, to, slots){
-  const f = all[from], on = isIncluded(f), a = includedIndex(all, from);
+function moveFileTo(all, from, to, slots, isSample = anySample){
+  const f = all[from], on = isIncluded(f) && isSample(f), a = includedIndex(all, from, isSample);
   all.splice(from, 1); all.splice(to, 0, f);
   if (!on) return;
-  const b = includedIndex(all, to);
+  const b = includedIndex(all, to, isSample);
   if (a !== b) slots.forEach(s=>{ if (a < s.arr.length){ const [x] = s.arr.splice(a, 1); s.arr.splice(b, 0, x); } });
 }
 
@@ -852,6 +866,15 @@ function moveFileTo(all, from, to, slots){
          column is left empty
    noteHead: optional, the note column's header, plain text (GC: SAMPLE); none, it has
          none (DRS, the others)
+   callbacks.parts: optional (trace, i) => [{ name, warn }] or null: the files a row is made
+         of, where it may be more than one (GC's pairs of a table and its raw
+         chromatograms, v544), each in FILE on a line of its own with a small grip of its
+         own (`warn`, plain text: the file is of a kind its pair cannot use, said in its
+         title and marked). null: the row's file, as ever. A file dragged by its grip lights
+         the whole file it would land on (none: the dragged file itself, dashed, where it
+         has a partner to leave), and callbacks.onPartDrop({ i, p }, { i, p } | null) takes
+         the drop: the file p of row i onto file p of row i (null: off every file, to stand
+         alone). The grip answers the pointer only (mouse, pen, touch): no key pairs or swaps.
 ========================================================= */
 // A perfect 1:1 cross with rounded stroke caps (replaces the plain ✕ glyph).
 // Inked box 15×15, centred on (12,12) — same size as the download glyph below.
@@ -859,51 +882,34 @@ const X_SVG = (size=14)=> `<svg class="x-icon" viewBox="0 0 24 24" width="${size
 // Download glyph, inked box 15×15 centred on (12,12) so it matches the X exactly.
 const DL_SVG = (size=15)=> `<svg class="dl-icon" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="4.5" x2="12" y2="15"/><polyline points="7 10.5 12 15 17 10.5"/><line x1="4.5" y1="19.5" x2="19.5" y2="19.5"/></svg>`;
 
+/* The list's markup (filelist-html.js) and calculations (filelist-model.js) take these. */
+const LIST_U = { esc, X_SVG, DL_SVG, isIncluded, fileOf };
+/* The list drawn into its container, then wired (v564: no longer one closure): L the
+   list's state (wrap, files, callbacks, nIn the traces included; drag a row dragged, fdrag
+   a file by its grip), which the functions below take, in the order they were added; its
+   rows' menu (v579, wireRowMenu: a row's menu open on it closes, its rows new). */
 function renderUnifiedFileList(container, files, callbacks, note, noteHead){
   const wrap = container;
   if (!wrap) return;
-  if (!files.length){ wrap.innerHTML=''; return; }
+  if (!files.length) wrap.innerHTML='';
+  else {
+    const L = { wrap, files, callbacks, nIn: files.filter(isIncluded).length, drag: null, fdrag: null, press: null, held: null, eat: false };
+    wrap.innerHTML = listHtml(files, callbacks, note, noteHead, L.nIn, LIST_U);
+    wireListIncl(L);
+    wireListRemoveAll(L);
+    wireListColors(L);
+    wireListLabels(L);
+    wireListRemove(L);
+    wireListDownloads(L);
+    wireListDrag(L);
+    if (callbacks.parts) wirePartDrag(L);
+    wireListMenu(L);
+  }
+}
 
-  /* The columns, the same in every module: drag and include box fixed 26px each, side by
-     side at the left edge; actions fixed 58px (a fixed width guarantees the download+remove
-     icons fit even on narrow phones); LABEL (its colour and its name's field), FILE and the
-     note, with no header but the module's (GC's SAMPLE), share what those leave as
-     3 : 3 : 2. Their percentages add up to 100%, more than is left, and a fixed table
-     layout scales them to it, the px columns kept. To v531 the list was of files: FILE
-     (the colour, the name) then LABEL; v532–v533 headed the names TRACE, LABEL again
-     from v534. */
-  const colgroup = `<colgroup><col style="width:26px"><col style="width:26px"><col style="width:37.5%"><col style="width:37.5%"><col style="width:25%"><col style="width:58px"></colgroup>`;
-  const grip = `<svg class="grip-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><line x1="2.5" y1="5" x2="13.5" y2="5"/><line x1="2.5" y1="8" x2="13.5" y2="8"/><line x1="2.5" y1="11" x2="13.5" y2="11"/></svg>`;
-  const nIn = files.filter(isIncluded).length;
-  const colorOf = f => f.color || '', anyColor = files.some(colorOf);
-
-  let html = `<div class="table-wrap-box"><table class="file-table">${colgroup}<thead><tr><th></th><th class="incl-cell"><input type="checkbox" class="incl-all"${nIn ? ' checked' : ''} title="Include all traces in the analysis, or none"></th><th><div class="file-head">${anyColor ? '<button class="palette-pick-btn" title="Apply color palette"></button>' : '<span class="palette-pick-btn swatch-gap" aria-hidden="true"></span>'}<span>LABEL</span></div></th>`;
-  html += `<th>FILE</th><th class="note-cell"${noteHead ? ` title="${esc(noteHead)}"` : ''}>${noteHead ? esc(noteHead) : ''}</th>`;
-  const dlIcon = DL_SVG(15);
-  const xIcon = X_SVG(15);
-  html += `<th class="row-acts" style="text-align:right;white-space:nowrap"><button class="download-all del-bare dl-bare" title="Download all files (zip)">${dlIcon}</button><button class="remove-all del-bare is-danger" title="Remove all">${xIcon}</button></th></tr></thead><tbody>`;
-
-  files.forEach((f, i)=>{
-    const swatch = colorOf(f) ? `<button class="color-swatch" data-i="${i}" data-color="${esc(f.color)}" style="background:${esc(f.color)}" title="Pick color"></button>` : '<span class="color-swatch swatch-gap" aria-hidden="true"></span>';
-    const on = isIncluded(f), file = fileOf(f);
-    html += `<tr class="file-row${on ? '' : ' is-excluded'}" data-i="${i}">`;
-    html += `<td class="drag-cell"><span class="drag-handle" title="Drag to reorder">${grip}</span></td>`;
-    html += `<td class="incl-cell"><input type="checkbox" class="file-incl" data-i="${i}"${on ? ' checked' : ''} title="Include in the analysis"></td>`;
-    const tip = callbacks.tip ? callbacks.tip(f, i) : '';
-    html += `<td class="trace-cell"${tip ? ` title="${esc(tip)}"` : ''}><span class="trace-inner">${swatch}<input type="text" class="label-input file-label" data-i="${i}" value="${esc(f.label)}" aria-label="Trace name"></span></td>`;
-    html += `<td class="fname" title="${esc(file)}"><span class="fname-inner"><span class="fname-text">${esc(file)}</span></span></td>`;
-    html += `<td class="note-cell">${note ? note(f, i) : ''}</td>`;
-    html += `<td class="row-acts" style="text-align:right;white-space:nowrap"><button class="dl-file del-bare dl-bare idle-dim" data-i="${i}" title="Download its file">${dlIcon}</button><button class="del del-bare row-del is-danger idle-dim" data-i="${i}" title="Remove">${xIcon}</button></td>`;
-    html += `</tr>`;
-  });
-  html += `</tbody></table></div>`;
-  // With every trace left out nothing is analysed, and no card follows the list: this
-  // says why.
-  if (!nIn) html += `<p class="txt-meta file-none">No trace is included in the analysis.</p>`;
-  wrap.innerHTML = html;
-
-  // The header box: ticked with every trace in, empty with none, the dash with some.
-  // A press includes them all, or, when all are in already, leaves them all out.
+// The header box: ticked with every trace in, empty with none, the dash with some.
+// A press includes them all, or, when all are in already, leaves them all out.
+function wireListIncl({ wrap, files, callbacks, nIn }){
   const inclAll = wrap.querySelector('.incl-all');
   inclAll.indeterminate = nIn > 0 && nIn < files.length;
   inclAll.addEventListener('change', ()=>{
@@ -912,13 +918,19 @@ function renderUnifiedFileList(container, files, callbacks, note, noteHead){
   wrap.querySelectorAll('.file-incl').forEach(cb=>{
     cb.addEventListener('change', e=>{ if (callbacks.onInclude) callbacks.onInclude(+e.target.dataset.i, e.target.checked); });
   });
+}
 
-  // Removing files (all or one) is treated as an ordinary edit to the project — it
-  // updates the draft rather than discarding it — so this only confirms the action.
+// Removing files (all or one) is treated as an ordinary edit to the project — it
+// updates the draft rather than discarding it — so this only confirms the action.
+function wireListRemoveAll({ wrap, callbacks }){
   wrap.querySelector('.remove-all').addEventListener('click', async ()=>{
     if (!await confirmBanner('Are you sure to remove all traces?')) return;
     if (callbacks.onRemoveAll) callbacks.onRemoveAll();
   });
+}
+
+// The palette over the list (where a trace has a colour), and each trace's colour.
+function wireListColors({ wrap, callbacks }){
   const palBtn = wrap.querySelector('button.palette-pick-btn');
   if (palBtn) palBtn.addEventListener('click', e=>{
     e.stopPropagation();
@@ -939,9 +951,12 @@ function renderUnifiedFileList(container, files, callbacks, note, noteHead){
       });
     });
   });
-  /* A label is taken when the field is left (or on Enter), in every module: not at each
-     key, where a module redrew its plots and stored a step of the undo history, which made
-     typing slow (to v466). Escape puts back the label the field had when entered. */
+}
+
+/* A label is taken when the field is left (or on Enter), in every module: not at each
+   key, where a module redrew its plots and stored a step of the undo history, which made
+   typing slow (to v466). Escape puts back the label the field had when entered. */
+function wireListLabels({ wrap, callbacks }){
   wrap.querySelectorAll('.file-label').forEach(inp=>{
     inp.addEventListener('focus', ()=>{ inp.dataset.was = inp.value; });
     inp.addEventListener('change', e=>{
@@ -954,86 +969,339 @@ function renderUnifiedFileList(container, files, callbacks, note, noteHead){
       else if (e.key === 'Escape' && inp.dataset.was != null){ e.preventDefault(); e.stopPropagation(); inp.value = inp.dataset.was; inp.blur(); }
     });
   });
+}
+
+function wireListRemove({ wrap, callbacks }){
   wrap.querySelectorAll('.row-del').forEach(btn=>{
     // Removing a single file is a plain edit — no confirmation, even for the last one.
     btn.addEventListener('click', e=>{ if (callbacks.onRemove) callbacks.onRemove(+e.currentTarget.dataset.i); });
   });
-  // Per-file download of the original uploaded content, byte-for-byte. A file
-  // keeps its original bytes in `rawBytes`, or a `rawFiles` list (e.g. EPR's
-  // .dsc + .dta pair), or legacy decoded text in `raw` (older sessions).
-  // A part of a list with neither bytes nor text (its bytes not stored in this browser any
-  // more, v517) is not available, as a file of no bytes is: to v516 it went into the zip
-  // as an empty file, with no word.
-  // (a trace's file: under its own name, `src`, where the trace has a name of its own)
-  const originalsOf = f => {
-    if (f.rawFiles && f.rawFiles.length)
-      return f.rawFiles.map(rf=> rf.bytes != null ? { name:rf.name, bytes:rf.bytes } : { name:rf.name, text:rf.data ?? rf.text });
-    if (f.rawBytes != null) return [{ name:fileOf(f), bytes:f.rawBytes }];
-    if (f.raw != null) return [{ name:fileOf(f), text:f.raw }];
-    return [];
-  };
-  const lostOf = f => originalsOf(f).filter(o=> o.bytes == null && o.text == null).map(o=> o.name);
+}
+
+// Per-file download of the original uploaded content, byte-for-byte (filelist-model.js
+// downloadOf), and all of them as a single zip (zipEntries).
+function wireListDownloads({ wrap, files }){
   wrap.querySelectorAll('.dl-file').forEach(btn=>{
     btn.addEventListener('click', e=>{
       const f = files[+e.currentTarget.dataset.i];
       if (!f) return;
-      const orig = originalsOf(f), lost = lostOf(f);
-      if (!orig.length || lost.length){ alert('The original file for “'+(lost[0] || f.name)+'” is not available.'); return; }
-      if (orig.length === 1){
-        if (orig[0].bytes != null) downloadBytes(orig[0].name, orig[0].bytes);
-        else downloadBlob(orig[0].name, orig[0].text);
-      } else downloadZip(fileOf(f)+'.zip', orig);
+      const d = downloadOf(LIST_U, f);
+      // (a banner, as every other word of the page's: to v566 the browser's alert())
+      if (d.missing){ confirmBanner('“' + d.name + '”: its original bytes are not stored in this browser any more: it cannot be downloaded.', 'OK'); return; }
+      if (d.one) downloadBytes(d.one.name, d.one.bytes);
+      else downloadZip(d.zip, d.entries);
     });
   });
-  // Download all originals as a single zip
   const dlAll = wrap.querySelector('.download-all');
   if (dlAll) dlAll.addEventListener('click', ()=>{
-    // (a file once, however many of its traces are listed: by its bytes, or its name)
-    const seen = new Set(), entries = files.filter(f=> !lostOf(f).length).flatMap(originalsOf)
-      .filter(o=>{ const k = o.bytes != null ? o.bytes : 'name:' + o.name; if (seen.has(k)) return false; seen.add(k); return true; });
-    if (!entries.length){ alert('No original files are available to download.'); return; }
+    const entries = zipEntries(LIST_U, files);
+    if (!entries.length){ confirmBanner('None of these files has its original bytes stored: nothing to download.', 'OK'); return; }
     downloadZip('files.zip', entries);
   });
+}
 
-  /* Drag-to-reorder via pointer events (works with both mouse and touch): grab the
-     handle and drag. What lights is the gap the row would land in (dropGap) — a line
-     over the row it would go before, or under the last — and that is where it goes.
-     The two gaps beside the dragged row would leave it where it is: they never light,
-     and a drop there does nothing. (The line used to be the top of the row under the
-     pointer while the row went in that row's place: dragged down, it landed under
-     the row the line was over, the gap under the dragged row itself lit, and the one
-     under the last row could not be reached.) */
-  const rows = [...wrap.querySelectorAll('.file-row')];
-  const gapAt = y =>{ const g = dropGap(rows, y); return g === drag.from || g === drag.from + 1 ? null : g; };
-  const mark = g => rows.forEach((r, k)=>{
-    r.classList.toggle('drop-before', g != null && k === g);
-    r.classList.toggle('drop-after', g === rows.length && k === rows.length - 1);
-  });
-  let drag = null; // { from }
-  rows.forEach(row=>{
+/* Drag-to-reorder via pointer events (works with both mouse and touch): grab the
+   handle and drag. What lights is the gap the row would land in (dropGap) — a line
+   over the row it would go before, or under the last — and that is where it goes.
+   The two gaps beside the dragged row would leave it where it is: they never light,
+   and a drop there does nothing (filelist-model.js gapFor). (The line used to be the top
+   of the row under the pointer while the row went in that row's place: dragged down, it
+   landed under the row the line was over, the gap under the dragged row itself lit, and
+   the one under the last row could not be reached.) The primary button alone, of any
+   pointer, as a file's own grip (v569: to v568 any button, the right one too, moved the
+   row; v571: to v570 a mouse's alone, a pen's barrel button or eraser still moving it), but
+   a Ctrl+click on macOS, which is the right button's there (grips). */
+function wireListDrag(L){
+  L.rows = [...L.wrap.querySelectorAll('.file-row')];
+  L.rows.forEach(row=>{
     const handle = row.querySelector('.drag-handle');
     handle.addEventListener('pointerdown', e=>{
+      if (!grips(e)) return;
       e.preventDefault();
-      drag = { from: +row.dataset.i };
+      L.drag = { from: +row.dataset.i };
       row.classList.add('dragging');
       try { handle.setPointerCapture(e.pointerId); } catch(_){}
     });
     handle.addEventListener('pointermove', e=>{
-      if (!drag) return;
-      mark(gapAt(e.clientY));
+      if (!L.drag) return;
+      markGap(L, gapAt(L, e.clientY));
     });
-    const finish = (e)=>{
-      if (!drag) return;
-      const g = gapAt(e.clientY), from = drag.from;
-      mark(null); rows.forEach(r=> r.classList.remove('dragging'));
-      drag = null;
-      // The gap before row g is, once the row is out of the list, index g − 1 if it
-      // came from above, g if from below.
-      if (g != null && callbacks.onReorder) callbacks.onReorder(from, g > from ? g - 1 : g);
-    };
-    handle.addEventListener('pointerup', finish);
-    handle.addEventListener('pointercancel', ()=>{ mark(null); rows.forEach(r=> r.classList.remove('dragging')); drag = null; });
+    handle.addEventListener('pointerup', e=> dropRow(L, e));
+    handle.addEventListener('pointercancel', ()=>{ markGap(L, null); L.rows.forEach(r=> r.classList.remove('dragging')); L.drag = null; });
   });
+}
+/* A press that takes a grip (a row's, a file's): the primary button's, but a Ctrl+click on
+   macOS, the right button's there, which comes as the primary's with Ctrl held and then asks
+   for the menu: it opens the row's menu (v579) and drags nothing (v582: to v581 the drag
+   began, and the row's menu, asked for during a drag, did not open). macOS as the browser
+   names its platform (navigator.userAgentData, else navigator.platform). */
+const onMac = ()=> /^mac/i.test((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '');
+const grips = e => e.button === 0 && !(e.ctrlKey && onMac());
+const gapAt = (L, y)=> gapFor(dropGap(L.rows, y), L.drag.from);
+const markGap = ({ rows }, g)=> rows.forEach((r, k)=>{
+  r.classList.toggle('drop-before', g != null && k === g);
+  r.classList.toggle('drop-after', g === rows.length && k === rows.length - 1);
+});
+function dropRow(L, e){
+  if (!L.drag) return;
+  const g = gapAt(L, e.clientY), from = L.drag.from;
+  markGap(L, null); L.rows.forEach(r=> r.classList.remove('dragging'));
+  L.drag = null;
+  if (g != null && L.callbacks.onReorder) L.callbacks.onReorder(from, landing(g, from));
+}
+
+/* A file dragged by its own grip (callbacks.parts, GC's pairs): what lights is a whole
+   file, the one it would land on, never a gap. A row of one file is that file from edge
+   to edge; a row of two, each its half, split between their middles. The dragged file
+   itself is no target: off every other file, a file with a partner lights itself, dashed,
+   and a drop there leaves it alone in a row of its own. */
+function wirePartDrag(L){
+  L.partEls = [...L.wrap.querySelectorAll('.fpart')];
+  L.partEls.forEach(el=>{
+    const g = el.querySelector('.fpart-grip');
+    g.addEventListener('pointerdown', e=>{
+      if (!grips(e)) return;
+      e.preventDefault(); e.stopPropagation();
+      L.fdrag = { el, from: partOf(el), paired: el.parentElement.querySelectorAll('.fpart').length > 1, x: e.clientX, y: e.clientY, moved: false };
+      el.classList.add('fdragging'); L.wrap.classList.add('fdrag-on');
+      try { g.setPointerCapture(e.pointerId); } catch(_){}
+    });
+    // (a press and release in place, no move, is no drop: nothing happens)
+    g.addEventListener('pointermove', e=>{ const d = L.fdrag; if (!d) return; if (movedFrom(d.x, d.y, e.clientX, e.clientY)) d.moved = true; if (d.moved) markPart(L, e.clientX, e.clientY); });
+    g.addEventListener('pointerup', e=> dropPart(L, e));
+    g.addEventListener('pointercancel', ()=> endPart(L));
+  });
+}
+const partOf = el => ({ i: +el.dataset.i, p: +el.dataset.p });
+// The file under (x, y) the dragged one would land on: none off every row, on itself or
+// on a row of no files.
+function partAt(L, x, y){
+  for (const r of L.rows){
+    if (outside(r.getBoundingClientRect(), x, y)) continue;
+    const ps = [...r.querySelectorAll('.fpart')];
+    if (!ps.length) return null;
+    const el = ps.length > 1 ? ps[halfAt(ps.map(p=> p.getBoundingClientRect()), y)] : ps[0];
+    return el === L.fdrag.el ? null : el;
+  }
+  return null;
+}
+// The file it would land on lit (x null: none), the dragged one dashed where it would
+// stand alone; that file given back.
+function markPart(L, x, y){
+  const t = x == null ? null : partAt(L, x, y);
+  L.partEls.forEach(el=> el.classList.toggle('drop-on', el === t));
+  if (L.fdrag) L.fdrag.el.classList.toggle('drop-alone', x != null && !t && L.fdrag.paired);
+  return t;
+}
+function endPart(L){ L.partEls.forEach(el=> el.classList.remove('drop-on', 'drop-alone', 'fdragging')); L.wrap.classList.remove('fdrag-on'); L.fdrag = null; }
+function dropPart(L, e){
+  const d = L.fdrag, cb = L.callbacks;
+  if (!d) return;
+  const moved = d.moved || movedFrom(d.x, d.y, e.clientX, e.clientY);
+  const t = moved ? markPart(L, e.clientX, e.clientY) : null, from = d.from, paired = d.paired && moved;
+  endPart(L);
+  if (t){ if (cb.onPartDrop) cb.onPartDrop(from, partOf(t)); }
+  else if (paired && cb.onPartDrop) cb.onPartDrop(from, null);
+}
+
+/* A row's menu (v579, BACKLOG 25; v585 every list whose rows have actions of their own:
+   wireRowMenu): what the row's controls do, made from what they are made from (the trace
+   list's: filelist-model.js ROW_ACTS, rowMenu; the others': the controls themselves, ctlMenu;
+   its markup filelist-html.js menuHtml), an item pressing its control: it does what the
+   control does, through the control's own handler (a step of the history, a download, as
+   ever). Opened by a right-click anywhere on the row, by the ContextMenu key or Shift+F10 with
+   the focus in it, or by a finger held on it LONG_PRESS_MS (not on a grip, which drags; a
+   finger moved more than 4 px, the page scrolled or the finger lifted first: none); on macOS a
+   Ctrl+click is the right button's, a grip's too (grips, v582). The browser's own menu is held
+   back on the rows alone: on the head, the rest of the page and in a text field already being
+   typed in (its cut and paste), it is the browser's. A right-click while a row or a file is
+   dragged by its grip does nothing. The look of the app's other menus (`.an-menu`: the kinds',
+   cards.js; the sample selector's, snav.js), at the pointer or, from a key, under the row,
+   inside the page (cards-model.js menuAt, viewport); its row lit meanwhile (menu-on,
+   aria-expanded). ↓ ↑ Home End move along it (menuKey), Enter or Space choose (an item
+   disabled does nothing); Escape, Tab, a press elsewhere, a scroll that moves its row, a
+   resize or the window left close it, the focus given back to the row from inside it. It
+   closes before an undo or a redo (Ctrl/⌘+Z, Y, Shift+Z) acts, and as its row leaves the
+   page, its list drawn again (a MutationObserver while it is open, v585: to v584 the trace
+   list's renderer closed it), as the kinds' menu does through a step of the history
+   (xrdcards 22: cards.js load); an item of a row no longer in the page does nothing. One
+   open in the page at a time: rowMenuOn { el, row, L, i, ac, mo }. */
+let rowMenuOn = null;
+const typingIn = t => t.matches('input[type="text"]') && t === document.activeElement;
+const GRIPS = '.drag-handle, .fpart-grip';
+/* A list's rows given their menu (v585, out of v579's trace list's own): `box` the element
+   they are in (its listeners, delegated: wired once a box, off with o.signal), o.rows their
+   selector, o.items(row) a row's items (rowMenu's form, menuHtml's fields; none or empty: no
+   menu), o.press(row, ctl) the control an item presses (none: nothing), o.label(row) the
+   menu's name; o.home the element the rows are looked for in to give the focus back where its
+   row is gone (none: box), o.busy() a row or a file dragged by its grip. Its state L: press (a
+   press, and whether it began in a text field being typed in: the right button's menu then
+   the field's), held (a finger's), eat (the click a held finger ends with: it opened the menu). */
+export function wireRowMenu(box, o){
+  const L = { box, o, press: null, held: null, eat: false }, signal = o.signal;
+  box.addEventListener('pointerdown', e=>{ const typing = typingIn(e.target); L.press = { typing }; L.eat = false; if (!typing) holdRow(L, e); }, { capture: true, signal });
+  box.addEventListener('click', e=>{ if (L.eat && e.isTrusted){ e.preventDefault(); e.stopPropagation(); } L.eat = false; }, { capture: true, signal });
+  box.addEventListener('contextmenu', e=> rowContext(L, e), { signal });
+  box.addEventListener('keydown', e=>{
+    L.press = null;
+    if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey)) return;
+    const row = e.target.closest(o.rows);
+    if (!row || typingIn(e.target)) return;
+    e.preventDefault();
+    openRowMenu(L, row, null);
+  }, { signal });
+}
+/* A row's menu read off its own controls (v585: every list's but the trace list's, whose
+   controls and menu are both made from ROW_ACTS): `sel` its controls, an item each in the
+   order they stand, in their name (aria-label, else their tooltip), their tooltip with it
+   where it says something else, a box or a round button ticked as it is, a button's icon its
+   own; one disabled or locked (aria-disabled), its item disabled; those red (is-danger) last
+   (menuOrder). An item presses its control (`ctl`: its place among them). */
+export const ctlMenu = sel => ({
+  items: row => menuOrder([...row.querySelectorAll(sel)].map((c, k)=>{
+    const label = c.getAttribute('aria-label') || c.title, box = c.type === 'checkbox' || c.type === 'radio';
+    return { ctl: String(k), label, ...(c.title && c.title !== label ? { title: c.title } : {}), ...(box ? { checked: c.checked, radio: c.type === 'radio' } : { ic: c.innerHTML }),
+      ...(c.disabled || c.getAttribute('aria-disabled') === 'true' ? { disabled: true } : {}), ...(c.classList.contains('is-danger') ? { danger: true } : {}) };
+  })),
+  press: (row, k)=> row.querySelectorAll(sel)[+k] || null,
+});
+// The standards' windows' file rows (.xrd-std-row: XRPD's standard's, GC's Calibration's
+// standards'), their × their one item, named by their file.
+export const STD_ROWS = { rows: '.xrd-std-row', ...ctlMenu('button'), label: r => r.querySelector('.xrd-std-name').textContent };
+// The trace list's rows' menu: each its trace's actions (rowMenu), named by its trace.
+function wireListMenu(L){
+  const fileAt = row => L.files[+row.dataset.i];
+  wireRowMenu(L.wrap.querySelector('.table-wrap-box'), { rows: '.file-row', home: L.wrap, busy: ()=> !!(L.drag || L.fdrag),
+    items: row => fileAt(row) ? rowMenu(LIST_U, fileAt(row)) : null, press: (row, ctl)=> row.querySelector('.' + ctl),
+    label: row => fileAt(row).label || fileOf(fileAt(row)) });
+}
+// The browser's menu asked for on the list: a pointer's (a press before it), or a key's.
+function rowContext(L, e){
+  const row = e.target.closest(L.o.rows), press = L.press;
+  L.press = null;
+  if (!row || (press ? press.typing : typingIn(e.target))) return;
+  e.preventDefault();
+  // (a finger's: the hold opens it, held LONG_PRESS_MS; a key's, on the row open already: kept)
+  if ((L.o.busy && L.o.busy()) || L.held || (!press && rowMenuOn && rowMenuOn.row === row)) return;
+  openRowMenu(L, row, press ? { x: e.clientX, y: e.clientY } : null);
+}
+// A finger on a row, off its grips: the menu at the finger once held LONG_PRESS_MS.
+function holdRow(L, e){
+  if (e.pointerType !== 'touch') return;
+  const row = e.target.closest(L.o.rows);
+  if (!row || e.target.closest(GRIPS)) return;
+  letGo(L);
+  const { pointerId: id, clientX: x, clientY: y } = e, ac = new AbortController(), o = { capture: true, signal: ac.signal };
+  const H = L.held = { ac, timer: setTimeout(()=>{ H.timer = null; L.eat = true; openRowMenu(L, row, { x, y }); }, LONG_PRESS_MS) };
+  const cancel = ()=>{ clearTimeout(H.timer); H.timer = null; };
+  window.addEventListener('pointermove', ev=>{ if (ev.pointerId === id && movedFrom(x, y, ev.clientX, ev.clientY)) cancel(); }, o);
+  window.addEventListener('scroll', cancel, o);
+  for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, ev=>{ if (ev.pointerId === id) letGo(L); }, o);
+}
+function letGo(L){ const H = L.held; if (!H) return; clearTimeout(H.timer); H.ac.abort(); L.held = null; }
+// The menu of a row, at a point (a pointer's) or, with none (a key's), under the row.
+function openRowMenu(L, row, at){
+  closeRowMenu();
+  const items = row.isConnected ? L.o.items(row) : null;
+  if (!items || !items.length) return;
+  const el = document.createElement('div');
+  el.className = 'an-menu row-menu';
+  el.setAttribute('role', 'menu');
+  el.setAttribute('aria-label', L.o.label(row));
+  el.innerHTML = menuHtml(items, LIST_U);
+  document.body.appendChild(el);
+  const r = at ? { left: at.x, top: at.y, bottom: at.y, width: 0 } : row.getBoundingClientRect(), v = viewport();
+  const p = menuAt(r, el.offsetWidth, el.offsetHeight, v.w, v.h, false, at ? 0 : 6);
+  el.style.left = p.left + 'px';
+  el.style.top = p.top + 'px';
+  const mo = new MutationObserver(()=>{ if (!row.isConnected) closeRowMenu(); });
+  rowMenuOn = { el, row, L, i: [...L.box.querySelectorAll(L.o.rows)].indexOf(row), ac: new AbortController(), mo };
+  mo.observe(document.body, { childList: true, subtree: true });
+  row.classList.add('menu-on');
+  row.setAttribute('aria-expanded', 'true');
+  wireOpenMenu(rowMenuOn);
+  el.querySelector('[data-ctl]').focus({ preventScroll: true });
+}
+/* Whether a scroll has moved `el` since this was asked: the page's or a box's it is in (their
+   offsets). What hangs from it (a row's menu, a field's rule) goes as a scroll moves it, and
+   only then: a scroll event comes a frame after its scroll, so one from before it was shown
+   (its row or its field scrolled into view by the press) moved nothing since (v585 the menu,
+   then by its box; v587 the rule too, which such an event took away at once). The offsets, not
+   its box: a field refused shakes (style.css field-shake), its box moving under no scroll.
+   → moved() */
+function movedSince(el){
+  const at = ()=>{ const o = []; for (let p = el.parentElement; p; p = p.parentElement) o.push(p.scrollLeft, p.scrollTop); return o.join(); };
+  const was = at();
+  return ()=> at() !== was;
+}
+/* (its own listeners go with it; those on the document and the window come off with ac; a
+   scroll closes it where it moves its row: movedSince) */
+function wireOpenMenu({ el, row, ac }){
+  const signal = ac.signal, moved = movedSince(row);
+  el.addEventListener('click', e=>{ const b = e.target.closest('[data-ctl]'); if (b && b.getAttribute('aria-disabled') !== 'true') pickRowItem(b.dataset.ctl); });
+  el.addEventListener('contextmenu', e=> e.preventDefault());
+  menuKeys(el, '[data-ctl]', closeRowMenu, signal);
+  document.addEventListener('pointerdown', e=>{ if (!el.contains(e.target)) closeRowMenu(); }, { capture: true, signal });
+  // (seen first, on the window's capture: the history's keys act once it is closed, utils.js)
+  window.addEventListener('keydown', e=>{ if ((e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key)) closeRowMenu(); }, { capture: true, signal });
+  window.addEventListener('scroll', ()=>{ if (moved()) closeRowMenu(); }, { capture: true, signal });
+  for (const t of ['resize', 'blur']) window.addEventListener(t, closeRowMenu, { signal });
+}
+/* The window's room short of its scrollbars ({ w, h }: the page's clientWidth and
+   clientHeight), what a menu or a popup is placed inside and a card brought into view
+   against: innerWidth and innerHeight take the scrollbars in, a popup at an edge then under
+   them (v584 every one of them: the sample selector's list, the composer's pickers, a card
+   brought into view; v582 the kinds' menu, v579 the row menu). Short of the gutter a modal
+   keeps too (v585): while one is open the page does not scroll and keeps its scrollbar's room
+   (style.css, scrollbar-gutter), which Chromium leaves in clientWidth, then innerWidth, and
+   out of the page's own box, whose width is the room left (to v584 a picker at the right edge
+   then lay over the gutter). */
+export function viewport(){
+  const p = document.documentElement;
+  return { w: Math.min(p.clientWidth, p.getBoundingClientRect().width), h: p.clientHeight };
+}
+/* A menu's keys (the row menu's, v579; the kinds' menu's too, cards.js, v582): ↓ ↑ Home End
+   move the focus along its items shown (`sel`; filelist-model.js menuKey), Enter and Space
+   choose (the item's own click); Tab and Escape close it (`close`, which gives the focus back
+   to what opened it), Escape while it is shown. Its listeners come off with `signal`. */
+export function menuKeys(el, sel, close, signal){
+  el.addEventListener('keydown', e=>{
+    if (e.key === 'Tab'){ e.preventDefault(); close(); return; }
+    const items = [...el.querySelectorAll(sel)].filter(b=> !b.hidden), to = menuKey(e.key, items.indexOf(document.activeElement), items.length);
+    if (to == null) return;
+    e.preventDefault(); e.stopPropagation();
+    items[to].focus({ preventScroll: true });
+  }, { signal });
+  document.addEventListener('keydown', e=>{ if (e.key === 'Escape' && !el.hidden){ e.preventDefault(); e.stopPropagation(); close(); } }, { capture: true, signal });
+}
+// The row at i in a list (its last, past its end), given the focus.
+function focusRowAt(L, i){
+  const rows = (L.o.home || L.box).querySelectorAll(L.o.rows), r = rows[Math.min(i, rows.length - 1)];
+  if (r) r.focus({ preventScroll: true });
+}
+function closeRowMenu(){
+  if (!rowMenuOn) return;
+  const { el, row, L, i, ac, mo } = rowMenuOn, back = el.contains(document.activeElement);
+  rowMenuOn = null;
+  ac.abort();
+  mo.disconnect();
+  el.remove();
+  row.classList.remove('menu-on');
+  row.removeAttribute('aria-expanded');
+  if (!back) return;
+  if (row.isConnected) row.focus({ preventScroll: true });
+  else focusRowAt(L, i);
+}
+/* An item chosen: the menu closed, its row's control pressed (a row no longer in the page:
+   nothing). The list drawn again by it, the focus goes to the row in its place (after a
+   removal the next, or the last). */
+function pickRowItem(ctl){
+  const { row, L, i } = rowMenuOn;
+  closeRowMenu();
+  const c = row.isConnected && L.o.press(row, ctl);
+  if (!c) return;
+  c.click();
+  if (!row.isConnected && document.activeElement === document.body) focusRowAt(L, i);
 }
 
 /* Where a row dragged in a list would land: the gap before rows[g], g = 0 … n (n:
@@ -1344,18 +1612,24 @@ function dropKey(key){
 const shownKey = ()=> MODULES.includes(_activeTab) ? K(_activeTab) : null;
 /* A state put in a module and read out of it (a saved project's CSVs, its saved key): fn
    given the key to read it by, of an instance made for it, out of the page, its module's
-   name standing for that one meanwhile; the instances of the tabs are left as they are. */
+   name standing for that one while fn runs; the instances of the tabs are left as they are.
+   `settled`: fn once the instance has worked out again what its state holds of an older
+   version (inst.settled: XRPD's Rietveld results computed again, GC's chromatograms integrated
+   again, in their workers), a promise of what it gives (v591: to v590 a project's CSVs read out
+   at once, without those results). */
 let _tmp = 0;
-function withState(mod, state, fn){
-  const inst = makeInstance(mod, 'tmp-' + (++_tmp)), had = Object.prototype.hasOwnProperty.call(_shown, mod), was = _shown[mod];
-  try {
-    restoreModuleState(inst.key, state);
+function withState(mod, state, fn, settled){
+  const inst = makeInstance(mod, 'tmp-' + (++_tmp));
+  const end = ()=>{ try { inst.destroy(); } finally { dropKey(inst.key); } };
+  const read = ()=>{
+    const had = Object.prototype.hasOwnProperty.call(_shown, mod), was = _shown[mod];
     _shown[mod] = inst.key;
-    return fn(inst.key);
-  } finally {
-    if (had) _shown[mod] = was; else delete _shown[mod];
-    try { inst.destroy(); } finally { dropKey(inst.key); }
-  }
+    try { return fn(inst.key); } finally { if (had) _shown[mod] = was; else delete _shown[mod]; }
+  };
+  try { restoreModuleState(inst.key, state); }
+  catch(e){ end(); throw e; }
+  if (!settled || !inst.settled){ try { return read(); } finally { end(); } }
+  return inst.settled().then(read).finally(end);
 }
 
 const _tabRedraw = {};
@@ -1680,7 +1954,23 @@ class UndoStack {
     this.viewOnly = was === this._ck;
     this._hear();
   }
-  _hear(){ heard(this); }
+  _hear(derived){ heard(this, derived); }
+  /* What a job worked out that is a pure function of what the states hold (GC's
+     integrations, v544: a chromatogram's fit under a method), written into every state
+     kept and every redo branch set aside, as no step of its own: `patch(state)` gives the
+     state with it, or the state itself where it has nothing to add (a copy, never the state
+     changed). An undo or a redo then finds it there, and a tab put to sleep keeps it. The
+     listeners hear it as a change (the autosave, the unsaved marker), one worked out (derived,
+     v599: no revision of its own, tabs.js) but where `user` (a box's × pressed). */
+  patch(patch, user){
+    let moved = false;
+    const take = s =>{ const t = patch(s); if (t !== s) moved = true; return t; };
+    this.states = this.states.map(take);
+    this._marks.forEach(m=>{ m.redo = m.redo.map(take); });
+    if (!moved) return;
+    this._key = null; this._ck = null; this.viewOnly = false;
+    this._hear(!user);
+  }
   // (no undo below the state the latest job holding the history started from)
   performUndo(){ if (this.index <= Math.max(0, ...this._marks.map(m=> m.i))) return false; this._apply(this.index - 1); return true; }
   performRedo(){ if (this.index >= this.states.length - 1) return false; this._apply(this.index + 1); return true; }
@@ -1710,7 +2000,8 @@ class UndoStack {
      began from it, whose step follows this one, as their results came. A mark whose state
      went to the limit: the job's results written into every state kept, no step. The
      change listeners hear it as an undo (quiet: a commit follows that they hear), so the
-     job's own commit at its end, the state on show the one written, adds nothing. */
+     job's own commit at its end, the state on show the one written, adds nothing; as one
+     worked out (derived, patch's). */
   hold(){
     const h = { i: this.index, redo: this.states.splice(this.index + 1) };
     this._marks.push(h);
@@ -1749,7 +2040,7 @@ class UndoStack {
     }
     if (!moved) return;
     this._key = null; this._ck = null; this.viewOnly = false;
-    if (!quiet) this._hear();
+    if (!quiet) this._hear(true);
   }
 }
 const _histories = {};
@@ -1761,10 +2052,11 @@ function registerHistory(key, snapshot, restore, opts){
   return st;
 }
 // Listeners of every history's changes, given its key (sessions.js: the autosave and the
-// unsaved marker of the tab whose instance changed, on show or not).
+// unsaved marker of the tab whose instance changed, on show or not) and whether it is one
+// worked out by a job (derived: a patch, a job's release), not made by the user (v599).
 const _heard = [];
 function onAnyChange(fn){ _heard.push(fn); }
-function heard(st){ if (st.key != null) _heard.forEach(fn=>{ try { fn(st.key); } catch(e){} }); }
+function heard(st, derived){ if (st.key != null) _heard.forEach(fn=>{ try { fn(st.key, !!derived); } catch(e){} }); }
 document.addEventListener('keydown', e=>{
   if (!(e.ctrlKey || e.metaKey)) return;
   const k = e.key.toLowerCase();
@@ -1791,7 +2083,7 @@ document.addEventListener('keydown', e=>{
 // ← / → navigate samples in the active module (mirror the on-screen ‹ › buttons).
 // Selectors: the Tauc cards are built at run time, each with its own pair, and the
 // first one on show is the one pressed (every card steps the same sample).
-const SAMPLE_NAV = { tauc:['#tab-tauc .an-prev','#tab-tauc .an-next'], xrd:['#tab-xrd .an-prev','#tab-xrd .an-next'], sem:['#semPrev','#semNext'], iodo:['#iodoPrev','#iodoNext'] };
+const SAMPLE_NAV = { tauc:['#tab-tauc .an-prev','#tab-tauc .an-next'], xrd:['#tab-xrd .an-prev','#tab-xrd .an-next'], sem:['#semPrev','#semNext'], iodo:['#iodoPrev','#iodoNext'], gc:['#tab-gc .gci-kprev','#tab-gc .gci-knext'] };
 document.addEventListener('keydown', e=>{
   if (e.key!=='ArrowLeft' && e.key!=='ArrowRight') return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -2056,15 +2348,20 @@ function getModuleState(k){
   const st = _histories[K(k)];
   return st ? st._snap() : null;
 }
+/* A state put in an instance, its history begun anew from it. A promise where the instance
+   draws it after (XRPD: its cards one a task, v591), done once it has (v592: to v591 nothing
+   said when, a caller reading the page at once found it drawn in part); else nothing. */
 function restoreModuleState(k, state){
   const key = K(k), st = _histories[key];
   if (!st) return;
+  let drawn;
   st._busy = true;
-  try { st._restore(state); } finally { st._busy = false; }
+  try { drawn = st._restore(state); } finally { st._busy = false; }
   st.reset();
   st.commit(true); // fresh baseline (silent: a restore is not a user edit → no autosave)
   // (an instance on show drawn again a frame on; a hidden one draws as it is shown: goTab)
   if (shownKey() === key && _tabRedraw[key]) requestAnimationFrame(()=>{ const f = _tabRedraw[key]; if (f) try { f(); } catch(e){} });
+  return drawn;
 }
 // Undo/redo stack contents: an instance's history, parked so as its tab sleeps and put
 // back as it wakes (tabs.js). The history parked (park) or put back ends the marks
@@ -2167,18 +2464,70 @@ window.addEventListener('hashchange', ()=>{
   if (HASH_TABS.includes(t)) goTab(t, true);
 })();
 
+/* A run's button (the Rietveld card's Refine, GC's Integrate, v578): a press within a moment
+   of the last, or of the button's turning into its run's Cancel or Stop or back (`turn`, its
+   owner's turnT set as its label changes), is not taken: the second click of a double click
+   (up to v477 Refine's cancelled the run the first had started). A later click is. `o` holds
+   the last press (pressT) and turn (turnT). */
+const QUICK = 600;
+function quickPress(o, turn){ const t = performance.now(); if (t - o.pressT < QUICK || (turn && t - o.turnT < QUICK)) return true; o.pressT = t; return false; }
+// Its progress, a bar under the run's words (.rv-prog, the bar its child): at `frac` (0–1) of
+// its width, or hidden (null).
+function runProgress(wrap, frac){
+  const on = frac != null;
+  wrap.style.display = on ? '' : 'none';
+  wrap.firstElementChild.style.width = on ? Math.max(0, Math.min(1, frac))*100 + '%' : '0%';
+}
+
 /* =========================================================
    NUMERIC INPUT VALIDATION FEEDBACK
    Values out of range are already clamped in the analysis code, but silently.
    These helpers correct the *displayed* value on blur and flash the field
    (reusing the .field-invalid red + shake animation) so the user notices.
 ========================================================= */
-function flashFieldInvalid(el){
+/* A value refused (ALERTS-REVIEW.md C19, v571): the field flashes and, where the rule is
+   not obvious (`rule`: what it takes, a sentence), a red line under it says the rule for a
+   moment; never a banner or a warning box. The line floats under the field, over what
+   follows (fixed, in the page's top layer), so that nothing in its card moves; it goes as
+   the field is typed in, at the next press anywhere, as a scroll moves the field (movedSince:
+   v587, to v586 any scroll event, one a frame late from the field's own scroll into view too)
+   or the window changes, or after 4 s. One at a time. (To v570 the flash alone.) */
+let _ruleEl = null;
+function dropRule(){ if (_ruleEl){ const r = _ruleEl; _ruleEl = null; r._off(); r.remove(); } }
+function flashFieldInvalid(el, rule){
   el.classList.remove('field-invalid');
   void el.offsetWidth;                 // reflow so the shake animation restarts
   el.classList.add('field-invalid');
   clearTimeout(el._flashT);
   el._flashT = setTimeout(()=>el.classList.remove('field-invalid'), 450);
+  dropRule();
+  if (!rule || !el.isConnected) return;
+  const b = el.getBoundingClientRect();
+  if (!b.width) return;
+  const r = _ruleEl = document.createElement('div');
+  r.className = 'field-rule field-rule-float';
+  r.setAttribute('role', 'alert');
+  r.textContent = rule;
+  document.body.appendChild(r);
+  r.style.left = Math.max(4, Math.min(b.left, viewport().w - r.offsetWidth - 4)) + 'px';
+  r.style.top = (b.bottom + 3) + 'px';
+  // (not as the field is left: a value is refused as it is, its change coming just before)
+  const gone = ()=>{ if (_ruleEl === r) dropRule(); }, t = setTimeout(gone, 4000), moved = movedSince(el), scrolled = ()=>{ if (moved()) gone(); };
+  el.addEventListener('input', gone);
+  window.addEventListener('pointerdown', gone, true);
+  window.addEventListener('scroll', scrolled, true);
+  window.addEventListener('resize', gone);
+  r._off = ()=>{ clearTimeout(t); el.removeEventListener('input', gone); window.removeEventListener('pointerdown', gone, true); window.removeEventListener('scroll', scrolled, true); window.removeEventListener('resize', gone); };
+}
+/* The rule of a numeric field (guardNumericInput's bounds), said under it when a value is
+   refused: none where it has no bound (a number: obvious). A least bound under any number
+   written (Number.MIN_VALUE: above 0) reads "above 0"; a greatest one past any typed
+   (1e300), none. */
+function numRule({ min = null, max = null, integer = false } = {}){
+  const lo = min == null ? '' : min > 0 && min < 1e-300 ? 'above 0' : `at least ${min}`;
+  const hi = max == null || max >= 1e100 ? '' : `at most ${max}`;
+  const b = [lo, hi].filter(Boolean);
+  return b.length || integer ? `${integer ? 'A whole number' : 'A number'}${b.length ? ', ' + b.join(' and ') : ''}.` : '';
 }
 // Guard one input so it only ever commits a valid value: views update on confirm
 // (blur / Enter), and any invalid entry (empty, non-numeric, out of range, or a
@@ -2202,8 +2551,9 @@ function guardNumericInput(el, opts){
       || (min!=null && v<min) || (max!=null && v>max);
     if (bad){
       // Reject: shake, restore the last confirmed value, and keep the invalid
-      // entry from reaching the module's own listeners (so views stay untouched).
-      flashFieldInvalid(el);
+      // entry from reaching the module's own listeners (so views stay untouched). Its
+      // bounds said under it (v571: numRule).
+      flashFieldInvalid(el, numRule({ min, max, integer }));
       el.value = String(el._lastValid);
       e.stopImmediatePropagation();
       return;
@@ -2369,7 +2719,7 @@ function openDateModal(baseDate, onPick, onClose){
       else sel.setMinutes((sel.getMinutes()+d+60)%60);
       build(); return; }
     if (e.target.closest('.dt-cancel')){ close(); return; }
-    if (e.target.closest('.dt-ok')){ onPick(new Date(sel)); close(); return; }
+    if (e.target.closest('.dt-ok')){ onPick(new Date(sel)); close(); }
   });
   backdrop.addEventListener('click', e=>{ if (e.target===backdrop) close(); });
   document.addEventListener('keydown', onKey);
@@ -2502,26 +2852,46 @@ function confirmModal(message, confirmLabel, altLabel, o = {}){
 /* =========================================================
    ALERT HELPERS
 ========================================================= */
-// dismissInvalidAction / dismissWarnAction are data-action values handled by the
-// owning tab's delegated click listener; when omitted, the button just removes its
-// own alert (the delegated listener under this function: no inline handler, which the
-// page's Content-Security-Policy would refuse). The names and the header are markup:
-// the callers escape what they put in them (esc).
-function buildAlertsHtml(invalidNames, warnNames, warnHeader, dismissInvalidAction, dismissWarnAction){
-  let html = '';
-  if (invalidNames.length) html += alertHtml('bad', 'Invalid file(s):', invalidNames, dismissInvalidAction);
-  if (warnNames.length) html += alertHtml('warn', warnHeader || 'Non-standard format — verify these files:', warnNames, dismissWarnAction);
-  return html;
+/* ---- The alerts about files (v567, ALERTS-REVIEW.md R4) ----
+   One box a kind under the drop zone that took the files, in the order error, warning,
+   info, each with its header, the same in every module (to v566 each module its own:
+   "Invalid file(s):", "Already loaded file(s):", "Loaded, with a caveat:"…):
+     bad     a file not loaded, with why (fileLine)
+     check   a file loaded whose reading may be wrong or incomplete, to check
+     opened  a project opened whose files changed or were left out, to check
+     read    how a file was read, the normal case's choices: nothing to do
+     dup     a file already loaded, not loaded again: its name, a full stop given here
+   `lines` are markup (the callers escape what they put in them, esc); `dismissAction` as
+   alertHtml's. Nothing to say, ''. */
+const FILE_ALERT = { bad: ['bad', 'Not loaded:'], check: ['warn', 'Loaded, to check:'], opened: ['warn', 'Opened, to check:'],
+  read: ['info', 'How these files were read:'], dup: ['info', 'Already loaded, not loaded again:'] };
+const fileAlertHtml = (what, lines, dismissAction)=> lines.length ? alertHtml(FILE_ALERT[what][0], FILE_ALERT[what][1], what === 'dup' ? lines.map(l=> l + '.') : lines, dismissAction) : '';
+// A line of those alerts, plain text: the file, what is said of it, and a full stop.
+const fileLine = (name, why)=> `${name}: ${why}${/[.?!]$/.test(why) ? '' : '.'}`;
+/* The boxes of what the reading of the files said, worked out from the files in the list
+   (v572, R3: alerts.js notes, those with a file not marked seen), in the order warning (to
+   check, then a project opened), info: `act(what)` the data-action of each box's ×, which
+   marks its files (alerts.js markSeen); `more[what]`, lines of a box after its notes (what a
+   project opened left out, which is no file in the list); `lead[what]`, before them (what a
+   drop on XRPD's standard's window said of the drop, v574: to v573 after its file's notes). */
+const notesHtml = (notes, act, more = {}, lead = {})=> ['check', 'opened', 'read'].map(w=> fileAlertHtml(w, [...(lead[w] || []), ...notesFor(notes, w).map(n=> n.line), ...(more[w] || [])], act(w))).join('');
+/* A file dropped whose bytes cannot be read: gone from the disk since it was chosen,
+   moved, or no permission (the browser's NotFoundError or NotReadableError). To v566 DRS,
+   GC, Custom, SEM and Iodometry stopped the drop there with no word, XRPD and EPR said the
+   browser's own message. */
+const NOT_READ = 'could not be read from the disk (moved, deleted or not accessible)';
+// A file's bytes, or null when they cannot be read (NOT_READ).
+async function bytesOf(file){
+  try { return new Uint8Array(await file.arrayBuffer()); } catch(e){ return null; }
 }
 /* One alert of a kind: 'bad' (an error, ✕), 'warn' (a warning, ⚠) or 'info' (v539: what
    is worth knowing and needs no check, a circled i, in azure), its header and its lines
-   (markup), dismissed as buildAlertsHtml's are (`dismissAction`, or its own removal). The
+   (markup), dismissed by its button: `dismissAction`, a data-action value the owning tab's
+   delegated click listener handles, or none, the box removed (the delegated listener under
+   this function: no inline handler, which the page's Content-Security-Policy would refuse). The
    same box, place and behaviour for every kind; only the icon and the colours differ
    (style.css .alert.<kind>). */
-const ALERT_ICON = {
-  bad: '✕ ', warn: '⚠ ',
-  info: '<svg class="alert-ic" viewBox="0 0 16 16" width="1em" height="1em" aria-hidden="true"><circle cx="8" cy="8" r="6.9" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="4.75" r="1.05" fill="currentColor"/><path d="M8 7.4v4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
-};
+// (each kind's icon: alerts.js ALERT_ICON, the compact boxes' module too, v571)
 function alertHtml(kind, header, lines, dismissAction){
   const x = dismissAction
     ? `<button class="alert-dismiss close-x" data-action="${dismissAction}" title="Dismiss">${X_SVG(15)}</button>`
@@ -2577,9 +2947,9 @@ function tiltFits(ws, qs, lo, hi, h, rot, sides = true){
   }
   return true;
 }
-// The least tilt from `from` to `to` degrees, in 5° steps, that tiltFits; null if none.
-function tiltFor(ws, qs, lo, hi, h, sides = true, from = TILT_MIN, to = TILT_MAX){
-  for (let rot = from; rot <= to; rot += TILT_STEP) if (tiltFits(ws, qs, lo, hi, h, rot, sides)) return rot;
+// The least tilt from TILT_MIN to TILT_MAX degrees, in 5° steps, that tiltFits; null if none.
+function tiltFor(ws, qs, lo, hi, h){
+  for (let rot = TILT_MIN; rot <= TILT_MAX; rot += TILT_STEP) if (tiltFits(ws, qs, lo, hi, h, rot)) return rot;
   return null;
 }
 
@@ -2681,11 +3051,11 @@ normalizeNavIcons();
 window.addEventListener('load', normalizeNavIcons);
 
 export {
-  COLORS, colorOf, esc, stateKey, moduleStateKey, viewOnlyChange, registerBusy, moduleBusy, stopModule, colorPickerUI, CP_PALETTES, palettePickerUI, settings, fmtNum, fmtData, csvLine, downloadBlob, downloadBytes,
+  colorOf, esc, stateKey, bytesKey, moduleStateKey, viewOnlyChange, registerBusy, moduleBusy, stopModule, colorPickerUI, CP_PALETTES, palettePickerUI, settings, fmtNum, fmtData, csvNum, csvLine, saveBlob, downloadBytes,
   X_SVG, DL_SVG, setupDropzone, renderUnifiedFileList, dropGap, includedOf, setIncluded, removeFileAt, moveFileTo, linspace, interpLinear, movingAverage, gradientArr, cumtrapz, meanArr, stdArr, boxStats,
-  maxArr, minArr, NORM_OPTIONS, normOf, fitLinear, tinv, goTab, setTabLoaded, moduleHasData, registerHistory, buildAlertsHtml, alertHtml, nextColor, MODULES, MODULE_LABELS, getModuleState, restoreModuleState,
-  getModuleHistory, setModuleHistory, onSectionChange, registerTabRedraw, redrawAll, registerCsvExport, runCsvExport, makeCsvButton, fitCsvIcons, fitPlotIcons, applyTheme, guardNumericInput,
-  guardNumberInputs, createDateTimeField, flashFieldInvalid, tiltFits, barNames, barChipYmax, confirmBanner, confirmModal, normalizeProjIcons, refreshProjBar, saveSettings, registerModule,
+  maxArr, minArr, NORM_OPTIONS, normOf, fitLinear, tinv, goTab, setTabLoaded, moduleHasData, registerHistory, alertHtml, boxHtml, fileAlertHtml, fileLine, notesHtml, NOT_READ, bytesOf, nextColor, MODULES, MODULE_LABELS, getModuleState, restoreModuleState,
+  getModuleHistory, setModuleHistory, onSectionChange, registerTabRedraw, redrawAll, registerCsvExport, runCsvExport, makeCsvButton, fitCsvIcons, fitPlotIcons, applyTheme, guardNumericInput, quickPress, runProgress,
+  guardNumberInputs, createDateTimeField, flashFieldInvalid, numRule, tiltFits, barNames, barChipYmax, confirmBanner, confirmModal, normalizeProjIcons, refreshProjBar, saveSettings, registerModule,
   makeInstance, attachInstance, detachInstance, dropKey, withState, onAnyChange, onBusyChange, busyChanged, shownOf, showAgain, zoomAgain, keeper, kept, objId, exactKey, dropsBytes, asleep, vacate,
   fixed, isColor, customLast, orderModuleCards
 };

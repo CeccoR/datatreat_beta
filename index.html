@@ -305,7 +305,7 @@
     <section class="tab" id="tab-gc" role="tabpanel" tabindex="0">
       <div class="card">
         <h3 class="txt-head" style="margin:0 0 12px">File</h3>
-        <div class="instr-block" style="max-width:100%">Compatible with Agilent Gas Chromatographer. Accepts comma-separated value files with an "Injection date" column and an "H2 (B) [%Mol]" and/or "O2 (B) [%Mol]" column (the default format), and the instrument's tab-separated .txt export, its "Inject Time" and its Hydrogen and Oxygen "Amount" columns in ppm (the alternative, read as %mol and said in a blue info alert).</div>
+        <div class="instr-block" style="max-width:100%">Compatible with Agilent Gas Chromatographer. Accepts comma-separated value files with an "Injection date" column and an "H2 (B) [%Mol]" and/or "O2 (B) [%Mol]" column (the default format), and the instrument's tab-separated .txt export, its "Inject Time" and its Hydrogen and Oxygen "Amount" columns in ppm (the alternative, read as %mol and said in a blue info alert). Raw chromatograms (the TCD's .csv, a column per injection) can be dropped beside their tables: a table and its raw chromatograms (the same name with _TCD) share a row, and an Integration card integrates them again. Each file has a grip of its own: dragged onto another it pairs the two (onto one paired, they swap), off every file it stands alone.</div>
         <div class="dropzone" id="gcDropzone">
           <div class="dz-icon">⤒</div>
           <div class="dz-title">Drag here your files, or click to select them.</div>
@@ -332,7 +332,7 @@
     <section class="tab" id="tab-epr" role="tabpanel" tabindex="0">
       <div class="card">
         <h3 class="txt-head" style="margin:0 0 12px">File</h3>
-        <div class="instr-block" style="max-width:100%">Compatible with Bruker EPR spectrometers (BES3T format). Upload paired .DTA and .DSC files: both are required for each sample. Pairs are matched by filename stem.</div>
+        <div class="instr-block" style="max-width:100%">Compatible with Bruker EPR spectrometers (BES3T format). Upload paired .DTA and .DSC files: both are required for each sample. Pairs are matched by filename stem and share a row of the list; a file dropped alone waits there, not plotted, until its partner is dropped or dragged onto it by its own grip, whatever its name (dragged off every file, a file leaves its partner).</div>
         <div class="dropzone" id="eprDropzone">
           <div class="dz-icon">⤒</div>
           <div class="dz-title">Drag here your files, or click to select them.</div>
@@ -340,7 +340,6 @@
           <input type="file" id="eprFiles" multiple accept=".dta,.DTA,.dsc,.DSC" style="display:none">
         </div>
         <div id="eprAlerts"></div>
-        <div id="eprPendingWrap"></div>
         <div id="eprFileTableWrap"></div>
       </div>
       <!-- The analysis cards are built by epr.js, above the "+" bar. -->
@@ -377,12 +376,8 @@
         <div class="instr-block"><b>Images.</b> Every image, with its crop; a click shows it in the editor. The chain on a thumbnail links its image: linked images share one crop, narrowed to fit wherever an image is smaller (unlinked, an image keeps the crop it had). <b>Link all</b> links the images chosen in the selector, around the crop of the one in the editor. The selector chooses which images the intensity settings apply to: <b>All</b>, every image alike; a group, that group's images alone, the others keeping theirs. Going from All to the groups, each group starts from All's settings; going back to All, All takes the settings of the group on show. <b>Crop.</b> Each image starts with its default crop, the whole image less its info bar: <b>Default</b> ticked, its fields are locked; drag the frame's handles or sides to resize it, inside it to move it (which unticks Default). A ratio, when locked, holds while resizing. The toolbar on the image fits it, pans it, or zooms into an area (with a tool on, the wheel zooms and a double click fits). <b>Intensity.</b> Each image's grey levels go through one curve, drawn over the histogram of its crop: first the normalisation (none; a stretch of each image between two percentiles of its own levels; or the reference image's mean and SD, or its whole histogram, given to every image), then contrast, brightness and gamma; <b>This image</b> adds its own correction on top. Each <b>Default</b> locks its settings at their defaults. Statistics come from each crop, its saturated pixels left out. The images themselves are never changed.</div>
         <div class="sem-work">
           <div class="plot-nav-row sem-work-nav">
-            <div class="plot-nav-left">
-              <button class="btn nav-arrow" id="semPrev" aria-label="Previous image" title="Previous image (&#8592;)">&#8249;</button>
-              <span id="semIdx" class="pill nav-count" style="margin:0">1/1</span>
-              <button class="btn nav-arrow" id="semNext" aria-label="Next image" title="Next image (&#8594;)">&#8250;</button>
-              <span class="txt-caption" id="semCurName">&mdash;</span>
-            </div>
+            <!-- (the image selector: snav.js, filled by sem.js) -->
+            <div class="plot-nav-left" id="semNav"></div>
           </div>
           <div class="sem-col-view">
             <div class="plot-wrap sem-wrap">
@@ -410,7 +405,7 @@
             </div>
           </div></div>
           <div class="sem-col-set">
-            <div class="sem-set-head"><span class="txt-mini">Crop</span><label class="sem-check" title="The default crop: the whole image less its info bar. Ticked, the fields are locked"><input type="checkbox" id="semCropDef"> Default</label></div>
+            <div class="sem-set-head cap-title"><span class="txt-mini">Crop</span><label class="sem-check" title="The default crop: the whole image less its info bar. Ticked, the fields are locked"><input type="checkbox" id="semCropDef"> Default</label></div>
             <div class="param-grid sem-pg">
               <label class="txt-label" for="semCropX">X (px)</label><input class="pg-field" type="text" inputmode="numeric" id="semCropX">
               <label class="txt-label" for="semCropY">Y (px)</label><input class="pg-field" type="text" inputmode="numeric" id="semCropY">
@@ -461,12 +456,8 @@
              the card, its box as tall as the Plot cards' charts, scrolling both ways) -->
         <div class="fig-data">
           <div class="plot-nav-row fig-data-nav">
-            <div class="plot-nav-left">
-              <button type="button" class="btn nav-arrow" id="figFilePrev" aria-label="Previous file" title="Previous file">&#8249;</button>
-              <span id="figFileIdx" class="pill nav-count" style="margin:0">1/1</span>
-              <button type="button" class="btn nav-arrow" id="figFileNext" aria-label="Next file" title="Next file">&#8250;</button>
-              <span class="txt-caption" id="figFileName">—</span>
-            </div>
+            <!-- (the file selector: snav.js, filled by fig.js) -->
+            <div class="plot-nav-left" id="figFileNav"></div>
             <label class="sem-check fig-same" title="The roles of the file shown given to every file, by the columns' places"><input type="checkbox" id="figSame"> Same roles for all files</label>
           </div>
           <div class="fig-head-wrap" id="figHead" tabindex="0" role="region" aria-label="The file's columns and rows"></div>
@@ -500,12 +491,8 @@
         <div class="row" style="align-items:flex-start">
           <div class="col mw520" style="flex:2">
             <div class="plot-nav-row">
-              <div class="plot-nav-left">
-                <button class="btn nav-arrow" id="iodoPrev" aria-label="Previous trace" title="Previous trace (&#8592;)">‹</button>
-                <span id="iodoIdx" class="pill nav-count" style="margin:0">1/1</span>
-                <button class="btn nav-arrow" id="iodoNext" aria-label="Next trace" title="Next trace (&#8594;)">›</button>
-                <span class="txt-caption" id="iodoCurrentLabel">—</span>
-              </div>
+              <!-- (the trace selector: snav.js, filled by iodo.js) -->
+              <div class="plot-nav-left" id="iodoNav"></div>
             </div>
             <div class="plot-wrap">
               <svg class="plot iodo-pick" id="iodoSvg"></svg>
@@ -515,7 +502,7 @@
             <div id="iodoNone" class="txt-meta" style="display:none">No injection found in this trace at this minimum prominence: click the plot to set it.</div>
           </div>
           <div class="col mw280" style="align-self:flex-start">
-            <div class="txt-mini param-head aligned">Parameters</div>
+            <div class="txt-mini param-head aligned cap-title"><span>Parameters</span></div>
             <div class="param-grid">
               <label class="txt-label" for="iodoTRead">Reading time after the injection (s)</label>
               <input type="text" inputmode="decimal" class="pg-field" id="iodoTRead" autocomplete="off">
@@ -526,6 +513,7 @@
                 <div class="pg-stat">Injection at: <b id="iodoInj">-</b></div>
                 <div class="pg-stat">Background: <b id="iodoBg">-</b></div>
                 <div class="pg-stat"><span id="iodoATitle">Absorbance at 240 s:</span> <b id="iodoA">-</b></div>
+                <div id="iodoAWarn" style="display:none"></div>
                 <div class="pg-stat" id="iodoCRow" style="display:none">Concentration: <b id="iodoC">-</b></div>
               </div>
             </div>
@@ -558,7 +546,7 @@
       </div>
     </section>
 
-    <footer>DataTreat <span class="app-version">v540</span> — <a href="https://github.com/CeccoR/datatreat" target="_blank" rel="noopener">open source</a> · all processing runs in your browser, no data is sent to any server.</footer>
+    <footer>DataTreat <span class="app-version">v601</span> — <a href="https://github.com/CeccoR/datatreat" target="_blank" rel="noopener">open source</a> · all processing runs in your browser, no data is sent to any server.</footer>
   </main>
 
   <!-- Save project as… dialog -->

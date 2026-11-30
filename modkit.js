@@ -1,6 +1,8 @@
-import { esc, buildAlertsHtml, includedOf, setIncluded, removeFileAt, moveFileTo, renderUnifiedFileList, setTabLoaded, setupDropzone, registerHistory, registerTabRedraw, registerCsvExport, csvLine, nextColor, colorOf } from './utils.js';
+import { esc, fileAlertHtml, notesHtml, fileLine, NOT_READ, bytesOf, includedOf, setIncluded, removeFileAt, moveFileTo, renderUnifiedFileList, setTabLoaded, setupDropzone, registerHistory, registerTabRedraw, registerCsvExport, csvLine, nextColor, colorOf } from './utils.js';
 import { createDeck } from './cards.js';
 import { decodeText } from './textdata.js';
+import { markSeen, keepSeen, thrownWhy } from './alerts.js';
+import { dropPart } from './filelist-model.js';
 
 /* =========================================================
    MODULE KIT
@@ -11,19 +13,25 @@ import { decodeText } from './textdata.js';
    - the trace list (the file list to v531: a row a file, here, unless `traces` says
      otherwise) and its steps (remove, move, include, label, colour, palette, remove
      all), the per-sample arrays (`slots`) kept aligned with the included files;
-   - the alerts under the drop zone, each dismissed by its button;
+   - the alerts under the drop zone: a drop's files not loaded or already loaded, and
+     what the reading of the files there are said (o.notes), each box dismissed by its ×;
    - text files dropped, decoded and read (textdata.js), and those not readable or
      already loaded said;
    - the undo history: every file's record and the module's own state;
    - the cards (cards.js), the tab's redraw, the CSV export.
    o: {
-     alerts(parts)     draws the alerts: parts.invalid, parts.upload and o.parts, each
-                       markup or ''
-     parts             the module's other alerts, by name
-     dismiss           { part: fn } what a part's dismiss button does instead of emptying it
+     notes()           what the reading of the files in the list said (alerts.js notes:
+                       { what, line, files }), drawn under the drop zone (its element
+                       "<mod>Alerts") between the files not loaded and those already loaded,
+                       each box's × marking its files seen (v572, ALERTS-REVIEW.md R3; to
+                       v571 o.alerts drew them, o.dismiss a flag of the module's or a mark
+                       in memory); none, nothing
+     markIn(s, mark)   a state with the files a box's × marks marked in it (alerts.js
+                       markSeen's `put`; GC's a pair's second too, gc-model.js inRows);
+                       none, inKeys(['files'])
      slots()           the per-sample arrays (utils: INCLUDED FILES)
      listed(op)        the list changed ('remove', 'reorder', 'include', 'palette',
-                       'clear'), before refresh: what the module does first
+                       'clear', 'pair'), before refresh: what the module does first
      refresh()         the files changed: the module draws again (it calls showFiles
                        first, and commits)
      redraw(what)      a file's 'label', 'color' or 'note' (noteChange) changed: what is
@@ -37,6 +45,16 @@ import { decodeText } from './textdata.js';
      traces(cb)        the trace list's rows and callbacks, { rows, cb }, where a file is
                        not one trace (Custom: a row a series): `cb` the kit's, for the
                        module to keep or override; none, a row a file with the kit's
+     pairs             where a row may be two files (GC's table and its raw chromatograms,
+                       EPR's .DTA and .DSC: v581, out of v580's gc.js), { files(rec) the
+                       row's files in order, parts(rec) FILE's lines ([{ name, warn }],
+                       utils.js renderUnifiedFileList's callbacks.parts), regroup(rows) the
+                       module's records made of the rows given anew (arrays of files), row(rec)
+                       the record as the list shows it (none: as it is) }: every row's files
+                       in FILE, each with a grip of its own, whatever the rows hold (v581: to
+                       v580 GC's only while raw chromatograms or a pair were loaded); a file
+                       dragged by its grip onto another pairs or swaps them, off every file it
+                       stands alone (filelist-model.js dropPart), a step ('pair')
      noteChange(i, v, again)  a select in a file's note changed (GC's Sample): file
                        all[i], `v` its value; the module takes it, then the list is drawn
                        again (the other rows' choices may follow) and redraw('note'), a step
@@ -55,8 +73,17 @@ import { decodeText } from './textdata.js';
      restore(s, gone)  the module's own state put back (its files are in place); `gone`
                        the places among the included of the files left out, whose entries
                        its per-sample arrays drop (without)
+     opened()          what that state held and the module left out besides its files, as a
+                       project opens: lines (markup) of the box Opened, to check, after what it
+                       found in the files (GC's calibrations of no data, v591); none, nothing
      redrawTab()       the tab shown or resized
      csv()             the CSV export's files, [{ name, text }]
+     sample(f)         whether a record is a sample of the analysis at all, included or not
+                       (GC's files of raw chromatograms with no table are not, v544): one
+                       that is not is never among `files` and has no entry in the per-sample
+                       arrays; none given, every record is
+     rawSample(f)      the same of a record as a state holds it, before the restore takes it
+                       (one left out takes its place, and its entries, with it); none: sample
      root, key, layer  its instance's (utils.js registerModule): its section, where its
                        elements are found (root-scoped, whether or not it is in the page),
                        the key its registries go by, and its layer (the deck's menu goes
@@ -66,48 +93,64 @@ import { decodeText } from './textdata.js';
 export function moduleKit(mod, o){
   const { root, key } = o;
   const all = [], files = [], $ = id => root.querySelector('#' + id);
-  const parts = Object.fromEntries(['invalid', 'upload', ...(o.parts || [])].map(k=> [k, '']));
+  const parts = { invalid: '', upload: '' };
   const slots = ()=> o.slots ? o.slots() : [];
-  const kit = { all, files, alerts: parts };
+  const isSample = o.sample || (()=> true);
+  const notes = ()=> o.notes ? o.notes() : [];
+  const kit = { all, files };
 
-  /* ---- Alerts: each dismiss button (data-action "<mod>-dismiss-<part>") empties its part,
-     or does what o.dismiss says. ---- */
+  /* ---- Alerts: each dismiss button (data-action "<mod>-dismiss-<part>") empties its part
+     (a drop's: invalid, upload), or marks the files of its notes seen (check, opened,
+     read: alerts.js markSeen), the box Opened, to check what a project opened left out with
+     them (`opened`, lines after its notes: v591, to v590 a box of their own, one heading
+     twice beside the notes'). ---- */
   const pre = mod + '-dismiss-';
-  kit.drawAlerts = ()=> o.alerts(parts);
-  const clearAlerts = ()=>{ for (const k in parts) parts[k] = ''; };
+  let opened = [];
+  kit.drawAlerts = ()=>{ $(mod + 'Alerts').innerHTML = parts.invalid + notesHtml(notes(), w=> pre + w, { opened }) + parts.upload; };
+  const clearAlerts = ()=>{ for (const k in parts) parts[k] = ''; opened = []; };
   root.addEventListener('click', e=>{
     const btn = e.target.closest('[data-action]'), act = btn && root.contains(btn) ? btn.dataset.action : '';
     if (!act.startsWith(pre)) return;
     const part = act.slice(pre.length);
-    if (o.dismiss && o.dismiss[part]) o.dismiss[part](); else parts[part] = '';
+    if (part in parts) parts[part] = '';
+    else { markSeen(hist, notes(), part, { put: o.markIn }); if (part === 'opened') opened = []; }
     kit.drawAlerts();
   });
-  // A drop's files that could not be read, and those already loaded (by name).
+  /* A drop's files not loaded, each its line (utils.js fileLine: the file and why), and
+     those already loaded (by name): each drop's replace the last drop's, whatever it
+     loaded, and what a project opened left out (utils.js FILE ALERTS). */
   kit.said = (bad, dup)=>{
-    parts.invalid = bad.length ? buildAlertsHtml(bad.map(esc), [], undefined, pre + 'invalid') : '';
-    parts.upload = dup.length ? buildAlertsHtml([], dup.map(esc), 'Already loaded file(s):', '', pre + 'upload') : '';
+    parts.invalid = fileAlertHtml('bad', bad.map(esc), pre + 'invalid');
+    parts.upload = fileAlertHtml('dup', dup.map(esc), pre + 'upload');
+    opened = [];
   };
 
   /* ---- The file list. With no file left, the alert of the files that could not be read
      goes with them. ---- */
   const changed = op =>{ if (o.listed) o.listed(op); o.refresh(); };
   const cb = {
-    onRemove(i){ removeFileAt(all, i, slots()); if (!all.length) parts.invalid = ''; changed('remove'); },
-    onReorder(from, to){ moveFileTo(all, from, to, slots()); changed('reorder'); },
-    onInclude(i, on){ setIncluded(all, i, on, slots()); changed('include'); },
-    onIncludeAll(on){ all.forEach((_, j)=> setIncluded(all, j, on, slots())); changed('include'); },
+    onRemove(i){ removeFileAt(all, i, slots(), isSample); if (!all.length){ parts.invalid = ''; opened = []; } changed('remove'); },
+    onReorder(from, to){ moveFileTo(all, from, to, slots(), isSample); changed('reorder'); },
+    onInclude(i, on){ setIncluded(all, i, on, slots(), isSample); changed('include'); },
+    onIncludeAll(on){ all.forEach((_, j)=> setIncluded(all, j, on, slots(), isSample)); changed('include'); },
     onLabelChange(i, v){ all[i].label = v; o.redraw('label'); kit.commit(); },
     tip: o.tip,
     onColorChange(i, v){ all[i].color = v; o.redraw('color'); kit.commit(); },
     onPaletteChange(colors){ all.forEach((f, i)=>{ f.color = colors[i % colors.length]; }); changed('palette'); },
     onRemoveAll(){ all.length = 0; clearAlerts(); if (o.cleared) o.cleared(); changed('clear'); },
   };
+  const pairs = o.pairs && { rows: ()=> o.pairs.row ? all.map(o.pairs.row) : all, cb: { ...cb, parts: o.pairs.parts, onPartDrop(from, to){
+    const rows = all.map(o.pairs.files), out = dropPart(rows, from, to);
+    if (out === rows) return;
+    o.pairs.regroup(out);
+    changed('pair');
+  } } };
   // The files changed: the included ones taken again, the list and the alerts drawn. Until
   // then `files` holds the ones included before the change.
   kit.showFiles = ()=>{
-    files.splice(0, files.length, ...includedOf(all));
+    files.splice(0, files.length, ...includedOf(all, isSample));
     setTabLoaded(key, all.length);
-    const list = o.traces ? o.traces(cb) : { rows: all, cb };
+    const list = pairs ? { rows: pairs.rows(), cb: pairs.cb } : o.traces ? o.traces(cb) : { rows: all, cb };
     renderUnifiedFileList($(mod + 'FileTableWrap'), list.rows, list.cb, o.note, o.noteHead);
     kit.drawAlerts();
   };
@@ -132,24 +175,33 @@ export function moduleKit(mod, o){
   }
   // A file read: last in the list and among the included, with its entry in every
   // per-sample array.
-  kit.add = f =>{ all.push(f); files.push(f); slots().forEach(s=> s.arr.push(s.make(undefined, f))); };
-  /* Text files dropped on the module: each decoded (textdata.js) and read by `read(text)`,
-     which gives what the file holds, or null when it cannot, or { error } saying why (a
-     reader that throws leaves out that file, not the rest of the drop). A name already
-     loaded is not loaded again. Each record is { name, label, ...what it holds, color,
-     rawBytes } (the file as it came, for its download); then `done(had)`, `had` the files
-     there were. */
-  kit.dropText = (read, done)=> setupDropzone($(mod + 'Dropzone'), $(mod + 'Files'), async list=>{
-    const had = all.length, names = new Set(all.map(f=> f.name)), bad = [], dup = [];
+  kit.add = f =>{ all.push(f); if (!isSample(f)) return; files.push(f); slots().forEach(s=> s.arr.push(s.make(undefined, f))); };
+  /* Text files dropped on the module: each decoded (textdata.js) and read by
+     `read(text, bytes)` (the bytes too: GC keeps what it read of them), which gives what
+     the file holds, or { error } saying why it cannot (null: `more.none`, the module's
+     why). A file whose bytes cannot be read (gone from the disk: utils.js NOT_READ) or
+     whose reader throws is left out with why, not the rest of the drop (to v566 a file
+     gone from the disk ended the drop with no word, the files read before it unseen). A
+     name already loaded is not loaded again. Each record is { name, label, ...what it
+     holds, color, rawBytes } (the file as it came, for its download); then `done(had)`,
+     `had` the files there were. `more`: { names() the names loaded beside the records' own
+     (GC's files paired inside a row), collect(records) to place the records read instead
+     of adding each (GC pairs them), none: why a file the reader gives null for is not
+     read }. */
+  kit.dropText = (read, done, more = {})=> setupDropzone($(mod + 'Dropzone'), $(mod + 'Files'), async list=>{
+    const had = all.length, names = new Set([...all.map(f=> f.name), ...(more.names ? more.names() : [])]), bad = [], dup = [], got = [];
     for (const f of list){
       if (names.has(f.name)){ dup.push(f.name); continue; }
       names.add(f.name);
-      const rawBytes = new Uint8Array(await f.arrayBuffer());
-      let data = null;
-      try { data = read(decodeText(rawBytes)); } catch(e){ data = null; }
-      if (!data || data.error){ bad.push(data ? `${f.name} (${data.error})` : f.name); continue; }
-      kit.add({ name: f.name, label: f.name.replace(/\.[^.]+$/, ''), ...data, color: nextColor(all), rawBytes });
+      const rawBytes = await bytesOf(f);
+      if (!rawBytes){ bad.push(fileLine(f.name, NOT_READ)); continue; }
+      let data;
+      try { data = read(decodeText(rawBytes), rawBytes); } catch(e){ data = { error: thrownWhy(e) }; }
+      if (!data || data.error){ bad.push(fileLine(f.name, data ? data.error : more.none || 'not a file this module reads')); continue; }
+      const rec = { name: f.name, label: f.name.replace(/\.[^.]+$/, ''), ...data, color: nextColor([...all, ...got]), rawBytes };
+      if (more.collect) got.push(rec); else kit.add(rec);
     }
+    if (more.collect) more.collect(got);
     kit.said(bad, dup);
     done(had);
   });
@@ -168,22 +220,30 @@ export function moduleKit(mod, o){
     const g = { ...f, name, label: typeof f.label === 'string' ? f.label : name.replace(/\.[^.]+$/, ''), color: typeof f.color === 'string' ? f.color : colorOf(i) };
     if (f.included !== false){ delete g.included; delete g.held; }
     else if (!isObj(g.held)) g.held = {};
+    // (its marks of what was said of it seen: those that are one, alerts.js seenIn)
+    keepSeen(g);
     try { return o.file ? o.file(g) : g; } catch(e){ return null; }
   };
   const hist = registerHistory(key, ()=> ({ files: all.map(f=> ({ ...f })), ...o.snapshot() }), s0=>{
     const s = isObj(s0) ? s0 : {}, raw = Array.isArray(s.files) ? s.files : [], kept = raw.map(keptFile), gone = new Set();
     // (an entry that is no file counts as included: it holds no included:false)
-    raw.reduce((j, f, i)=>{ if (isObj(f) && f.included === false) return j; if (!kept[i]) gone.add(j); return j + 1; }, 0);
+    raw.reduce((j, f, i)=>{ if (isObj(f) && (f.included === false || !(o.rawSample || isSample)(f))) return j; if (!kept[i]) gone.add(j); return j + 1; }, 0);
     all.splice(0, all.length, ...kept.filter(Boolean));
-    files.splice(0, files.length, ...includedOf(all));
+    files.splice(0, files.length, ...includedOf(all, isSample));
     o.restore(s, gone);
     o.refresh();
     clearAlerts();
     const lost = raw.length - all.length;
-    if (lost) parts.invalid = buildAlertsHtml([], [`${lost} file${lost > 1 ? 's' : ''} in the project with no data to show: left out.`], 'Restored, with a caveat:', '', pre + 'invalid');
+    opened = [...(lost ? [leftOut(lost, 'no data in the project')] : []), ...(o.opened ? o.opened() : [])];
     kit.drawAlerts();
   }, { view: o.view });
   kit.commit = ()=> hist.commit();
+  // What a job worked out, written into every state of the history (utils.js UndoStack.patch).
+  kit.patch = fn => hist.patch(fn);
+  // A job holding the history from the state on show, its mark let go as it ends (UndoStack
+  // hold and release, the Rietveld card's: GC's Integrate, v578).
+  kit.hold = ()=> hist.hold();
+  kit.release = h => hist.release(h);
   // The cards, in the module's list above its "+" bar; each change a step of the history.
   let deck = null;
   kit.deck = d => (deck = createDeck({ list: $(mod + 'Analyses'), addBar: $(mod + 'AddBar'), addBtn: $(mod + 'AddAn'), commit: kit.commit, layer: o.layer, ...d }));
@@ -192,6 +252,9 @@ export function moduleKit(mod, o){
   kit.destroy = ()=>{ if (deck) deck.destroy(); };
   return kit;
 }
+
+// The files a project opened left out, said (utils.js FILE ALERTS, 'opened'): how many, and why.
+export const leftOut = (n, why)=> `${n} file${n > 1 ? 's' : ''} left out: ${why}.`;
 
 /* ---- RESTORED: a project read in may hold anything (an imported .json), so a restore
    takes what it reads only as what it should be — an object where one is due, arrays
@@ -202,8 +265,6 @@ export const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
 export const isArr = v => Array.isArray(v) || (ArrayBuffer.isView(v) && !(v instanceof DataView));
 // A finite number `ok` takes, or the default.
 export const num = (v, d, ok = ()=> true)=> Number.isFinite(v) && ok(v) ? v : d;
-// A number as an older state may hold it, in a string too (a field's value: '12').
-export const numStr = v => typeof v === 'string' && v.trim() ? +v : v;
 // One of `opts`, or the first.
 export const oneOf = (v, opts)=> opts.includes(v) ? v : opts[0];
 // A key of `o`'s own: 'constructor', 'toString' and the like are none.

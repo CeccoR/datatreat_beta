@@ -88,7 +88,8 @@ let ids = 0;
 /* One pattern (the worker's payload) in a worker of the pool. Returns { done, cancel }:
    done resolves to the worker's result, or null once cancelled (cancel: the worker
    terminated, nothing of its answer after; a job still waiting for a slot withdrawn), and
-   rejects with the worker's error. onProgress(frac, stage) as the worker says. */
+   rejects with the worker's error (the engine's, its message: engine true; the worker's own
+   failure, not). onProgress(frac, stage) as the worker says. */
 export function job(payload, onProgress){
   const ac = new AbortController();
   let w = null, free = null, over = false, onMsg = null, onErr = null, ok, ko;
@@ -106,7 +107,7 @@ export function job(payload, onProgress){
       const d = e.data; if (over || !d || d.id !== id) return;
       if (d.type === 'progress'){ if (onProgress) onProgress(d.frac, d.stage); return; }
       end(false);
-      if (d.type === 'result') ok(d.res); else ko(new Error(d.message || 'Refinement failed'));
+      if (d.type === 'result') ok(d.res); else ko(Object.assign(new Error(d.message || 'Refinement failed'), { engine: true }));
     };
     onErr = e =>{ if (over) return; end(true); ko(new Error(e.message || 'The refinement worker failed')); };
     w.addEventListener('message', onMsg);
