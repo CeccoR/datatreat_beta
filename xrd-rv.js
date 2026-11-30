@@ -892,10 +892,10 @@ function wireRows(S, f, wrap, colorOf){
   });
 }
 // The picked peak and the one under the pointer: a line at each on the pattern, in its
-// phase's colour, and a ring round each on the Williamson–Hall plot (the picked one's
-// thicker; drawn again at a zoom or a pan of it).
+// phase's colour (the window's lines left: v602), and a ring round each on the
+// Williamson–Hall plot (the picked one's thicker; drawn again at a zoom or a pan of it).
 function markPeaks(S){
-  if (S.plot){ S.plot.clearOverlay(); M.markedOf(S.pkSel, S.pkHov).forEach(k=> S.plot.vline(k.tt, k.color, false)); }
+  if (S.plot){ S.plot.clearVlines('rv-pk-mark'); M.markedOf(S.pkSel, S.pkHov).forEach(k=> S.plot.vline(k.tt, k.color, false, null, null, 'rv-pk-mark')); }
   markWH(S);
 }
 function markWH(S){
