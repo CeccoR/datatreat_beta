@@ -16,7 +16,9 @@
      turned 20° about [123], its orientation found within its 95 % radius (modulo the class and
      the solid's 24 rotations); every edge within 2 esd of the truth and within its 95 % interval.
      The octahedron on a tetragonal cell, held on [100], [010], [001]. The Lorentzian line (the
-     default) on the cube: kept, held, its edge read long as Scherrer's is.
+     default) on the cube: kept, held, its edge read long as Scherrer's is. On a Partial window
+     (v600: the card's run, payloadFor), an octahedron refined on 30–100° of a pattern with junk
+     below: kept, held on ⟨100⟩, its edge within its esd, the result's range.
    - The families: the cube the box family's most special member (cube, square box, box), the
      octahedron and the rhombic dodecahedron each a family of its own (familyVerdict; the cube's
      pattern searched with its family).
@@ -25,7 +27,7 @@
      exact ray test, the directions' cones; the view drawn on page3d.mjs's page).
    - Old projects: the six solids' settings and names as before; a result of v600's engine
      (rv-1) is not this engine's, so computed again as its project opens.
-   Every test fails on v600 (and v599), which have none of these solids. About 70 s. */
+   Every test fails on v600 (and v599), which have none of these solids. About 2 min. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -139,15 +141,17 @@ test('the solids\' column lengths and common-volume functions against rays cast 
 
 /* ---- The searches ---- */
 // A pattern drawn at P (the engine's names) with the phase as `shape` by WPPM: the strongest point
-// at `counts` over a background of 200, Gaussian noise of √counts from a fixed seed.
-function draw(shape, P, { counts = 2e4, Q = SRT } = {}){
+// at `counts` over a background of 200, Gaussian noise of √counts from a fixed seed; over xs (X by
+// default), with junk below 29° where asked (a foreign peak at 26.6° and a hump).
+function draw(shape, P, { counts = 2e4, Q = SRT, xs = X, junk = false } = {}){
   let s = 12345;
   const u = ()=> { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0)/4294967296; };
   const nrm = ()=> Math.sqrt(-2*Math.log(u() || 1e-300))*Math.cos(2*Math.PI*u());
-  const m = R.buildModel({ x: X, y: X.map(()=> 1), instr: INSTR, phases: [phase(shape, { profile: 'wppm' }, Q)] });
+  const m = R.buildModel({ x: xs, y: xs.map(()=> 1), instr: INSTR, phases: [phase(shape, { profile: 'wppm' }, Q)] });
   const prof = Object.fromEntries(['U', 'V', 'W', 'X', 'Y', 'asym', 'zero', 'transp'].map(k=> [k, IRF[k]]));
   const yc = R.calc(m, { ...R.getParams(m), ...prof, bg0: 0, 'p1.scale': 1, ...P }).yc, S = counts/Math.max(...yc);
-  return X.map((_, i)=> { const l = yc[i]*S + 200; return Math.max(0, Math.round(l + Math.sqrt(l)*nrm())); });
+  return xs.map((t, i)=> { const l = yc[i]*S + 200 + (junk && t < 29 ? 9000*Math.exp(-(((t - 26.6)/0.1)**2)) + 600*Math.exp(-(((t - 19)/3)**2)) : 0);
+    return Math.max(0, Math.round(l + Math.sqrt(l)*nrm())); });
 }
 // A solid of edge D (nm) turned by the quaternion q (none: its axes on the cell's).
 const solidAt = (type, D, q = [1, 0, 0, 0]) => ({ ['p1.' + WIDTH[type]]: widthOf(D), ...Object.fromEntries(unit(q).map((x, i)=> ['p1.Q' + i, x])) });
@@ -251,6 +255,24 @@ test('the octahedron on a tetragonal cell: held, its vertices on [001] and ⟨10
   assert.equal(lz.res.models[1].profile, 'lorentz');
   const D = R.shapeOf(lz.model, lz.res.params, 0, lz.res).dims[0].D;
   assert.ok(D > 5.2 && D < 7, 'the Lorentzian edge ' + D);
+});
+
+test('on a Partial window (v600): an octahedron refined on 30–100° of a pattern with junk below: kept, held, its edge within its esd, the result\'s range', ()=>{
+  // The card's run (xrd-rv-model.js payloadFor): the window's points alone, refined as the worker refines them.
+  const XW = Array.from({ length: 2251 }, (_, i)=> +(10 + i*0.04).toFixed(6)), y = draw('octahedron', solidAt('octahedron', 5), { xs: XW, junk: true });
+  const PH = { id: 1, color: '#888', prep: SRT, ...M.defSettings(), off: {} };
+  PH.dep = { ...PH.dep, size: 'octahedron' };
+  const f = { name: 's.xrdml', label: 's', x: XW, y, instr: INSTR };
+  const pay = M.payloadFor(f, { ph: [PH], std: null, start: 'cif', hold: [], fit: EXACT, win: { on: true, lo: 30, hi: 100 }, irf: IRF, fell: [], bgFreed: [], n: 1, done: 0 }, {}, false);
+  assert.deepEqual([pay.x[0], pay.x.at(-1), pay.phases[0].shape], [30, 100, 'octahedron'], 'the window\'s points, the octahedron');
+  const fit = R.fitSettings(pay.opts.fit), model = R.buildModel({ x: pay.x, y: pay.y, varMul: pay.varMul, instr: pay.instr, phases: pay.phases, bgDegree: fit.bgDegree, bgInv: fit.bgInv, cellRange: fit.cellRange, shapeLine: fit.shapeLine });
+  const res = R.autoRefine(model, { standard: false, irf: pay.opts.irf, fit }), info = res.shapes[1];
+  assert.ok(info && info.held, 'kept and held: ' + res.warnings.map(m=> m.text).join(' | '));
+  assert.ok(res.stats.chi2 < 1.3, 'the junk outside it: χ²_ν ' + res.stats.chi2);
+  const sh = R.shapeOf(model, res.params, 0, res), e = sh.dims[0];
+  assert.deepEqual([sh.type, sh.faces.label, sh.axes.map(a=> a.label)], ['octahedron', '⟨111⟩', ['⟨100⟩', '⟨100⟩', '⟨100⟩']]);
+  assert.ok(Math.abs(e.D - 5) <= 2*e.Desd, `the edge ${e.D} ± ${e.Desd}`);
+  assert.deepEqual(M.resultRecord({ ...res, irfRefused: false }, [PH], false, 1, pay.range).range, [30, 100], 'the result keeps its range');
 });
 
 test('the families: the cube the box family\'s most special member; the octahedron and the rhombic dodecahedron families of their own', ()=>{

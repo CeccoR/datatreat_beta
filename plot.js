@@ -610,21 +610,23 @@ class Plot{
     this.gData.appendChild(r);
     return r;
   }
-  vline(xv, color, draggable, onDrag, onDragEnd){
-    const entry = {type:'vline', xv, color, draggable, onDrag, onDragEnd};
+  // (cls: a class its elements take, which tells them from the others on the overlay: an
+  // XRPD card's window's, v600)
+  vline(xv, color, draggable, onDrag, onDragEnd, cls){
+    const entry = {type:'vline', xv, color, draggable, onDrag, onDragEnd, cls};
     this._stored.push(entry);
     return this._renderVline(entry);
   }
   _renderVline(entry){
-    const {h}=this.size(); const m=this.margin;
+    const {h}=this.size(); const m=this.margin, c = entry.cls ? {'class': entry.cls} : {};
     const x0 = this.px(entry.xv);
-    const line = svgEl('line',{x1:x0,x2:x0,y1:m.t,y2:h-m.b,stroke:entry.color,'stroke-width':2,'pointer-events':'none'});
+    const line = svgEl('line',{x1:x0,x2:x0,y1:m.t,y2:h-m.b,stroke:entry.color,'stroke-width':2,'pointer-events':'none', ...c});
     this.gOverlay.appendChild(line);
     if (entry.draggable){
-      const hit = svgEl('line',{x1:x0,x2:x0,y1:m.t,y2:h-m.b,stroke:'transparent','stroke-width':16,'cursor':'ew-resize'});
+      const hit = svgEl('line',{x1:x0,x2:x0,y1:m.t,y2:h-m.b,stroke:'transparent','stroke-width':16,'cursor':'ew-resize', ...c});
       this.gOverlay.appendChild(hit);
       // Grip dot near the top for an easy drag target
-      const grip = svgEl('circle',{cx:x0, cy:m.t+15, r:7.5, fill:entry.color, 'cursor':'ew-resize'});
+      const grip = svgEl('circle',{cx:x0, cy:m.t+15, r:7.5, fill:entry.color, 'cursor':'ew-resize', ...c});
       this.gOverlay.appendChild(grip);
       // (the primary button alone, of any pointer, as every drag's: to v569 any, the right one too;
       // v570 a mouse's alone, a pen's barrel button or eraser still dragging, v571)

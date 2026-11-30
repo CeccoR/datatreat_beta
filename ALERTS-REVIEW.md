@@ -264,3 +264,16 @@ Due finestre: vince il primo salvataggio, non più la modifica più recente (dec
 | Rinomina dalla lista di un progetto rinominato intanto in un'altra finestra | fatta se più recente | `“{project}” was not renamed: it was changed in another window since.` (solo se il nome stesso è cambiato; un salvataggio dell'altra finestra non la blocca e non la disfa) | error (banner) |
 | Uscita dalla pagina con la memoria del browser chiusa (WebKit in background) e una scheda troppo grande per sessionStorage | modifiche perse in silenzio | al caricamento seguente: `“{title}”: its latest changes were lost as the page went: too large to keep while this browser's storage was closed.` | warn (banner) |
 | Nuova versione dell'app all'apertura o al reload di una finestra | banner "nuova versione" qualche secondo dopo il caricamento | controllata per prima cosa, prima di leggere o scrivere: se è pronta (e nessun'altra finestra dell'app è aperta), presa e la pagina ricaricata subito, niente detto; altrimenti il banner di sempre | — |
+
+## Dopo (v600)
+
+La finestra delle card XRPD (Scherrer e Rietveld, e le loro finestre dello standard): il selettore `Whole` / `Partial` e, con Partial, le due linee sul grafico e i due campi (richiesta dell'utente).
+
+| Cosa | Prima (v599) | Dopo (v600) | Tipo |
+|---|---|---|---|
+| Estremo della finestra battuto oltre il pattern, o a meno di 1° dall'altro estremo | — | preso al limite, il campo scosso e sotto in rosso `Within the pattern's {a}–{b}°, at least {s}° from the other end: {v} taken.`; un valore che non è un numero: scosso e rimesso com'era, nessuna riga (come gli altri campi senza limiti) | riga rossa |
+| Raffinamento Rietveld su una finestra che non tocca il pattern (finestra della card, pattern di un altro intervallo) | — | nello stato della card `Refinement failed: the window, 2θ {lo}–{hi}°, lies outside {pattern}, from {a} to {b}°.`; i pattern non ancora presi non raffinati, come per ogni errore | error (stato) |
+| Risultato Rietveld raffinato su una finestra | — | nel titolo dei risultati, dopo i modelli e prima delle impostazioni non di default, `window 2θ {lo}–{hi}°` (tooltip `The window this result was refined on, and the Refinement settings (Settings…) it was refined with that are not the defaults`); in rietveld_results.csv `window_from_deg` e `window_to_deg` | grigio |
+| Tooltip del termine 1/2θ automatico (Settings…, Refinement) con la finestra Partial | `Here automatic gives {on\|off}: {pattern} starts at {x}°.` | `… {pattern}'s window starts at {x}°.` (nessun punto del pattern nella finestra: `… {pattern}'s window holds none of its points.`); Whole come prima | tooltip |
+| Picco aggiunto a mano fuori dalla finestra (Scherrer) | — | rifiutato senza parole: fuori dalla finestra la guida non c'è e il clic non aggiunge nulla, la modalità resta attiva; un picco aggiunto prima e ora fuori è lasciato fuori finché lo è | muto |
+| Pattern fuori dalla finestra sul grafico | — | banda grigia su ciascun lato, le due linee magenta trascinabili (fisse durante un raffinamento), `window` nella leggenda | — |

@@ -69,6 +69,7 @@ const ASSETS = [
   './xrd-rv-model.js',
   './xrd-rv-html.js',
   './xrd-rv-pool.js',
+  './xrd-win.js',
   './xrd-data.js',
   './xrd-cryst.js',
   './xrd-instr.js',

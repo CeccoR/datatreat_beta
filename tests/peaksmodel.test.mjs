@@ -278,8 +278,8 @@ test('the sizes summarised: a sample\'s, by reflection; the chart\'s series', ()
 });
 
 test('the settings: a sample\'s own, a malformed state, the state saved and read back', ()=>{
-  const SH = { smoothW: 0.25, snipW: 2.5, pkHeight: 5, pkProm: 3, pkDist: 0.3, K: 0.9, lambda: 1.540598, blOn: true };
-  const PM = { N: 'shared', blWin: 'shared', pkHeight: 'per', pkProm: 'per', pkDist: 'per', K: 'shared', lambda: 'shared' };
+  const SH = { smoothW: 0.25, snipW: 2.5, pkHeight: 5, pkProm: 3, pkDist: 0.3, K: 0.9, lambda: 1.540598, blOn: true, win: { on: false, lo: null, hi: null } };
+  const PM = { N: 'shared', blWin: 'shared', pkHeight: 'per', pkProm: 'per', pkDist: 'per', K: 'shared', lambda: 'shared', win: 'shared' };
   assert.deepEqual([M.sharedDef(false), M.modeDef(false)], [SH, PM]);
   assert.deepEqual([M.sharedDef(true), M.modeDef(true)], [{ ...SH, smoothW: 0 }, Object.fromEntries(Object.keys(PM).map(k=> [k, 'shared']))]);
   assert.deepEqual([M.modeOf('smoothW'), M.modeOf('snipW'), M.modeOf('blOn'), M.modeOf('K')], ['N', 'blWin', 'blWin', 'K']);
