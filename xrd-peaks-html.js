@@ -140,7 +140,7 @@ const cifRows = (q, n)=> ({ radio: true, on: r => sameCif(r, q), label: r => `Th
 /* ---- The instructions: over the cards (PEAKS_INFO) and in the standard's window (STD_INFO);
    xrd-peaks.js gives them to xrd.js as before ---- */
 const PEAKS_INFO = `Per-sample view. Raw pattern (grey), smoothing (blue), SNIP baseline (orange) and detected peaks (green). The <b>smoothing</b> takes at each point the mean of the line through the points over a window w points wide centred on it, a box convolution, cut short at the ends of the pattern; 0 is none. The <b>SNIP</b> (Statistics-sensitive Non-linear Iterative Peak-clipping) baseline iteratively clips each point downward toward the average of the curve on either side at decreasing distances, from half its width W (in points) down to one point, so the peaks are cut away and the slowly varying background is left; its box unticked, there is none, and the pattern is read from zero as it is. Both are numbers of points of the pattern, each taken at its own step (a pattern measured at twice the step is smoothed and clipped over twice the 2θ); each field shows beside its value the °2θ it spans at the step of the pattern on show. Peaks are searched on the smoothed pattern with the baseline taken off: a peak must reach the minimum height and stand out by the minimum prominence (both in % of the highest), and two peaks closer than the minimum distance keep the taller. The FWHM is read where the profile crosses half its height, interpolated between points; the crystallite size is Scherrer's, D = Kλ / (β·cosθ). With an instrumental standard (<b>Instrumental standard…</b>), the instrument's width at each angle is taken off in quadrature, β² = β<sub>obs</sub>² − β<sub>instr</sub>², for the corrected size. <b>Settings…</b>, beside <b>Instrumental standard…</b>, opens the settings used less often, each with its <b>all / one</b> as in the card (a value under one is the sample on show's, which the window names): the window, the shape factor K of the sizes and the wavelength λ. <b>Window</b>, a list: <i>Whole</i> searches the whole pattern, its two fields under the list showing the pattern's range, disabled; <i>Partial</i> only the part between two 2θ, set by dragging its two lines on the plot or typed in those fields, held within the pattern and at least 1° apart (first at 10 % and 90 % of its range; back to Whole, its ends are kept for the next Partial). The pattern is shaded outside it, where its lines are, only while it is Partial. The smoothing and the baseline are still made on the whole pattern, and each peak's width read there, so that the window's ends cut no peak short; the minimum height and prominence are in % of the highest within it. The table, the sizes, the Results and peaks.csv take the window's peaks alone. A peak is added by hand within it (outside, a click adds none); one added before, now outside, is left out while it is, and comes back as the window takes it in again. <b>+ Add peak</b> places a peak by hand on the plot; the × in a row removes one. Use the <b>all / one</b> toggles to share a value across samples or set it per sample. <b>Phases</b>, under the parameters, is the card's list of CIFs, as the Rietveld card's is, each its formula and space group: CIFs dropped anywhere on it, several at once, or selected by its drop zone while it is empty, then by <b>+ CIF</b> at its foot, which first offers in a menu the CIFs of the tab's other cards that this list has not; the first read is given to the sample on show. A CIF's round button gives the sample on show its species, one or none: the one chosen clicked again (or Space on it) leaves the sample with none, and a click on a row presses its round button. The download button left of a CIF's × saves it as read (in UTF-8); the × removes it, and the samples that had it are left with none. A sample's peaks are named by the reflections of its CIF's cell and symmetry at λ: those within half a peak's FWHM of its 2θ (0.1° at least), all of them where several fall there, unassigned where none does. Where λ is a tube's Kα mean (Cu Kα), each reflection takes the peaks from its 2θ at Kα1 to its 2θ at λ, within that tolerance at either end, as a resolved Kα1 peak sits at the first and an unresolved doublet's top between the two. Every peak of the table is named so, a resolved Kα2 peak too: its × takes it out of the table and the sizes. The Results chart the sizes of the samples with a CIF, each species a series, by sample (its assigned peaks) or by peak (each reflection, over its samples, named by its hkl, its species by the boxes' colour); a box of one size is drawn as a short box at it. A sample with no CIF is listed but not charted.`;
-const STD_INFO = `A measured standard (large, strain-free crystallites: LaB₆, Si…) characterises the instrumental broadening β<sub>instr</sub>(2θ). It is analysed here on its own, always normalised to its highest peak (= 1), with parameters of its own. Its peaks' FWHM are fitted with the Caglioti function, FWHM² = U·tan²θ + V·tanθ + W, which gives the instrument's width at any angle: the samples' corrected sizes take it off in quadrature. Its smoothing and SNIP widths, as a card's, are points of its pattern. Its <b>Window</b>, among its parameters (a card's is in its <b>Settings…</b>), Whole or Partial in its list, the two fields under it typed while it is Partial: Partial fits the standard's peaks within it alone. One file at a time: a file dropped replaces the one there.`;
+const STD_INFO = `A measured standard (large, strain-free crystallites: LaB₆, Si…) characterises the instrumental broadening β<sub>instr</sub>(2θ). It is analysed here on its own, always normalised to its highest peak (= 1), laid out as a card is, with parameters of its own: the card's smoothing and SNIP widths (points of its pattern) and peak search, with no <b>all / one</b> (one file); under them, where a card has its CIFs, its peaks' FWHM fitted with the Caglioti function, FWHM² = U·tan²θ + V·tanθ + W, which gives the instrument's width at any angle: the samples' corrected sizes take it off in quadrature. <b>+ Add peak</b> places a peak by hand, as on a card. <b>Settings…</b> under it opens, as a card's, its <b>Window</b>: Whole or Partial in its list, the two fields under it typed while it is Partial; Partial fits the standard's peaks within it alone, its lines dragged on the plot. No shape factor K, wavelength or CIF: it sizes nothing, its widths are the instrument's. One file at a time: a file dropped replaces the one there.`;
 
 /* ---- The card's markup (to v560 in xrd-peaks.js), and its section of the Results ----
    utils.js's NORM_OPTIONS, modcharts.js's PLOT_DL_ICON and CSV_ICON and snav.js's snavHtml,
@@ -164,103 +164,79 @@ const chip = (p, k, mode)=> `<button type="button" class="mode-chip" id="${p}Mod
 const W_TITLE = { Smooth: "The smoothing box's width, in points of the pattern (0: none); beside it, the °2θ it spans at the step of the pattern on show",
   BlWin: "The SNIP baseline's width, in points of the pattern: each point is compared with the curve up to half as many points on either side; beside it, the °2θ it spans at the step of the pattern on show" };
 const wField = (p, id, v)=> `<label class="pg-field wfield" title="${W_TITLE[id]}"><input type="text" inputmode="decimal" id="${p}${id}" value="${v}" autocomplete="off" aria-describedby="${p}${id}Deg"><span class="wf-pts" id="${p}${id}Deg"></span></label>`;
-// The card's markup: the samples' card, or the standard's (std).
-const cardHtml = (p, std, u)=> std ? stdCardHtml(p, u) : sampleCardHtml(p, u);
-/* The standard's: one file, named over it in the window, so its plot has no caption;
-   the parameters beside the plot, the Caglioti fit and + Add peak at their foot,
-   ending level with the plot's bottom (the frame of the Rietveld card's, .pside). */
-function stdCardHtml(p, { PLOT_DL_ICON, CSV_ICON }){
-  return `
-        <div class="pside">
-          <div class="plot-nav-row pside-nav"></div>
-          <div class="pside-plot">
-            <div class="plot-wrap">
-              <svg class="plot" id="${p}Svg"></svg>
-              <button class="btn plot-dl-btn" data-dl-svg="${p}Svg" data-csv-mod="xrd" data-csv-names="standard.csv" data-dl-name="XRPD_standard.svg">${PLOT_DL_ICON}</button>
-            </div>
-          </div>
-          <div class="pside-under">${LEGEND}</div>
-          <div class="pside-col xrd-std-side">
-            <div class="txt-mini param-head cap-title"><span>Parameters</span></div>
-            <div class="param-grid">${winHtml(p)}
-              <label class="txt-label" for="${p}Smooth">Smoothing width (pts)</label>
-              ${wField(p, 'Smooth', 0)}
-              <div class="txt-label pg-title"><label class="pg-on" title="${BL_TITLE}"><input type="checkbox" id="${p}BlOn" checked> Baseline SNIP width (pts)</label></div>
-              ${wField(p, 'BlWin', 400)}
-              <label class="txt-label" for="${p}PkHeight">Peak min. height (%)</label>
-              <input type="text" inputmode="decimal" class="pg-field" id="${p}PkHeight" value="5">
-              <label class="txt-label" for="${p}PkProm">Peak min. prominence (%)</label>
-              <input type="text" inputmode="decimal" class="pg-field" id="${p}PkProm" value="3">
-              <label class="txt-label" for="${p}PkDist">Peak min. distance (&#176;2&#952;)</label>
-              <input type="text" inputmode="decimal" class="pg-field" id="${p}PkDist" value="0.3">
-            </div>
-            <div class="xrd-cag"><div class="pg-result" id="${p}Cag"></div></div>
-            <div id="${p}CagAlert" class="cag-alert"></div>
-            <button class="btn plot-action-btn" id="${p}AddPeak" title="Add a peak by clicking on the plot">+ Add peak</button>
-          </div>
-        </div>`
-    + peakBoxHtml(p, 'data-csv-names="standard.csv"', CSV_ICON);
-}
-// The samples': the plot under its sample selector, the parameters beside it.
-function sampleCardHtml(p, u){
+/* The card's markup, the samples' card's and the standard's (std) alike (v609, the user's request:
+   to v608 the standard's a frame of its own, .pside, its column ending level with the plot's
+   bottom, its window among its parameters): the plot under its line (the samples' selector; the
+   standard's empty, its one file named in its window's head), the legend under it; beside it
+   the parameters (the samples' each with its all / one chip; the standard none, one pattern),
+   under them the samples' CIFs and what the last read said, or the standard's Caglioti fit and
+   its alert, then the buttons; the detected peaks' box under both. What only the samples have:
+   the normalisation, the chips, the CIFs, Instrumental standard…. */
+function cardHtml(p, std, u){
   const { snavHtml, PLOT_DL_ICON, CSV_ICON } = u;
+  const dl = std ? 'data-csv-names="standard.csv" data-dl-name="XRPD_standard.svg"'
+    : 'data-csv-base="diffractograms.csv,peaks.csv" data-csv-names="diffractograms.csv,peaks.csv" data-dl-base="XRPD_sample.svg" data-dl-name="XRPD_sample.svg"';
   return `
         <div class="row" style="align-items:flex-start">
           <div class="col mw520" style="flex:2">
             <div class="plot-nav-row">
-              <div class="plot-nav-left">
+              <div class="plot-nav-left">${std ? '' : `
                 ${snavHtml({ prev: p + 'Prev', idx: p + 'Idx', next: p + 'Next', name: p + 'CurrentLabel', prevCls: 'an-prev', nextCls: 'an-next' })}
-              </div>
+              `}</div>
             </div>
             <div class="plot-wrap">
               <svg class="plot" id="${p}Svg"></svg>
-              <button class="btn plot-dl-btn" data-dl-svg="${p}Svg" data-csv-mod="xrd" data-csv-base="diffractograms.csv,peaks.csv" data-csv-names="diffractograms.csv,peaks.csv" data-dl-base="XRPD_sample.svg" data-dl-name="XRPD_sample.svg">${PLOT_DL_ICON}</button>
+              <button class="btn plot-dl-btn" data-dl-svg="${p}Svg" data-csv-mod="xrd" ${dl}>${PLOT_DL_ICON}</button>
             </div>
             ${LEGEND}
           </div>`
-    + sampleParamsHtml(p, u) + `
+    + paramsHtml(p, std, u) + `
         </div>`
-    + peakBoxHtml(p, 'data-csv-base="peaks.csv" data-csv-names="peaks.csv"', CSV_ICON);
+    + peakBoxHtml(p, std ? 'data-csv-names="standard.csv"' : 'data-csv-base="peaks.csv" data-csv-names="peaks.csv"', CSV_ICON);
 }
-// The samples' parameters, each field with its all / one chip; under them the card's CIFs (v606:
-// to v605 a row of the grid, its selector), what the last CIFs read said, and the buttons: + Add
-// peak the width of the column, Settings… and Instrumental standard… under it side by side (v608).
-function sampleParamsHtml(p, { NORM_OPTIONS }){
+// The parameters' column: a row each, as the card's (a title, its chip but on the standard's, its
+// field); under them the CIFs (v606: to v605 a row of the grid, its selector) or the Caglioti fit;
+// the buttons: + Add peak the width of the column, Settings… and Instrumental standard… under it
+// side by side (v608), the standard's Settings… alone (v609).
+function paramsHtml(p, std, { NORM_OPTIONS }){
+  const ch = (k, mode)=> std ? '' : ' ' + chip(p, k, mode), row = (title, k, mode)=> `<div class="txt-label pg-title">${title}${ch(k, mode)}</div>`;
   return `
           <div class="col mw280 xrd-side" style="align-self:flex-start">
             <div class="txt-mini param-head aligned cap-title"><span>Parameters</span></div>
-            <div class="param-grid">
+            <div class="param-grid">${std ? '' : `
               <label class="txt-label" for="${p}Norm">Normalization</label>
-              <select id="${p}Norm" class="pg-field">${NORM_OPTIONS}</select>
-              <div class="txt-label pg-title">Smoothing width (pts) ${chip(p, 'N', 'all')}</div>
-              ${wField(p, 'Smooth', 20)}
-              <div class="txt-label pg-title"><label class="pg-on" title="${BL_TITLE}"><input type="checkbox" id="${p}BlOn" checked> Baseline SNIP width (pts)</label> ${chip(p, 'Bl', 'all')}</div>
+              <select id="${p}Norm" class="pg-field">${NORM_OPTIONS}</select>`}
+              ${row('Smoothing width (pts)', 'N', 'all')}
+              ${wField(p, 'Smooth', std ? 0 : 20)}
+              <div class="txt-label pg-title"><label class="pg-on" title="${BL_TITLE}"><input type="checkbox" id="${p}BlOn" checked> Baseline SNIP width (pts)</label>${ch('Bl', 'all')}</div>
               ${wField(p, 'BlWin', 400)}
-              <div class="txt-label pg-title">Peak min. height (%) ${chip(p, 'H', 'one')}</div>
+              ${row('Peak min. height (%)', 'H', 'one')}
               <input type="text" inputmode="decimal" class="pg-field" id="${p}PkHeight" value="5">
-              <div class="txt-label pg-title">Peak min. prominence (%) ${chip(p, 'P', 'one')}</div>
+              ${row('Peak min. prominence (%)', 'P', 'one')}
               <input type="text" inputmode="decimal" class="pg-field" id="${p}PkProm" value="3">
-              <div class="txt-label pg-title">Peak min. distance (&#176;2&#952;) ${chip(p, 'D', 'one')}</div>
+              ${row('Peak min. distance (&#176;2&#952;)', 'D', 'one')}
               <input type="text" inputmode="decimal" class="pg-field" id="${p}PkDist" value="0.3">
             </div>
-            ${phasesBoxHtml(p, true)}
-            <div id="${p}CifNote" class="xrd-cif-note"></div>
+            ${std ? `<div class="xrd-cag"><div class="pg-result" id="${p}Cag"></div></div>
+            <div id="${p}CagAlert" class="cag-alert"></div>` : `${phasesBoxHtml(p, true)}
+            <div id="${p}CifNote" class="xrd-cif-note"></div>`}
             <div class="xrd-pk-btns">
               <button class="btn plot-action-btn xrd-pk-add" id="${p}AddPeak" title="Add a peak by clicking on the plot">+ Add peak</button>
-              <button class="btn plot-action-btn" id="${p}Settings" aria-haspopup="dialog" title="The settings used less often: the window the peaks are searched in, the shape factor K and the wavelength λ">Settings…</button>
-              <button class="btn plot-action-btn" id="${p}Std" aria-haspopup="dialog" title="The instrumental standard: its file, its peaks and the Caglioti fit that corrects the sizes for the instrument's width">Instrumental standard…</button>
+              <button class="btn plot-action-btn" id="${p}Settings" aria-haspopup="dialog" title="The settings used less often: the window the peaks are searched in${std ? '' : ', the shape factor K and the wavelength λ'}">Settings…</button>${std ? '' : `
+              <button class="btn plot-action-btn" id="${p}Std" aria-haspopup="dialog" title="The instrumental standard: its file, its peaks and the Caglioti fit that corrects the sizes for the instrument's width">Instrumental standard…</button>`}
             </div>
           </div>`;
 }
-/* The samples' settings window (Settings…, v608, xrd-setmodal.js, as the Rietveld card's): the
-   settings used less often, each with its all / one chip as in the card (to v607 there): the
-   window, the shape factor K, the wavelength λ; above them the sample a value under one is
-   (the sample on show, its name and place: syncSetSample). */
-function setModalHtml(p){
+/* The settings window (Settings…, v608, xrd-setmodal.js, as the Rietveld card's): the settings
+   used less often, each with its all / one chip as in the card (to v607 there): the window, the
+   shape factor K, the wavelength λ; above them the sample a value under one is (the sample on
+   show, its name and place: syncSetWho). The standard's (v609): its window alone, no chip (it
+   sizes nothing: no K, no λ; one pattern). */
+function setModalHtml(p, std){
   return `<div class="modal-box rvs-box xrd-set-box" role="dialog" aria-modal="true" aria-labelledby="${p}SetTitle" tabindex="-1">
-      <h3 class="txt-head" id="${p}SetTitle" style="margin:0 0 4px">Settings</h3>
-      <p class="txt-meta xrd-set-who" id="${p}SetWho" style="margin:0 0 6px"></p>
-      <div class="rvs-sec"><div class="param-grid">${winHtml(p, chip(p, 'W', 'all'))}
+      <h3 class="txt-head" id="${p}SetTitle" style="margin:0 0 4px">Settings${std ? ': instrumental standard' : ''}</h3>${std ? '' : `
+      <p class="txt-meta xrd-set-who" id="${p}SetWho" style="margin:0 0 6px"></p>`}
+      <div class="rvs-sec"><div class="param-grid">${winHtml(p, std ? '' : chip(p, 'W', 'all'))}${std ? '' : `
               <div class="txt-label pg-title">Shape factor K ${chip(p, 'K', 'all')}</div>
               <input type="text" inputmode="decimal" class="pg-field" id="${p}K" value="0.9">
               <div class="txt-label pg-title">Wavelength &#955; (&#8491;) ${chip(p, 'L', 'all')}</div>
@@ -275,7 +251,7 @@ function setModalHtml(p){
                   <option value="custom">Custom</option>
                 </select>
                 <input type="text" inputmode="decimal" class="lambda-val" id="${p}Lambda" value="1.540598" readonly title="Wavelength (Å)">
-              </div>
+              </div>`}
       </div></div>
       <button class="btn primary" type="button" data-done style="width:100%;margin-top:16px">Done</button>
     </div>`;

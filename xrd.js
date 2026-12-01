@@ -336,7 +336,7 @@ function makeStd(S){
 // The standard's peak analysis's host (xrd-peaks.js host).
 function stdPeaksHost(S){
   return {
-    files: ()=> stdFiles(S), idx: ()=> 0, step: ()=>{}, commit: ()=> S.hist.commit(), instr: ()=> null,
+    files: ()=> stdFiles(S), idx: ()=> 0, step: ()=>{}, commit: ()=> S.hist.commit(), instr: ()=> null, layer: S.layer,
     // The standard's peaks are the samples' correction: every Scherrer card follows.
     changed: ()=> eachCard(S, (e, a)=>{ if (a.type === 'scherrer') e.inst.sizesChanged(); }),
     hidden: ()=> S.openModal !== S.peaksModal || !S.shown(),

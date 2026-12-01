@@ -84,7 +84,7 @@ test('Plot on the left, boxes on the right: the first title\'s top (or the first
     aligned(await tops(page, '#tab-xrd .an-card:nth-child(2)', { line: '.plot-nav-row', frame: 'svg.plot', block: '.pside-col > .rv-boxes' }), 'XRPD Rietveld (its boxes\' titles in them)');
     await page.click('#xrdA1Std'); await page.setInputFiles('#xrdStdPeaksFiles', env.fx.std);
     await page.waitForSelector('#xrdStdPeaks .xrd-std-name'); await settle(page);
-    aligned(await tops(page, '.xrd-std-modal:not([style*="none"]) .xrd-std-box', { line: '.plot-nav-row', frame: 'svg.plot', head: '.xrd-std-side > .param-head' }), 'XRPD standard');
+    aligned(await tops(page, '.xrd-std-modal:not([style*="none"]) .xrd-std-box', { line: '.plot-nav-row', frame: 'svg.plot', head: '.xrd-side > .param-head' }), 'XRPD standard');
     await page.keyboard.press('Escape'); await settle(page);
     await openModule(page, 'epr'); await loadFiles(page, 'epr', env.fx.files.epr);
     aligned(await tops(page, '#tab-epr .an-card:nth-child(1)', { line: '.plot-btn-col', frame: 'svg.plot', head: '.col.mw260 > .param-head' }), 'EPR (no selector: the toolbar\'s own line)');

@@ -2162,8 +2162,10 @@ button.btn.plot-dl-btn.is-on:active:not(:disabled) {
 .pside > .pside-under { grid-column: 1; grid-row: 3; min-width: 0; }
 .pside > .pside-col { grid-column: 2; grid-row: 2; align-self: stretch; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
 :root.narrow-layout .pside { display: block; }
-/* (the standard's windows: a nav with nothing in it, its line given to the toolbar alone) */
-:root.narrow-layout .pside-nav:not(:has(.plot-nav-left > *)) { display: none; }
+/* (the standard's windows: a nav with nothing in it, its line given to the toolbar alone; the
+   Scherrer standard's the card's, v609) */
+:root.narrow-layout .pside-nav:not(:has(.plot-nav-left > *)),
+:root.narrow-layout .xrd-std-box .plot-nav-row:not(:has(.plot-nav-left > *)) { display: none; }
 :root.narrow-layout .pside > .pside-col { margin-top: 12px; }
 /* The Rietveld card's side: the phases and the structure, then the buttons. */
 .rv-side > .rv-boxes { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
@@ -2177,20 +2179,13 @@ button.btn.plot-dl-btn.is-on:active:not(:disabled) {
 .rv-side > .rv-prog { margin-top: 0; }
 .rv-side > .rv-btns > .btn, .gci-side > .rv-btns > .btn, .gci-cal-side > .rv-btns > .btn { height: 33px; }
 :root.narrow-layout .rv-side > .rv-boxes { flex: none; min-height: 300px; }
-/* (A .pside's column whose first box has its title above it, Custom's Series, the XRPD
-   standard's Parameters, the GC calibration's Standards: the title's letters from the
-   plot's top edge on, .cap-title; v546–v548 pulled it up onto the toolbar's line.) */
-/* The standard's Scherrer side: the parameters at the top; the Caglioti fit, its alert
-   and + Add peak at the foot, the button's bottom on the plot's. A fit taller than the
-   room left scrolls in its place. */
-/* (gap 0 over .pside-col's 8 px, which had been left in by a weaker selector: 28 px
-   between the fit and the button, which the fit's box paid for by scrolling; now 8) */
-.pside > .pside-col.xrd-std-side { gap: 0; }
-.xrd-std-side > .xrd-cag { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; padding-top: 10px; }
-.xrd-std-side > .cag-alert:not(:empty) { margin-top: 8px; }
-.xrd-std-side > .plot-action-btn { margin-top: 8px; }
-.xrd-cag > .pg-result { margin-top: auto; flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; row-gap: 6px; }
-:root.narrow-layout .xrd-std-side > .xrd-cag { flex: none; }
+/* (A .pside's column whose first box has its title above it, Custom's Series, the GC
+   calibration's Standards: the title's letters from the plot's top edge on, .cap-title;
+   v546–v548 pulled it up onto the toolbar's line.) */
+/* The standard's Caglioti fit under its parameters, where the samples' card has its CIFs
+   (v609: its column the card's; to v608 a .pside's, the fit taking the room left above the
+   button, scrolling in it). */
+.xrd-side > .xrd-cag > .pg-result { margin-top: 12px; row-gap: 6px; }
 /* The phases' list and the structure: boxes like the peak table's, scrolling inside. The
    list the Scherrer card's too (v606, xrd-phases.js), under its parameters: as tall as its
    rows, seven at most (the drop zone, while it has none, at its own height). */

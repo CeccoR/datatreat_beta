@@ -99,7 +99,7 @@ test('XRPD standard: the Caglioti fit not fitted, a compact warning in its box; 
     const h = page.locator(`${W} input[id$="PkHeight"]`);
     await h.fill('70'); await h.press('Enter'); await settle(page);
     assert.match(await page.textContent(`${W} .xrd-cag .alert.warn.compact`), /^⚠ Not fitted: it needs 3 peaks or more\. The instrumental width is /);
-    const t = await firstTop(page, `${W} .xrd-std-box`, { frame: 'svg.plot', head: '.xrd-std-side > .param-head' });
+    const t = await firstTop(page, `${W} .xrd-std-box`, { frame: 'svg.plot', head: '.xrd-side > .param-head' });
     assert.ok(Math.abs(t.top - t.frame) <= 1, `Parameters' top on the frame's: ${JSON.stringify(t)}`);
     assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
   } finally { await close(); }

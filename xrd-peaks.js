@@ -85,7 +85,7 @@ export const STD_INFO = H.STD_INFO;
                       table and Results not drawn either, the tab's redraw draws them
      cifs()           the tab's CIFs, { file, cif } (samples: every Rietveld card's phases'
                       and every Scherrer card's list's, v575)
-     layer            where + CIF's menu goes (the instance's layer)
+     layer            where its settings window and + CIF's menu go (the instance's layer)
    }
    o: { prefix, standard } */
 export function createPeakAnalysis(host, root, o){
@@ -146,7 +146,8 @@ export function createPeakAnalysis(host, root, o){
      cifBox, cifSaid      its CIFs' list (xrd-phases.js), and what the last CIFs read said
                           (their refusal), under it
      hoverRaf             the frame a mark's hover is cleared in
-     winC                 its window's controls (xrd-win.js winControls)
+     winC                 its window's controls (xrd-win.js winControls), in its settings window
+     set                  its settings window (Settings…, xrd-setmodal.js: v608; the standard's v609)
      nav                  its sample selector (snav.js; none on the standard's)
      A                    its add-peak mode: { on, idx (the guide's index on the pattern),
                           btn, svg, onKey (its document listener) }
@@ -172,8 +173,9 @@ function makeState(host, root, o){
     K: { ana: '', table: '', cag: '', stack: '', stackLeg: '', size: '', chips: '', note: '', cifNote: '' },
     cardName: '', cifBox: null, cifSaid: '', hoverRaf: null, winC: null, nav: null, A: null, ac: new AbortController(), set: null,
   };
-  // The samples' settings window (Settings…, v608): the window, K and λ, each with its chip.
-  if (!std) S.set = setModal({ layer: host.layer, html: H.setModalHtml(p), button: S.$('Settings'), signal: S.ac.signal });
+  // The settings window (Settings…, v608): the samples' window, K and λ, each with its chip; the
+  // standard's window (v609).
+  S.set = setModal({ layer: host.layer, html: H.setModalHtml(p, std), button: S.$('Settings'), signal: S.ac.signal });
   return S;
 }
 // What it gives xrd.js.
@@ -1006,7 +1008,7 @@ function onAddKey(S, e){
 // closure, its arrays with it, for as long as the page).
 function destroy(S){
   document.removeEventListener('keydown', S.A.onKey, true); setAddMode(S, false); S.ac.abort();
-  if (S.set){ S.set.close(); S.set.el.remove(); }
+  S.set.close(); S.set.el.remove();
   if (S.hoverRaf){ cancelAnimationFrame(S.hoverRaf); S.hoverRaf = null; }
 }
 /* Every setting from the state (xrd-peaks-model.js readState: each set whether the state

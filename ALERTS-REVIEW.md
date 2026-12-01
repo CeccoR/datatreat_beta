@@ -368,3 +368,12 @@ Scherrer: smoothing e SNIP di nuovo in punti, accanto il °2θ che coprono (rich
 | Finestra Settings della card Scherrer | — | titolo `Settings`; sotto, `Under one, the values are the sample on show's: {sample} ({k} of {n}). Under all, every sample's.` (senza file: `No sample yet: the values every sample loaded starts from.`); Window, K, λ col loro chip; `Done` | grigio |
 | Finestra Settings della card Rietveld (campioni e standard) | `What Refine refines, on each phase. A change applies to the next refinement.` (lo standard: `… on each phase of the standard. …`) | `What Refine refines: the patterns' window, each phase. …` (lo standard: `… the standard's window, its phase. …`); la Window la sua prima sezione | grigio |
 | Tooltip di `Settings…` (Rietveld) | `What Refine refines, for each phase, and where it starts` (lo standard: `… on the standard's phase, …`) | `What Refine refines: the patterns' window, each phase, and where it starts` (lo standard: `… the standard's window, its phase, …`) | tooltip |
+
+## Dopo (v609)
+
+La finestra dello standard della card Scherrer fatta come la card, dove si applica (richiesta dell'utente): lo stesso markup, gli stessi parametri senza i chip all / one (un solo file), il fit di Caglioti al posto dei CIF, **+ Add peak** a tutta larghezza e sotto **Settings…** con la sola Window (niente K, λ, CIF: lo standard non dà dimensioni).
+
+| Cosa | Prima (v608) | Dopo (v609) | Tipo |
+|---|---|---|---|
+| Window della finestra dello standard Scherrer | tra i suoi parametri | nella sua finestra `Settings: instrumental standard`, sola, senza chip; il pulsante `Settings…` (tooltip `The settings used less often: the window the peaks are searched in`) sotto `+ Add peak` | — |
+| Info della finestra dello standard (i) | `… with parameters of its own. Its peaks' FWHM are fitted with the Caglioti function, … Its smoothing and SNIP widths, as a card's, are points of its pattern. Its Window, among its parameters (a card's is in its Settings…), …` | `… laid out as a card is, with parameters of its own: the card's smoothing and SNIP widths (points of its pattern) and peak search, with no all / one (one file); under them, where a card has its CIFs, its peaks' FWHM fitted with the Caglioti function, … + Add peak places a peak by hand, as on a card. Settings… under it opens, as a card's, its Window: … No shape factor K, wavelength or CIF: it sizes nothing, its widths are the instrument's. …` | testo |

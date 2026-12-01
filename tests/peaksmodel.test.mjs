@@ -1075,8 +1075,18 @@ test('the card\'s markup: the samples\' and the standard\'s, the Results\' secti
     'Cifs', 'PhaseList', 'CifDz', 'AddCif', 'CifInput', 'CifNote', 'AddPeak', 'Settings', 'Std', 'PeakBox', 'PkReset', 'PeakTableWrap', 'ModeN', 'ModeBl', 'ModeH', 'ModeP', 'ModeD']) assert.equal(ids(card).filter(x=> x === 'xrdA4' + id).length, 1, id);
   for (const id of ['SetTitle', 'SetWho', 'Win', 'WinLo', 'WinHi', 'K', 'LambdaSel', 'Lambda', 'ModeW', 'ModeK', 'ModeL']) assert.deepEqual([ids(set).filter(x=> x === 'xrdA4' + id).length, ids(card).includes('xrdA4' + id)], [1, false], id);
   assert.match(card, /<div class="xrd-pk-btns">\s*<button class="btn plot-action-btn xrd-pk-add" id="xrdA4AddPeak"[^>]*>\+ Add peak<\/button>\s*<button class="btn plot-action-btn" id="xrdA4Settings" aria-haspopup="dialog"[^>]*>Settings…<\/button>\s*<button class="btn plot-action-btn" id="xrdA4Std"/);
-  for (const id of ['Svg', 'Smooth', 'BlOn', 'BlWin', 'PkHeight', 'PkProm', 'PkDist', 'Win', 'WinLo', 'WinHi', 'Cag', 'CagAlert', 'AddPeak', 'PeakBox', 'PkReset', 'PeakTableWrap']) assert.ok(ids(std).includes('xrdStdA' + id), id);
-  assert.ok(!ids(std).includes('xrdStdASettings'), 'the standard\'s window: its window in its parameters');
+  // (v609: the standard's the card's markup, its window in its settings window too, alone)
+  const stdSet = H.setModalHtml('xrdStdA', true);
+  for (const id of ['Svg', 'Smooth', 'SmoothDeg', 'BlOn', 'BlWin', 'BlWinDeg', 'PkHeight', 'PkProm', 'PkDist', 'Cag', 'CagAlert', 'AddPeak', 'Settings', 'PeakBox', 'PkReset', 'PeakTableWrap']) assert.equal(ids(std).filter(x=> x === 'xrdStdA' + id).length, 1, id);
+  assert.deepEqual(ids(stdSet), ['xrdStdASetTitle', 'xrdStdAWin', 'xrdStdAWinLo', 'xrdStdAWinHi'], 'its window alone: no chip, K, λ, no sample');
+  assert.match(std, /<div class="xrd-pk-btns">\s*<button class="btn plot-action-btn xrd-pk-add" id="xrdStdAAddPeak"[^>]*>\+ Add peak<\/button>\s*<button class="btn plot-action-btn" id="xrdStdASettings" aria-haspopup="dialog"[^>]*>Settings…<\/button>\s*<\/div>/);
+  // the card's frame and rows (the plot's column, the side's), the standard's Caglioti fit where the card has its CIFs
+  const frame = h => [...h.matchAll(/class="(row|col mw520|plot-nav-row|plot-nav-left|plot-wrap|col mw280 xrd-side|txt-mini param-head aligned cap-title|param-grid|xrd-pk-btns)"/g)].map(m=> m[1]);
+  assert.deepEqual(frame(std), frame(card));
+  const rows = h => [...h.matchAll(/<div class="txt-label pg-title">([^<]*(?:<label[^>]*><input[^>]*>([^<]*)<\/label>)?)/g)].map(m=> (m[2] || m[1]).trim());
+  assert.deepEqual(rows(std), rows(card), 'the same rows but the normalisation');
+  assert.ok(card.includes('id="xrdA4Norm"') && !std.includes('Norm'));
+  assert.match(std, /<\/div>\s*<div class="xrd-cag"><div class="pg-result" id="xrdStdACag"><\/div><\/div>\s*<div id="xrdStdACagAlert" class="cag-alert"><\/div>\s*<div class="xrd-pk-btns">/);
   assert.ok(!/Norm|Lambda|Mode|Prev|Cif/.test(ids(std).join()), 'the standard: no normalisation, no λ, no chips, no selector, no CIF');
   // The card's CIFs (v606; to v605 a row of the grid, its selector): the Rietveld card's
   // Phases box under the grid, its + CIF offering the tab's other CIFs, the note under it.
