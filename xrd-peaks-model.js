@@ -588,17 +588,21 @@ function cifPool(list){
    Per-field mode: 'shared' | 'per'. Defaults: peak-search fields per-sample, rest shared.
    (N is the smoothing's chip, blWin the baseline's: its width and its box; win the window's,
    v600.) */
-const modeDef = std => std ? { N:'shared', blWin:'shared', pkHeight:'shared', pkProm:'shared', pkDist:'shared', K:'shared', lambda:'shared', win:'shared' }
+const modeDef = std => std ? { N:'shared', blWin:'shared', pkHeight:'shared', pkProm:'shared', pkDist:'shared', win:'shared' }
   : { N:'shared', blWin:'shared', pkHeight:'per', pkProm:'per', pkDist:'per', K:'shared', lambda:'shared', win:'shared' };
 /* Shared param values (defaults); the standard's own start unsmoothed, and never
-   share anything (one file), nor size anything (K, λ unused). blOn: the baseline's box.
+   share anything (one file), nor size anything: no K, no λ (v610: to v609 the samples'
+   defaults, which sized its peaks in standard.csv at 0.9 and Cu Kα1 whatever its tube; a
+   state's K and λ of the standard not read). blOn: the baseline's box.
    smoothPts, the smoothing's width, and snipPts, the SNIP's whole width, are numbers of
    points of the pattern (v608, the user's request): 20 and 400, 0.26° and 5.2° at a step of
    0.013°. New settings: a state's widths in °2θ (smoothW, snipW, v511–v607) are not read,
    nor its points to v510 (N, blWin, the half-width), its widths then the defaults. win: the
    window the peaks are searched in (v600, xrd-win.js), the whole pattern. */
 const FIELD_DEF = { smoothPts:20, snipPts:400, pkHeight:5, pkProm:3, pkDist:0.3, K:0.9, lambda:1.540598, blOn:true, win:WHOLE };
-const sharedDef = std => std ? { ...FIELD_DEF, smoothPts:0 } : FIELD_DEF;
+// (the sizes' settings, the samples' alone)
+const SIZE_KEYS = new Set(['K', 'lambda']);
+const sharedDef = std => std ? { ...Object.fromEntries(Object.entries(FIELD_DEF).filter(([k])=> !SIZE_KEYS.has(k))), smoothPts:0 } : FIELD_DEF;
 // (the SNIP one point at least, one pass on each side, whatever is set)
 const FIELD_MIN   = { smoothPts:0, snipPts:1, pkHeight:0, pkProm:0, pkDist:0, K:1e-6, lambda:1e-6 };
 // The widths (a width below its least is none: numOf), and the chip each setting goes under.
@@ -610,11 +614,12 @@ const modeOf = k => k === 'smoothPts' ? 'N' : k === 'snipPts' || k === 'blOn' ? 
    value), another below its least that least. */
 const objOf = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
 const numOf = (q, k)=> !Number.isFinite(q[k]) ? undefined : WIDTHS.has(k) ? (q[k] >= FIELD_MIN[k] ? q[k] : undefined) : Math.max(FIELD_MIN[k], q[k]);
-// A sample's own settings: its numbers, its baseline's box on unless it says off, its window
-// where it has one (an entry of a project before v600 has none: Whole, the shared one).
-function entryOf(q){
+// A sample's own settings, those of its card's (def: its defaults; the standard's no K, no λ):
+// its numbers, its baseline's box on unless it says off, its window where it has one (an entry
+// of a project before v600 has none: Whole, the shared one).
+function entryOf(q, def = FIELD_DEF){
   const o = {};
-  for (const k in FIELD_MIN){ const v = numOf(q, k); if (v !== undefined) o[k] = v; }
+  for (const k in FIELD_MIN){ const v = k in def ? numOf(q, k) : undefined; if (v !== undefined) o[k] = v; }
   o.blOn = q.blOn !== false;
   if (q.win !== undefined) o.win = winOf(q.win);
   return o;
@@ -629,7 +634,8 @@ const newEntry = shared => entryOf(objOf(shared));
 // A file's params (pp: its own entry; respects per-field shared/per mode)
 function fileParams(pp, paramMode, shared){
   const g = k => paramMode[modeOf(k)]==='shared' ? shared[k] : (pp[k] ?? shared[k]);
-  return { smoothPts:g('smoothPts'), snipPts:g('snipPts'), blOn:g('blOn') !== false, pkHeight:g('pkHeight'), pkProm:g('pkProm'), pkDist:g('pkDist'), K:g('K'), lambda:g('lambda'), win:g('win') || WHOLE };
+  return { smoothPts:g('smoothPts'), snipPts:g('snipPts'), blOn:g('blOn') !== false, pkHeight:g('pkHeight'), pkProm:g('pkProm'), pkDist:g('pkDist'),
+    ...('K' in shared ? { K:g('K'), lambda:g('lambda') } : {}), win:g('win') || WHOLE };
 }
 
 /* The card's state as saved (c: its settings, its peaks added and removed by hand, the
@@ -663,11 +669,11 @@ function readState(s, std, n){
   const arr = (a, make)=> Array.isArray(a) ? a.slice(0, n).concat(Array.from({ length: Math.max(0, n - a.length) }, make)) : Array.from({ length: n }, make);
   const sh = obj(s.shared), pm = std ? {} : obj(s.paramMode);
   const shared = {}, paramMode = {};
-  for (const k in FIELD_MIN) shared[k] = numOf(sh, k) ?? SHARED_DEF[k];
+  for (const k in FIELD_MIN) if (k in SHARED_DEF) shared[k] = numOf(sh, k) ?? SHARED_DEF[k];
   shared.blOn = sh.blOn !== false;
   shared.win = winOf(sh.win);
   for (const k in MODE_DEF) paramMode[k] = pm[k] === 'shared' || pm[k] === 'per' ? pm[k] : MODE_DEF[k];
-  const perParams = arr(s.perParams, ()=> null).map(q=> q == null ? newEntry(shared) : entryOf(obj(q)));
+  const perParams = arr(s.perParams, ()=> null).map(q=> q == null ? newEntry(shared) : entryOf(obj(q), SHARED_DEF));
   const posOf = a => Array.isArray(a) ? a.filter(Number.isFinite) : [];
   const manualPeaks = arr(s.manualPeaks, ()=> []).map(posOf);
   const removedPeaks = arr(s.removedPeaks, ()=> []).map(posOf);
@@ -697,10 +703,11 @@ function diffractoCols(f, pr, kp, mx, { fmtNum }){
   ];
 }
 /* Classic peak-search block: 2θ, a sample's species and hkl (sp; v575: A its assignment,
-   sampleAssign's, both empty with none; a peak of none, unassigned), rel. intensity, FWHM (the
-   standard's with its σ: sig), crystallite size [, corrected by the standard's model m:
-   withCorr]. The peaks of a window (v600) say it in their 2θ's head. */
-function peakCols(f, pr, kp, { withCorr, sig, m, sp, A }, { fmtNum }){
+   sampleAssign's, both empty with none; a peak of none, unassigned), rel. intensity, FWHM, and
+   a sample's crystallite size [, corrected by the standard's model m: withCorr]; the standard's
+   (std) its widths' σ in its place (v610: to v609 a size as well, at 0.9 and Cu Kα1). The peaks
+   of a window (v600) say it in their 2θ's head. */
+function peakCols(f, pr, kp, { withCorr, std, m, sp, A }, { fmtNum }){
   const pks=pr.peaks.filter(pk=>!pk.removed), r = winAt(kp.win, f.x);
   const maxH=Math.max(...pks.map(pk=>pk.height))||1;
   const cols=[
@@ -708,9 +715,9 @@ function peakCols(f, pr, kp, { withCorr, sig, m, sp, A }, { fmtNum }){
     ...(sp ? [{h:'Peak_Species_'+f.label, v:pks.map(()=> A ? A.sp : '')}, {h:'Peak_hkl_'+f.label, v:A ? A.rows.map(r=> r.label || 'unassigned') : pks.map(()=> '')}] : []),
     {h:'Peak_RelIntensity_'+f.label, v:pks.map(pk=>fmtNum(pk.height/maxH,6))},
     {h:'Peak_FWHM_deg_'+f.label,     v:pks.map(pk=>isFinite(pk.fwhmClassic)?fmtNum(pk.fwhmClassic,5):'')},
-    // The standard's: each width's counting uncertainty, the Caglioti fit's weights.
-    ...(sig ? [{h:'Peak_FWHM_sigma_deg_'+f.label, v:pks.map(pk=>isFinite(pk.fwhmSig)?fmtNum(pk.fwhmSig,5):'')}] : []),
-    {h:'Peak_Size_nm_'+f.label,      v:pks.map(pk=>{const d=scherrerD(pk.fwhmClassic,pk.detPos,kp.K,kp.lambda);return isFinite(d)?fmtNum(d,3):'';})},
+    // The standard's: each width's counting uncertainty, the Caglioti fit's weights; a sample's size.
+    std ? {h:'Peak_FWHM_sigma_deg_'+f.label, v:pks.map(pk=>isFinite(pk.fwhmSig)?fmtNum(pk.fwhmSig,5):'')}
+      : {h:'Peak_Size_nm_'+f.label,      v:pks.map(pk=>{const d=scherrerD(pk.fwhmClassic,pk.detPos,kp.K,kp.lambda);return isFinite(d)?fmtNum(d,3):'';})},
   ];
   if (withCorr) cols.push({h:'Peak_Size_corr_nm_'+f.label, v:pks.map(pk=>{const d=sizeCorr(pk.fwhmClassic,pk.detPos,kp.K,kp.lambda,m);return isFinite(d)?fmtNum(d,3):'';})});
   return cols;
@@ -733,7 +740,7 @@ function csvTables(pre, { files: fs, procs: processed, fps, asg, m, norm, std },
     // Everything about the standard in one file: diffractogram + peaks (normalised
     // against its own max, as it stands alone).
     const own = maxArr(processed[0].subtracted)||1;
-    return [{name:'standard.csv', text:wideCsv([...diffractoCols(fs[0], processed[0], fps[0], own, u), ...peakCols(fs[0], processed[0], fps[0], { sig: true }, u)], u)}];
+    return [{name:'standard.csv', text:wideCsv([...diffractoCols(fs[0], processed[0], fps[0], own, u), ...peakCols(fs[0], processed[0], fps[0], { std: true }, u)], u)}];
   }
   const anyStd = !!m;
   const all = fs.map((f,k)=>k);

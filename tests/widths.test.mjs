@@ -112,6 +112,8 @@ test('XRPD: the standard\'s widths at its own file\'s step; the CSV headers give
     for (const t of ['Smoothed_s00 (w=20 pts)', 'SNIP_background_s00 (W=400 pts)', 'Smoothed_h00 (w=20 pts)', 'SNIP_background_h00 (W=400 pts)'])
       assert.ok(h.includes(t), t + ' in ' + JSON.stringify(h));
     assert.ok(hs.includes('Smoothed_h00 (w=2 pts)') && hs.includes('SNIP_background_h00 (W=400 pts)'), JSON.stringify(hs));
+    // (v610: the standard sizes nothing, standard.csv no size column; to v609 Peak_Size_nm at 0.9 and Cu Kα1)
+    assert.deepEqual([hs.at(-2), hs.at(-1), hs.some(t=> /Size/.test(t))], ['Peak_FWHM_deg_h00', 'Peak_FWHM_sigma_deg_h00', false], JSON.stringify(hs));
     // One pattern's baseline off (one): its column says so, the other's its width.
     await page.click('#xrdA1ModeBl'); await settle(page);
     await page.click('#xrdA1Next'); await settle(page);

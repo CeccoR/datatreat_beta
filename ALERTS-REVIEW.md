@@ -377,3 +377,11 @@ La finestra dello standard della card Scherrer fatta come la card, dove si appli
 |---|---|---|---|
 | Window della finestra dello standard Scherrer | tra i suoi parametri | nella sua finestra `Settings: instrumental standard`, sola, senza chip; il pulsante `Settings…` (tooltip `The settings used less often: the window the peaks are searched in`) sotto `+ Add peak` | — |
 | Info della finestra dello standard (i) | `… with parameters of its own. Its peaks' FWHM are fitted with the Caglioti function, … Its smoothing and SNIP widths, as a card's, are points of its pattern. Its Window, among its parameters (a card's is in its Settings…), …` | `… laid out as a card is, with parameters of its own: the card's smoothing and SNIP widths (points of its pattern) and peak search, with no all / one (one file); under them, where a card has its CIFs, its peaks' FWHM fitted with the Caglioti function, … + Add peak places a peak by hand, as on a card. Settings… under it opens, as a card's, its Window: … No shape factor K, wavelength or CIF: it sizes nothing, its widths are the instrument's. …` | testo |
+
+## Dopo (v610)
+
+Lo standard Scherrer non dà dimensioni (richiesta dell'utente): da standard.csv tolta la dimensione di Scherrer delle sue larghezze, calcolata con K 0.9 e Cu Kα1 fissi qualunque fosse il suo tubo; con lei, nelle sue impostazioni, K e λ (in uno stato salvato fino a v609 non letti).
+
+| Cosa | Prima (v609) | Dopo (v610) | Tipo |
+|---|---|---|---|
+| Colonne dei picchi di standard.csv | `Peak_2Theta_{s}`, `Peak_RelIntensity_{s}`, `Peak_FWHM_deg_{s}`, `Peak_FWHM_sigma_deg_{s}`, `Peak_Size_nm_{s}` | le stesse senza `Peak_Size_nm_{s}`; le altre celle come prima | — |

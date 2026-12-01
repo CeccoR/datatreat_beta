@@ -296,7 +296,9 @@ test('the settings: a sample\'s own, a malformed state, the state saved and read
   const SH = { smoothPts: 20, snipPts: 400, pkHeight: 5, pkProm: 3, pkDist: 0.3, K: 0.9, lambda: 1.540598, blOn: true, win: { on: false, lo: null, hi: null } };
   const PM = { N: 'shared', blWin: 'shared', pkHeight: 'per', pkProm: 'per', pkDist: 'per', K: 'shared', lambda: 'shared', win: 'shared' };
   assert.deepEqual([M.sharedDef(false), M.modeDef(false)], [SH, PM]);
-  assert.deepEqual([M.sharedDef(true), M.modeDef(true)], [{ ...SH, smoothPts: 0 }, Object.fromEntries(Object.keys(PM).map(k=> [k, 'shared']))]);
+  // (the standard's: no K, no λ, v610)
+  const { K: _K, lambda: _l, ...SHS } = SH, noSize = k => k !== 'K' && k !== 'lambda';
+  assert.deepEqual([M.sharedDef(true), M.modeDef(true)], [{ ...SHS, smoothPts: 0 }, Object.fromEntries(Object.keys(PM).filter(noSize).map(k=> [k, 'shared']))]);
   assert.deepEqual([M.modeOf('smoothPts'), M.modeOf('snipPts'), M.modeOf('blOn'), M.modeOf('K')], ['N', 'blWin', 'blWin', 'K']);
   assert.deepEqual([...M.WIDTHS], ['smoothPts', 'snipPts']);
   // A file's: the shared value under all, its own (else the shared) under one; the box on unless false.
@@ -328,6 +330,25 @@ test('the settings: a sample\'s own, a malformed state, the state saved and read
   // The standard's: its own defaults, everything shared whatever the state says; no CIF.
   const std = M.readState({ paramMode: { N: 'per', pkHeight: 'per' }, perParams: [{}, {}], cif: [{ file: 'a', cif: 'b' }], cifList: [{ file: 'a', cif: 'b' }] }, true, 2);
   assert.deepEqual([std.shared.smoothPts, Object.values(std.paramMode).every(v=> v === 'shared'), std.cifs, std.list], [0, true, [null, null], []]);
+});
+
+/* v610 (the user's request): the standard sizes nothing. standard.csv holds no size column (to
+   v609 Peak_Size_nm, the Scherrer size of the standard's widths at K 0.9 and Cu Kα1 whatever its
+   tube: the instrument's width read as a size), its widths' σ last; its settings no K, no λ (a
+   state's of the standard, as v609 saved them, not read); the samples' as they were. */
+test('the standard sizes nothing: standard.csv with no size column, its settings no K, no λ (v610)', ()=>{
+  const sf = pattern(11, 's11'), pr = M.fileParams({}, M.modeDef(true), M.sharedDef(true)), proc = M.processingOf(sf, M.smoothingOf(sf.x, sf.y, pr), pr, [], [], U);
+  const head = M.csvTables('', { files: [sf], procs: [proc], fps: [pr], m: null, norm: 'global', std: true }, U)[0].text.split('\n')[0].split(';');
+  assert.deepEqual(head.slice(5), ['Peak_2Theta_s11', 'Peak_RelIntensity_s11', 'Peak_FWHM_deg_s11', 'Peak_FWHM_sigma_deg_s11']);
+  assert.ok(!head.some(h=> /Size/.test(h)), 'no size');
+  assert.ok(!('K' in pr) && !('lambda' in pr), 'its settings none');
+  const st = M.readState({ shared: { K: 1.1, lambda: 0.709317, pkHeight: 4 }, perParams: [{ K: 1.2, lambda: 2.28976, pkProm: 2 }] }, true, 1);
+  assert.deepEqual([st.shared, st.paramMode, st.perParams], [{ ...M.sharedDef(true), pkHeight: 4 }, M.modeDef(true), [{ pkProm: 2, blOn: true }]], 'a state\'s of v609: its K and λ not read');
+  // the samples': their size, their K and λ, as they were
+  const s0 = pattern(0, 's00'), ps = M.fileParams({}, M.modeDef(false), M.sharedDef(false)), p0 = M.processingOf(s0, M.smoothingOf(s0.x, s0.y, ps), ps, [], [], U);
+  assert.deepEqual([ps.K, ps.lambda], [0.9, 1.540598]);
+  const pk = M.csvTables('', { files: [s0], procs: [p0], fps: [ps], asg: [null], m: null, norm: 'global', std: false }, U).find(e=> e.name === 'peaks.csv').text.split('\n')[0].split(';');
+  assert.ok(pk.includes('Peak_Size_nm_s00'));
 });
 
 /* v586: an old project's Scherrer settings as this version reads them. Made here as older
@@ -524,9 +545,10 @@ test('the fixture\'s samples and standard as the page analyses them: the CSVs, t
   assert.equal(m.pts.length, 7);
   const sc = M.csvTables('Scherrer - ', { files: [sf], procs: [T.proc], fps: [T.pr], m: null, norm: 'global', std: true }, U);
   assert.deepEqual(sc.map(e=> e.name), ['standard.csv']);
-  assert.equal(sha(sc[0].text), '7df1d6a41e5d5e01c518e00d0e644641467674f7');
-  assert.equal(sc[0].text.split('\n').slice(0, 3).join('\n'), '2Theta_s11;s11;Raw_s11;Smoothed_s11 (w=0 pts);SNIP_background_s11 (W=384.5 pts);Peak_2Theta_s11;Peak_RelIntensity_s11;Peak_FWHM_deg_s11;Peak_FWHM_sigma_deg_s11;Peak_Size_nm_s11\n'
-    + '10.000000;0.000000;237.000000;237.000000;237.000000;22.847854;0.172065;0.15882;0.00624;51.033\n10.013004;0.000160;235.000000;235.000000;234.000000;32.535761;1.000000;0.19288;0.00246;42.907');
+  // (v610: no size column, its other cells v609's)
+  assert.equal(sha(sc[0].text), '2f588cb51a804b31b018f04dde447179f80c57c2');
+  assert.equal(sc[0].text.split('\n').slice(0, 3).join('\n'), '2Theta_s11;s11;Raw_s11;Smoothed_s11 (w=0 pts);SNIP_background_s11 (W=384.5 pts);Peak_2Theta_s11;Peak_RelIntensity_s11;Peak_FWHM_deg_s11;Peak_FWHM_sigma_deg_s11\n'
+    + '10.000000;0.000000;237.000000;237.000000;237.000000;22.847854;0.172065;0.15882;0.00624\n10.013004;0.000160;235.000000;235.000000;234.000000;32.535761;1.000000;0.19288;0.00246');
   const cag = H.cagliotiHtml(m, 1);
   assert.equal(cag.box, '<div class="txt-mini">Caglioti fit</div><div class="pg-stat cag-formula">FWHM² = U·tan²θ + V·tanθ + W</div>'
     + '<div class="pg-stat">U: <b>0.140 ± 0.047 °²</b></div><div class="pg-stat">V: <b>0.062 ± 0.039 °²</b></div><div class="pg-stat">W: <b>0.0070 ± 0.0075 °²</b></div>'
@@ -1145,7 +1167,9 @@ test('the card\'s markup: the samples\' and the standard\'s, the Results\' secti
    field against v605's over their 540 steps: the selector's options become the list's rows (432 steps: cif), the state holds
    the list (67: cifList, 18 of them keeping in cifTexts the text of a CIF the list keeps and no
    sample has now); nothing else (the tables, plots, charts, CSVs, fields) changed. A step that
-   chooses a CIF takes it into the list first, as + CIF does. v608 wrote the 60 anew (the
+   chooses a CIF takes it into the list first, as + CIF does. v610 wrote the standard's cases
+   anew (its settings no K, no λ; standard.csv no size column), checked field by field against
+   v609's: in those cases the state's K and λ and the CSV's digest alone changed. v608 wrote the 60 anew (the
    smoothing's and the SNIP's widths in points, 20 and 400 by default: to v607 0.25° and 5° in
    °2θ), checked field by field against v607's over their 540 steps: the fields, their hints and
    the state's widths (their keys smoothPts, snipPts) in every step, and what the processing gives
