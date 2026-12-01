@@ -694,8 +694,11 @@ test('the card\'s markup: its frame, its section of the Results, its settings wi
   for (const id of ['ResNone', 'ResSvg', 'ResLegend', 'SizeSvg', 'SizeBy', 'SizeLegend', 'SizeNote']) assert.ok(res.includes(`id="xrdR2${id}"`), id);
   assert.ok(res.includes('data-size-dl') && res.includes('data-csv-base="rietveld_pattern.csv"'));
   const m1 = H.settingsModalHtml('xrdR2', false), m2 = H.settingsModalHtml('xrdStdR', true);
-  assert.ok(m1.includes('aria-labelledby="xrdR2SetTitle"') && m1.includes('>Fitting settings</h3>') && m1.includes('on each phase. A change') && m1.includes('<div class="rvs-body"></div>') && m1.includes('data-done'));
-  assert.ok(m2.includes('>Fitting settings: instrumental standard</h3>') && m2.includes('on each phase of the standard. A change'));
+  assert.ok(m1.includes('aria-labelledby="xrdR2SetTitle"') && m1.includes('>Fitting settings</h3>') && m1.includes('the patterns\' window, each phase. A change') && m1.includes('<div class="rvs-body"></div>') && m1.includes('data-done'));
+  assert.ok(m2.includes('>Fitting settings: instrumental standard</h3>') && m2.includes('the standard\'s window, its phase. A change'));
+  // (v608) its window its first section, over the phases' (to v607 over the card's buttons)
+  assert.match(m1, /<div class="rvs-sec rvs-win"><div class="param-grid">[\s\S]*id="xrdR2Win"[\s\S]*id="xrdR2WinLo"[\s\S]*<\/div><\/div>\s*<div class="rvs-body"><\/div>/);
+  assert.ok(!H.cardHtml('xrdR2', false, HU).includes('id="xrdR2Win"'), 'none in the card');
   assert.ok(H.RV_INFO.startsWith('Whole-pattern Rietveld refinement.') && H.RV_STD_INFO.startsWith('The instrumental standard\'s own Rietveld refinement'));
   // The legends and chips.
   const evil = `"'><i data-x=1></i>`, esc = '&quot;\'&gt;&lt;i data-x=1&gt;&lt;/i&gt;';

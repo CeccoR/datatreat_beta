@@ -32,6 +32,7 @@ import * as H from './xrd-rv-html.js';
 import { lanes, job } from './xrd-rv-pool.js';
 import { own, setOwn } from './db.js';
 import { WHOLE, winControls, winDraw } from './xrd-win.js';
+import { setModal } from './xrd-setmodal.js';
 
 // The card's instructions and the standard's window's (xrd-rv-html.js; xrd.js takes them here).
 export { RV_INFO, RV_STD_INFO } from './xrd-rv-html.js';
@@ -152,14 +153,14 @@ export function createRietveld(host, root, o){
    Its markup in root (and the standard's window's: the same, with one pattern and one phase
    chosen) and, a sample card's, its section of the Results (res: the refined patterns
    stacked, and the crystallite sizes, as the Scherrer card's); its elements found in the
-   card or its section whether or not they are in the page ($). */
+   card, its section or its settings window whether or not they are in the page ($). */
 function cardState(host, root, o){
   const p = o.prefix, std = !!o.standard;
   root.innerHTML = H.cardHtml(p, std, HU);
   const res = std ? null : document.createElement('div');
   if (res){ res.className = 'res-an'; res.innerHTML = H.resHtml(p, HU); }
-  return {
-    host, root, p, std, res, $: id => root.querySelector('#' + p + id) || (res && res.querySelector('#' + p + id)),
+  const S = {
+    host, root, p, std, res, $: id => root.querySelector('#' + p + id) || (res && res.querySelector('#' + p + id)) || (S.set && S.set.el.querySelector('#' + p + id)),
     phases: [],            // [{ id, cif (text), file, color, prep, on, dep (the settings: MODES), off (file name → true: not refined there) }]
     nextId: 1,
     results: {},           // file name → { params, esd, stats, stages, free, held, detected, shapes, isoParams, at, … }
@@ -210,11 +211,13 @@ function cardState(host, root, o){
     cellV: null, cellKeyShown: '', cellNext: null, sideRaf: 0,
     pressT: -Infinity, turnT: -Infinity,   // Refine's last press and turn (utils.js quickPress)
     stdTitle: '', stdShown: '',            // Instrumental standard…'s own title, and the run it shows
-    // The settings window (makeSettings): its body as last built (its key: null, none; a
-    // card with no phase builds one of key ''), a body being rebuilt, a Refinement entry not
-    // taken (fitNote, its rule said under its row, fitNoteK: v571).
-    setModal: null, setBody: null, setKey: null, rebuilding: false, fitNote: null, fitNoteK: null, fitsHere: null, modesHere: null, holdsHere: null, onSetKey: null,
+    // The settings window (makeSettings, xrd-setmodal.js: v608, its window's controls in it):
+    // its body as last built (its key: null, none; a card with no phase builds one of key ''),
+    // a body being rebuilt, a Refinement entry not taken (fitNote, its rule said under its row,
+    // fitNoteK: v571).
+    set: null, setBody: null, setKey: null, rebuilding: false, fitNote: null, fitNoteK: null, fitsHere: null, modesHere: null, holdsHere: null,
   };
+  return S;
 }
 /* What xrd.js holds of the card. refresh: after any change to the files, the card follows
    them; results of files no longer loaded go. redraw: a label or a colour changed, a sample
@@ -257,7 +260,7 @@ function cardApi(S){
 }
 function refresh(S, preserve){
   const fs = S.host.files();
-  if (!fs.length) closeSettings(S);
+  if (!fs.length) S.set.close();
   M.keepLoaded(S.results, S.host.allFiles());
   draw(S, preserve);
   renderSettings(S);
@@ -270,7 +273,7 @@ function refresh(S, preserve){
    that had refined left its worker alive. */
 function destroy(S){
   S.gone = true; cancel(S, false); stopRecompute(S); recDone(S);
-  closeSettings(S); S.setModal.remove(); if (S.cellV) S.cellV.destroy(); S.solidViews.forEach(({ view })=> view.destroy()); S.solidViews = []; S.ac.abort();
+  S.set.close(); S.set.el.remove(); if (S.cellV) S.cellV.destroy(); S.solidViews.forEach(({ view })=> view.destroy()); S.solidViews = []; S.ac.abort();
 }
 /* step: an undo or a redo. One while a run goes on here, or waits for the standard's
    (locked), keeps what the run takes as it starts (the phases with their settings and
@@ -1127,22 +1130,21 @@ function syncStd(S){
   b.title = v.title;
 }
 
-/* ---- the settings (a modal from Settings…, beside Refine): each phase's fitting modes,
-   a row each (MODES), and where Refine starts (HOLDS). A change applies at once, to the
-   next refinements (the results there keep theirs), and is a step of the undo history.
-   The standard's card has its own: its phases', its start and its Refinement. ---- */
+/* ---- the settings (a modal from Settings…, beside Refine, xrd-setmodal.js): the card's
+   window (v608: to v607 over the buttons), each phase's fitting modes, a row each (MODES),
+   and where Refine starts (HOLDS). A change applies at once, to the next refinements (the
+   results there keep theirs), and is a step of the undo history. The standard's card has
+   its own: its window, its phases', its start and its Refinement. Open while a run goes on
+   too, to see what it refines: read only then (syncSettings, syncWin). Its body built anew
+   as it opens (no key: to v567 '', the key of no phase, which left the window of a card with
+   none empty). ---- */
 function makeSettings(S){
-  const m = S.setModal = document.createElement('div');
-  m.className = 'modal-backdrop';
-  m.style.display = 'none';
-  m.innerHTML = H.settingsModalHtml(S.p, S.std);
-  S.host.layer.appendChild(m);
-  S.setBody = m.querySelector('.rvs-body');
+  S.set = setModal({ layer: S.host.layer, html: H.settingsModalHtml(S.p, S.std), button: S.$('Settings'), signal: S.ac.signal,
+    onOpen: ()=>{ S.setKey = null; S.fitNote = null; renderSettings(S); } });
+  S.setBody = S.set.el.querySelector('.rvs-body');
   // The settings, the modes and the start's groups this card shows (rowsFor).
   const { fits, modes, holds } = M.rowsFor(S.std);
   S.fitsHere = fits; S.modesHere = modes; S.holdsHere = holds;
-  // (its window in the page: one of a tab not on show leaves the key to the page)
-  S.onSetKey = e =>{ if (e.key === 'Escape' && S.setModal.isConnected){ e.stopPropagation(); closeSettings(S); } };
 }
 function wireSettings(S){
   const sig = { signal: S.ac.signal }, body = S.setBody;
@@ -1151,35 +1153,12 @@ function wireSettings(S){
     if (e.key === 'Enter' && e.target.dataset.fit && e.target.type === 'text'){ e.preventDefault(); commitFit(S, e.target); }
   }, sig);
   body.addEventListener('click', e=> settingClicked(S, e), sig);
-  S.setModal.addEventListener('click', e=>{ if (e.target === S.setModal) closeSettings(S); }, sig);
-  S.setModal.querySelector('[data-done]').onclick = ()=> closeSettings(S);
-  S.$('Settings').onclick = ()=> setOpen(S) ? closeSettings(S) : openSettings(S);
 }
-const setOpen = S => S.setModal.style.display === 'flex';
 const phaseOf = (S, id) => M.allPhases(S).find(q=> q.id === id);
-// Open while a run goes on too, to see what it refines: read only then (syncSettings). Its
-// body built anew (no key: to v567 '', the key of no phase, which left the window of a card
-// with none empty).
-function openSettings(S){
-  if (setOpen(S)) return;
-  S.setModal.style.display = 'flex'; S.$('Settings').classList.add('is-on');
-  S.setKey = null; S.fitNote = null; renderSettings(S);
-  // (capture, and stopped there: a window under this one, the standard's, closes on its own Escape)
-  document.addEventListener('keydown', S.onSetKey, { capture: true, signal: S.ac.signal });
-  S.setModal.querySelector('.modal-box').focus();
-}
-function closeSettings(S){
-  if (!setOpen(S)) return;
-  // (the focus back on the button, when it was in the box: a keyboard user goes on from there)
-  const inBox = S.setModal.contains(document.activeElement);
-  S.setModal.style.display = 'none'; S.$('Settings').classList.remove('is-on');
-  document.removeEventListener('keydown', S.onSetKey, true);
-  if (inBox && !S.$('Settings').disabled) S.$('Settings').focus();
-}
 // Built again only when the phases on show change (one added or removed by an undo);
 // otherwise the inputs are set in place, keeping the focus.
 function renderSettings(S){
-  if (!setOpen(S)) return;
+  if (!S.set.isOpen()) return;
   const list = M.allPhases(S), key = M.settingsKeyOf(list);
   if (key !== S.setKey){
     S.setKey = key;
@@ -1190,9 +1169,9 @@ function renderSettings(S){
   syncSettings(S);
 }
 function syncSettings(S){
-  if (!setOpen(S)) return;
+  if (!S.set.isOpen()) return;
   const lock = M.locked(S), body = S.setBody;
-  S.setModal.querySelector('.rvs-busy').hidden = !lock;
+  S.set.el.querySelector('.rvs-busy').hidden = !lock;
   body.querySelectorAll('[data-sec]').forEach(secEl=>{ const q = phaseOf(S, +secEl.dataset.sec); if (q) syncModes(S, secEl, q, lock); });
   body.querySelectorAll('[data-start]').forEach(b=>{ const on = b.dataset.start === S.startFrom; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', on); b.disabled = lock; });
   body.querySelectorAll('[data-hold]').forEach(cb=>{ cb.checked = S.hold.includes(cb.dataset.hold); cb.disabled = lock || S.startFrom !== 'last'; });

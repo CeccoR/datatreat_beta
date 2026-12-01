@@ -2029,7 +2029,9 @@ button.btn.plot-dl-btn.is-on:active:not(:disabled) {
 .win-lims > input:disabled { opacity: 0.45; cursor: not-allowed; }
 .win-dash { flex: none; color: var(--muted); }
 .legend .lg-win[hidden] { display: none; }
-.rv-side > .rv-win { flex: none; }
+/* (in the Rietveld card's settings window, its first section, v608: to v607 over its buttons;
+   the sections under it each with its line) */
+.rvs-win + .rvs-body > .rvs-sec:first-child { border-top: 1px solid var(--line); }
 /* Wavelength cell: split the field column into a source preset selector (left) and
    the numeric value (right, read-only unless the preset is "Custom"). */
 /* (in the field's two fifths: side by side while each has room for its value, else the
@@ -2096,6 +2098,8 @@ button.btn.plot-dl-btn.is-on:active:not(:disabled) {
    sections (one grid template for all); then the Start section, its hold boxes two to a
    row in the same columns. */
 .modal-box.rvs-box { width: min(460px, 94vw); --rvs-cols: 13px 164px minmax(0, 1fr); }
+/* The Scherrer card's settings window (v608): its grid's fields wide enough for λ's preset beside its value. */
+.modal-box.xrd-set-box { width: min(520px, 94vw); }
 .rvs-box:focus { outline: none; }
 .rvs-sec { border-top: 1px solid var(--line); padding: 10px 0 8px; }
 .rvs-sec:first-child { border-top: none; }
@@ -2305,8 +2309,10 @@ button.btn.plot-dl-btn.is-on:active:not(:disabled) {
 .rv-wtable .rv-wnote { font-size: 12px; margin-left: -4px; }
 .rv-wtable .rv-note { margin-top: 8px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 /* The Scherrer card's two actions under its parameters, side by side. */
-.xrd-pk-btns { display: flex; gap: 8px; }
+.xrd-pk-btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .xrd-pk-btns > .plot-action-btn { flex: 1 1 0; min-width: 0; }
+/* (+ Add peak the row's width, Settings… and Instrumental standard… half each under it: v608) */
+.xrd-pk-btns > .xrd-pk-add { flex-basis: 100%; }
 /* (v575) The notes under the card's CIFs, a compact box each (v606: under its list; a CIF not
    read); a peak with no reflection, unassigned, and the rule the hkl follow, in the notes'
    grey. */

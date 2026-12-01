@@ -21,12 +21,13 @@
 ========================================================= */
 import { esc, fmtNum, csvLine, linspace, interpLinear, meanArr, stdArr, boxStats, maxArr, minArr, X_SVG, guardNumericInput, guardNumberInputs, flashFieldInvalid, fitCsvIcons, barNames, barChipYmax, NORM_OPTIONS, normOf, keeper, boxHtml, wireRowMenu, ctlMenu } from './utils.js';
 import { svgEl, Plot, axisReadout } from './plot.js';
-import { meanStep, widthText } from './smooth.js';
+import { meanStep } from './smooth.js';
 import { PLOT_DL_ICON, CSV_ICON } from './modcharts.js';
 import { snavHtml, snav } from './snav.js';
 import { readCifs, notAddedLines, phaseReflections } from './xrd-rv-model.js';
 import { phaseList } from './xrd-phases.js';
 import { winControls, winDraw, winAt, winIdx } from './xrd-win.js';
+import { setModal } from './xrd-setmodal.js';
 import * as M from './xrd-peaks-model.js';
 import * as H from './xrd-peaks-html.js';
 
@@ -160,17 +161,20 @@ function makeState(host, root, o){
     res.className = 'res-an';
     res.innerHTML = H.resHtml(p, U);
   }
-  return {
+  const S = {
     host, root, res, p, std,
-    $: id => root.querySelector('#' + p + id) || (res && res.querySelector('#' + p + id)),
+    $: id => root.querySelector('#' + p + id) || (res && res.querySelector('#' + p + id)) || (S.set && S.set.el.querySelector('#' + p + id)),
     fields: M.fieldInputs(std),
     processed: [], manualPeaks: [], removedPeaks: [], perParams: [], cifs: [], list: [],
     paramMode: { ...M.modeDef(std) }, shared: { ...M.sharedDef(std) },
     sizeBy: 'sample', norm: 'global',
     panel: { sel:null, hov:null }, ana: null, stack: null, fullView: false,
     K: { ana: '', table: '', cag: '', stack: '', stackLeg: '', size: '', chips: '', note: '', cifNote: '' },
-    cardName: '', cifBox: null, cifSaid: '', hoverRaf: null, winC: null, nav: null, A: null, ac: new AbortController(),
+    cardName: '', cifBox: null, cifSaid: '', hoverRaf: null, winC: null, nav: null, A: null, ac: new AbortController(), set: null,
   };
+  // The samples' settings window (Settings…, v608): the window, K and λ, each with its chip.
+  if (!std) S.set = setModal({ layer: host.layer, html: H.setModalHtml(p), button: S.$('Settings'), signal: S.ac.signal });
+  return S;
 }
 // What it gives xrd.js.
 function apiOf(S){
@@ -311,23 +315,26 @@ function readInputsToStore(S){
   const k = curIdx(S), vals = {};
   for (const key in S.fields){
     const el = S.$(S.fields[key]);
-    vals[key] = M.fieldIn(key, el.value, el._shown, el._exact);
+    vals[key] = M.fieldIn(key, el.value);
   }
   M.takeInputs(S, k, vals, S.$('BlOn').checked, files(S).length);
 }
 // Push stored values for the sample on show into the input fields
 function writeStoreToInputs(S){
   const pr = paramsOf(S, curIdx(S));
-  for (const key in S.fields){
-    const el = S.$(S.fields[key]);
-    if (M.WIDTHS.has(key)){ el.value = el._shown = widthText(pr[key]*M.SHOWN[key]); el._exact = pr[key]; }
-    else el.value = pr[key];
-  }
+  for (const key in S.fields) S.$(S.fields[key]).value = pr[key];
   // (disabled, not hidden: the width means nothing with no baseline)
   S.$('BlOn').checked = pr.blOn; S.$('BlWin').disabled = !pr.blOn;
-  if (!S.std){ S.$('Norm').value = S.norm; syncLambdaSelect(S); renderCifs(S); }
+  if (!S.std){ S.$('Norm').value = S.norm; syncLambdaSelect(S); renderCifs(S); syncSetWho(S); }
   syncHints(S);
   syncWin(S);
+}
+// Whose a value under one is, over the settings window's fields: the sample on show (its name
+// and place, as its selector says them); with no file, every sample's to come.
+function syncSetWho(S){
+  const fs = files(S), k = curIdx(S), el = S.$('SetWho');
+  const t = fs.length ? `Under one, the values are the sample on show's: ${fs[k].label} (${k + 1} of ${fs.length}). Under all, every sample's.` : 'No sample yet: the values every sample loaded starts from.';
+  if (el.textContent !== t) el.textContent = t;
 }
 /* The window (xrd-win.js): Whole or Partial, its ends typed or its lines dragged, for the
    sample on show (its own under one, every sample's under all), a step; the peaks searched
@@ -345,13 +352,13 @@ function winChosen(S, w){
   syncWin(S);
   rerun(S, 'win');
 }
-// What each width spans in points of the pattern on show (the standard's: its file), in
-// its field after the value (xrd-peaks-model.js widthHint).
+// What each width spans in °2θ of the pattern on show (the standard's: its file), in its
+// field after its points (xrd-peaks-model.js widthHint).
 function syncHints(S){
   const fs = files(S), f = fs[Math.min(curIdx(S), fs.length - 1)], st = f ? meanStep(f.x) : NaN;
   for (const id of ['Smooth', 'BlWin']){
-    const el = S.$(id), out = S.$(id + 'Pts');
-    const { t, tip } = M.widthHint(id, el.value, el._shown, el._exact, st, f && f.label);
+    const el = S.$(id), out = S.$(id + 'Deg');
+    const { t, tip } = M.widthHint(id, el.value, st, f && f.label);
     if (out.textContent !== t) out.textContent = t;
     if (out.title !== tip) out.title = tip;
   }
@@ -999,6 +1006,7 @@ function onAddKey(S, e){
 // closure, its arrays with it, for as long as the page).
 function destroy(S){
   document.removeEventListener('keydown', S.A.onKey, true); setAddMode(S, false); S.ac.abort();
+  if (S.set){ S.set.close(); S.set.el.remove(); }
   if (S.hoverRaf){ cancelAnimationFrame(S.hoverRaf); S.hoverRaf = null; }
 }
 /* Every setting from the state (xrd-peaks-model.js readState: each set whether the state

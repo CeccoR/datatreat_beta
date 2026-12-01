@@ -1,6 +1,6 @@
 /* DataTreat service worker — cache-first offline app shell.
    Bump CACHE when any precached asset changes to force a refresh. */
-const CACHE = 'datatreat-v607';
+const CACHE = 'datatreat-v608';
 const ASSETS = [
   './',
   './index.html',
@@ -70,6 +70,7 @@ const ASSETS = [
   './xrd-rv-html.js',
   './xrd-rv-pool.js',
   './xrd-win.js',
+  './xrd-setmodal.js',
   './xrd-phases.js',
   './xrd-data.js',
   './xrd-cryst.js',

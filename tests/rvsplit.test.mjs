@@ -20,12 +20,13 @@ for (const how of ['closed', 'switched to Scherrer']) test(`a Rietveld card ${ho
     const cdp = await page.context().newCDPSession(page), urls = new Map();
     cdp.on('Debugger.scriptParsed', e=> urls.set(e.scriptId, e.url));
     await cdp.send('Debugger.enable');
-    // The listeners on the document and the window whose handler is xrd-rv.js's.
+    // The listeners on the document and the window whose handler is xrd-rv.js's (or, v608, its
+    // settings window's, xrd-setmodal.js).
     const ours = async ()=>{
       const out = [];
       for (const expr of ['document', 'window']){
         const { result } = await cdp.send('Runtime.evaluate', { expression: expr, objectGroup: 'ls' });
-        for (const l of (await cdp.send('DOMDebugger.getEventListeners', { objectId: result.objectId })).listeners) if (/\/xrd-rv\.js$/.test(urls.get(l.scriptId) || '')) out.push(`${expr} ${l.type}${l.useCapture ? ' (capture)' : ''}`);
+        for (const l of (await cdp.send('DOMDebugger.getEventListeners', { objectId: result.objectId })).listeners) if (/\/xrd-(rv|setmodal)\.js$/.test(urls.get(l.scriptId) || '')) out.push(`${expr} ${l.type}${l.useCapture ? ' (capture)' : ''}`);
       }
       await cdp.send('Runtime.releaseObjectGroup', { objectGroup: 'ls' });
       return out;

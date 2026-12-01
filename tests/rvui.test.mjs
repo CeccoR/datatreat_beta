@@ -149,14 +149,16 @@ test('B: the standard\'s Settings show only what applies to it; the samples\' ev
       const b = [...document.querySelectorAll('.rvs-box')].find(x=> x.closest('.modal-backdrop').style.display === 'flex');
       const keys = a => [...b.querySelectorAll(`[${a}]`)].map(e=> e.getAttribute(a));
       return { rows: keys('data-row'), holds: keys('data-hold'), fits: keys('data-fit-row'), na: b.querySelectorAll('.is-na').length,
-        disabled: [...b.querySelectorAll('input, select, button')].filter(c=> c.disabled).map(c=> c.dataset.on || c.dataset.depth || c.dataset.hold || c.dataset.fit || c.dataset.fitAuto || c.dataset.start || c.textContent) };
+        // (v608: its window, the first section, apart: its fields disabled while it is Whole, xrdwindow.test.mjs)
+        disabled: [...b.querySelectorAll('input, select, button')].filter(c=> c.disabled && !c.closest('.rvs-win')).map(c=> c.dataset.on || c.dataset.depth || c.dataset.hold || c.dataset.fit || c.dataset.fitAuto || c.dataset.start || c.textContent),
+        win: !!b.querySelector('.rvs-win select') };
     });
     await page.click(P + 'Std');
     await page.waitForSelector('#xrdStdRv', { state: 'visible' });
     await page.click('#xrdStdRSettings');
     await shownBox(page);
     let s = await box();
-    assert.deepEqual(s.rows, ['adp', 'po'], 'the standard\'s rows');
+    assert.deepEqual([s.rows, s.win], [['adp', 'po'], true], 'the standard\'s rows, its window');
     assert.deepEqual(s.holds, ['linear', 'cell', 'instrument', 'adp', 'texture'], 'the groups it can hold');
     assert.deepEqual(s.fits, ['maxIter', 'shiftTol', 'lambda', 'bgDegree', 'bgInv', 'zeroRange'], 'its Refinement settings');
     assert.equal(s.na, 0);

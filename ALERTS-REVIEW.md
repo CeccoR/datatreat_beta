@@ -351,3 +351,20 @@ Scherrer con CIF e λ alla media Kα di un tubo (Cu Kα, scelta dell'utente): og
 | Regola sotto la tabella dei picchi, λ alla media Kα | `hkl: the reflections of {species} at λ {λ} Å within 0.5 FWHM of a peak's 2θ, 0.1° at least[; …].` | `hkl: the reflections of {species} between Kα1 {λ1} Å and λ {λ} Å (the Kα mean) within 0.5 FWHM of a peak's 2θ, 0.1° at least[; {u} of {n} peaks unassigned, left out of its sizes].` | grigio |
 | Tooltip della colonna hkl, λ alla media Kα | `Calculated 2θ: {2θ}°` | `Calculated 2θ, Kα1 to Kα mean: {2θ a Kα1}–{2θ a λ}°` (più riflessioni separate da virgola) | tooltip |
 | Info della card (i) | — | aggiunta `Where λ is a tube's Kα mean (Cu Kα), each reflection takes the peaks from its 2θ at Kα1 to its 2θ at λ, within that tolerance at either end, as a resolved Kα1 peak sits at the first and an unresolved doublet's top between the two.` | testo |
+
+## Dopo (v608)
+
+Scherrer: smoothing e SNIP di nuovo in punti, accanto il °2θ che coprono (richiesta dell'utente); un pulsante **Settings…** che apre una finestra con i parametri usati di rado, Window, K e λ, ognuno col suo chip all / one. Rietveld: la Window nella finestra **Settings…**, sua prima sezione (richiesta dell'utente). La finestra è lo stesso codice nelle due card (`xrd-setmodal.js`).
+
+| Cosa | Prima (v607) | Dopo (v608) | Tipo |
+|---|---|---|---|
+| Etichette delle larghezze Scherrer (campioni e standard) | `Smoothing width (°2θ)`, `Baseline SNIP width (°2θ)` | `Smoothing width (pts)`, `Baseline SNIP width (pts)` (predefiniti 20 e 400; lo standard 0 e 400) | — |
+| Accanto al valore, nel campo | i punti, `≈ 19 pts`, `≈ 385 pts` | il °2θ al passo del pattern mostrato, `≈ 0.26°`, `≈ 5.2°` (due cifre); `off` con 0 | grigio |
+| Tooltip di quel testo | `{n} steps at the step of {pattern}, {step}°`; `{n} steps across, {K} points on each side at …` | `{w}° across at the step of {pattern}, {step}°`; `{w}° across, {K} points on each side at …` | tooltip |
+| Tooltip dei campi | `The smoothing box's width, in °2θ (0: none); beside it, the points it spans …`; `The SNIP baseline's width, in °2θ: …` | `… in points of the pattern (0: none); beside it, the °2θ it spans at the step of the pattern on show`; `The SNIP baseline's width, in points of the pattern: each point is compared with the curve up to half as many points on either side; …` | tooltip |
+| Intestazioni di diffractograms.csv e standard.csv | `Smoothed_{s} (w=0.25°)`, `SNIP_background_{s} (W=5°)` | `Smoothed_{s} (w=20 pts)`, `SNIP_background_{s} (W=400 pts)` | — |
+| Progetto salvato da v511 a v607 (larghezze in °2θ) | lette | non lette (un'altra impostazione), i punti predefiniti, nessun avviso | — |
+| Pulsanti della card Scherrer | `+ Add peak` e `Instrumental standard…` affiancati | `+ Add peak` largo quanto la colonna, sotto `Settings…` (tooltip `The settings used less often: the window the peaks are searched in, the shape factor K and the wavelength λ`) e `Instrumental standard…`, metà ciascuno | — |
+| Finestra Settings della card Scherrer | — | titolo `Settings`; sotto, `Under one, the values are the sample on show's: {sample} ({k} of {n}). Under all, every sample's.` (senza file: `No sample yet: the values every sample loaded starts from.`); Window, K, λ col loro chip; `Done` | grigio |
+| Finestra Settings della card Rietveld (campioni e standard) | `What Refine refines, on each phase. A change applies to the next refinement.` (lo standard: `… on each phase of the standard. …`) | `What Refine refines: the patterns' window, each phase. …` (lo standard: `… the standard's window, its phase. …`); la Window la sua prima sezione | grigio |
+| Tooltip di `Settings…` (Rietveld) | `What Refine refines, for each phase, and where it starts` (lo standard: `… on the standard's phase, …`) | `What Refine refines: the patterns' window, each phase, and where it starts` (lo standard: `… the standard's window, its phase, …`) | tooltip |

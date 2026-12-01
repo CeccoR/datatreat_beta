@@ -42,7 +42,10 @@
    list): its CIFs and every sample's, each once, taken in and removed, saved and read back (a state
    of before, the samples' alone), its rows; the 60 cases written anew, the CIFs' selector's
    options become the list's rows and the state holding the list, checked field by field
-   against v605's: nothing else changed.
+   against v605's: nothing else changed. And (v608) the widths in points, at each pattern's mean
+   step: the fixture's analysis at v607's widths (0.25° and 5°, in points at its step) v551's but
+   the diffractograms' and the standard's headers; their hints in °2θ; the window, K and λ in the
+   settings window's markup, + Add peak over Settings… and Instrumental standard….
    utils.js's, snav.js's and modcharts.js's helpers, which need a page to load, are taken
    from their source as they stand there. */
 import { test } from 'node:test';
@@ -51,7 +54,7 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { xrdml, rng, CIF, TETRA_CIF, PEROV_HI } from './fixtures.mjs';
 import { readXrdmlScanText } from '../xrd-instr.js';
-import { boxSmooth, meanStep, widthText, ptsText } from '../smooth.js';
+import { boxSmooth, meanStep } from '../smooth.js';
 import * as M from '../xrd-peaks-model.js';
 import * as H from '../xrd-peaks-html.js';
 import * as XM from '../xrd-model.js';
@@ -85,6 +88,9 @@ const near = (a, b, tol, what)=> assert.ok(Math.abs(a - b) <= tol, `${what}: ${a
 const gauss = (x, c, h, w)=> h*Math.exp(-4*Math.LN2*((x - c)/w)**2);
 const axis = (a, step, n)=> Array.from({ length: n }, (_, i)=> a + i*step);
 const DEF = M.fileParams({}, M.modeDef(false), M.sharedDef(false));
+// The widths v511–v607 took by default, 0.25° (the standard's none) and 5° across, as points at
+// a pattern's step (v608: the widths in points): its analysis as those versions gave it.
+const degWidths = (x, std = false)=> ({ smoothPts: (std ? 0 : 0.25)/meanStep(x), snipPts: 5/meanStep(x) });
 
 test('the peak search, the half-maximum FWHM and the marker, the width\'s counting uncertainty', ()=>{
   const x = axis(10, 0.01, 3001);
@@ -148,7 +154,7 @@ test('the minimum distance at the local step of an uneven axis; a minimum distan
   assert.deepEqual(pos(M.findPeaks(rounded, yr, 5, 3, 0.3, U)), [15, 15.3]);
   // A minimum distance of 0: peaks 0.05° apart both found, and a removal takes its own alone.
   const x = axis(10, 0.01, 2001), y = x.map(t=> gauss(t, 15, 1000, 0.02) + gauss(t, 15.05, 800, 0.02) + gauss(t, 25, 600, 0.02));
-  const pr = { ...DEF, smoothW: 0, blOn: false, pkDist: 0 }, f = { x, y }, sm = M.smoothingOf(x, y, pr);
+  const pr = { ...DEF, smoothPts: 0, blOn: false, pkDist: 0 }, f = { x, y }, sm = M.smoothingOf(x, y, pr);
   const all = M.processingOf(f, sm, pr, [], [], U).peaks;
   assert.deepEqual(pos(all), [15, 15.05, 25]);
   const one = M.processingOf(f, sm, pr, [], [all[0].detPos], U).peaks;
@@ -161,11 +167,12 @@ test('the minimum distance at the local step of an uneven axis; a minimum distan
 test('a pattern processed as the card does: the smoothing and baseline, the peaks, those added and removed by hand', ()=>{
   const x = axis(20, 0.02, 1501), y = x.map(t=> gauss(t, 30, 800, 0.4) + gauss(t, 40, 400, 0.6) + 200 - 2*t);
   const f = { x, y };
-  const pr = { ...DEF, smoothW: 0.1, snipW: 2 };
+  // (v608: the widths in points, at the pattern's mean step: 5 and 200 here, 0.1° and 2° each side)
+  const pr = { ...DEF, smoothPts: 5, snipPts: 200 }, st = meanStep(x);
   const sm = M.smoothingOf(x, y, pr);
   assert.deepEqual(Object.keys(sm), ['smoothed', 'snip', 'detSub']);
-  assert.deepEqual(sm.smoothed, boxSmooth(x, y, 0.1));
-  assert.deepEqual(sm.snip, M.computeBaseline(x, sm.smoothed, 2));
+  assert.deepEqual(sm.smoothed, boxSmooth(x, y, 5*st));
+  assert.deepEqual(sm.snip, M.computeBaseline(x, sm.smoothed, 100*st));
   assert.deepEqual(sm.detSub, sm.smoothed.map((v, i)=> Math.max(0, v - sm.snip[i])));
   near(sm.snip[500], 200 - 2*x[500], 1, 'the baseline under the first peak: the slope');
   // The box unticked: no baseline, the pattern read from zero.
@@ -286,19 +293,19 @@ test('the sizes summarised: a sample\'s, by reflection; the chart\'s series', ()
 });
 
 test('the settings: a sample\'s own, a malformed state, the state saved and read back', ()=>{
-  const SH = { smoothW: 0.25, snipW: 2.5, pkHeight: 5, pkProm: 3, pkDist: 0.3, K: 0.9, lambda: 1.540598, blOn: true, win: { on: false, lo: null, hi: null } };
+  const SH = { smoothPts: 20, snipPts: 400, pkHeight: 5, pkProm: 3, pkDist: 0.3, K: 0.9, lambda: 1.540598, blOn: true, win: { on: false, lo: null, hi: null } };
   const PM = { N: 'shared', blWin: 'shared', pkHeight: 'per', pkProm: 'per', pkDist: 'per', K: 'shared', lambda: 'shared', win: 'shared' };
   assert.deepEqual([M.sharedDef(false), M.modeDef(false)], [SH, PM]);
-  assert.deepEqual([M.sharedDef(true), M.modeDef(true)], [{ ...SH, smoothW: 0 }, Object.fromEntries(Object.keys(PM).map(k=> [k, 'shared']))]);
-  assert.deepEqual([M.modeOf('smoothW'), M.modeOf('snipW'), M.modeOf('blOn'), M.modeOf('K')], ['N', 'blWin', 'blWin', 'K']);
-  assert.deepEqual([...M.WIDTHS], ['smoothW', 'snipW']);
+  assert.deepEqual([M.sharedDef(true), M.modeDef(true)], [{ ...SH, smoothPts: 0 }, Object.fromEntries(Object.keys(PM).map(k=> [k, 'shared']))]);
+  assert.deepEqual([M.modeOf('smoothPts'), M.modeOf('snipPts'), M.modeOf('blOn'), M.modeOf('K')], ['N', 'blWin', 'blWin', 'K']);
+  assert.deepEqual([...M.WIDTHS], ['smoothPts', 'snipPts']);
   // A file's: the shared value under all, its own (else the shared) under one; the box on unless false.
-  assert.deepEqual(M.fileParams({ smoothW: 0.1, pkHeight: 9, blOn: false }, PM, SH), { ...SH, pkHeight: 9 });
-  assert.deepEqual(M.fileParams({ smoothW: 0.1, pkHeight: 9, blOn: false }, { ...PM, N: 'per', blWin: 'per' }, SH), { ...SH, smoothW: 0.1, pkHeight: 9, blOn: false });
+  assert.deepEqual(M.fileParams({ smoothPts: 8, pkHeight: 9, blOn: false }, PM, SH), { ...SH, pkHeight: 9 });
+  assert.deepEqual(M.fileParams({ smoothPts: 8, pkHeight: 9, blOn: false }, { ...PM, N: 'per', blWin: 'per' }, SH), { ...SH, smoothPts: 8, pkHeight: 9, blOn: false });
   assert.deepEqual(M.fileParams({}, { ...PM, N: 'per' }, SH), SH);
   // A sample's entry: a value below its least none (a width) or that least, one that is no number none.
-  assert.deepEqual(M.entryOf({ smoothW: 0.1, snipW: 1.5, pkHeight: 7, K: -3, pkDist: 'a' }), { smoothW: 0.1, snipW: 1.5, pkHeight: 7, K: 1e-6, blOn: true });
-  assert.deepEqual(M.entryOf({ smoothW: -1, snipW: 0, blOn: false }), { blOn: false });
+  assert.deepEqual(M.entryOf({ smoothPts: 8, snipPts: 120, pkHeight: 7, K: -3, pkDist: 'a' }), { smoothPts: 8, snipPts: 120, pkHeight: 7, K: 1e-6, blOn: true });
+  assert.deepEqual(M.entryOf({ smoothPts: -1, snipPts: 0.5, blOn: false }), { blOn: false });
   assert.deepEqual([M.objOf(null), M.objOf([1]), M.objOf(5)], [{}, {}, {}]);
   // Saved and read back.
   const c = { perParams: [{ ...SH, pkHeight: 7 }, { ...SH, blOn: false }], manualPeaks: [[33.3], []], removedPeaks: [[], [40, 41]], cifs: [{ file: 'a.cif', cif: 'data_a' }, null],
@@ -311,16 +318,16 @@ test('the settings: a sample\'s own, a malformed state, the state saved and read
   const back = M.readState(JSON.parse(JSON.stringify(s)), false, 2);
   assert.deepEqual(back, { shared: c.shared, paramMode: c.paramMode, perParams: c.perParams, manualPeaks: c.manualPeaks, removedPeaks: c.removedPeaks, cifs: c.cifs, list: [...c.list, c.cifs[0]], sizeBy: 'peak' });
   // A malformed state: every value of another type, the defaults; lists cut or filled to the files.
-  const bad = { shared: { smoothW: 'x', snipW: -1, pkHeight: null, K: -3, lambda: 'Mo', blOn: 0 }, paramMode: { N: 'per', blWin: 7, pkHeight: 'shared' },
-    perParams: [{ smoothW: 0.3, pkDist: 'a' }, 5, null], manualPeaks: [[30, 'x', null], 'q'], removedPeaks: { a: 1 }, sizeBy: 'peak', norm: 'weird' };
+  const bad = { shared: { smoothPts: 'x', snipPts: -1, pkHeight: null, K: -3, lambda: 'Mo', blOn: 0 }, paramMode: { N: 'per', blWin: 7, pkHeight: 'shared' },
+    perParams: [{ smoothPts: 3, pkDist: 'a' }, 5, null], manualPeaks: [[30, 'x', null], 'q'], removedPeaks: { a: 1 }, sizeBy: 'peak', norm: 'weird' };
   assert.deepEqual(M.readState(bad, false, 2), { shared: { ...SH, K: 1e-6 }, paramMode: { ...PM, N: 'per', pkHeight: 'shared' },
-    perParams: [{ smoothW: 0.3, blOn: true }, { blOn: true }], manualPeaks: [[30], []], removedPeaks: [[], []], cifs: [null, null], list: [], sizeBy: 'peak' });
+    perParams: [{ smoothPts: 3, blOn: true }, { blOn: true }], manualPeaks: [[30], []], removedPeaks: [[], []], cifs: [null, null], list: [], sizeBy: 'peak' });
   // (a sample it holds no entry for, a new one's: the shared values, v587)
   for (const v of [null, 5, 'x', []]) assert.deepEqual(M.readState(v, false, 1),
     { shared: SH, paramMode: PM, perParams: [SH], manualPeaks: [[]], removedPeaks: [[]], cifs: [null], list: [], sizeBy: 'sample' });
   // The standard's: its own defaults, everything shared whatever the state says; no CIF.
   const std = M.readState({ paramMode: { N: 'per', pkHeight: 'per' }, perParams: [{}, {}], cif: [{ file: 'a', cif: 'b' }], cifList: [{ file: 'a', cif: 'b' }] }, true, 2);
-  assert.deepEqual([std.shared.smoothW, Object.values(std.paramMode).every(v=> v === 'shared'), std.cifs, std.list], [0, true, [null, null], []]);
+  assert.deepEqual([std.shared.smoothPts, Object.values(std.paramMode).every(v=> v === 'shared'), std.cifs, std.list], [0, true, [null, null], []]);
 });
 
 /* v586: an old project's Scherrer settings as this version reads them. Made here as older
@@ -482,15 +489,17 @@ const STO = { file: 'SrTiO3.cif', cif: fs.readFileSync(CIF, 'utf8') };
 
 test('the fixture\'s samples and standard as the page analyses them: the CSVs, the tables, the Caglioti fit (HEAD v551\'s; v575 the CIFs\')', ()=>{
   const files = [0, 1, 2].map(k=> pattern(k, 's0' + k)), sf = pattern(11, 's11');
-  const run = (f, std)=>{ const pr = M.fileParams({}, M.modeDef(std), M.sharedDef(std)); return { pr, proc: M.processingOf(f, M.smoothingOf(f.x, f.y, pr), pr, [], [], U) }; };
+  const run = (f, std)=>{ const pr = { ...M.fileParams({}, M.modeDef(std), M.sharedDef(std)), ...degWidths(f.x, std) }; return { pr, proc: M.processingOf(f, M.smoothingOf(f.x, f.y, pr), pr, [], [], U) }; };
   const S = files.map(f=> run(f, false)), T = run(sf, true);
   const none = [null, null, null], sto = files.map((f, k)=> M.sampleAssign(f, S[k].proc, S[k].pr.lambda, STO));
   const view = (m, asg = none)=> ({ files, procs: S.map(s=> s.proc), fps: S.map(s=> s.pr), asg, m, norm: 'global', std: false });
   // No standard, no CIF: v551's columns as they were, the species and hkl empty, no sizes by peak.
   const plain = M.csvTables('Scherrer - ', view(null), U), byName = Object.fromEntries(plain.map(e=> [e.name.replace('Scherrer - ', ''), e.text]));
   assert.deepEqual(Object.keys(byName), ['diffractograms.csv', 'crystallite_size.csv', 'peaks.csv']);
-  assert.equal(sha(byName['diffractograms.csv']), 'd19ca989e4e6582a2bae3ec183576d432dbe45c4');
-  assert.equal(byName['diffractograms.csv'].split('\n').slice(0, 2).join('\n'), '2Theta_s00;s00;Raw_s00;Smoothed_s00 (w=0.25°);SNIP_background_s00 (W=5°);2Theta_s01;s01;Raw_s01;Smoothed_s01 (w=0.25°);SNIP_background_s01 (W=5°);2Theta_s02;s02;Raw_s02;Smoothed_s02 (w=0.25°);SNIP_background_s02 (W=5°)\n'
+  // (v608: its widths in points, v551's 0.25° and 5° at the fixture's step, the header saying so;
+  // every other line v551's, checked against v607's)
+  assert.equal(sha(byName['diffractograms.csv']), '175d979d35278ccf51f80cc94c10434f90937ffc');
+  assert.equal(byName['diffractograms.csv'].split('\n').slice(0, 2).join('\n'), '2Theta_s00;s00;Raw_s00;Smoothed_s00 (w=19.23 pts);SNIP_background_s00 (W=384.5 pts);2Theta_s01;s01;Raw_s01;Smoothed_s01 (w=19.23 pts);SNIP_background_s01 (W=384.5 pts);2Theta_s02;s02;Raw_s02;Smoothed_s02 (w=19.23 pts);SNIP_background_s02 (W=384.5 pts)\n'
     + '10.000000;0.000000;232.000000;231.975195;231.975195;10.000000;0.000000;232.000000;232.905039;232.905039;10.000000;0.000000;232.000000;233.187289;233.187289');
   assert.equal(dropCols(byName['crystallite_size.csv'], /^Species$/), 'Sample;Crystallite_size_nm;Crystallite_size_std_nm;Crystallite_size_n;Crystallite_size_median_nm;Crystallite_size_Q1_nm;Crystallite_size_Q3_nm\n'
     + 's00;26.66;2.33;7;27.24;25.01;28.35\ns01;26.67;2.31;7;27.20;25.02;28.35\ns02;26.65;2.36;7;27.15;25.00;28.39\n');
@@ -515,8 +524,8 @@ test('the fixture\'s samples and standard as the page analyses them: the CSVs, t
   assert.equal(m.pts.length, 7);
   const sc = M.csvTables('Scherrer - ', { files: [sf], procs: [T.proc], fps: [T.pr], m: null, norm: 'global', std: true }, U);
   assert.deepEqual(sc.map(e=> e.name), ['standard.csv']);
-  assert.equal(sha(sc[0].text), 'aff3cfbb1e4d7173bbd9dafb644d1f35287162d0');
-  assert.equal(sc[0].text.split('\n').slice(0, 3).join('\n'), '2Theta_s11;s11;Raw_s11;Smoothed_s11 (w=0°);SNIP_background_s11 (W=5°);Peak_2Theta_s11;Peak_RelIntensity_s11;Peak_FWHM_deg_s11;Peak_FWHM_sigma_deg_s11;Peak_Size_nm_s11\n'
+  assert.equal(sha(sc[0].text), '7df1d6a41e5d5e01c518e00d0e644641467674f7');
+  assert.equal(sc[0].text.split('\n').slice(0, 3).join('\n'), '2Theta_s11;s11;Raw_s11;Smoothed_s11 (w=0 pts);SNIP_background_s11 (W=384.5 pts);Peak_2Theta_s11;Peak_RelIntensity_s11;Peak_FWHM_deg_s11;Peak_FWHM_sigma_deg_s11;Peak_Size_nm_s11\n'
     + '10.000000;0.000000;237.000000;237.000000;237.000000;22.847854;0.172065;0.15882;0.00624;51.033\n10.013004;0.000160;235.000000;235.000000;234.000000;32.535761;1.000000;0.19288;0.00246;42.907');
   const cag = H.cagliotiHtml(m, 1);
   assert.equal(cag.box, '<div class="txt-mini">Caglioti fit</div><div class="pg-stat cag-formula">FWHM² = U·tan²θ + V·tanθ + W</div>'
@@ -600,7 +609,7 @@ test('the fixture\'s samples and standard as the page analyses them: the CSVs, t
    within its tolerance of their 2θ at λ; at the Kα mean, below.) */
 const K1 = 1.540598;
 const hiPat = ()=>{ const sc = readXrdmlScanText(new Uint8Array(xrdml(0, { lo: 100, hi: 140, n: 3078, refl: PEROV_HI }))); return { name: 'h.xrdml', label: 'h', x: sc.x, y: sc.y, varMul: sc.varMul }; };
-const hiRun = (f, lam = K1)=>{ const fp = { ...DEF, lambda: lam }, pr = M.processingOf(f, M.smoothingOf(f.x, f.y, fp), fp, [], [], U); return { fp, pr, A: M.sampleAssign(f, pr, lam, STO) }; };
+const hiRun = (f, lam = K1)=>{ const fp = { ...DEF, ...degWidths(f.x), lambda: lam }, pr = M.processingOf(f, M.smoothingOf(f.x, f.y, fp), fp, [], [], U); return { fp, pr, A: M.sampleAssign(f, pr, lam, STO) }; };
 test('no Kα2 rule: each peak the reflections within its tolerance at λ, a resolved Kα2 peak as any other; the sizes, the table, the rule, peaks.csv (v603)', ()=>{
   assert.deepEqual([M.kAlpha2Of, M.K2_TOL], [undefined, undefined], 'no Kα2 lines');
   const f = hiPat(), { fp, pr, A } = hiRun(f), K2 = ['(400)', '(410)/(322)', '(411)/(330)', '(411)/(330)', '(331)', '', '(420)', '', '(421)', '', '(332)', ''];
@@ -673,7 +682,7 @@ function linePat(tt, { lo, hi, w, k2 = true, s = 1, move = 0, seed = 1, step = 0
   return { name: 'p.xrdml', label: 'p', x: x.map(t=> +t.toFixed(6)), y };
 }
 // A pattern's peaks assigned at λ, Cu Kα1 by default (the card's defaults), its CIF's text q.
-const assignAt = (f, q, lam = K1)=>{ const fp = { ...DEF, lambda: lam }, pr = M.processingOf(f, M.smoothingOf(f.x, f.y, fp), fp, [], [], U); return M.sampleAssign(f, pr, lam, { file: 'p.cif', cif: q }); };
+const assignAt = (f, q, lam = K1)=>{ const fp = { ...DEF, ...degWidths(f.x), lambda: lam }, pr = M.processingOf(f, M.smoothingOf(f.x, f.y, fp), fp, [], [], U); return M.sampleAssign(f, pr, lam, { file: 'p.cif', cif: q }); };
 // Each peak within 0.05° of a tick (ticks: 2θ and hkl), its hkl that tick's or not among its own.
 const onTicks = (A, ticks)=> A.rows.flatMap(r=>{ const t = ticks.find(q=> Math.abs(q.tt - r.pk.detPos) <= 0.05);
   return t ? [{ at: +r.pk.detPos.toFixed(2), hkl: t.hkl.join(' '), label: r.label, on: r.refl.some(q=> String(q.hkl) === String(t.hkl)) }] : []; });
@@ -896,35 +905,34 @@ export const canon = v => JSON.stringify(v, function(k, x){ const o = this[k];
 export const dg = a => a == null ? String(a) : sha(canon(Array.from(a))).slice(0, 16);
 const normOf = v => v === 'local' || v === 'none' ? v : 'global';
 
-test('the fields: a value typed and a width as written, the store, a width\'s hint, the λ preset', ()=>{
+test('the fields: a value typed, the store, a width\'s hint, the λ preset', ()=>{
   assert.deepEqual(Object.values(M.fieldInputs(true)), ['Smooth', 'BlWin', 'PkHeight', 'PkProm', 'PkDist']);
-  assert.deepEqual(Object.keys(M.fieldInputs(false)), ['smoothW', 'snipW', 'pkHeight', 'pkProm', 'pkDist', 'K', 'lambda']);
-  assert.deepEqual(M.guardsOf(true), [['Smooth', 0, 0], ['BlWin', 1e-6, 5], ['PkHeight', 0, 5], ['PkProm', 0, 3], ['PkDist', 0, 0.3]]);
+  assert.deepEqual(Object.keys(M.fieldInputs(false)), ['smoothPts', 'snipPts', 'pkHeight', 'pkProm', 'pkDist', 'K', 'lambda']);
+  assert.deepEqual(M.guardsOf(true), [['Smooth', 0, 0], ['BlWin', 1, 400], ['PkHeight', 0, 5], ['PkProm', 0, 3], ['PkDist', 0, 0.3]]);
   assert.deepEqual(M.guardsOf(false).slice(-3), [['PkDist', 0, 0.3], ['K', 1e-6, 0.9], ['Lambda', 1e-6, 1.540598]]);
   assert.deepEqual([M.numIn(' 0,5 ', 9), M.numIn('', 9), M.numIn('x', 9), M.numIn('2abc', 9), M.numIn(-1, 9)], [0.5, 9, 9, 2, -1]);
-  // A width as its field shows it (4 digits) is the value stored, exact; typed, the field's
-  // value (the SNIP's shown whole: half stored), at its least; a field emptied: the default.
-  assert.equal(M.fieldIn('snipW', '5', '5', 2.50004), 2.50004);
-  assert.deepEqual([M.fieldIn('snipW', '6', '5', 2.5), M.fieldIn('snipW', '0', undefined, 2.5), M.fieldIn('snipW', '', '5', 2.5)], [3, 1e-6, 2.5]);
-  assert.deepEqual([M.fieldIn('smoothW', '0,1', '0.25', 0.25), M.fieldIn('pkHeight', '-3', '-3', 7), M.fieldIn('K', 'x', undefined, undefined)], [0.1, 0, 0.9]);
+  // A value typed, at its least (the widths' points, v608: to v607 a width in °2θ kept exact as
+  // its field showed it); a field emptied: the default.
+  assert.deepEqual([M.fieldIn('snipPts', '6'), M.fieldIn('snipPts', '0'), M.fieldIn('snipPts', ''), M.fieldIn('smoothPts', '12,5')], [6, 1, 400, 12.5]);
+  assert.deepEqual([M.fieldIn('pkHeight', '-3'), M.fieldIn('K', 'x')], [0, 0.9]);
   // Into the store: the shared value under all, the sample's own under one; with no file,
   // every value shared (those a file loaded takes); the box with its width.
   const S = { paramMode: M.modeDef(false), shared: { ...M.FIELD_DEF }, perParams: [] };
-  const vals = { smoothW: 0.1, snipW: 2, pkHeight: 4, pkProm: 2, pkDist: 0.2, K: 1, lambda: 1.5 };
+  const vals = { smoothPts: 8, snipPts: 200, pkHeight: 4, pkProm: 2, pkDist: 0.2, K: 1, lambda: 1.5 };
   M.takeInputs(S, 1, vals, false, 2);
   assert.deepEqual([0 in S.perParams, S.perParams[1]], [false, { pkHeight: 4, pkProm: 2, pkDist: 0.2 }]);
-  assert.deepEqual([S.shared.smoothW, S.shared.snipW, S.shared.K, S.shared.blOn, S.shared.pkHeight], [0.1, 2, 1, false, 5]);
+  assert.deepEqual([S.shared.smoothPts, S.shared.snipPts, S.shared.K, S.shared.blOn, S.shared.pkHeight], [8, 200, 1, false, 5]);
   S.paramMode.blWin = 'per'; M.takeInputs(S, 0, vals, true, 2);
-  assert.deepEqual(S.perParams[0], { snipW: 2, pkHeight: 4, pkProm: 2, pkDist: 0.2, blOn: true });
+  assert.deepEqual(S.perParams[0], { snipPts: 200, pkHeight: 4, pkProm: 2, pkDist: 0.2, blOn: true });
   M.takeInputs(S, 0, { ...vals, pkHeight: 9 }, false, 0);
   assert.deepEqual([S.shared.pkHeight, S.shared.blOn, S.perParams[0].pkHeight], [9, false, 4], 'no file: the shared values');
-  // The hints: the points a width spans at the step on show; the stored width while the field
-  // shows it; off, none, nothing with no step.
-  assert.deepEqual(M.widthHint('Smooth', '0.1', '0.1', 0.1, 0.01, 'a<b'), { t: ptsText(10), tip: '10 steps at the step of a<b, 0.01°' });
-  assert.deepEqual(M.widthHint('Smooth', '0', '0', 0, 0.01, 'a'), { t: 'off', tip: 'No smoothing' });
-  assert.deepEqual(M.widthHint('BlWin', '5', '5', 2.5, 0.02, 'a'), { t: ptsText(250), tip: '250 steps across, 125 points on each side at the step of a, 0.02°' });
-  assert.deepEqual(M.widthHint('BlWin', '0,03', '5', 2.5, 0.02, 'a'), { t: ptsText(1.5), tip: '1.5 steps across, 1 point on each side at the step of a, 0.02°' });
-  assert.deepEqual([M.widthHint('BlWin', '0', '5', 2.5, 0.02, 'a'), M.widthHint('Smooth', 'x', '', NaN, 0.02, 'a'), M.widthHint('Smooth', '1', '1', 1, NaN, undefined)],
+  // The hints (v608): the °2θ a width's points span at the step on show, two digits in the
+  // field and four in its title; off, none, nothing with no step.
+  assert.deepEqual(M.widthHint('Smooth', '10', 0.01, 'a<b'), { t: '≈ 0.1°', tip: '0.1° across at the step of a<b, 0.01°' });
+  assert.deepEqual(M.widthHint('Smooth', '0', 0.01, 'a'), { t: 'off', tip: 'No smoothing' });
+  assert.deepEqual(M.widthHint('BlWin', '250', 0.0130021, 'a'), { t: '≈ 3.3°', tip: '3.251° across, 125 points on each side at the step of a, 0.013°' });
+  assert.deepEqual(M.widthHint('BlWin', '1,5', 0.02, 'a'), { t: '≈ 0.03°', tip: '0.03° across, 1 point on each side at the step of a, 0.02°' });
+  assert.deepEqual([M.widthHint('BlWin', '0', 0.02, 'a'), M.widthHint('Smooth', 'x', 0.02, 'a'), M.widthHint('Smooth', '1', NaN, undefined)],
     [{ t: '', tip: '' }, { t: '', tip: '' }, { t: '', tip: '' }]);
   const OPTS = ['1.540598', '1.541838', '1.544426', '0.709317', '1.789010', '2.289760', 'custom'];
   assert.deepEqual(['1.540598', '1,5406', '1.78901', '1.6', '', 'x'].map(t=> M.presetOf(t, OPTS)), ['1.540598', '1.540598', '1.789010', 'custom', 'custom', 'custom']);
@@ -932,13 +940,13 @@ test('the fields: a value typed and a width as written, the store, a width\'s hi
   // the peak search and the peaks by hand.
   const ids = new Map(), idOf = o => o == null ? '-' : ids.get(o) || (ids.set(o, ids.size + 1), ids.size);
   const f = { x: [1, 2], y: [3, 4] }, pr = { ...DEF, blOn: false };
-  assert.deepEqual(M.procKeys(f, pr, [30.5], null, idOf), { k1: '1|2|0.25|off', k2: '1|2|0.25|off|-|5|3|0.3|30.5|' });
-  assert.equal(M.procKeys({ ...f, varMul: [1] }, DEF, [], [20, 21], idOf).k2, '1|2|0.25|2.5|3|5|3|0.3||20,21');
+  assert.deepEqual(M.procKeys(f, pr, [30.5], null, idOf), { k1: '1|2|20|off', k2: '1|2|20|off|-|5|3|0.3|30.5|' });
+  assert.equal(M.procKeys({ ...f, varMul: [1] }, DEF, [], [20, 21], idOf).k2, '1|2|20|400|3|5|3|0.3||20,21');
 });
 
 test('the plot: its curves and marks and their colours; the Results\' stack, the size chart\'s layout', ()=>{
   const x = axis(20, 0.02, 1001), y = x.map(t=> gauss(t, 30, 800, 0.4) + gauss(t, 30.005, 1, 0.4) + gauss(t, 35, 400, 0.6) + 100);
-  const f = { x, y }, pr = { ...DEF, smoothW: 0.06 };
+  const f = { x, y }, pr = { ...DEF, smoothPts: 3 };
   const proc = M.processingOf(f, M.smoothingOf(x, y, pr), pr, [30, 33], [35], U);
   const D = M.anaOf(f, proc, true, U), mx = U.maxArr(proc.smoothed);
   assert.equal(D.mx, mx);
@@ -990,19 +998,19 @@ test('the plot: its curves and marks and their colours; the Results\' stack, the
 
 test('the state changed: a chip switched, peaks removed and placed, the per-sample arrays, a state taken', ()=>{
   const Q = { file: 'a.cif', cif: 'data_a' };
-  const mk = ()=> ({ std: false, paramMode: M.modeDef(false), shared: { ...M.FIELD_DEF }, perParams: [{ snipW: 1 }, undefined, {}],
+  const mk = ()=> ({ std: false, paramMode: M.modeDef(false), shared: { ...M.FIELD_DEF }, perParams: [{ snipPts: 100 }, undefined, {}],
     manualPeaks: [[30], [], [40, 41]], removedPeaks: [[], [33], []], cifs: [Q, null, null], list: [], panel: { sel: 3, hov: 4 }, processed: [1] });
   // To one: every sample from the value on show; to all, theirs the one on show's (the
   // baseline's box with its width).
-  const S = mk(), cur = { ...DEF, snipW: 3, blOn: false };
+  const S = mk(), cur = { ...DEF, snipPts: 300, blOn: false };
   assert.equal(M.switchMode(S, 'blWin', cur, 3), 'per');
-  assert.deepEqual(S.perParams, [{ snipW: 3, blOn: false }, { snipW: 3, blOn: false }, { snipW: 3, blOn: false }]);
-  assert.equal(M.switchMode(S, 'blWin', { ...cur, snipW: 4 }, 3), 'shared');
-  assert.deepEqual([S.shared.snipW, S.shared.blOn], [4, false]);
+  assert.deepEqual(S.perParams, [{ snipPts: 300, blOn: false }, { snipPts: 300, blOn: false }, { snipPts: 300, blOn: false }]);
+  assert.equal(M.switchMode(S, 'blWin', { ...cur, snipPts: 350 }, 3), 'shared');
+  assert.deepEqual([S.shared.snipPts, S.shared.blOn], [350, false]);
   M.switchMode(S, 'pkHeight', { ...cur, pkHeight: 7 }, 3);
   assert.deepEqual([S.paramMode.pkHeight, S.shared.pkHeight], ['shared', 7]);
-  M.switchMode(S, 'N', { ...cur, smoothW: 0.5 }, 2);
-  assert.deepEqual([S.perParams[0].smoothW, S.perParams[1].smoothW, S.perParams[2].smoothW], [0.5, 0.5, undefined], 'one per file (n)');
+  M.switchMode(S, 'N', { ...cur, smoothPts: 30 }, 2);
+  assert.deepEqual([S.perParams[0].smoothPts, S.perParams[1].smoothPts, S.perParams[2].smoothPts], [30, 30, undefined], 'one per file (n)');
   // The peak search's fields bring back the removed peaks: the sample's, or every one's under all.
   const T = mk(); M.clearRemoved(T, 'pkHeight', 1);
   assert.deepEqual(T.removedPeaks, [[], [], []]);
@@ -1020,7 +1028,7 @@ test('the state changed: a chip switched, peaks removed and placed, the per-samp
   assert.deepEqual([sl[3].make(Q), sl[3].make(undefined), sl[3].make({ file: 'a' })], [Q, null, null], 'a CIF held (v575), a copy');
   assert.notEqual(sl[3].make(Q), Q);
   assert.deepEqual(sl[0].make(undefined), X.shared); assert.notEqual(sl[0].make(undefined), X.shared);
-  assert.deepEqual(sl[0].make({ smoothW: 0.5, pkHeight: 'x', blOn: false }), { smoothW: 0.5, blOn: false });
+  assert.deepEqual(sl[0].make({ smoothPts: 30, pkHeight: 'x', blOn: false }), { smoothPts: 30, blOn: false });
   assert.deepEqual([sl[1].make([3]), sl[2].make(null)], [[3], []]);
   assert.deepEqual(M.slotsOf({ ...X, std: true }, 'S'), []);
   const Y = mk(); M.addEntry(Y);
@@ -1060,9 +1068,15 @@ test('the card\'s markup: the samples\' and the standard\'s, the Results\' secti
   const ids = h => [...h.matchAll(/ id="([^"]+)"/g)].map(m=> m[1]);
   const card = H.cardHtml('xrdA4', false, U), std = H.cardHtml('xrdStdA', true, U), res = H.resHtml('xrdA4', U);
   // Every element the wiring looks up, once each.
-  for (const id of ['Svg', 'Prev', 'Next', 'CurrentLabel', 'Norm', 'Smooth', 'SmoothPts', 'BlOn', 'BlWin', 'BlWinPts', 'PkHeight', 'PkProm', 'PkDist', 'K', 'LambdaSel', 'Lambda',
-    'Cifs', 'PhaseList', 'CifDz', 'AddCif', 'CifInput', 'CifNote', 'AddPeak', 'Std', 'PeakBox', 'PkReset', 'PeakTableWrap', ...Object.keys(M.TOGGLES).map(k=> 'Mode' + k)]) assert.equal(ids(card).filter(x=> x === 'xrdA4' + id).length, 1, id);
-  for (const id of ['Svg', 'Smooth', 'BlOn', 'BlWin', 'PkHeight', 'PkProm', 'PkDist', 'Cag', 'CagAlert', 'AddPeak', 'PeakBox', 'PkReset', 'PeakTableWrap']) assert.ok(ids(std).includes('xrdStdA' + id), id);
+  // (v608: the window, K and λ with their chips in the settings window, Settings…; the
+  // widths' hints in °2θ, Deg)
+  const set = H.setModalHtml('xrdA4');
+  for (const id of ['Svg', 'Prev', 'Next', 'CurrentLabel', 'Norm', 'Smooth', 'SmoothDeg', 'BlOn', 'BlWin', 'BlWinDeg', 'PkHeight', 'PkProm', 'PkDist',
+    'Cifs', 'PhaseList', 'CifDz', 'AddCif', 'CifInput', 'CifNote', 'AddPeak', 'Settings', 'Std', 'PeakBox', 'PkReset', 'PeakTableWrap', 'ModeN', 'ModeBl', 'ModeH', 'ModeP', 'ModeD']) assert.equal(ids(card).filter(x=> x === 'xrdA4' + id).length, 1, id);
+  for (const id of ['SetTitle', 'SetWho', 'Win', 'WinLo', 'WinHi', 'K', 'LambdaSel', 'Lambda', 'ModeW', 'ModeK', 'ModeL']) assert.deepEqual([ids(set).filter(x=> x === 'xrdA4' + id).length, ids(card).includes('xrdA4' + id)], [1, false], id);
+  assert.match(card, /<div class="xrd-pk-btns">\s*<button class="btn plot-action-btn xrd-pk-add" id="xrdA4AddPeak"[^>]*>\+ Add peak<\/button>\s*<button class="btn plot-action-btn" id="xrdA4Settings" aria-haspopup="dialog"[^>]*>Settings…<\/button>\s*<button class="btn plot-action-btn" id="xrdA4Std"/);
+  for (const id of ['Svg', 'Smooth', 'BlOn', 'BlWin', 'PkHeight', 'PkProm', 'PkDist', 'Win', 'WinLo', 'WinHi', 'Cag', 'CagAlert', 'AddPeak', 'PeakBox', 'PkReset', 'PeakTableWrap']) assert.ok(ids(std).includes('xrdStdA' + id), id);
+  assert.ok(!ids(std).includes('xrdStdASettings'), 'the standard\'s window: its window in its parameters');
   assert.ok(!/Norm|Lambda|Mode|Prev|Cif/.test(ids(std).join()), 'the standard: no normalisation, no λ, no chips, no selector, no CIF');
   // The card's CIFs (v606; to v605 a row of the grid, its selector): the Rietveld card's
   // Phases box under the grid, its + CIF offering the tab's other CIFs, the note under it.
@@ -1070,9 +1084,9 @@ test('the card\'s markup: the samples\' and the standard\'s, the Results\' secti
   assert.ok(!card.includes('<select id="xrdA4Cif"'));
   assert.deepEqual(ids(res), ['xrdA4ResSvg', 'xrdA4ResLegend', 'xrdA4SizeBarSvg', 'xrdA4SizeBy', 'xrdA4SizeBarLegend', 'xrdA4SizeByNote']);
   // The fields' values as the store's defaults write them; the chips as modeDef sets them.
-  assert.match(card, /id="xrdA4Smooth" value="0\.25"/); assert.match(std, /id="xrdStdASmooth" value="0"/);
-  assert.match(card, /id="xrdA4BlWin" value="5"/);
-  assert.deepEqual([...card.matchAll(/id="xrdA4Mode(\w+)"[^>]*>(\w+)</g)].map(m=> m[1] + ':' + m[2]), Object.entries(M.TOGGLES).map(([k, m])=> k + ':' + (M.modeDef(false)[m] === 'shared' ? 'all' : 'one')));
+  assert.match(card, /id="xrdA4Smooth" value="20"/); assert.match(std, /id="xrdStdASmooth" value="0"/);
+  assert.match(card, /id="xrdA4BlWin" value="400"/); assert.match(std, /id="xrdStdABlWin" value="400"/);
+  assert.deepEqual([...(card + set).matchAll(/id="xrdA4Mode(\w+)"[^>]*>(\w+)</g)].map(m=> m[1] + ':' + m[2]).sort(), Object.entries(M.TOGGLES).map(([k, m])=> k + ':' + (M.modeDef(false)[m] === 'shared' ? 'all' : 'one')).sort());
   assert.ok(card.includes('data-csv-base="peaks.csv" data-csv-names="peaks.csv"') && std.includes('data-csv-names="standard.csv" title="Download CSV"'));
   // (in the notes' grey, v571: to v570 a style of its own, X16)
   assert.equal(H.NO_PEAKS, '<p class="txt-meta xrd-no-peaks">No peaks found with current parameters.</p>');
@@ -1121,7 +1135,14 @@ test('the card\'s markup: the samples\' and the standard\'s, the Results\' secti
    field against v605's over their 540 steps: the selector's options become the list's rows (432 steps: cif), the state holds
    the list (67: cifList, 18 of them keeping in cifTexts the text of a CIF the list keeps and no
    sample has now); nothing else (the tables, plots, charts, CSVs, fields) changed. A step that
-   chooses a CIF takes it into the list first, as + CIF does. */
+   chooses a CIF takes it into the list first, as + CIF does. v608 wrote the 60 anew (the
+   smoothing's and the SNIP's widths in points, 20 and 400 by default: to v607 0.25° and 5° in
+   °2θ), checked field by field against v607's over their 540 steps: the fields, their hints and
+   the state's widths (their keys smoothPts, snipPts) in every step, and what the processing gives
+   (the plot, the table, the Caglioti box, the Results, the CSVs; a peak picked or removed by its
+   place in the table, 36 and 68 steps); nothing else (the chips, the CIFs' rows, the add-peak
+   mode) changed. Two states written with the new widths (in points), one with v607's (°2θ, not
+   read). */
 // The patterns: the fixture's, shorter (one at another step, one labelled with markup), and a standard.
 const casePat = (k, n, label, color)=>{ const sc = readXrdmlScanText(new Uint8Array(xrdml(k, { n }))); return { name: 's' + k + '.xrdml', label, color, x: sc.x, y: sc.y, ...(sc.varMul ? { varMul: sc.varMul } : {}) }; };
 export const CASE_PATS = [casePat(0, 900, 's0', '#3aa0ff'), casePat(1, 900, 's1', '#ff7a59'), casePat(2, 700, 'S<2> & "b"', 'red<"'), casePat(5, 900, 's5', '#5fcf6a'), casePat(11, 900, 's11', '#d4a72c')];
@@ -1130,8 +1151,8 @@ const STATES = [{}, null, 'x', [], { perParams: 5, manualPeaks: 'x', removedPeak
   { shared: { N: 7, blWin: 100 }, paramMode: { N: 'per' }, perParams: [{ N: 5, blWin: 80 }, {}] }, { manualPeaks: [[30.3, 'x', null], [46.5]], removedPeaks: [[32.4]], sizeBy: 'peak', norm: 'zz' },
   { stepNote: ['N', 'q', 'blWin'], heldPts: { N: 9, blWin: 120, blOn: false }, paramMode: { N: 'per', blWin: 'per' } },
   { shared: { smoothW: -1, snipW: 0, pkHeight: 'x', pkProm: -3, pkDist: 0, K: 0, lambda: null }, sizeBy: 'x', norm: 'local' },
-  { paramMode: { N: 'per', blWin: 'x', K: 'per', lambda: 'per', pkDist: 'shared' }, perParams: [{ K: 1.1, lambda: 0.709317 }, { blOn: false, snipW: 0.8 }, 7] },
-  { shared: { smoothW: 0.05, snipW: 1.2, blOn: true, pkHeight: 2, pkProm: 1, pkDist: 0.1 }, norm: 'none', sizeBy: 'peak', paramMode: { pkHeight: 'shared' } }];
+  { paramMode: { N: 'per', blWin: 'x', K: 'per', lambda: 'per', pkDist: 'shared' }, perParams: [{ K: 1.1, lambda: 0.709317 }, { blOn: false, snipPts: 60 }, 7] },
+  { shared: { smoothPts: 4, snipPts: 90, blOn: true, pkHeight: 2, pkProm: 1, pkDist: 0.1 }, norm: 'none', sizeBy: 'peak', paramMode: { pkHeight: 'shared' } }];
 const TEXTS = ['0', '0.1', '0,2', '0.05', '1', '2.5', '5', '', 'abc', '-1', '1e-7', '0.3', '3', ' 0.5 ', '0.9', '1.1', '1.540598', '2,28976', '1.5406'];
 const OPS = ['field', 'field', 'field', 'blon', 'chip', 'chip', 'norm', 'preset', 'step', 'del', 'del', 'add', 'add', 'reset', 'pick', 'hover', 'sizeBy', 'stepX', 'restore', 'showNext'];
 // (v575) The CIFs a step gives the sample on show, and the states of the cases that choose
@@ -1165,8 +1186,8 @@ export function caseOf(n){
 }
 export const allCases = ()=> Array.from({ length: 60 }, (_, n)=> caseOf(n));
 
-/* xrd-peaks.js's wiring of a case, in short: the instance's S, the fields' texts (T, with a
-   width's text as written and its value, shown and exact, and each guard's last value),
+/* xrd-peaks.js's wiring of a case, in short: the instance's S, the fields' texts (T, and each
+   guard's last value; v608: the widths' points, to v607 a width's °2θ as written and kept exact),
    the box, the selects, the add-peak mode, the sample on show; the standard's model. */
 const LAMBDA_OPTS = ['1.540598', '1.541838', '1.544426', '0.709317', '1.789010', '2.289760', 'custom'];
 let caseIds = new WeakMap(), caseN = 0;
@@ -1180,8 +1201,8 @@ export function caseEnv(c){
   const std = c.std, fs = c.files.map(i=> CASE_PATS[i]);
   const S = { std, fields: M.fieldInputs(std), processed: [], manualPeaks: [], removedPeaks: [], perParams: [], cifs: [], list: [], paramMode: { ...M.modeDef(std) }, shared: { ...M.sharedDef(std) },
     sizeBy: 'sample', norm: 'global', panel: { sel: null, hov: null } };
-  const T = { Smooth: std ? '0' : '0.25', BlWin: '5', PkHeight: '5', PkProm: '3', PkDist: '0.3', ...(std ? {} : { K: '0.9', Lambda: '1.540598' }) };
-  const E = { std, fs, S, idx: 0, T, shown: {}, exact: {}, last: Object.fromEntries(Object.entries(T).map(([k, v])=> [k, parseFloat(v)])),
+  const T = { Smooth: std ? '0' : '20', BlWin: '400', PkHeight: '5', PkProm: '3', PkDist: '0.3', ...(std ? {} : { K: '0.9', Lambda: '1.540598' }) };
+  const E = { std, fs, S, idx: 0, T, last: Object.fromEntries(Object.entries(T).map(([k, v])=> [k, parseFloat(v)])),
     blOn: true, blWinOff: false, norm: 'global', preset: '1.540598', ro: true, on: false, at: null, instr: c.instr ? stdModel() : null };
   if (!std) lambdaSync(E);
   return E;
@@ -1191,16 +1212,13 @@ const fpOf = (E, i)=> M.fileParams(E.S.perParams[i] || {}, E.S.paramMode, E.S.sh
 function lambdaSync(E){ E.preset = M.presetOf(E.T.Lambda, LAMBDA_OPTS); E.ro = E.preset !== 'custom'; }
 function writeStore(E){
   const pr = fpOf(E, cur(E));
-  for (const key in E.S.fields){
-    const id = E.S.fields[key];
-    if (M.WIDTHS.has(key)){ E.T[id] = E.shown[id] = widthText(pr[key]*M.SHOWN[key]); E.exact[id] = pr[key]; } else E.T[id] = String(pr[key]);
-  }
+  for (const key in E.S.fields) E.T[E.S.fields[key]] = String(pr[key]);
   E.blOn = pr.blOn; E.blWinOff = !pr.blOn;
   if (!E.std){ E.norm = E.S.norm; lambdaSync(E); }
 }
 function readInputs(E){
   const vals = {};
-  for (const key in E.S.fields){ const id = E.S.fields[key]; vals[key] = M.fieldIn(key, E.T[id], E.shown[id], E.exact[id]); }
+  for (const key in E.S.fields) vals[key] = M.fieldIn(key, E.T[E.S.fields[key]]);
   M.takeInputs(E.S, cur(E), vals, E.blOn, E.fs.length);
 }
 // A pattern processed (kept by its keys, as the card keeps it).
@@ -1222,7 +1240,7 @@ function restore(E, s){
 }
 // The kept peaks of the table on show (none: no table).
 function rowsOf(E){ const n = E.fs.length, i = Math.min(cur(E), n - 1), pr = E.S.processed[i]; return n && pr ? pr.peaks.filter(pk=> !pk.removed) : []; }
-const GUARD = { Smooth: 0, BlWin: 1e-6, PkHeight: 0, PkProm: 0, PkDist: 0, K: 1e-6, Lambda: 1e-6 };
+const GUARD = { Smooth: 0, BlWin: 1, PkHeight: 0, PkProm: 0, PkDist: 0, K: 1e-6, Lambda: 1e-6 };
 // A field focused (its guard takes its value), typed and applied: refused by the guard (set
 // back), or stored (its text the number), then processed as the field's change does.
 function typeIn(E, id, text){
@@ -1287,7 +1305,7 @@ const CHART = { W: 520, H: 340, measure: t => String(t).length*5.7 + (/[iIl1]/.t
 export function outputs(E){
   const S = E.S, fs = E.fs, n = fs.length, ci = Math.min(cur(E), n - 1), f = fs[ci], o = {};
   o.fields = [{ ...E.T }, E.blOn, E.blWinOff, ...(E.std ? [] : [E.norm, E.preset, E.ro])];
-  o.hints = ['Smooth', 'BlWin'].map(id=> M.widthHint(id, E.T[id], E.shown[id], E.exact[id], f ? meanStep(f.x) : NaN, f && f.label));
+  o.hints = ['Smooth', 'BlWin'].map(id=> M.widthHint(id, E.T[id], f ? meanStep(f.x) : NaN, f && f.label));
   o.chips = E.std ? null : Object.values(M.TOGGLES).map(k=> S.paramMode[k] === 'shared' ? 'all' : 'one');
   const pr = n ? S.processed[ci] : null, instr = E.std ? null : E.instr, A = n ? asgOf(E, ci) : null;
   if (!E.std) o.cif = phaseRowsHtml(M.cifPhases(S.list, S.cifs), { p: 'xrdA1', ...H.cifRows(n ? S.cifs[ci] : null, n), dlIcon: U.DL_SVG, xIcon: U.X_SVG });

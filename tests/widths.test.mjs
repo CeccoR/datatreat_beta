@@ -1,12 +1,13 @@
-/* The widths of the smoothing and of the SNIP background on the x axis (smooth.js; to v510
-   numbers of points): XRPD's in °2θ, the samples' and the standard's, EPR's in mT. Each
-   field shows its value to 4 significant digits, keeps it exact, and shows in its box what
-   it spans in points of the file on show, as it is typed; the same width treats alike
-   patterns measured at different steps. A project saved up to v510 (its settings in points:
+/* The widths of the smoothing and of the SNIP background. EPR's on the x axis, in mT (smooth.js;
+   to v510 numbers of points): each field shows its value to 4 significant digits, keeps it
+   exact, and shows in its box what it spans in points of the file on show, as it is typed; the
+   same width treats alike spectra measured at different steps. XRPD's, the samples' and the
+   standard's, in points of the pattern (v608, the user's request; v511–v607 in °2θ as EPR's):
+   each field shows in its box the °2θ it spans at the step of the pattern on show, as it is
+   typed, each pattern at its own step. A project saved up to v510 (its settings in points:
    N, blWin, smooth) opens with its points ignored, the default widths (EPR's here, v583;
-   XRPD's in tests/oldprojects.test.mjs, v586: to v585 converted at each file's step), and an
-   EPR project from before the cards with one card of the defaults. The CSV headers give the
-   widths. An EPR spectrum with a value that is no
+   XRPD's in tests/oldprojects.test.mjs, v586 and v608), and an EPR project from before the
+   cards with one card of the defaults. The CSV headers give the widths. An EPR spectrum with a value that is no
    number smooths the others, the project reopened the same (v583: read again from its bytes). At 320 px, in both themes, and in
    a narrow side column, the points stay in their field, muted, the value whole beside or
    above them, nothing past the edge. */
@@ -31,22 +32,14 @@ before(async ()=>{
 });
 after(()=> env && env.close());
 
-// v510's FWHMs (°) with N = 10 points and the SNIP's 150, from its peaks.csv: the fixture's
-// s00 and the same pattern at half the points.
-const V509 = { s00: [0.19151, 0.21703, 0.2427, 0.26481, 0.31051, 0.35426, 0.39709], h00: [0.28451, 0.29628, 0.30995, 0.32525, 0.35975, 0.39925, 0.4443] };
 const val = (page, id)=> page.inputValue('#' + id);
-const pts = (page, id)=> page.textContent('#' + id + 'Pts');
+const pts = (page, id)=> page.textContent('#' + id + 'Pts'), deg = (page, id)=> page.textContent('#' + id + 'Deg');
 async function enter(page, id, v){ await page.fill('#' + id, String(v)); await page.press('#' + id, 'Enter'); await settle(page); }
 // The CSVs of the project bar, read.
 async function csvs(page){
   const out = {};
   for (const e of readZip((await download(page, ()=> page.click('.proj-csv'))).buf)) out[e.name] = parseCsv(e.data.toString('utf8'), ';');
   return out;
-}
-// A sample's FWHMs from peaks.csv.
-function fwhms(c, label){
-  const rows = c[Object.keys(c).find(k=> k.endsWith('peaks.csv'))], j = rows[0].indexOf('Peak_FWHM_deg_' + label);
-  return rows.slice(1).map(r=> r[j]).filter(v=> v !== '' && v != null).map(Number);
 }
 const xrdShared = s => s.cards[0].states.scherrer;
 // A project made here, its state changed by `edit`, signed and opened as a project read in.
@@ -58,85 +51,73 @@ async function reopen(page, mod, name, edit){
   await openProject(page, mod, name);
 }
 
-test('XRPD: the widths in °2θ, each field showing its points at the step of the pattern on show, as typed', async ()=>{
+test('XRPD: the widths in points (v608), each field showing the °2θ it spans at the step of the pattern on show, as typed', async ()=>{
   const { page, errors, close } = await env.page();
   try {
     await openModule(page, 'xrd');
     await loadFiles(page, 'xrd', [env.fx.files.xrd[0], h00]);
     const titles = await page.$$eval('#xrdAnalyses .param-grid > .pg-title', ts=> ts.map(t=> t.textContent.replace(/\s+/g, ' ').trim()));
-    assert.ok(titles.includes('Smoothing width (°2θ) all') && titles.includes('Baseline SNIP width (°2θ) all'), JSON.stringify(titles));
+    assert.ok(titles.includes('Smoothing width (pts) all') && titles.includes('Baseline SNIP width (pts) all'), JSON.stringify(titles));
     for (const id of ['xrdA1Smooth', 'xrdA1BlWin']) assert.deepEqual(await page.$eval('#' + id, e=> [e.type, e.inputMode]), ['text', 'decimal']);
-    // (the SNIP's field its whole width, 5°, its points 384.5 steps of 0.0130°; to v515 the
-    // half-width, 2°, '±154 pts'; the defaults to v515 0.13° and 2°)
-    assert.deepEqual([await val(page, 'xrdA1Smooth'), await pts(page, 'xrdA1Smooth'), await val(page, 'xrdA1BlWin')], ['0.25', '≈ 19 pts', '5']);
-    assert.match(await pts(page, 'xrdA1BlWin'), /^≈ 38[45] pts$/);
-    assert.deepEqual([xrdShared(await moduleState(page, 'xrd')).shared.smoothW, xrdShared(await moduleState(page, 'xrd')).shared.snipW], [0.25, 2.5]);
-    // The pattern at twice the step on show: the same widths, half the points.
+    // (the defaults 20 and 400 points, 0.26° and 5.2° at the fixture's 0.0130°; to v607 0.25°
+    // and 5°, their points beside them)
+    assert.deepEqual([await val(page, 'xrdA1Smooth'), await deg(page, 'xrdA1Smooth'), await val(page, 'xrdA1BlWin'), await deg(page, 'xrdA1BlWin')], ['20', '≈ 0.26°', '400', '≈ 5.2°']);
+    assert.match(await page.getAttribute('#xrdA1BlWinDeg', 'title'), /^5\.20\d° across, 200 points on each side at the step of s00, 0\.013\d*°$/);
+    assert.deepEqual([xrdShared(await moduleState(page, 'xrd')).shared.smoothPts, xrdShared(await moduleState(page, 'xrd')).shared.snipPts], [20, 400]);
+    // The pattern at twice the step on show: the same points, twice the °2θ.
     await page.click('#xrdA1Next'); await settle(page);
-    assert.deepEqual([await pts(page, 'xrdA1Smooth'), await pts(page, 'xrdA1BlWin')], ['≈ 10 pts', '≈ 192 pts']);
+    assert.deepEqual([await deg(page, 'xrdA1Smooth'), await deg(page, 'xrdA1BlWin')], ['≈ 0.52°', '≈ 10°']);
     // As typed, before it is taken; then taken.
-    await page.fill('#xrdA1Smooth', '0.26');
-    assert.equal(await pts(page, 'xrdA1Smooth'), '≈ 10 pts');
-    assert.equal(xrdShared(await moduleState(page, 'xrd')).shared.smoothW, 0.25, 'not taken while typed');
+    await page.fill('#xrdA1Smooth', '25');
+    assert.equal(await deg(page, 'xrdA1Smooth'), '≈ 0.65°');
+    assert.equal(xrdShared(await moduleState(page, 'xrd')).shared.smoothPts, 20, 'not taken while typed');
     await page.press('#xrdA1Smooth', 'Enter'); await settle(page);
-    assert.equal(xrdShared(await moduleState(page, 'xrd')).shared.smoothW, 0.26);
+    assert.equal(xrdShared(await moduleState(page, 'xrd')).shared.smoothPts, 25);
     await page.click('#xrdA1Prev'); await settle(page);
-    assert.equal(await pts(page, 'xrdA1Smooth'), '≈ 20 pts', 'the other pattern on show: its own points');
-    // 0 is none; a value refused is set back, its points with it.
+    assert.equal(await deg(page, 'xrdA1Smooth'), '≈ 0.33°', 'the other pattern on show: its own step');
+    // 0 is none; a value refused is set back, its degrees with it; the SNIP one point at least.
     await enter(page, 'xrdA1Smooth', 0);
-    assert.deepEqual([await val(page, 'xrdA1Smooth'), await pts(page, 'xrdA1Smooth')], ['0', 'off']);
+    assert.deepEqual([await val(page, 'xrdA1Smooth'), await deg(page, 'xrdA1Smooth')], ['0', 'off']);
     await enter(page, 'xrdA1Smooth', -1);
-    assert.deepEqual([await val(page, 'xrdA1Smooth'), await pts(page, 'xrdA1Smooth')], ['0', 'off']);
+    assert.deepEqual([await val(page, 'xrdA1Smooth'), await deg(page, 'xrdA1Smooth')], ['0', 'off']);
     await enter(page, 'xrdA1BlWin', 0);
-    assert.equal(await val(page, 'xrdA1BlWin'), '5', 'the SNIP\'s width above 0');
-    assert.match(await pts(page, 'xrdA1BlWin'), /^≈ 38[45] pts$/);
-    // Shown to 4 significant digits, kept exact through another field's change.
-    await enter(page, 'xrdA1Smooth', '0,123456');
-    assert.deepEqual([await val(page, 'xrdA1Smooth'), await pts(page, 'xrdA1Smooth')], ['0.1235', '≈ 9.5 pts']);
-    await enter(page, 'xrdA1K', 0.95);
-    assert.equal(xrdShared(await moduleState(page, 'xrd')).shared.smoothW, 0.123456);
-    // The baseline off: its field disabled and dimmed, its points kept.
+    assert.deepEqual([await val(page, 'xrdA1BlWin'), await deg(page, 'xrdA1BlWin')], ['400', '≈ 5.2°'], 'the SNIP\'s width a point at least');
+    await enter(page, 'xrdA1Smooth', '12,5');
+    assert.deepEqual([await val(page, 'xrdA1Smooth'), await deg(page, 'xrdA1Smooth'), xrdShared(await moduleState(page, 'xrd')).shared.smoothPts], ['12.5', '≈ 0.16°', 12.5]);
+    // The baseline off: its field disabled and dimmed, its degrees kept.
     await page.click('#xrdA1BlOn'); await settle(page);
     assert.equal(await page.isDisabled('#xrdA1BlWin'), true);
     assert.ok(await page.$eval('#xrdA1BlWin', e=> +getComputedStyle(e.parentNode).opacity) < 1);
-    assert.match(await pts(page, 'xrdA1BlWin'), /^≈ 38[45] pts$/);
-    await page.click('#xrdA1BlOn'); await settle(page);
-    // One width treats both patterns alike: their FWHMs within 2.5 % (v510's 10 points:
-    // 0.217° and 0.296° for the 32.4° peak, 36 % apart).
-    await enter(page, 'xrdA1Smooth', 0.13);
-    const c = await csvs(page), a = fwhms(c, 's00'), b = fwhms(c, 'h00');
-    assert.equal(a.length, b.length);
-    a.forEach((v, i)=> assert.ok(Math.abs(v - b[i])/v < 0.025, `peak ${i + 1}: ${v} and ${b[i]}`));
-    assert.ok((V509.h00[1] - V509.s00[1])/V509.s00[1] > 0.3);
+    assert.equal(await deg(page, 'xrdA1BlWin'), '≈ 5.2°');
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });
 
-test('XRPD: the standard\'s widths at its own file\'s step; the CSV headers give the widths', async ()=>{
+test('XRPD: the standard\'s widths at its own file\'s step; the CSV headers give the widths in points (v608)', async ()=>{
   const { page, errors, close } = await env.page();
   try {
     await openModule(page, 'xrd');
     await loadFiles(page, 'xrd', [env.fx.files.xrd[0], h00]);
     await page.click('#xrdA1Std');
-    assert.deepEqual([await val(page, 'xrdStdASmooth'), await pts(page, 'xrdStdASmooth')], ['0', ''], 'no standard: no points');
+    assert.deepEqual([await val(page, 'xrdStdASmooth'), await deg(page, 'xrdStdASmooth')], ['0', ''], 'no standard: no degrees');
     await page.setInputFiles('#xrdStdPeaksFiles', h00);
     await page.waitForSelector('#xrdStdPeaks .xrd-std-name'); await settle(page);
-    assert.deepEqual([await pts(page, 'xrdStdASmooth'), await val(page, 'xrdStdABlWin'), await pts(page, 'xrdStdABlWin')], ['off', '5', '≈ 192 pts']);
-    await page.fill('#xrdStdASmooth', '0.052');
-    assert.equal(await pts(page, 'xrdStdASmooth'), '≈ 2 pts');
+    assert.deepEqual([await deg(page, 'xrdStdASmooth'), await val(page, 'xrdStdABlWin'), await deg(page, 'xrdStdABlWin')], ['off', '400', '≈ 10°']);
+    await page.fill('#xrdStdASmooth', '2');
+    assert.equal(await deg(page, 'xrdStdASmooth'), '≈ 0.052°');
     await page.press('#xrdStdASmooth', 'Enter'); await settle(page);
-    assert.equal((await moduleState(page, 'xrd')).stdPeaks.shared.smoothW, 0.052);
+    assert.equal((await moduleState(page, 'xrd')).stdPeaks.shared.smoothPts, 2);
     await page.keyboard.press('Escape'); await settle(page);
     const c = await csvs(page), h = c['Scherrer - diffractograms.csv'][0], hs = c['standard.csv'][0];
-    for (const t of ['Smoothed_s00 (w=0.25°)', 'SNIP_background_s00 (W=5°)', 'Smoothed_h00 (w=0.25°)', 'SNIP_background_h00 (W=5°)'])
+    for (const t of ['Smoothed_s00 (w=20 pts)', 'SNIP_background_s00 (W=400 pts)', 'Smoothed_h00 (w=20 pts)', 'SNIP_background_h00 (W=400 pts)'])
       assert.ok(h.includes(t), t + ' in ' + JSON.stringify(h));
-    assert.ok(hs.includes('Smoothed_h00 (w=0.052°)') && hs.includes('SNIP_background_h00 (W=5°)'), JSON.stringify(hs));
+    assert.ok(hs.includes('Smoothed_h00 (w=2 pts)') && hs.includes('SNIP_background_h00 (W=400 pts)'), JSON.stringify(hs));
     // One pattern's baseline off (one): its column says so, the other's its width.
     await page.click('#xrdA1ModeBl'); await settle(page);
     await page.click('#xrdA1Next'); await settle(page);
     await page.click('#xrdA1BlOn'); await settle(page);
     const h2 = (await csvs(page))['Scherrer - diffractograms.csv'][0];
-    assert.ok(h2.includes('SNIP_background_h00 (off)') && h2.includes('SNIP_background_s00 (W=5°)'), JSON.stringify(h2));
+    assert.ok(h2.includes('SNIP_background_h00 (off)') && h2.includes('SNIP_background_s00 (W=400 pts)'), JSON.stringify(h2));
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });
@@ -218,8 +199,8 @@ test('the fields at 320 px, in both themes, and in a narrow side column: the poi
   try {
     await openModule(page, 'xrd');
     await loadFiles(page, 'xrd', [env.fx.files.xrd[0]]);
-    // widths as a project to v510 gets them (150 and 5 points at 0.013°)
-    await enter(page, 'xrdA1BlWin', 1.951); await enter(page, 'xrdA1Smooth', 0.06502);
+    // widths of many digits (v608: points, their °2θ beside them)
+    await enter(page, 'xrdA1BlWin', 1234.5); await enter(page, 'xrdA1Smooth', 12.25);
     await openModule(page, 'epr');
     await loadFiles(page, 'epr', env.fx.files.epr.slice(0, 2));
     await enter(page, 'epr1Smooth', 0.1955);
@@ -239,7 +220,7 @@ test('the fields at 320 px, in both themes, and in a narrow side column: the poi
     await page.click('#xrdA1Std');
     await page.setInputFiles('#xrdStdPeaksFiles', env.fx.std);
     await page.waitForSelector('#xrdStdPeaks .xrd-std-name'); await settle(page);
-    await enter(page, 'xrdStdASmooth', 0.06502); await enter(page, 'xrdStdABlWin', 1.951);
+    await enter(page, 'xrdStdASmooth', 12.25); await enter(page, 'xrdStdABlWin', 1234.5);
     for (const g of await fields(['xrdStdASmooth', 'xrdStdABlWin'])) check(g, '900, the standard');
     assert.deepEqual(errors, []);
   } finally { await close(); }

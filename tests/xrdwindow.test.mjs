@@ -22,7 +22,10 @@
    on the pattern's range while it is Whole; the lines on a Rietveld pattern refined, its peak
    widths measured (stepped away and back, a peak of the widths' table picked and unpicked,
    Partial chosen on a result of Whole, the project opened again), and on the standard's. The
-   page tests fail on v601 and v600 (their chips; their lines off a refined pattern). */
+   page tests fail on v601 and v600 (their chips; their lines off a refined pattern).
+   v608 (the user's request): the list and its fields in the card's Settings… window (the
+   Rietveld card's its first section, read only while it refines; the Scherrer standard's still
+   among its parameters), the lines dragged with it closed; failing on v607, its list in the card. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -187,25 +190,36 @@ test('Rietveld: the result\'s range: its curves, computed again on it, said by i
 });
 
 /* ---- In the page ---- */
-// A card's window as shown (p: its ids' prefix): its list (v602: to v601 a pair of chips), its
-// fields (always there: v602; typed while Partial, ends), the plot's lines (their grips:
-// dragged), its bands, the legend's entry.
+// A card's window as shown (p: its ids' prefix): where its list is (v608: in the card's settings
+// window, Settings…, but on the Scherrer standard's; v602–v607 in the card), its value (v602: to
+// v601 a pair of chips), its fields (always there: v602; typed while Partial, ends), the plot's
+// lines (their grips: dragged), its bands, the legend's entry.
 const winUi = (page, p)=> page.evaluate(p=>{
-  const $ = id => document.getElementById(p + id), svg = $('Svg'), card = svg.closest('.an-card, .xrd-std-box'), shown = el => !!el && el.getClientRects().length > 0, pick = $('Win');
-  return { pick: shown(pick) && pick.tagName === 'SELECT' ? pick.value : null, lo: $('WinLo').value, hi: $('WinHi').value,
-    ends: shown($('WinLo')) && shown($('WinHi')) ? !$('WinLo').disabled && !$('WinHi').disabled : null, off: !!pick && pick.disabled,
+  const $ = id => document.getElementById(p + id), svg = $('Svg'), card = svg.closest('.an-card, .xrd-std-box'), pick = $('Win');
+  return { at: !pick ? null : card.contains(pick) ? 'card' : pick.closest('.modal-backdrop') ? 'settings' : '?',
+    pick: pick && pick.tagName === 'SELECT' ? pick.value : null, lo: $('WinLo').value, hi: $('WinHi').value,
+    ends: !$('WinLo').disabled && !$('WinHi').disabled, off: !!pick && pick.disabled,
     lines: svg.querySelectorAll('line.xrd-win[stroke]:not([stroke="transparent"])').length, grips: svg.querySelectorAll('circle.xrd-win').length,
     bands: svg.querySelectorAll('rect[fill="#8a95a3"]').length, legend: [...card.querySelectorAll('.legend span')].some(s=> s.textContent === 'window' && !s.hidden) };
 }, p);
-// Whole or Partial chosen in its list.
-const choose = async (page, p, v)=>{ await page.selectOption('#' + p + 'Win', v); await settle(page); };
+// A card's settings window opened (Settings…, v608) where its window's list is not on show; any
+// closed (Escape).
+async function openSet(page, p){
+  if (await page.isVisible('#' + p + 'Win') || !(await page.locator('#' + p + 'Settings').count())) return;
+  await closeSet(page);
+  await page.click('#' + p + 'Settings'); await page.waitForSelector('#' + p + 'Win', { state: 'visible' });
+}
+async function closeSet(page){ if (await page.locator('.modal-backdrop[style*="flex"] .rvs-box').count()){ await page.keyboard.press('Escape'); await settle(page); } }
+// Whole or Partial chosen in its list (its settings window left open).
+const choose = async (page, p, v)=>{ await openSet(page, p); await page.selectOption('#' + p + 'Win', v); await settle(page); };
 // (a line's grip, its plot brought to the middle of the window: clear of the bars over the page)
 const grip = (page, p, k)=> page.evaluate(([p, k])=>{
   document.getElementById(p + 'Svg').scrollIntoView({ block: 'center' });
   const b = document.querySelectorAll(`#${p}Svg circle.xrd-win`)[k].getBoundingClientRect();
   return [b.x + b.width/2, b.y + b.height/2];
 }, [p, k]);
-const typeIn = async (page, sel, v)=>{ await page.fill(sel, v); await page.press(sel, 'Enter'); await settle(page); };
+// (a window's end in its card's settings window, opened first)
+const typeIn = async (page, sel, v)=>{ const w = sel.match(/^#(\w+?)Win(Lo|Hi)$/); if (w) await openSet(page, w[1]); await page.fill(sel, v); await page.press(sel, 'Enter'); await settle(page); };
 const scherrer = async page => (await moduleState(page, 'xrd')).cards.find(c=> c.id === 1).states.scherrer;
 const peaks = (page, p)=> page.$$eval(`#${p}PeakTableWrap tr.peak-row`, rs=> rs.map(r=> +r.dataset.pos));
 
@@ -215,16 +229,18 @@ test('page: the Scherrer card\'s window: Whole and Partial, its lines and fields
     await openModule(page, 'xrd');
     await loadFiles(page, 'xrd', env.fx.files.xrd.slice(0, 2));
     const p = 'xrdA1';
-    // Whole: the list, the fields there, disabled, the pattern's range; no line.
-    assert.deepEqual(await winUi(page, p), { pick: 'whole', lo: '10', hi: '80', ends: false, off: false, lines: 0, grips: 0, bands: 0, legend: false }, 'Whole');
+    // Whole: the list in the settings window (v608), the fields there, disabled, the pattern's range; no line.
+    assert.deepEqual(await winUi(page, p), { at: 'settings', pick: 'whole', lo: '10', hi: '80', ends: false, off: false, lines: 0, grips: 0, bands: 0, legend: false }, 'Whole');
     const all = await peaks(page, p);
     assert.ok(all.some(v=> v > 75) && all.some(v=> v < 23), 'the fixture\'s peaks from 22.8° to 77.2°: ' + all);
     // Partial: at 10 % and 90 % of 10–80°, the lines dragged, the bands outside it, the peaks within it.
     await choose(page, p, 'part');
-    assert.deepEqual(await winUi(page, p), { pick: 'part', lo: '17', hi: '73', ends: true, off: false, lines: 2, grips: 2, bands: 2, legend: true });
+    assert.deepEqual(await winUi(page, p), { at: 'settings', pick: 'part', lo: '17', hi: '73', ends: true, off: false, lines: 2, grips: 2, bands: 2, legend: true });
     assert.deepEqual((await scherrer(page)).shared.win, { on: true, lo: 17, hi: 73 });
     assert.deepEqual(await peaks(page, p), all.filter(v=> v >= 17 && v <= 73));
-    // The low line dragged: its field follows as it moves, the window as it is released.
+    // The low line dragged, the settings window closed: its field follows as it moves, the window
+    // as it is released.
+    await closeSet(page);
     const [gx, gy] = await grip(page, p, 0);
     await page.mouse.move(gx, gy); await page.mouse.down();
     await page.mouse.move(gx + 60, gy, { steps: 4 }); await page.mouse.move(gx + 120, gy, { steps: 4 });
@@ -250,6 +266,7 @@ test('page: the Scherrer card\'s window: Whole and Partial, its lines and fields
     await typeIn(page, '#' + p + 'WinLo', 'abc');
     assert.deepEqual([await page.inputValue('#' + p + 'WinLo'), (await scherrer(page)).shared.win.lo], ['30.5', 30.5], 'no number: set back');
     // + Add peak: a click outside the window places none, the mode left on; inside, one.
+    await closeSet(page);
     await page.click('#' + p + 'AddPeak');
     const box = await page.locator('#' + p + 'Svg').boundingBox(), xAt = v => page.evaluate(v=> document.querySelector('#xrdA1Svg')._plot.px(v), v);
     await page.mouse.move(box.x + await xAt(20), box.y + box.height/2);
@@ -261,25 +278,33 @@ test('page: the Scherrer card\'s window: Whole and Partial, its lines and fields
     // Whole: the lines gone, the fields disabled on the pattern's range, every peak back; Partial
     // again: its ends kept, in the fields.
     await choose(page, p, 'whole');
-    assert.deepEqual(await winUi(page, p), { pick: 'whole', lo: '10', hi: '80', ends: false, off: false, lines: 0, grips: 0, bands: 0, legend: false });
+    assert.deepEqual(await winUi(page, p), { at: 'settings', pick: 'whole', lo: '10', hi: '80', ends: false, off: false, lines: 0, grips: 0, bands: 0, legend: false });
     assert.deepEqual((await scherrer(page)).shared.win, { on: false, lo: 30.5, hi: 80 });
     await choose(page, p, 'part');
     assert.deepEqual((await scherrer(page)).shared.win, { on: true, lo: 30.5, hi: 80 });
-    assert.deepEqual(await winUi(page, p), { pick: 'part', lo: '30.5', hi: '80', ends: true, off: false, lines: 2, grips: 2, bands: 2, legend: true });
-    // all: the next sample has it too. one (its chip): each its own, the other kept.
+    assert.deepEqual(await winUi(page, p), { at: 'settings', pick: 'part', lo: '30.5', hi: '80', ends: true, off: false, lines: 2, grips: 2, bands: 2, legend: true });
+    // all: the next sample has it too. one (its chip): each its own, the other kept; the settings
+    // window says whose a value under one is (the sample on show).
+    await closeSet(page);
     await page.click('#' + p + 'Next'); await settle(page);
     assert.deepEqual([(await winUi(page, p)).pick, await page.inputValue('#' + p + 'WinLo'), (await winUi(page, p)).lines], ['part', '30.5', 2], 'all: the shared window');
+    await openSet(page, p);
+    assert.equal(await page.textContent('#' + p + 'SetWho'), 'Under one, the values are the sample on show\'s: s01 (2 of 2). Under all, every sample\'s.');
     await page.click('#' + p + 'ModeW'); await settle(page);
     assert.equal(await page.textContent('#' + p + 'ModeW'), 'one');
     await choose(page, p, 'whole');
     let sc = await scherrer(page);
     assert.deepEqual([sc.paramMode.win, sc.perParams[0].win, sc.perParams[1].win], ['per', { on: true, lo: 30.5, hi: 80 }, { on: false, lo: 30.5, hi: 80 }]);
+    await closeSet(page);
     await page.click('#' + p + 'Prev'); await settle(page);
     assert.deepEqual([(await winUi(page, p)).pick, (await winUi(page, p)).lines], ['part', 2], 'the first sample keeps its own');
     // Back to all: the one on show's for every sample. An undo: one again, each its own.
+    await openSet(page, p);
+    assert.equal(await page.textContent('#' + p + 'SetWho'), 'Under one, the values are the sample on show\'s: s00 (1 of 2). Under all, every sample\'s.');
     await page.click('#' + p + 'ModeW'); await settle(page);
     sc = await scherrer(page);
     assert.deepEqual([sc.paramMode.win, sc.shared.win], ['shared', { on: true, lo: 30.5, hi: 80 }]);
+    await closeSet(page);
     await undo(page);
     sc = await scherrer(page);
     assert.deepEqual([sc.paramMode.win, sc.perParams[1].win.on, await page.textContent('#' + p + 'ModeW')], ['per', false, 'one']);
@@ -309,11 +334,15 @@ test('page: the Rietveld card\'s window: locked while it refines, the result wit
     await page.waitForSelector('#xrdR2PhaseList input[data-on]');
     await settle(page);
     const p = 'xrdR2';
-    assert.deepEqual(await winUi(page, p), { pick: 'whole', lo: '10', hi: '80', ends: false, off: false, lines: 0, grips: 0, bands: 0, legend: false });
+    // (v608: its window in its Settings…, its own section first; to v607 over the buttons)
+    assert.deepEqual(await winUi(page, p), { at: 'settings', pick: 'whole', lo: '10', hi: '80', ends: false, off: false, lines: 0, grips: 0, bands: 0, legend: false });
+    assert.equal(await page.locator('#tab-xrd .an-card:nth-child(2) select').count(), 0, 'no list in the card');
     assert.equal('win' in await rietveld(page), false, 'never Partial: not in the state, as v599\'s');
     await choose(page, p, 'part');
-    assert.deepEqual(await winUi(page, p), { pick: 'part', lo: '17', hi: '73', ends: true, off: false, lines: 2, grips: 2, bands: 2, legend: true });
-    // The high line dragged: its field as it moves.
+    assert.deepEqual(await winUi(page, p), { at: 'settings', pick: 'part', lo: '17', hi: '73', ends: true, off: false, lines: 2, grips: 2, bands: 2, legend: true });
+    assert.ok(await page.$eval('#xrdR2Win', e=>{ const sec = e.closest('.rvs-sec'); return !!sec && sec.nextElementSibling.classList.contains('rvs-body'); }), 'its own section, over the phases\'');
+    // The high line dragged, the settings window closed: its field as it moves.
+    await closeSet(page);
     const [gx, gy] = await grip(page, p, 1);
     await page.mouse.move(gx, gy); await page.mouse.down();
     await page.mouse.move(gx - 40, gy, { steps: 5 });
@@ -323,10 +352,14 @@ test('page: the Rietveld card\'s window: locked while it refines, the result wit
     await typeIn(page, '#' + p + 'WinLo', '28');
     await typeIn(page, '#' + p + 'WinHi', '73');
     assert.deepEqual((await rietveld(page)).win, { on: true, lo: 28, hi: 73 });
-    // Refined: the controls and lines locked while it runs.
+    // Refined: the controls and lines locked while it runs (read only in its settings window).
+    await closeSet(page);
     await refineAlone(page, '#' + p, async ()=>{
       const u = await winUi(page, p);
       assert.deepEqual([u.off, u.grips, u.lines, u.ends], [true, 0, 2, false], 'locked while it refines');
+      await page.click('#' + p + 'Settings'); await page.waitForSelector('#' + p + 'Win', { state: 'visible' });
+      assert.deepEqual([await page.isDisabled('#' + p + 'Win'), await page.isDisabled('#' + p + 'WinLo')], [true, true], 'read only in its settings window');
+      await closeSet(page);
     });
     let r = (await rietveld(page)).results['s00.xrdml'];
     assert.deepEqual(r.range, [28, 73]);
@@ -339,16 +372,16 @@ test('page: the Rietveld card\'s window: locked while it refines, the result wit
     const tts = await page.$$eval('#xrdR2PkWrap tr.rv-pk', rs=> rs.map(r=> +r.dataset.tt));
     assert.ok(tts.length && tts.every(v=> v >= 28 && v <= 73), 'the peak widths within it: ' + tts);
     // Whole again: refined on every point, nothing said; the fields the pattern's range.
-    await choose(page, p, 'whole');
+    await choose(page, p, 'whole'); await closeSet(page);
     await refineAlone(page, '#' + p);
     r = (await rietveld(page)).results['s00.xrdml'];
     assert.equal('range' in r, false);
     assert.doesNotMatch(await page.textContent('#' + p + 'FitSet'), /window/);
     assert.deepEqual((await rietveld(page)).win, { on: false, lo: 28, hi: 73 }, 'its ends kept');
-    assert.deepEqual(await winUi(page, p), { pick: 'whole', lo: '10', hi: '80', ends: false, off: false, lines: 0, grips: 0, bands: 0, legend: false });
+    assert.deepEqual(await winUi(page, p), { at: 'settings', pick: 'whole', lo: '10', hi: '80', ends: false, off: false, lines: 0, grips: 0, bands: 0, legend: false });
     // Partial on that result, its peak widths measured: its lines drawn (v602: to v601 none).
     await choose(page, p, 'part');
-    assert.deepEqual(await winUi(page, p), { pick: 'part', lo: '28', hi: '73', ends: true, off: false, lines: 2, grips: 2, bands: 2, legend: true });
+    assert.deepEqual(await winUi(page, p), { at: 'settings', pick: 'part', lo: '28', hi: '73', ends: true, off: false, lines: 2, grips: 2, bands: 2, legend: true });
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });
@@ -400,13 +433,15 @@ test('page: a project saved with windows opens with them; one of v599, with none
     await typeIn(page, '#xrdA1WinLo', '25');
     await choose(page, 'xrdR2', 'part');
     await typeIn(page, '#xrdR2WinHi', '60');
-    // The Rietveld standard's window has its own.
+    // The Rietveld standard's window has its own (in its own Settings…).
+    await closeSet(page);
     await page.click('#xrdR2Std');
     await page.waitForSelector('#xrdStdRv', { state: 'visible' });
     await page.setInputFiles('#xrdStdRvFiles', env.fx.std);
     await page.waitForFunction(()=> /s11/.test(document.querySelector('#xrdStdRv .xrd-std-file').textContent));
     await choose(page, 'xrdStdR', 'part');
-    assert.deepEqual(await winUi(page, 'xrdStdR'), { pick: 'part', lo: '17', hi: '73', ends: true, off: false, lines: 2, grips: 2, bands: 2, legend: true }, 'the standard\'s');
+    assert.deepEqual(await winUi(page, 'xrdStdR'), { at: 'settings', pick: 'part', lo: '17', hi: '73', ends: true, off: false, lines: 2, grips: 2, bands: 2, legend: true }, 'the standard\'s');
+    await closeSet(page);
     await page.keyboard.press('Escape');
     await page.waitForSelector('#xrdStdRv', { state: 'hidden' });
     const { obj } = await exportProject(page), st = obj.state, card = id => st.cards.find(c=> c.id === id).states;
@@ -424,7 +459,7 @@ test('page: a project saved with windows opens with them; one of v599, with none
     if (old.stdPeaks && old.stdPeaks.shared) delete old.stdPeaks.shared.win;
     await importProject(page, projectFile(env, 'Old.datatreat', { ...obj, title: 'Old', state: old }, { sign: true }));
     await openProject(page, 'xrd', 'Old');
-    for (const p of ['xrdA1', 'xrdR2']) assert.deepEqual(await winUi(page, p), { pick: 'whole', lo: '10', hi: '80', ends: false, off: false, lines: 0, grips: 0, bands: 0, legend: false }, p);
+    for (const p of ['xrdA1', 'xrdR2']) assert.deepEqual(await winUi(page, p), { at: 'settings', pick: 'whole', lo: '10', hi: '80', ends: false, off: false, lines: 0, grips: 0, bands: 0, legend: false }, p);
     const now = await moduleState(page, 'xrd'), nsc = now.cards.find(c=> c.id === 1).states.scherrer;
     assert.deepEqual([nsc.shared.win, nsc.paramMode.win, 'win' in now.cards.find(c=> c.id === 2).states.rietveld, 'win' in now.stdRv], [WHOLE, 'shared', false, false]);
     assert.equal(await page.locator('#xrdAlerts .alert').count(), 0, 'nothing said');

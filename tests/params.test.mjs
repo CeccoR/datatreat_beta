@@ -41,7 +41,8 @@ test('Parameters: the name on three fifths, the field on two, in every plot-styl
   for (const width of [1100, 1400, 1920]){
     const { page, errors, close } = await env.page({ viewport: { width, height: 1000 } });
     try {
-      for (const [mod, kinds, least] of [['tauc', ['urbach'], 9], ['xrd', [], 8], ['epr', [], 2], ['sem', [], 15]]){
+      // (XRPD's 6, v608: the window, K and λ in the cards' settings windows; to v607 8)
+      for (const [mod, kinds, least] of [['tauc', ['urbach'], 9], ['xrd', [], 6], ['epr', [], 2], ['sem', [], 15]]){
         await openModule(page, mod);
         await loadFiles(page, mod, env.fx.files[mod]);
         for (const k of kinds) await card(page, mod, k);

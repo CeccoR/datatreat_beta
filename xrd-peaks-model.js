@@ -15,7 +15,7 @@
    utils.js's helpers (maxArr, meanArr, stdArr, boxStats, fmtNum, csvLine, linspace,
    interpLinear), which need a page to load, are handed in (u: xrd-peaks.js U).
 ========================================================= */
-import { boxSmooth, boxWeights, meanStep, widthText, ptsText } from './smooth.js';
+import { boxSmooth, boxWeights, meanStep, widthText } from './smooth.js';
 import { prepOf, phaseReflections } from './xrd-rv-model.js';
 import { hklText } from './xrd-math.js';
 import { ANODE_LINES } from './xrd-instr.js';
@@ -55,8 +55,8 @@ function solveLinear(A, b){
 
 /* SNIP baseline: each point clipped down to the mean of the curve k steps either side, k
    from K = W / step (rounded, 1 at least) down to 1: W is the half-width in °2θ over which
-   a peak is cut away. Up to v510 it was K itself, in points (blWin): the same K at a step
-   twice as large clipped twice as wide. On an even grid the points k away, as then; on
+   a peak is cut away, the setting's points over two at the pattern's step (v608, as to v510
+   K itself in points, blWin; v511–v607 a width in °2θ). On an even grid the points k away, as then; on
    one with points left out or listed positions (an uneven one), the line through the
    points at x ± k·step. No pass past (n − 1)/2 steps has both sides within the pattern:
    K stops there, which changes nothing. */
@@ -226,11 +226,14 @@ function fwhmGeom(x, y, idx0){
 /* ---- A pattern's processing ----
    Its smoothing and its baseline from its settings pr (fileParams), the box smoothing of
    its intensities y over its 2θ x and the SNIP baseline under it (none, the box unticked):
-   the card keeps them by their widths (xrd-peaks.js k1). */
+   the card keeps them by their widths (xrd-peaks.js k1). The widths are points of the
+   pattern (v608, the user's request: v511–v607 °2θ), each at its own mean step on the 2θ
+   axis (smoothWidth: the smoothing's box; the SNIP's half-width, half its points). */
+const smoothWidth = (x, pr)=> pr.smoothPts*meanStep(x);
 function smoothingOf(x, yraw, pr){
-  const smoothed = boxSmooth(x, yraw, pr.smoothW);   // display + detection
+  const smoothed = boxSmooth(x, yraw, smoothWidth(x, pr));   // display + detection
   // SNIP baseline (estimate/fallback/standard); switched off, none: the pattern from zero
-  const snip = pr.blOn ? computeBaseline(x, smoothed, pr.snipW) : new Array(smoothed.length).fill(0);
+  const snip = pr.blOn ? computeBaseline(x, smoothed, pr.snipPts/2*meanStep(x)) : new Array(smoothed.length).fill(0);
   /* For the peak search and the classic FWHM. The half-maximum walk needs a smooth
      profile — on the raw counts the noise stops it short — and the smoothing, a box
      w wide convolved into every peak, widens them in turn: the width is the
@@ -276,7 +279,7 @@ function processingOf(f, sm, pr, manual, removed, u){
   peaks.forEach(pk=>{
     if (pk.removed){ pk.fwhm=NaN; pk.fwhmClassic=NaN; return; }
     pk.fwhmClassic=computeFWHM(x, detSub, pk.idx); pk.fwhm=pk.fwhmClassic;
-    pk.fwhmSig = fwhmSigma(x, detSub, pk.idx, yraw, pr.smoothW, f.varMul);
+    pk.fwhmSig = fwhmSigma(x, detSub, pk.idx, yraw, smoothWidth(x, pr), f.varMul);
   });
   const subtracted = detSub;
   return {smoothed, baseline:snip, snip, subtracted, peaks};
@@ -589,21 +592,18 @@ const modeDef = std => std ? { N:'shared', blWin:'shared', pkHeight:'shared', pk
   : { N:'shared', blWin:'shared', pkHeight:'per', pkProm:'per', pkDist:'per', K:'shared', lambda:'shared', win:'shared' };
 /* Shared param values (defaults); the standard's own start unsmoothed, and never
    share anything (one file), nor size anything (K, λ unused). blOn: the baseline's box.
-   smoothW, the smoothing's width, and snipW, the SNIP's half-width, are in °2θ: 0.25°
-   is about 19 points at a step of 0.013°; 2.5°, its field showing the whole width, 5°
-   (SHOWN), about 385 points there, 299 at 0.0167° (to v515 0.13° and 2°, the field the
-   half-width; to v510 numbers of points, N 10 and blWin 150, whatever the step). win: the
+   smoothPts, the smoothing's width, and snipPts, the SNIP's whole width, are numbers of
+   points of the pattern (v608, the user's request): 20 and 400, 0.26° and 5.2° at a step of
+   0.013°. New settings: a state's widths in °2θ (smoothW, snipW, v511–v607) are not read,
+   nor its points to v510 (N, blWin, the half-width), its widths then the defaults. win: the
    window the peaks are searched in (v600, xrd-win.js), the whole pattern. */
-const FIELD_DEF = { smoothW:0.25, snipW:2.5, pkHeight:5, pkProm:3, pkDist:0.3, K:0.9, lambda:1.540598, blOn:true, win:WHOLE };
-// (what a width's field shows of the value stored: the SNIP's, its whole width)
-const SHOWN = { smoothW:1, snipW:2 };
-const sharedDef = std => std ? { ...FIELD_DEF, smoothW:0 } : FIELD_DEF;
-// (the SNIP's half-width above 0: one step at least, whatever is set)
-const FIELD_MIN   = { smoothW:0, snipW:1e-6, pkHeight:0, pkProm:0, pkDist:0, K:1e-6, lambda:1e-6 };
-// The widths (a width below its least is none: numOf; its field kept exact: fieldIn), and the
-// chip each setting goes under.
-const WIDTHS = new Set(['smoothW', 'snipW']);
-const modeOf = k => k === 'smoothW' ? 'N' : k === 'snipW' || k === 'blOn' ? 'blWin' : k;
+const FIELD_DEF = { smoothPts:20, snipPts:400, pkHeight:5, pkProm:3, pkDist:0.3, K:0.9, lambda:1.540598, blOn:true, win:WHOLE };
+const sharedDef = std => std ? { ...FIELD_DEF, smoothPts:0 } : FIELD_DEF;
+// (the SNIP one point at least, one pass on each side, whatever is set)
+const FIELD_MIN   = { smoothPts:0, snipPts:1, pkHeight:0, pkProm:0, pkDist:0, K:1e-6, lambda:1e-6 };
+// The widths (a width below its least is none: numOf), and the chip each setting goes under.
+const WIDTHS = new Set(['smoothPts', 'snipPts']);
+const modeOf = k => k === 'smoothPts' ? 'N' : k === 'snipPts' || k === 'blOn' ? 'blWin' : k;
 
 /* A state's settings as a restore takes them (a project read in may hold anything): a
    value that is no number, or a width below its least, none (the default, or the shared
@@ -629,7 +629,7 @@ const newEntry = shared => entryOf(objOf(shared));
 // A file's params (pp: its own entry; respects per-field shared/per mode)
 function fileParams(pp, paramMode, shared){
   const g = k => paramMode[modeOf(k)]==='shared' ? shared[k] : (pp[k] ?? shared[k]);
-  return { smoothW:g('smoothW'), snipW:g('snipW'), blOn:g('blOn') !== false, pkHeight:g('pkHeight'), pkProm:g('pkProm'), pkDist:g('pkDist'), K:g('K'), lambda:g('lambda'), win:g('win') || WHOLE };
+  return { smoothPts:g('smoothPts'), snipPts:g('snipPts'), blOn:g('blOn') !== false, pkHeight:g('pkHeight'), pkProm:g('pkProm'), pkDist:g('pkDist'), K:g('K'), lambda:g('lambda'), win:g('win') || WHOLE };
 }
 
 /* The card's state as saved (c: its settings, its peaks added and removed by hand, the
@@ -691,9 +691,9 @@ function diffractoCols(f, pr, kp, mx, { fmtNum }){
     {h:'2Theta_'+f.label,                          v:f.x.map(x=>fmtNum(x,6))},
     {h:f.label,                                    v:pr.subtracted.map(v=>fmtNum(v/mx,6))},
     {h:'Raw_'+f.label,                             v:f.y.map(v=>fmtNum(v,6))},
-    // (the widths in °2θ, as the fields show them; to v510 the points, N= and win=)
-    {h:`Smoothed_${f.label} (w=${widthText(kp.smoothW)}°)`,          v:pr.smoothed.map(v=>fmtNum(v,6))},
-    {h:`SNIP_background_${f.label} (${kp.blOn ? 'W=' + widthText(kp.snipW*SHOWN.snipW) + '°' : 'off'})`, v:pr.snip.map(v=>fmtNum(v,6))},
+    // (the widths in points, as the fields give them: v608; v511–v607 in °2θ)
+    {h:`Smoothed_${f.label} (w=${widthText(kp.smoothPts)} pts)`,          v:pr.smoothed.map(v=>fmtNum(v,6))},
+    {h:`SNIP_background_${f.label} (${kp.blOn ? 'W=' + widthText(kp.snipPts) + ' pts' : 'off'})`, v:pr.snip.map(v=>fmtNum(v,6))},
   ];
 }
 /* Classic peak-search block: 2θ, a sample's species and hkl (sp; v575: A its assignment,
@@ -783,11 +783,11 @@ function csvTables(pre, { files: fs, procs: processed, fps, asg, m, norm, std },
    hand, the per-sample arrays the file list keeps aligned, the state taken back.
 ========================================================= */
 // The decimal fields: a setting's key → its input's id's end (the standard has no K, λ).
-const fieldInputs = std => std ? { smoothW:'Smooth', snipW:'BlWin', pkHeight:'PkHeight', pkProm:'PkProm', pkDist:'PkDist' }
-  : { smoothW:'Smooth', snipW:'BlWin', pkHeight:'PkHeight', pkProm:'PkProm', pkDist:'PkDist', K:'K', lambda:'Lambda' };
+const fieldInputs = std => std ? { smoothPts:'Smooth', snipPts:'BlWin', pkHeight:'PkHeight', pkProm:'PkProm', pkDist:'PkDist' }
+  : { smoothPts:'Smooth', snipPts:'BlWin', pkHeight:'PkHeight', pkProm:'PkProm', pkDist:'PkDist', K:'K', lambda:'Lambda' };
 // Each one's guard (utils.js guardNumericInput: shake and set back): [its id's end, its least
 // value, its default].
-const guardsOf = std => [ ['Smooth',0,sharedDef(std).smoothW], ['BlWin',1e-6,FIELD_DEF.snipW*SHOWN.snipW], ['PkHeight',0,5], ['PkProm',0,3], ['PkDist',0,0.3], ...(std ? [] : [['K',1e-6,0.9], ['Lambda',1e-6,1.540598]]) ];
+const guardsOf = std => [ ['Smooth',0,sharedDef(std).smoothPts], ['BlWin',1,FIELD_DEF.snipPts], ['PkHeight',0,5], ['PkProm',0,3], ['PkDist',0,0.3], ...(std ? [] : [['K',1e-6,0.9], ['Lambda',1e-6,1.540598]]) ];
 // Per-field shared/per-sample toggles (one segmented control per editable field): a chip's
 // id's end → its mode's key; the fields that change the sizes alone (K, λ: no processing),
 // and those of the peak search (a change of one brings its removed peaks back).
@@ -803,13 +803,9 @@ function numIn(text, def){
   const v = parseFloat(raw);
   return isNaN(v) ? def : v;
 }
-// A field's value as stored (key: its setting): a width's field as written (shown), to 4
-// significant digits, is the value stored, kept exact; else the value typed, at least
-// its least.
-function fieldIn(key, text, shown, exact){
-  const sh = SHOWN[key] || 1;
-  return WIDTHS.has(key) && text === shown ? exact : Math.max(FIELD_MIN[key], numIn(text, FIELD_DEF[key]*sh)/sh);
-}
+// A field's value as stored (key: its setting): the value typed, at least its least (to v607 a
+// width's in °2θ kept exact as written, its 4 digits shown).
+const fieldIn = (key, text)=> Math.max(FIELD_MIN[key], numIn(text, FIELD_DEF[key]));
 /* The fields read into the store (vals: each setting's value, in the fields' order; on: the
    baseline's box): for the sample on show (k), its own where its chip is one, else the
    shared; with no file (n: the files), every value into the shared ones, those a file
@@ -828,20 +824,19 @@ function setWin(S, k, w, n){
   if (S.paramMode.win === 'shared' || !n) S.shared.win = w;
   else { if (!S.perParams[k]) S.perParams[k] = {}; S.perParams[k].win = w; }
 }
-/* What a width's field (id: Smooth, BlWin) spans in points of the pattern on show, at its
-   step st (label: the pattern's), from the value as it is typed (text; the width stored,
-   exact, while the field shows it unchanged: one converted from points is that many steps,
-   not its 4 digits' worth): the width over the step (the smoothing off at 0; the SNIP's
-   passes on each side, as computeBaseline rounds them, in its title; to v515 those, '±K
-   pts', in the field). Nothing with no file, or no value. → { t, tip } */
-function widthHint(id, text, shown, exact, st, label){
-  const sh = id === 'BlWin' ? SHOWN.snipW : 1;
-  const v = text === shown && Number.isFinite(exact) ? exact*sh : parseFloat(String(text).trim().replace(',', '.'));
+/* What a width's field (id: Smooth, BlWin) spans on the 2θ axis of the pattern on show, at its
+   step st (label: the pattern's), from the points as they are typed (text): the points times
+   the step (the smoothing off at 0; the SNIP's passes on each side, as computeBaseline rounds
+   them, in its title). The mirror of v511–v607's points beside a width in °2θ. Nothing with no
+   file, or no value. → { t, tip } */
+function widthHint(id, text, st, label){
+  const v = parseFloat(String(text).trim().replace(',', '.'));
   let t = '', tip = '';
   if (st > 0 && v >= 0 && isFinite(v)){
-    const at = ` at the step of ${label}, ${widthText(st)}°`;
-    if (id === 'Smooth'){ t = v ? ptsText(v/st) : 'off'; tip = v ? `${widthText(v/st)} steps${at}` : 'No smoothing'; }
-    else if (v > 0){ const K = Math.max(1, Math.round(v/sh/st) || 1); t = ptsText(v/st); tip = `${widthText(v/st)} steps across, ${K} point${K === 1 ? '' : 's'} on each side${at}`; }
+    // (in the field, two digits; in its title, four)
+    const at = ` at the step of ${label}, ${widthText(st)}°`, w = widthText(v*st), t2 = `≈ ${+(v*st).toPrecision(2)}°`;
+    if (id === 'Smooth'){ t = v ? t2 : 'off'; tip = v ? `${w}° across${at}` : 'No smoothing'; }
+    else if (v > 0){ const K = Math.max(1, Math.round(v/2)); t = t2; tip = `${w}° across, ${K} point${K === 1 ? '' : 's'} on each side${at}`; }
   }
   return { t, tip };
 }
@@ -859,7 +854,7 @@ function presetOf(text, values){
    removed by hand and the window, Partial (k2, v600). pr: its settings (fileParams); idOf: an
    object's own number. */
 function procKeys(f, pr, manual, removed, idOf){
-  const k1 = [idOf(f.y), idOf(f.x), pr.smoothW, pr.blOn ? pr.snipW : 'off'].join('|');
+  const k1 = [idOf(f.y), idOf(f.x), pr.smoothPts, pr.blOn ? pr.snipPts : 'off'].join('|');
   return { k1, k2: [k1, idOf(f.varMul), pr.pkHeight, pr.pkProm, pr.pkDist, (manual||[]).join(), (removed||[]).join(), ...(pr.win.on ? [winKey(pr.win)] : [])].join('|') };
 }
 
@@ -990,7 +985,7 @@ const sizeDlNames = (pre, by)=> ({ csv: ['crystallite_size.csv', 'crystallite_si
    the baseline's width and its box. → the mode. */
 function switchMode(S, key, cur, n){
   const mode = S.paramMode[key]==='shared' ? 'per' : 'shared';
-  const keys = key==='blWin' ? ['snipW', 'blOn'] : key==='N' ? ['smoothW'] : [key];
+  const keys = key==='blWin' ? ['snipPts', 'blOn'] : key==='N' ? ['smoothPts'] : [key];
   S.paramMode[key] = mode;
   if (mode==='shared') keys.forEach(k=>{ S.shared[k] = cur[k]; });
   else for (let i = 0; i < n; i++){ if (!S.perParams[i]) S.perParams[i] = {}; keys.forEach(k=>{ S.perParams[i][k] = cur[k]; }); }
@@ -1065,7 +1060,7 @@ export { nearestIdx, computeBaseline, findPeaks, computeFWHM, fwhmSigma, fwhmGeo
   cagAt, fitCaglioti, instrModelOf, instrBetaOf, stdSpanOf, scherrerD, sizeCorr, belowInstr, sizeSummary, sampleSizes,
   lighter, sizeSeries, seriesOf, boxTop, sizeTops, topOf,
   cifRef, cifIn, phaseOfCif, ASSIGN, assignTol, peakRefl, reflLabel, MEAN_TOL, kAlpha1Of, sampleAssign, speciesOf, sizeRows, sameCif, cifList, listIn, cifPhases, cifPool,
-  modeDef, FIELD_DEF, SHOWN, sharedDef, FIELD_MIN, WIDTHS, modeOf, objOf, entryOf, newEntry, fileParams, stateOf, readState,
+  modeDef, FIELD_DEF, sharedDef, FIELD_MIN, WIDTHS, modeOf, objOf, entryOf, newEntry, fileParams, stateOf, readState,
   csvTables,
   fieldInputs, guardsOf, TOGGLES, SIZE_ONLY, PEAK_SEARCH, numIn, fieldIn, takeInputs, setWin, widthHint, presetOf, procKeys,
   PEAK_BASE, PEAK_HOVER, PEAK_SEL, FWHM_BASE, FWHM_HOVER, FWHM_SEL, anaOf, nearestOf, markStyles, toggled, nudge,

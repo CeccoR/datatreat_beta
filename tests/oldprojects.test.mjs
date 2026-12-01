@@ -257,14 +257,36 @@ test('XRPD: a Scherrer card\'s widths in points, the steps\' note, no CIFs: the 
   const { page, errors, close } = await env.page();
   try {
     const { now, csv } = await reopenOld(page, 'xrd', env.fx.files.xrd, 'Scherrer old', st=>{
-      const sc = st.cards[0].states.scherrer, pts = ({ smoothW: _s, snipW: _w, ...q })=> ({ ...q, N: 10, blWin: 150 });
+      const sc = st.cards[0].states.scherrer, pts = ({ smoothPts: _s, snipPts: _w, ...q })=> ({ ...q, N: 10, blWin: 150 });
       delete sc.cif; delete sc.cifTexts;
       Object.assign(sc, { shared: pts(sc.shared), perParams: sc.perParams.map(pts), stepNote: ['N', 'blWin'], heldPts: { N: 9, blWin: 120, blOn: false }, oldGroups: true, sizeBy: 'peak' });
     });
     const sc = (await moduleState(page, 'xrd')).cards[0].states.scherrer, was = now.cards[0].states.scherrer;
-    assert.deepEqual([sc.shared, sc.perParams, sc.paramMode, sc.cif], [was.shared, was.perParams.map(({ smoothW: _s, snipW: _w, ...q })=> q), was.paramMode, [null, null, null]]);
+    assert.deepEqual([sc.shared, sc.perParams, sc.paramMode, sc.cif], [was.shared, was.perParams.map(({ smoothPts: _s, snipPts: _w, ...q })=> q), was.paramMode, [null, null, null]]);
     assert.ok(['stepNote', 'heldPts', 'oldGroups', 'N', 'blWin'].every(k=> !(k in sc) && !(k in sc.shared)), 'the old fields none');
     assert.deepEqual([await page.locator('#xrdA1StepNote').count(), await page.innerHTML('#xrdA1CifNote')], [0, ''], 'nothing said in the card');
+    assert.deepEqual(await csvs(page), csv, 'the CSVs of those files loaded now');
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+/* v608: a Scherrer card's widths in °2θ, as v511–v607 saved them (smoothW, snipW, the SNIP's its
+   half-width), shared and each sample's under one: settings of another meaning, not read (a width
+   in °2θ is no number of points): the default widths, 20 and 400 points, its other settings kept,
+   nothing said; the state saved holds none of them. */
+test('XRPD: a Scherrer card\'s widths in °2θ (v511–v607): not read, the default points, nothing said (v608)', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    const { now, csv } = await reopenOld(page, 'xrd', env.fx.files.xrd, 'Scherrer degrees', st=>{
+      const sc = st.cards[0].states.scherrer, deg = (w, s)=> ({ smoothPts: _s, snipPts: _w, ...q })=> ({ ...q, smoothW: w, snipW: s });
+      Object.assign(sc, { shared: deg(0.5, 1.5)(sc.shared), perParams: sc.perParams.map(deg(0.05, 0.4)), paramMode: { ...sc.paramMode, N: 'per', blWin: 'per' } });
+    });
+    const sc = (await moduleState(page, 'xrd')).cards[0].states.scherrer, was = now.cards[0].states.scherrer;
+    assert.deepEqual([sc.shared.smoothPts, sc.shared.snipPts, sc.paramMode.N, sc.paramMode.blWin], [20, 400, 'per', 'per']);
+    assert.deepEqual(sc.perParams, was.perParams.map(({ smoothPts: _s, snipPts: _w, ...q })=> q), 'each sample\'s: the shared points');
+    assert.ok([sc.shared, ...sc.perParams].every(q=> !('smoothW' in q) && !('snipW' in q)), 'the old fields none');
+    assert.deepEqual([await page.inputValue('#xrdA1Smooth'), await page.inputValue('#xrdA1BlWin')], ['20', '400']);
+    assert.equal(await page.locator('#xrdAlerts .alert').count(), 0, 'nothing said');
     assert.deepEqual(await csvs(page), csv, 'the CSVs of those files loaded now');
     assert.deepEqual(errors, []);
   } finally { await close(); }
