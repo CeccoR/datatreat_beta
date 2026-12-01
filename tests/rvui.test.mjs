@@ -15,10 +15,15 @@
    the removed phase's rows stayed); a result whose statistics are missing (χ² null, as a NaN
    or ∞ comes back from JSON; no stats) restored with a dash for them (16, to v567 the restore
    threw); a project whose Rietveld phases are no list restored whole, with no phase (18, to
-   v567 it stopped halfway). */
+   v567 it stopped halfway).
+   E (v611, the user's request): the standard's window laid out as the card, from its markup: the
+   side beside the plot spanning its frame, its boxes' top on the frame's top, its buttons the
+   card's first of each row (Refine, Settings…, Clear), alone in theirs and the side's width, as
+   high as the card's; at 375 px stacked, the side's width still, nothing wider than the window.
+   Fails on v610 (its Refine, Settings… and Clear in one row of three). */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { start, openModule, loadFiles, moduleState, until, settle, banner, undo } from './helpers.mjs';
+import { start, openModule, loadFiles, moduleState, until, settle, banner, undo, firstTop } from './helpers.mjs';
 
 let env;
 before(async ()=>{ env = await start(); });
@@ -379,6 +384,42 @@ test('D: Settings… with no phase; a result without its statistics; phases that
         [before.files.map(f=> f.name), [1, 2], [], 7 + i], JSON.stringify(junk));
       assert.equal(await page.locator(P + 'PhaseList input[data-on]').count(), 0);
     }
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+test('E: the standard\'s window as the card: its side spanning the plot, its boxes on the frame\'s top, its buttons the first of the card\'s rows, one per row', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    await setup(page);
+    await loadStd(page);
+    const W = '#xrdStdRv .xrd-std-box';
+    const geo = root => page.evaluate(root=>{
+      const b = document.querySelector(root), r = e => e.getBoundingClientRect(), side = b.querySelector('.pside > .pside-col.rv-side'), plot = r(b.querySelector('.pside-plot svg.plot'));
+      return { side: [r(side).left, r(side).right, r(side).top, r(side).bottom], plot: [plot.top, plot.bottom],
+        rows: [...side.querySelectorAll(':scope > .rv-btns')].map(row=> [...row.children].map(x=> ({ t: x.textContent, x: r(x).left, w: r(x).width, h: r(x).height }))),
+        wide: b.scrollWidth <= b.clientWidth };
+    }, root);
+    const card = await geo('#tab-xrd .an-card:nth-child(2)');
+    assert.deepEqual(card.rows.map(q=> q.map(x=> x.t)), [['Refine', 'Refine all'], ['Settings…', 'Instrumental standard…'], ['Clear', 'Clear all']], 'the card\'s');
+    await page.click(P + 'Std');
+    await page.waitForSelector('#xrdStdRv', { state: 'visible' });
+    await settle(page);
+    const fits = (g, what)=>{
+      assert.deepEqual(g.rows.map(q=> q.map(x=> x.t)), [['Refine'], ['Settings…'], ['Clear']], what + ': its rows');
+      for (const [b] of g.rows) assert.ok(Math.abs(b.x - g.side[0]) < 1 && Math.abs(b.w - (g.side[1] - g.side[0])) < 1 && Math.abs(b.h - card.rows[0][0].h) < 1, `${what}: ${b.t} the side's width, the card's height: ${JSON.stringify(g)}`);
+      assert.ok(g.wide, what + ': nothing wider than the window');
+    };
+    const g = await geo(W);
+    fits(g, 'desktop');
+    assert.ok(Math.abs(g.side[2] - g.plot[0]) <= 1 && Math.abs(g.side[3] - g.plot[1]) <= 1, `the side spanning the plot's frame: ${JSON.stringify(g)}`);
+    const t = await firstTop(page, W, { frame: 'svg.plot', block: '.pside-col > .rv-boxes' });
+    assert.ok(Math.abs(t.top - t.frame) <= 1, `its boxes on the frame's top: ${JSON.stringify(t)}`);
+    await page.setViewportSize({ width: 375, height: 800 });
+    await settle(page);
+    const n = await geo(W);
+    fits(n, '375 px');
+    assert.ok(n.side[2] >= n.plot[1], 'stacked under the plot: ' + JSON.stringify(n));
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });

@@ -385,3 +385,12 @@ Lo standard Scherrer non dà dimensioni (richiesta dell'utente): da standard.csv
 | Cosa | Prima (v609) | Dopo (v610) | Tipo |
 |---|---|---|---|
 | Colonne dei picchi di standard.csv | `Peak_2Theta_{s}`, `Peak_RelIntensity_{s}`, `Peak_FWHM_deg_{s}`, `Peak_FWHM_sigma_deg_{s}`, `Peak_Size_nm_{s}` | le stesse senza `Peak_Size_nm_{s}`; le altre celle come prima | — |
+
+## Dopo (v611)
+
+La finestra dello standard della card Rietveld fatta come la card, dove si applica (richiesta dell'utente): era già lo stesso markup (grafico, fasi e struttura accanto, risultati, finestra Settings con ciò che vale per uno standard); restavano i pulsanti, ora quelli della card che valgono per un solo file, uno per riga.
+
+| Cosa | Prima (v610) | Dopo (v611) | Tipo |
+|---|---|---|---|
+| Pulsanti della finestra dello standard Rietveld | `Refine`, `Settings…`, `Clear` in una riga di tre | gli stessi, uno per riga, larghi quanto la colonna (i primi di ciascuna riga della card: `Refine all`, `Instrumental standard…`, `Clear all` non vi si applicano) | — |
+| Info della finestra dello standard Rietveld (i) | `The instrumental standard's own Rietveld refinement: one file …` | `The instrumental standard's own Rietveld refinement, laid out as a sample card is: one file …`; dopo la lista delle fasi: `Under the phases and the structure, the card's buttons that apply to one file, one to a row: Refine, Settings… and Clear.` | testo |

@@ -688,6 +688,10 @@ test('the card\'s markup: its frame, its section of the Results, its settings wi
   for (const id of ['Svg', 'Legend', 'Instr', 'InstrNotes', 'WNote', 'Cifs', 'CifInput', 'PhaseList', 'CifDz', 'AddCif', 'CellName', 'Cell', 'CellInfo', 'Status', 'ProgWrap', 'ProgBar', 'Refine', 'Settings', 'Clear',
     'FitSet', 'Results', 'Widths', 'WhSvg', 'WhLegend', 'Tests', 'Solids', 'PkWrap']){ assert.ok(card2.includes(`id="xrdR2${id}"`), id); assert.ok(std.includes(`id="xrdStdR${id}"`), 'std ' + id); }
   for (const id of ['RefineAll', 'Std', 'ClearAll']){ assert.ok(card2.includes(`id="xrdR2${id}"`), id); assert.ok(!std.includes(`id="xrdStdR${id}"`), 'std ' + id); }
+  // (v611) the buttons' rows: the card's of two, the standard's the first of each alone (to v610 one row of three)
+  const btnRows = h => [...h.matchAll(/<div class="rv-btns">([\s\S]*?)<\/div>/g)].map(m=> [...m[1].matchAll(/>([^<>]+)<\/button>/g)].map(b=> b[1]));
+  assert.deepEqual(btnRows(card2), [['Refine', 'Refine all'], ['Settings…', 'Instrumental standard…'], ['Clear', 'Clear all']]);
+  assert.deepEqual(btnRows(std), [['Refine'], ['Settings…'], ['Clear']]);
   assert.ok(card2.includes('<div class="snav" id="xrdR2Prev+xrdR2Next+xrdR2Label"></div>') && !std.includes('class="snav"'), 'the selector the samples\' alone');
   assert.equal((card2.match(/<svg class="i-dl"><\/svg>/g) || []).length, 2);
   assert.equal((card2.match(/<svg class="i-csv"><\/svg>/g) || []).length, 1);
