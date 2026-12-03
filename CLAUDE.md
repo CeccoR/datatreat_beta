@@ -12,6 +12,14 @@
   directory: the uncommitted changes as a patch (tracked and untracked files), and where the
   work stands (what is done, what is next). A lost container or a rate limit then costs at most
   30 minutes. Checkpoints stay in the scratchpad, never on a git branch.
+- Disk. When the container's disk use reaches 85% (`df` on the working directory), clean up on
+  your own whatever is no longer needed:
+  - agent worktrees whose commits are on the branch and that hold no uncommitted changes;
+  - test output (`tests/out`), caches and old logs;
+  - checkpoints of work already pushed.
+
+  Never delete uncommitted or unpushed work, the user's data, or the current checkpoints.
+  Anything you are unsure of, ask first.
 - Write clean code from the first draft, as if the lint rules applied while writing (no unused
   variables, imports or exports, no dead code, no duplicated helpers, consistent style), not
   cleaned up afterwards.
