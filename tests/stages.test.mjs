@@ -24,7 +24,7 @@ import { CIF } from './fixtures.mjs';
 import * as C from '../xrd-cryst.js';
 import * as R from '../xrd-rietveld.js';
 import { measureWidths } from '../xrd-widths.js';
-import { prepPhase } from '../xrd-rv-model.js';
+import { prepPhase, lab6Cif } from '../xrd-rv-model.js';
 
 const UPDATE = !!process.env.UPDATE_GOLDEN || process.env.npm_lifecycle_event === 'test:update';
 const GOLDEN = path.join(path.dirname(fileURLToPath(import.meta.url)), 'golden', 'stages.json');
@@ -126,7 +126,8 @@ function writeCif(hm, it, c, ops, sites, o = {}){
   return L.join('\n') + '\n';
 }
 const VARIANTS = [{}, { it: true, noHm: true }, { noId: true }, { dropOp: true }, { badOp: true }, { noAng: 'gamma' }, { noType: true, U: true, aniso: true }, { digits: 2 }, { noOps: true }, { noOps: true, it: true, noHm: true }];
-const LAB6 = fs.readFileSync(new URL('../xrd-rv.js', import.meta.url), 'utf8').match(/const LAB6_CIF = `([^`]*)`/)[1];
+// (the built-in LaB6 in its lot 660c, the goldens' since before v612's lots)
+const LAB6 = lab6Cif('660c');
 
 test('parseCif, and findSymmetry through structureCell and prepPhase: v564\'s outputs on 10 groups\' CIFs in 10 variants, their contents in P1 in 6', ()=>{
   const g = seeded(7);
