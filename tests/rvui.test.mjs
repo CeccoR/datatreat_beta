@@ -20,7 +20,13 @@
    side beside the plot spanning its frame, its boxes' top on the frame's top, its buttons the
    card's first of each row (Refine, Settings…, Clear), alone in theirs and the side's width, as
    high as the card's; at 375 px stacked, the side's width still, nothing wider than the window.
-   Fails on v610 (its Refine, Settings… and Clear in one row of three). */
+   Fails on v610 (its Refine, Settings… and Clear in one row of three).
+   F (v612, the user's request): the built-in LaB6's lot, first in its section of the standard's
+   Settings… (SRM 660a, 660b, 660c): 660b by default, its name, its certified cell and the line of
+   what Refine will refine saying it; another chosen, its section renamed with the focus kept, its
+   row, details and state the lot's; an undo and a redo. The standard refined on 660c, then 660b
+   chosen: the result kept and drawn on 660c's cell, its line saying 660c, no curve lost. A project of none (to v611), another lot chosen before it: 660b, the result as it was.
+   Fails on v611 (660c alone, no lot). */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { start, openModule, loadFiles, moduleState, until, settle, banner, undo, firstTop } from './helpers.mjs';
@@ -420,6 +426,74 @@ test('E: the standard\'s window as the card: its side spanning the plot, its box
     const n = await geo(W);
     fits(n, '375 px');
     assert.ok(n.side[2] >= n.plot[1], 'stacked under the plot: ' + JSON.stringify(n));
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+test('F: the built-in LaB6\'s lot in the standard\'s Settings…: 660b by default; another chosen; a result refined on another lot kept and drawn, saying it; a project of none 660b', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    await setup(page);
+    await loadStd(page);
+    const W = '#xrdStdR';
+    const shows = ()=> page.evaluate(()=>{
+      const t = s => (document.querySelector(s) || {}).textContent;
+      return { row: document.querySelector('#xrdStdRPhaseList .rv-cif').title, name: t('#xrdStdRCellInfo .rv-ci-name'), cell: t('#xrdStdRCellInfo .rv-ci-file'),
+        fit: t('#xrdStdRFitSet'), legend: t('#xrdStdRLegend'), lost: /cannot be drawn/.test(t('#xrdStdRResults')) };
+    });
+    const lotNow = async ()=> (await moduleState(page, 'xrd')).stdRv.lot;
+    const choose = async lot =>{
+      await page.click(W + 'Settings'); await shownBox(page);
+      await page.focus(W + 'Lot'); await page.selectOption(W + 'Lot', lot); await settle(page);
+      const at = await page.evaluate(()=>{ const l = document.querySelector('#xrdStdRLot'); return [document.activeElement.id, l.value, l.closest('.rvs-sec').querySelector('.rvs-head b').textContent]; });
+      await page.keyboard.press('Escape'); await settle(page);
+      return at;
+    };
+    await page.click(P + 'Std');
+    await page.waitForSelector('#xrdStdRv', { state: 'visible' });
+    await settle(page);
+    let s = await shows();
+    assert.deepEqual([s.row, s.name, s.cell, await lotNow()], ['LaB₆ (NIST SRM 660b) · built in', 'LaB₆ (NIST SRM 660b)', 'built in, the certified cell of its lot: a = 4.15691(8) Å at 22.5 °C', '660b']);
+    assert.match(s.fit, /^LaB₆ \(NIST SRM 660b\): /, 'what Refine will refine');
+    // Its row: first in the LaB6's section, the three lots.
+    await page.click(W + 'Settings'); await shownBox(page);
+    assert.deepEqual(await page.evaluate(()=>{ const l = document.querySelector('#xrdStdRLot'), row = l.closest('.rvs-row'), sec = l.closest('.rvs-sec');
+      return [l.value, [...l.options].map(o=> o.textContent), row.querySelector('label').textContent, sec.querySelector('.rvs-row') === row, sec.dataset.sec, document.querySelectorAll('[data-lot]').length]; }),
+    ['660b', ['SRM 660a', 'SRM 660b', 'SRM 660c'], 'LaB₆ lot', true, '0', 1]);
+    await page.keyboard.press('Escape'); await settle(page);
+    // Another lot: its section renamed, the focus kept; its name, cell and state; undone, redone.
+    assert.deepEqual(await choose('660c'), ['xrdStdRLot', '660c', 'LaB₆ (NIST SRM 660c)']);
+    s = await shows();
+    assert.deepEqual([s.row, s.cell, await lotNow()], ['LaB₆ (NIST SRM 660c) · built in', 'built in, the certified cell of its lot: a = 4.156826(80) Å at 22.5 °C', '660c']);
+    await undo(page);
+    assert.deepEqual([(await shows()).name, await lotNow()], ['LaB₆ (NIST SRM 660b)', '660b'], 'undone');
+    await undo(page, true);
+    assert.deepEqual([(await shows()).name, await lotNow()], ['LaB₆ (NIST SRM 660c)', '660c'], 'redone');
+    // Refined on 660c, then 660b chosen: the result kept, drawn on its own lot, saying it.
+    await page.click(W + 'Refine');
+    await idle(page, W + 'Refine');
+    await settle(page);
+    s = await shows();
+    const r = (await moduleState(page, 'xrd')).stdRv.results['s11.xrdml'], at = r.at;
+    assert.match(s.fit, /^LaB₆ \(NIST SRM 660c\): /);
+    assert.deepEqual([r.cells, /calculated/.test(s.legend), s.lost], [{ 0: '4.156826,4.156826,4.156826,90,90,90' }, true, false], 'refined in 660c\'s cell');
+    await choose('660b');
+    s = await shows();
+    assert.deepEqual([s.row, await lotNow()], ['LaB₆ (NIST SRM 660b) · built in', '660b']);
+    assert.match(s.fit, /^LaB₆ \(NIST SRM 660c\): /, 'the result\'s line: its lot');
+    assert.deepEqual([/calculated/.test(s.legend), s.lost], [true, false], 'drawn, on 660c\'s cell');
+    // A project of none (to v611), 660a chosen before it: 660b, the result as it was.
+    await choose('660a');
+    await page.evaluate(async ()=>{
+      const u = await import('./utils.js'), st = structuredClone(u.getModuleState('xrd'));
+      delete st.stdRv.lot; u.restoreModuleState('xrd', st); u.redrawAll();
+    });
+    await settle(page);
+    s = await shows();
+    const st = (await moduleState(page, 'xrd')).stdRv;
+    assert.deepEqual([s.row, st.lot, st.results['s11.xrdml'].at], ['LaB₆ (NIST SRM 660b) · built in', '660b', at]);
+    assert.match(s.fit, /^LaB₆ \(NIST SRM 660c\): /);
+    assert.deepEqual([/calculated/.test(s.legend), s.lost], [true, false]);
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });

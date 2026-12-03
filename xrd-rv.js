@@ -37,41 +37,6 @@ import { setModal } from './xrd-setmodal.js';
 // The card's instructions and the standard's window's (xrd-rv-html.js; xrd.js takes them here).
 export { RV_INFO, RV_STD_INFO } from './xrd-rv-html.js';
 
-// The instrumental standard: NIST SRM 660c LaB6, Pm-3m, a = 4.156826 Å at 22.5 °C
-// (certificate). B on 6f (x, ½, ½), x = 0.1992 (Eliseev et al., Acta Cryst. C42 (1986)
-// 1263). The displacement parameters are typical values, the start of one ΔB refined with
-// the profile (the standard's settings' default, stdSettings): held, a B 0.1 Å² off had moved X by 10 esd and the FWHM at 80°
-// by 0.7 % (0.2 Å²: 21 esd, 1.4 %), the profile taking up the intensities' fall with
-// angle; refined, the profile comes out within 1 esd whatever the B, its esds 10 % wider.
-const LAB6_CIF = `data_LaB6_SRM660c
-_cell_length_a 4.156826
-_cell_length_b 4.156826
-_cell_length_c 4.156826
-_cell_angle_alpha 90
-_cell_angle_beta 90
-_cell_angle_gamma 90
-_chemical_formula_sum 'La1 B6'
-_cell_formula_units_Z 1
-loop_
-_symmetry_equiv_pos_as_xyz
-'x, y, z'
-loop_
-_atom_site_label
-_atom_site_type_symbol
-_atom_site_fract_x
-_atom_site_fract_y
-_atom_site_fract_z
-_atom_site_B_iso_or_equiv
-La1 La 0 0 0 0.25
-B1 B 0.1992 0.5 0.5 0.35
-B2 B -0.1992 0.5 0.5 0.35
-B3 B 0.5 0.1992 0.5 0.35
-B4 B 0.5 -0.1992 0.5 0.35
-B5 B 0.5 0.5 0.1992 0.35
-B6 B 0.5 0.5 -0.1992 0.35
-`;
-// The name its CIF is downloaded under (the list's download button: wirePhaseList).
-const LAB6_FILE = 'LaB6_NIST-SRM-660c.cif';
 // A plot's size on the page, in a view's key (xrd-rv-model.js idOf's note): 0 out of sight,
 // so one drawn hidden is drawn again when shown.
 const sizeOf = el => { if (!el) return '-'; const r = el.getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height); };
@@ -84,19 +49,14 @@ const atOrigin = P => P.xmin === P._origXmin && P.xmax === P._origXmax && P.ymin
    from (xrd-rv-model.js curveKey): the 2θ and variance factors (the same arrays: fixed,
    xrd.js), the instrument, all the curves take from the result (exactly: a NaN is not a
    null, nor −0 0; a result read back by an undo is a copy, the same), each phase's structure
-   (its prep, one object for one CIF text: prepOf; the standard's LaB6, one for the page) and
-   colour, and the role. A tab woken, an undo, a redraw or the CSVs take them as drawn
+   (its prep, one object for one CIF text: prepOf; the standard's LaB6, one for the page in
+   each lot: lab6Prep) and colour, and the role. A tab woken, an undo, a redraw or the CSVs take them as drawn
    before: to v517 a card kept the last pattern drawn and the Results' last 64, and a tab
    shown again made all again. */
 const curvesKept = keeper('xrd-curves'), diffKept = keeper('xrd-difference'), netKept = keeper('xrd-net');
 // (and a pattern not refined, its phases' reflections where its cells put them: tickRows,
 // by the 2θ, the instrument and the phases)
 const ticksKept = keeper('xrd-ticks');
-// The standard's LaB6 as read, one for every card (its curves' key holds it by identity).
-let lab6Prep = null;
-const LAB6_PREP = ()=> lab6Prep || (lab6Prep = Object.assign(M.prepPhase(LAB6_CIF, 'LaB6 (NIST SRM 660c)'),
-  // (written in P1 here only to be short: nothing to report)
-  { name: 'LaB₆ (NIST SRM 660c)', notes: [] }));
 // The page's helpers the model and the markup take (xrd-rv-model.js stackOf, restoreInto;
 // xrd-rv-html.js cardHtml, resHtml).
 const U = { maxArr, normOf };
@@ -187,9 +147,9 @@ function cardState(host, root, o){
     // The refined patterns of a project opened still to come in the Results, one a task (lazy:
     // drawNext, v591).
     lazy: new Set(),
-    // The standard's: the built-in LaB6, its own colour apart from the CIF phases'; the
-    // phase its refinement uses (pick).
-    lab6: { id: M.LAB6_ID, cif: LAB6_CIF, file: '', color: '#4cc9a0', ...M.stdSettings(), prep: LAB6_PREP(), off: {} }, pick: 0,
+    // The standard's: the built-in LaB6 in its lot (xrd-rv-model.js LAB6_LOTS), its own colour
+    // apart from the CIF phases'; the phase its refinement uses (pick).
+    lab6: { id: M.LAB6_ID, ...M.lab6Of(M.LOT_DEF), file: '', color: '#4cc9a0', ...M.stdSettings(), off: {} }, pick: 0,
     nav: null,             // its pattern selector (snav.js; none on the standard's)
     // What each view was last drawn from (drawPlot, drawStacked, drawSizes, renderSolids,
     // renderWidths) and the markup each box was last given.
@@ -1163,8 +1123,11 @@ function renderSettings(S){
   if (key !== S.setKey){
     S.setKey = key;
     const html = H.settingsBodyHtml(list, { p: S.p, std: S.std, lab6: S.lab6, modes: S.modesHere, holds: S.holdsHere, fits: S.fitsHere, normOptions: NORM_OPTIONS });
-    // (a field focused while the body is rebuilt fires a last change on its way out: ignored)
+    // (a field focused while the body is rebuilt fires a last change on its way out: ignored;
+    // the focus kept where it was, as on the LaB6's lot, whose change renames its section)
+    const had = S.setBody.contains(document.activeElement) ? document.activeElement.id : '';
     S.rebuilding = true; S.setBody.innerHTML = html; S.rebuilding = false;
+    if (had) S.setBody.querySelector('#' + CSS.escape(had))?.focus();
   }
   syncSettings(S);
 }
@@ -1176,8 +1139,9 @@ function syncSettings(S){
   body.querySelectorAll('[data-start]').forEach(b=>{ const on = b.dataset.start === S.startFrom; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', on); b.disabled = lock; });
   body.querySelectorAll('[data-hold]').forEach(cb=>{ cb.checked = S.hold.includes(cb.dataset.hold); cb.disabled = lock || S.startFrom !== 'last'; });
   body.querySelectorAll('.rvs-hold').forEach(r=> r.classList.toggle('is-off', S.startFrom !== 'last'));
-  const rn = body.querySelector('[data-res-norm]');
+  const rn = body.querySelector('[data-res-norm]'), lot = body.querySelector('[data-lot]');
   if (rn){ rn.value = S.resNorm; rn.disabled = lock; }
+  if (lot){ lot.value = S.lab6.lot; lot.disabled = lock; }
   syncFit(S);
 }
 // A phase's section: each mode's box and depth as its settings are, those that do not apply
@@ -1245,11 +1209,13 @@ function commitFit(S, t){
   // The field as taken, though still focused after Enter ("0,5" is 0.5; "1e2", 100).
   if (!m.bool && !m.choice) t.value = t.dataset.shown;
 }
-// A mode's box or depth, a group held, the Results' normalisation, a Refinement setting.
+// A mode's box or depth, a group held, the Results' normalisation, the LaB6's lot, a
+// Refinement setting.
 function settingChanged(S, e){
   const t = e.target, d = t.dataset;
   if (d.fit || d.fitAuto){ commitFit(S, t); return; }
   if (d.resNorm != null){ if (M.locked(S)) return; S.resNorm = normOf(t.value); renderRes(S); S.host.commit(); return; }
+  if (d.lot != null){ lotChosen(S, t.value); return; }
   if (M.locked(S) || !(d.on || d.depth || d.hold)) return;
   if (d.hold) S.hold = M.holdWith(S.hold, d.hold, t.checked);
   else {
@@ -1258,6 +1224,14 @@ function settingChanged(S, e){
     else if (M.listOf(q, M.MODE[d.depth]).some(([v])=> v === t.value)) q.dep[d.depth] = t.value;
   }
   S.host.commit(); draw(S, true); syncSettings(S);
+}
+/* The built-in LaB6's lot (v612, the user's request: its section of the standard's Settings…):
+   its cell, name and CIF from now, for the next refinement, a step of the history; a result
+   refined on another keeps its own, as a result keeps its settings (xrd-rv-model.js lab6At). */
+function lotChosen(S, v){
+  if (M.locked(S) || M.lotOf(v) !== v || v === S.lab6.lot) return;
+  Object.assign(S.lab6, M.lab6Of(v));
+  S.host.commit(); draw(S, true); renderSettings(S);
 }
 // Defaults (every Refinement setting back to the engine's), or where Refine starts.
 function settingClicked(S, e){
@@ -1273,12 +1247,12 @@ function settingClicked(S, e){
 }
 
 /* The phases' list (xrd-phases.js): CIFs in, by the drop zones or dropped on the box; a
-   row's tick (the standard's: its choice), its download (the built-in LaB6's as written here,
-   LAB6_CIF) and its ×, locked while a run goes on as they are (lockRows); a click on a row
+   row's tick (the standard's: its choice), its download (the built-in LaB6's as the model
+   writes it in its lot, lab6Cif) and its ×, locked while a run goes on as they are (lockRows); a click on a row
    shows its structure. */
 function wirePhaseList(S){
   S.phaseList = phaseList(S.$, { p: S.p, list: ()=> M.allPhases(S), rows: ()=> H.rvRows(S, curFile(S)),
-    select: id =>{ if (id !== S.sel){ S.sel = id; renderPhases(S); } }, file: q => q === S.lab6 ? LAB6_FILE : '',
+    select: id =>{ if (id !== S.sel){ S.sel = id; renderPhases(S); } }, file: q => q === S.lab6 ? M.lab6File(q.lot) : '',
     locked: ()=> M.locked(S), add: fl => addCifs(S, fl), pick: (id, on)=> phasePicked(S, id, on), drop: id => phaseDropped(S, id),
     drawn: ()=> lockRows(S), signal: S.ac.signal });
 }

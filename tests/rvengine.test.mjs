@@ -38,7 +38,8 @@ test('the engine\'s id changes with the engine: its files\' hash beside it (v590
 
 // ---- synthetic patterns, drawn by the engine with seeded noise
 const SRT_TXT = fs.readFileSync(CIF, 'utf8');
-const LAB6 = fs.readFileSync(new URL('../xrd-rv.js', import.meta.url), 'utf8').match(/const LAB6_CIF = `([^`]*)`/)[1];
+// (the built-in LaB6 in its lot 660c, the goldens' since before v612's lots)
+const LAB6 = M.lab6Cif('660c');
 const SRT = M.prepPhase(SRT_TXT, 'SrTiO3.cif'), BTO = M.prepPhase(SRT_TXT.replace(/SrTiO3/g, 'BaTiO3').replace(/Sr/g, 'Ba').replace(/3\.905/g, '4.00'), 'BaTiO3.cif');
 const LAB = M.prepPhase(LAB6, 'LaB6');
 const LAM1 = 1.540598, X = Array.from({ length: 2001 }, (_, i)=> +(20 + i*0.04).toFixed(6));

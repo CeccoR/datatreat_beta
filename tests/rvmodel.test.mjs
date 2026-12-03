@@ -1,6 +1,6 @@
 /* The Rietveld card's calculations (xrd-rv-model.js) and its words and markup that need no
    page (xrd-rv-html.js), in Node: no browser. A phase from a CIF (the SrTiO3 fixture; the
-   built-in LaB6 as xrd-rv.js writes it) and the cache of the last 32 read; the settings made
+   built-in LaB6 as the card writes it, in lot 660c) and the cache of the last 32 read; the settings made
    valid (a phase of no flags, the defaults), the engine's options from them; a Refinement
    setting read from its field and the settings cleaned; the worker's payload from the CIF and
    from the last result (each reason a result cannot be started from, one of another engine
@@ -34,8 +34,9 @@ import { ALERT_ICON } from '../alerts.js';
 
 const SRT = fs.readFileSync(CIF, 'utf8');
 const BTO = SRT.replace(/SrTiO3/g, 'BaTiO3').replace(/Sr/g, 'Ba').replace(/3\.905/g, '4.00');
-// The built-in LaB6's CIF as xrd-rv.js writes it (as tests/cifdl.test.mjs reads it).
-const LAB6 = fs.readFileSync(new URL('../xrd-rv.js', import.meta.url), 'utf8').match(/const LAB6_CIF = `([^`]*)`/)[1];
+// The built-in LaB6's CIF as the card writes it, in its lot 660c (the values' and the
+// digests' since before v612's lots).
+const LAB6 = M.lab6Cif('660c');
 // A pattern as xrd.js keeps it (a fresh object each time: instrOf writes f.instr on it).
 const pattern = (name, bytes)=>{ const sc = readXrdmlScanText(new Uint8Array(bytes)); return { name, label: name.replace(/\.xrdml$/, ''), color: '#123456', x: sc.x, y: sc.y, rawBytes: new Uint8Array(bytes) }; };
 const DEF = { on: { size: true, wppm: false, strain: true, faults: false, adp: false, occ: false, po: false },
@@ -293,7 +294,7 @@ test('the state saved and read back: a sample\'s of phases with no flags, the st
   // As the card's restore and snapshot do (the views' choices are the card's: here as the state has them).
   const round = (s, std)=>{
     const t = M.readState(s, std);
-    if (std) Object.assign(lab6, t.std);
+    if (std) Object.assign(lab6, t.std, M.lab6Of(t.lot));
     const view = std ? null : { sizeBy: s.sizeBy === 'peak' ? 'peak' : 'sample', resNorm: s.resNorm };
     return JSON.stringify(M.stateOf({ phases: t.phases, std, lab6, pick: t.pick, start: t.start, hold: t.hold, fit: t.fit, nextId: t.nextId, sel: Number.isInteger(s.sel) ? s.sel : null, results: M.resultsOf(s), view }),
       (k, v)=> k === 'cif' ? '<cif>' : v);
@@ -312,7 +313,7 @@ test('the state saved and read back: a sample\'s of phases with no flags, the st
   const stdWant = (adp, pick)=> '{"phases":[{"id":1,"cif":"<cif>","file":"SrTiO3.cif","color":"#c77dff","on":{"size":false,"wppm":false,"strain":false,"faults":false,"adp":true,"occ":false,"po":true},'
     + '"dep":{"size":"box","wppm":"wppm","strain":"iso","faults":"111:1/6<112>","adp":"site","occ":"Sr1","po":"111"},"off":{"a":true}}],'
     + `"std":{"on":{"size":false,"wppm":false,"strain":false,"faults":false,"adp":true,"occ":false,"po":false},"dep":{"size":"iso","wppm":"wppm","strain":"iso","faults":"111:1/6<112>","adp":"${adp}","occ":"","po":"auto"}},`
-    + `"pick":${pick},"start":"cif","hold":["cell","instrument","sizestrain","shape","faults","adp","occ","texture"],"fit":{"cellRange":0.2,"zeroRange":0.5},"nextId":7,"sel":null,"results":{}}`;
+    + `"pick":${pick},"lot":"660b","start":"cif","hold":["cell","instrument","sizestrain","shape","faults","adp","occ","texture"],"fit":{"cellRange":0.2,"zeroRange":0.5},"nextId":7,"sel":null,"results":{}}`;
   assert.equal(round(stdS, true), stdWant('site', 1));
   assert.equal(round({ ...stdS, pick: 9, std: undefined }, true), stdWant('overall', 0));
   assert.equal(round({}, false), '{"phases":[],"start":"cif","hold":' + JSON.stringify(HOLD_DEFAULT) + ',"fit":{},"nextId":1,"sel":null,"results":{},"sizeBy":"sample"}');
@@ -476,7 +477,60 @@ const HU = { snavHtml: o => `<div class="snav" id="${o.prev}+${o.next}+${o.name}
 // A card's state as xrd-rv.js cardState makes it (the fields the model reads and sets).
 const card = (std, o = {})=> ({ std, res: std ? null : {}, phases: [], nextId: 1, results: {}, startFrom: 'cif', hold: HOLD_DEFAULT.slice(), fit: {}, busy: false, cur: null, waiting: null, wrote: null,
   sel: null, pick: 0, sizeBy: 'sample', resNorm: 'global', fitNote: null, setKey: 'k', solidTurns: new Map(), solidViews: [], pkSel: null, cellV: null, cellKeyShown: '', cellNext: null,
-  lab6: { id: M.LAB6_ID, cif: LAB6, file: '', color: '#4cc9a0', ...M.stdSettings(), prep: M.prepPhase(LAB6, 'LaB6'), off: {} }, ...o });
+  lab6: { id: M.LAB6_ID, ...M.lab6Of(M.LOT_DEF), file: '', color: '#4cc9a0', ...M.stdSettings(), off: {} }, ...o });
+
+/* v612 (the user's request): the built-in LaB6 in one of NIST SRM 660's lots, 660b by default: each
+   its certified cell, its name and its CIF's name, one structure; the lot in the standard's state
+   (a project's of none, as to v611, or of a lot that is none: 660b), a sample card's none; a result
+   refined on another lot than the one chosen drawn on its own (as a result keeps its settings), not
+   started from; the lot's row in the standard's settings, the lot on the result's line, the
+   certified cell in the structure's details. Fails on v611 (660c alone). */
+test('the built-in LaB6\'s lots (v612): 660b by default; each its cell, name and CIF; saved, a project\'s of none 660b; a result on another lot drawn on its own; its row, its line', ()=>{
+  const L = ['660a', '660b', '660c'];
+  assert.deepEqual([M.LAB6_LOTS.map(l=> l.lot), M.LOT_DEF], [L, '660b']);
+  assert.deepEqual(['660a', '660c', undefined, 'x', '__proto__', 'toString', 660].map(M.lotOf), ['660a', '660c', '660b', '660b', '660b', '660b', '660b']);
+  assert.deepEqual(L.map(l=> [M.lab6Name(l), M.lab6File(l), M.lotCell(l), M.lab6Prep(l).cell.a]), [
+    ['LaB₆ (NIST SRM 660a)', 'LaB6_NIST-SRM-660a.cif', '4.1569162(97)', 4.1569162],
+    ['LaB₆ (NIST SRM 660b)', 'LaB6_NIST-SRM-660b.cif', '4.15691(8)', 4.15691],
+    ['LaB₆ (NIST SRM 660c)', 'LaB6_NIST-SRM-660c.cif', '4.156826(80)', 4.156826]]);
+  for (const l of L){
+    const q = M.lab6Prep(l), a = q.cell.a;
+    assert.deepEqual([q.name, q.sg, q.order, q.atoms.length, q.notes, q.cell.b, q.cell.c, M.formulaOf(q)], [M.lab6Name(l), 'Pm-3m', 48, 7, [], a, a, 'LaB6'], l);
+    assert.equal(M.lab6Prep(l), q, 'one for the page');
+    // (one structure: the CIF the same but its name and its cell)
+    assert.equal(M.lab6Cif(l), LAB6.replace('SRM660c', 'SRM' + l).replaceAll('4.156826', String(a)));
+    assert.deepEqual(M.lab6Of(l), { lot: l, cif: M.lab6Cif(l), prep: q });
+  }
+  // The lot saved and read back; a project's of none (to v611), or of a lot that is none: 660b.
+  const S = card(true);
+  assert.deepEqual([S.lab6.lot, S.lab6.prep.name], ['660b', 'LaB₆ (NIST SRM 660b)']);
+  M.restoreInto(U, S, { phases: [], lot: '660a' }, false);
+  assert.deepEqual([S.lab6.lot, S.lab6.cif, S.lab6.prep, M.snapshotOf(S).lot], ['660a', M.lab6Cif('660a'), M.lab6Prep('660a'), '660a']);
+  for (const lot of [undefined, 'x', 7]){ M.restoreInto(U, S, { phases: [], lot }, false); assert.deepEqual([S.lab6.lot, M.snapshotOf(S).lot], ['660b', '660b'], String(lot)); }
+  assert.ok(!('lot' in M.snapshotOf(card(false))) && !('lot' in M.readState({ lot: '660a' }, false)), 'a sample card\'s none');
+  // A result refined on 660c (a project's of v611), 660b chosen: drawn with 660c's LaB6, its
+  // line naming it; not started from (another cell); on 660c again, the card's own.
+  const labC = { ...S.lab6, ...M.lab6Of('660c') }, f = pattern('lab6std.xrdml', xrdml(0, { n: 400, a: 4.156826, seed: 7 }));
+  const r = M.resultRecord({ params: { zero: 0 }, models: { 0: { size: true, profile: 'lorentz', strain: 'iso', adp: 'overall' } } }, [labC], true, 1);
+  const [q] = M.resultPhases(r, M.allPhases(S));
+  assert.deepEqual([q.lot, q.prep, q.cif, q.on, q.color], ['660c', M.lab6Prep('660c'), M.lab6Cif('660c'), S.lab6.on, S.lab6.color]);
+  assert.equal(M.lastUnusable(f, r, [S.lab6], true), 'a phase refined in another cell since');
+  assert.equal(M.lastUnusable(f, r, [labC], true), '');
+  assert.match(H.fitLineHtml([q], r, true, [], true), /^<span class="rv-fs"><span class="rv-key-sm" style="background:#4cc9a0"><\/span>LaB₆ \(NIST SRM 660c\): /);
+  assert.match(H.fitLineHtml([S.lab6], null, false, [], true), /LaB₆ \(NIST SRM 660b\): /, 'what Refine will refine: the lot chosen');
+  assert.throws(()=> M.resultPhases({ ...r, cells: { 0: '4.2,4.2,4.2,90,90,90' } }, M.allPhases(S)), /another cell/, 'a cell of no lot: as before');
+  M.restoreInto(U, S, { phases: [], lot: '660c' }, false);
+  assert.equal(M.resultPhases(r, M.allPhases(S))[0], S.lab6);
+  // Its row, first in the LaB6's section of the standard's settings, the lots in order; none on
+  // a CIF phase's nor in a sample card's; the structure's details, the lot's certified cell.
+  const cif = { id: 1, ...M.stdSettings(), prep: M.prepOf(SRT, 'SrTiO3.cif'), color: '#d4a72c', off: {} };
+  const body = H.settingsBodyHtml([S.lab6, cif], { p: 'xrdStdR', std: true, lab6: S.lab6, ...M.rowsFor(true), normOptions: '' });
+  assert.match(body, /^<div class="rvs-sec" data-sec="0"><div class="rvs-head">[^]*?built in<\/span><\/div><div class="rvs-row" data-lot-row title="[^"]*"><span><\/span><label for="xrdStdRLot">LaB₆ lot<\/label><select id="xrdStdRLot" data-lot title="[^"]*"><option value="660a">SRM 660a<\/option><option value="660b">SRM 660b<\/option><option value="660c">SRM 660c<\/option><\/select><\/div><div class="rvs-row" data-row=/);
+  assert.equal((body.match(/data-lot-row/g) || []).length, 1);
+  assert.ok(body.includes('660a, 4.1569162(97) Å; 660b, 4.15691(8) Å; 660c, 4.156826(80) Å'), 'each lot\'s cell in its title');
+  assert.ok(!H.settingsBodyHtml([cif], { p: 'xrdR2', std: false, lab6: null, ...M.rowsFor(false), normOptions: '' }).includes('data-lot'));
+  assert.ok(H.cellDetailsHtml(S.lab6, true).includes('<div class="rv-ci-file">built in, the certified cell of its lot: a = 4.156826(80) Å at 22.5 °C</div>'));
+});
 
 test('the card\'s state: its phases, a phase added and removed, the Refinement entries taken or refused, what a run takes and says', ()=>{
   const S = card(false), prep = M.prepOf(SRT, 'SrTiO3.cif');
@@ -821,7 +875,6 @@ test('the card\'s markup: its frame, its section of the Results, its settings wi
    phases' list, the line by the results' title, the results, the settings' body, the
    pattern's frame and legend, and the CSVs. Their digests: tests/golden/rvmodel.json,
    checked against v558's xrd-rv.js run from its source on a page of stubs. */
-const LAB6_PREP = ()=> Object.assign(M.prepPhase(LAB6, 'LaB6 (NIST SRM 660c)'), { name: 'LaB₆ (NIST SRM 660c)', notes: [] });
 const TEXTS = [['SrTiO3.cif', SRT], ['BaTiO3.cif', BTO], ['LaB6 user.cif', LAB6]];
 export function patternsOf(c){ return c.files.map(([name, k, a])=> pattern(name, xrdml(k, { n: 400, ...(a ? { a, seed: 7 } : {}) }))); }
 export function caseOf(n){
@@ -868,7 +921,8 @@ export function caseOf(n){
 // phases' start, built as the engine builds its model).
 export function resultOf(c, f, d){
   const S = { std: c.std, phases: (Array.isArray(c.state.phases) ? c.state.phases : []).filter(q=> Array.isArray(d.ids) && d.ids.includes(q.id) && q.on && typeof q.on === 'object').map(q=> ({ ...q, prep: M.prepOf(q.cif, q.file) })) };
-  const lab = { id: 0, ...M.stdSettings(), prep: LAB6_PREP(), color: '#4cc9a0', off: {} };
+  // (the standard's refined on the lot 660c, as before v612's lots: its state has none, 660b)
+  const lab = { id: 0, ...M.stdSettings(), ...M.lab6Of('660c'), color: '#4cc9a0', off: {} };
   const list = d.ids.includes(0) && c.std ? [lab] : S.phases;
   if (!list.length) return { params: null, phases: d.ids };
   const run = { ph: list, std: list[0], start: 'cif', hold: [], fit: d.fit, irf: null, fell: [], bgFreed: [] };
@@ -899,7 +953,7 @@ export const otherState = (c, fs, m)=> stateOf({ ...caseOf(m), std: c.std, files
    phaseClicked, phaseChanged, the buttons, host.step, restore and refresh); what its draw
    changes of the state (the phase on show, the size chart's choice) and what it shows. */
 function cardOf(c, fs){
-  const S = card(c.std, { setKey: '', lab6: { id: M.LAB6_ID, cif: LAB6, file: '', color: '#4cc9a0', ...M.stdSettings(), prep: LAB6_PREP(), off: {} } });
+  const S = card(c.std, { setKey: '' });
   const C = { c, S, fs, cur: 0, rows: M.rowsFor(c.std), body: '' };
   C.curFile = ()=> fs[C.cur];
   C.irf = ()=> c.std ? M.irfOf(fs[0], S.results) : c.irf;

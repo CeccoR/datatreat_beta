@@ -382,6 +382,70 @@ const instrMsgs = ins => (Array.isArray(ins.warnings) ? ins.warnings : []).map(m
 const NO_INSTR = 'No instrument description could be read from the file: Cu Kα₁/Kα₂ (ratio 0.5), a 240 mm goniometer and no monochromator are assumed.';
 // The built-in LaB6's id (the standard's card: lab6).
 const LAB6_ID = 0;
+/* The built-in LaB6: NIST SRM 660 in the lot chosen in the standard's Settings… (v612, the
+   user's request: 660b by default, 660a and 660c beside it; to v611 660c alone, xrd-rv.js
+   LAB6_CIF). Pm-3m, a certified at 22.5 °C with its uncertainty (the certificates; 660b's and
+   660c's, the Powder Diffraction certification papers); B on 6f (x, ½, ½), x = 0.1992 (Eliseev
+   et al., Acta Cryst. C42 (1986) 1263), the same in every lot (660b's ¹¹B changes nothing for
+   X-rays). The displacement parameters are typical values, the start of one ΔB refined with the
+   profile (the standard's settings' default, stdSettings): held, a B 0.1 Å² off had moved X by
+   10 esd and the FWHM at 80° by 0.7 % (0.2 Å²: 21 esd, 1.4 %), the profile taking up the
+   intensities' fall with angle; refined, the profile comes out within 1 esd whatever the B, its
+   esds 10 % wider. */
+const LAB6_LOTS = [{ lot: '660a', a: 4.1569162, u: 0.0000097 }, { lot: '660b', a: 4.15691, u: 0.00008 }, { lot: '660c', a: 4.156826, u: 0.00008 }];
+const LOT_DEF = '660b';
+// A lot as saved, made valid: one not among them (a project of v611 or older has none), the default.
+const lotOf = v => LAB6_LOTS.some(l=> l.lot === v) ? v : LOT_DEF;
+const lotData = lot => LAB6_LOTS.find(l=> l.lot === lot);
+// Its certified a, its uncertainty in brackets in the last digits: 4.15691(8).
+const lotCell = lot =>{ const { a, u } = lotData(lot); return `${a}(${Math.round(u*10**String(a).split('.')[1].length)})`; };
+// Its CIF, written in P1 only to be short (the symmetry found from the atoms: cubic, order
+// 48), its name and the name its CIF is downloaded under (the list's download button).
+const lab6Cif = lot =>{ const a = lotData(lot).a; return `data_LaB6_SRM${lot}
+_cell_length_a ${a}
+_cell_length_b ${a}
+_cell_length_c ${a}
+_cell_angle_alpha 90
+_cell_angle_beta 90
+_cell_angle_gamma 90
+_chemical_formula_sum 'La1 B6'
+_cell_formula_units_Z 1
+loop_
+_symmetry_equiv_pos_as_xyz
+'x, y, z'
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_B_iso_or_equiv
+La1 La 0 0 0 0.25
+B1 B 0.1992 0.5 0.5 0.35
+B2 B -0.1992 0.5 0.5 0.35
+B3 B 0.5 0.1992 0.5 0.35
+B4 B 0.5 -0.1992 0.5 0.35
+B5 B 0.5 0.5 0.1992 0.35
+B6 B 0.5 0.5 -0.1992 0.35
+`; };
+const lab6Name = lot => `LaB₆ (NIST SRM ${lot})`;
+const lab6File = lot => `LaB6_NIST-SRM-${lot}.cif`;
+// Its phase as read, one for the page per lot (its curves' key holds it by identity; nothing
+// to report of a P1 written so).
+const LAB6_PREPS = new Map();
+function lab6Prep(lot){
+  if (!LAB6_PREPS.has(lot)) LAB6_PREPS.set(lot, { ...prepPhase(lab6Cif(lot), `LaB6 (NIST SRM ${lot})`), name: lab6Name(lot), notes: [] });
+  return LAB6_PREPS.get(lot);
+}
+// What of the standard's LaB6 (xrd-rv.js lab6) its lot decides.
+const lab6Of = lot => ({ lot, cif: lab6Cif(lot), prep: lab6Prep(lot) });
+// The built-in LaB6 q in the lot whose cell is k, a result's (refined on another lot than the
+// one chosen now: kept, and drawn with its own, as a result keeps its settings); else q.
+function lab6At(q, k){
+  if (!q.lot || k === cellKey(q.prep.cell)) return q;
+  const l = LAB6_LOTS.find(x=> cellKey(lab6Prep(x.lot).cell) === k);
+  return l ? { ...q, ...lab6Of(l.lot) } : q;
+}
 /* A result of this engine (its stamp: resultRecord), which the card shows as it is kept; one
    of another engine, or of none (saved to v589), is computed again at its parameters as its
    project opens (xrd-rv.js recompute), and shown only then. */
@@ -484,10 +548,11 @@ const recomputedRecord = (res, r, at) => frozen({ ...res, standard: !!r.standard
 
 /* The phases as the result was refined: those it was refined with (a phase added
    since, or one unticked, would draw its default scale in the curve), in the cells it
-   was refined in (else it throws). all: the card's phases. */
+   was refined in (else it throws; the built-in LaB6 in the lot it was refined on, lab6At).
+   all: the card's phases. */
 function resultPhases(r, all){
   if (!Array.isArray(r.phases) || !isObj(r.cells)) throw new Error('No phases kept with this result.');
-  const list = all.filter(q=> r.phases.includes(q.id));
+  const list = all.filter(q=> r.phases.includes(q.id)).map(q=> lab6At(q, r.cells[q.id]));
   if (list.length !== r.phases.length) throw new Error('The phases changed since this refinement.');
   if (list.some(q=> r.cells[q.id] !== cellKey(q.prep.cell))) throw new Error('A phase is refined in another cell since this refinement.');
   return list;
@@ -742,21 +807,21 @@ function fitRefusal(m, value, shown){
 }
 
 /* The card's state as saved (snapshot). Each phase's settings (on, dep) and the patterns it
-   is not refined on. c: the card's phases, std, lab6, pick, start, hold, fit, win (its window,
-   v600: kept once it was Partial, as the Refinement settings only where changed), nextId, sel
-   and results, and view: a sample card's { sizeBy, resNorm }. */
+   is not refined on. c: the card's phases, std, lab6 (its settings and, v612, its lot), pick,
+   start, hold, fit, win (its window, v600: kept once it was Partial, as the Refinement settings
+   only where changed), nextId, sel and results, and view: a sample card's { sizeBy, resNorm }. */
 function stateOf(c){
   const { phases, std, lab6, pick, hold, fit, win, nextId, sel, results } = c;
   return { phases: phases.map(q=> ({ id: q.id, cif: q.cif, file: q.file, color: q.color, on: { ...q.on }, dep: { ...q.dep }, off: { ...q.off } })),
-  ...(std ? { std: { on: { ...lab6.on }, dep: { ...lab6.dep } }, pick } : {}), start: c.start, hold: hold.slice(), fit: { ...fit }, ...(winOf(win).lo != null ? { win: winState(winOf(win)) } : {}),
+  ...(std ? { std: { on: { ...lab6.on }, dep: { ...lab6.dep } }, pick, lot: lab6.lot } : {}), start: c.start, hold: hold.slice(), fit: { ...fit }, ...(winOf(win).lo != null ? { win: winState(winOf(win)) } : {}),
   // (the results as they are: each frozen, shared by the states it is in; up to v486
   // every commit copied them all through JSON)
   nextId, sel, results: { ...results }, ...(c.view || {}) };
 }
 /* A state read back (restore, unless a step during a run keeps the card's): the phases,
    each with its settings made valid (a flag or depth missing, its default) and its CIF read
-   (one that is not read is left out), the standard's own settings and the
-   phase chosen, the start, the Refinement settings, the window (v600: none, a project before
+   (one that is not read is left out), the standard's own settings, the
+   phase chosen and its LaB6's lot (v612: a project before it, 660b), the start, the Refinement settings, the window (v600: none, a project before
    it, Whole) and the next id. Phases that are no list are none (v568; to v567 they threw, and
    a project holding them stopped halfway through its restore). */
 function readState(s, std){
@@ -769,6 +834,7 @@ function readState(s, std){
     out.std = s.std ? cleanSettings(s.std, stdSettings()) : stdSettings();
     [out.std, ...phases].forEach(q=> STD_NA.forEach(k=> { q.on[k] = false; }));
     out.pick = phases.some(q=> q.id === s.pick) ? s.pick : 0;
+    out.lot = lotOf(s.lot);
   }
   out.start = s.start === 'last' ? 'last' : 'cif';
   out.hold = Array.isArray(s.hold) ? HOLD_KEYS.filter(k=> s.hold.includes(k)) : HOLD_DEFAULT.slice();
@@ -844,7 +910,7 @@ const holdWith = (hold, k, on) => HOLD_KEYS.filter(x=> x === k ? on : hold.inclu
 // The settings' Refinement section's note: an entry not taken (fitRefusal), else what it does.
 const fitNoteText = note => note || 'For every pattern, from the next refinement. A result refined with other than the defaults says which, under its statistics.';
 // A mode's row's title in the settings (why it does not apply, na; on the standard, why one ΔB
-// is its default — LAB6_CIF's numbers).
+// is its default — the built-in LaB6's numbers, LAB6_LOTS' note).
 const modeTitle = (m, na, std) => na || (std && m.k === 'adp' ? m.title + ". On the standard, one ΔB is the default: held, a B 0.1 Å² off moved the profile's X by 10 esd, the profile taking up the intensities' fall with angle" : m.title);
 // The settings' body is built again only when the phases on show change (their key).
 const settingsKeyOf = list => list.map(q=> [q.id, q.color, q.prep.name].join()).join('|');
@@ -1070,7 +1136,7 @@ function restoreInto(U, S, s, keep){
   if (!keep){
     const t = readState(s, S.std);
     S.phases = t.phases;
-    if (S.std){ Object.assign(S.lab6, t.std); S.pick = t.pick; }
+    if (S.std){ Object.assign(S.lab6, t.std, lab6Of(t.lot)); S.pick = t.pick; }
     S.startFrom = t.start; S.hold = t.hold;
     // (a note on an entry not taken is about the settings before)
     S.fit = t.fit; S.fitNote = null; S.win = t.win;
@@ -1115,7 +1181,7 @@ function nextInto(S, v){
 export { PHASE_COLORS, prepPhase, textKey, prepOf, readCifs, cellKey, MODES, MODE, siteList, listOf, depOf, defSettings, stdSettings, cleanSettings, engineOf,
   HOLD_KEYS, HOLD_DEFAULT, START_RULE, FIT_DEF, FITS, FIT, fitTxt, readFit, cleanFit, formulaOf,
   SIZE_KINDS, hklShow, hklPlain, hklRuns, plotRuns,
-  instrOf, bytesHeld, LAB6_ID, current, sameStale, recomputingText, irfOf, sameIrf, lastUnusable, payloadFor, resultRecord, recomputedRecord,
+  instrOf, bytesHeld, LAB6_ID, LAB6_LOTS, LOT_DEF, lotOf, lotCell, lab6Cif, lab6Name, lab6File, lab6Prep, lab6Of, current, sameStale, recomputingText, irfOf, sameIrf, lastUnusable, payloadFor, resultRecord, recomputedRecord,
   resultPhases, curvesFrom, evalPayload, exactJson, scanRange, phaseReflections, tickRows, groupTicks,
   sizesOf, sizeKinds, sizeMarks, fitUsed, csvTables, rowsFor, fitShown, naOf, autoInvOf, fitRefusal, stateOf, readState, resultsOf,
   idOf, resKey, curveKey, allPhases, stdPhase, phasesFor, locked, newPhase, dropPhase, keepLoaded, holdWith, fitNoteText, modeTitle, settingsKeyOf, fitEntry,

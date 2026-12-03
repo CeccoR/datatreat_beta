@@ -1,6 +1,6 @@
 /* The Rietveld engine's staged strategy (xrd-rietveld.js autoRefine) and its stages (v553), in
    Node, no browser: synthetic patterns drawn by the engine itself with seeded noise (SrTiO3
-   from the fixture's CIF, a BaTiO3-like cell made from it, LaB6 as xrd-rv.js writes it, rutile
+   from the fixture's CIF, a BaTiO3-like cell made from it, the card's LaB6 (660c), rutile
    and NaCl in P1). Each stage alone: the setup (the standard's profile refused for another λ1
    and kept with a note for another radius, the options that need it switched off without it,
    the optional stages counted, the 1/2θ term, the zero's bounds), the starting profile (with
@@ -24,7 +24,7 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { CIF } from './fixtures.mjs';
 import * as R from '../xrd-rietveld.js';
-import { prepPhase } from '../xrd-rv-model.js';
+import { prepPhase, lab6Cif } from '../xrd-rv-model.js';
 
 const UPDATE = !!process.env.UPDATE_GOLDEN || process.env.npm_lifecycle_event === 'test:update';
 const GOLDEN = path.join(path.dirname(fileURLToPath(import.meta.url)), 'golden', 'autorefine.json');
@@ -35,7 +35,8 @@ const cif = (name, a, c, atoms) => `data_${name}\n_cell_length_a ${a}\n_cell_len
 const SRT = prepPhase(STO_TEXT, 'SrTiO3.cif');
 const BTO = prepPhase(STO_TEXT.replace(/SrTiO3/g, 'BaTiO3').replace(/Sr/g, 'Ba').replace(/3\.905/g, '4.00'), 'BaTiO3.cif');
 const BT2 = prepPhase(STO_TEXT.replace(/SrTiO3/g, 'BaTiO3').replace(/Sr/g, 'Ba').replace(/3\.905/g, '3.93'), 'BaTiO3b.cif');
-const LAB6 = prepPhase(fs.readFileSync(new URL('../xrd-rv.js', import.meta.url), 'utf8').match(/const LAB6_CIF = `([^`]*)`/)[1], 'LaB6');
+// (the built-in LaB6 in its lot 660c, the goldens' since before v612's lots)
+const LAB6 = prepPhase(lab6Cif('660c'), 'LaB6');
 const RUT = prepPhase(cif('rutile', 4.594, 2.959, [['Ti1','Ti',0,0,0,0.4],['Ti2','Ti',0.5,0.5,0.5,0.4],['O1','O',0.305,0.305,0,0.6],['O2','O',0.695,0.695,0,0.6],['O3','O',0.805,0.195,0.5,0.6],['O4','O',0.195,0.805,0.5,0.6]]), 'rutile.cif');
 const NACL = prepPhase(cif('NaCl', 5.64, 5.64, [['Na1','Na',0,0,0,1],['Na2','Na',0,0.5,0.5,1],['Na3','Na',0.5,0,0.5,1],['Na4','Na',0.5,0.5,0,1],['Cl1','Cl',0.5,0.5,0.5,1],['Cl2','Cl',0.5,0,0,1],['Cl3','Cl',0,0.5,0,1],['Cl4','Cl',0,0,0.5,1]]), 'NaCl.cif');
 // A phase as the worker passes it: the structure and the card's options.

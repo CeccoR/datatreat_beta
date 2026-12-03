@@ -394,3 +394,17 @@ La finestra dello standard della card Rietveld fatta come la card, dove si appli
 |---|---|---|---|
 | Pulsanti della finestra dello standard Rietveld | `Refine`, `Settings…`, `Clear` in una riga di tre | gli stessi, uno per riga, larghi quanto la colonna (i primi di ciascuna riga della card: `Refine all`, `Instrumental standard…`, `Clear all` non vi si applicano) | — |
 | Info della finestra dello standard Rietveld (i) | `The instrumental standard's own Rietveld refinement: one file …` | `The instrumental standard's own Rietveld refinement, laid out as a sample card is: one file …`; dopo la lista delle fasi: `Under the phases and the structure, the card's buttons that apply to one file, one to a row: Refine, Settings… and Clear.` | testo |
+
+## Dopo (v612)
+
+Il lotto del LaB₆ incorporato dello standard Rietveld si sceglie (richiesta dell'utente): SRM 660a, 660b o 660c, predefinito 660b (fino a v611 solo 660c). Un progetto salvato prima apre con 660b; un risultato raffinato su un altro lotto resta, disegnato sulla cella del suo lotto, e la sua riga lo dice.
+
+| Cosa | Prima (v611) | Dopo (v612) | Tipo |
+|---|---|---|---|
+| Nome della fase incorporata (lista, struttura, Settings, CSV) | `LaB₆ (NIST SRM 660c)` | `LaB₆ (NIST SRM {lotto})`, predefinito `LaB₆ (NIST SRM 660b)` | — |
+| CIF scaricato della fase incorporata | `LaB6_NIST-SRM-660c.cif` | `LaB6_NIST-SRM-{lotto}.cif` | — |
+| Settings dello standard, sezione del LaB₆: nuova prima riga | — | `LaB₆ lot` con `SRM 660a`, `SRM 660b`, `SRM 660c`; tooltip `The NIST SRM 660 lot of the standard's LaB₆, its certified cell held in its refinement (a at 22.5 °C): 660a, 4.1569162(97) Å; 660b, 4.15691(8) Å; 660c, 4.156826(80) Å. A result refined on another lot keeps it, and says it` | tooltip |
+| Dettagli della struttura del LaB₆ | `built in, the standard's certified cell` | `built in, the certified cell of its lot: a = 4.15691(8) Å at 22.5 °C` (la cella del lotto scelto) | grigio |
+| Riga sopra i risultati dello standard (cosa raffina / con cosa è stato raffinato) | i modelli della fase, senza nome | preceduti da `LaB₆ (NIST SRM {lotto}): `, il lotto del risultato o, senza risultato, quello scelto | grigio |
+| Info della card Rietveld (i) | `… against the built-in LaB₆ (NIST SRM 660c, a = 4.156826 Å, held fixed) …` | `… against the built-in LaB₆ (NIST SRM 660b, or the lot 660a or 660c chosen in its window's Settings…: its certified a held fixed) …` | testo |
+| Info della finestra dello standard (i) | `the built-in LaB₆ (NIST SRM 660c)`; `LaB6_NIST-SRM-660c.cif`; `Its cell is held at the CIF's (a certified standard's)` | `the built-in LaB₆ (NIST SRM 660, in the lot its Settings… choose: 660b, 660a or 660c)`; `LaB6_NIST-SRM-660b.cif for 660b`; `… (a certified standard's: the built-in LaB₆'s at its lot's certified a, which its structure gives)`; tra le Settings `the built-in LaB₆'s lot, first in its section (SRM 660a, 660b or 660c; 660b by default)`; poi `A result refined on another lot than the one chosen keeps it, as a result keeps its settings: drawn on that lot's cell, its line naming it, its profile still the samples'; the next Refine refines on the lot chosen. A project saved before the lots were offered opens with 660b, its result refined on 660c kept so.` | testo |

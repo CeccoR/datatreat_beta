@@ -7,8 +7,10 @@
    the mark; a phase with no file name under its name. The row is not selected by it, the
    history takes no step, and Tab, Enter and Space reach it.
    B: the standard's window: the built-in LaB6's CIF, as the card writes it, under
-   LaB6_NIST-SRM-660c.cif; a CIF added there, its own, one named with no extension under
-   its name as it is (no '.csv' added).
+   LaB6_NIST-SRM-660b.cif (v612: its lot, 660b by default; to v611 660c alone), and under
+   LaB6_NIST-SRM-660a.cif with 660a's cell once that lot is chosen in its Settings…; a CIF
+   added there, its own, one named with no extension under its name as it is (no '.csv'
+   added).
    C: while a run goes on, the button is enabled and downloads, with no step of the
    history.
    D: on a list under 155 px (a phone, a window of 1150 px) the row leaves out its space
@@ -18,7 +20,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { start, openModule, loadFiles, settle, history, download, ROOT } from './helpers.mjs';
+import { start, openModule, loadFiles, settle, history, download } from './helpers.mjs';
+import { lab6Cif } from '../xrd-rv-model.js';
 
 // Chromium names a download in the file system's encoding, which the C locale (a bare
 // container's) makes ASCII: a name with ü became "download". The browser gets a UTF-8 one.
@@ -40,10 +43,8 @@ const U16TEXT = rich('BaTiO3', 'Ba', '4.00');
 const U16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(U16TEXT, 'utf16le')]);
 const BOMTEXT = rich('CaTiO3', 'Ca', '3.84');
 const BOM8 = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(BOMTEXT, 'utf8')]);
-// The built-in LaB6's CIF as xrd-rv.js writes it.
 // A CIF with one of the widest common space-group symbols (P4₂/mnm, as rutile's).
 const WIDE = Buffer.from(SRT.replace('data_SrTiO3', 'data_wide').replace("'P m -3 m'", "'P 42/m n m'"), 'utf8');
-const LAB6 = fs.readFileSync(`${ROOT}/xrd-rv.js`, 'utf8').match(/const LAB6_CIF = `([^`]*)`/)[1];
 
 // Each row of a list: its download button and its ×, as laid out and named.
 const rows = (page, pre = P)=> page.evaluate(pre=> [...document.querySelectorAll(pre + 'PhaseList .rv-cif')].map(r=>{
@@ -146,15 +147,15 @@ test('B: the standard\'s window: the built-in LaB6\'s CIF, and a CIF added there
     await settle(page);
     const r = await rows(page, S);
     assert.deepEqual(r.map(x=> x.formula), ['LaB₆', 'SrTiO₃', 'CaTiO₃']);
-    assert.equal(r[0].label, 'Download the CIF of LaB₆ (NIST SRM 660c)');
+    assert.equal(r[0].label, 'Download the CIF of LaB₆ (NIST SRM 660b)');
     assert.equal(r[0].disabled, false, 'the built-in\'s enabled');
     assert.equal(r[0].delDisabled, true, 'its × not (it cannot be removed)');
     r.forEach((x, i)=> assert.ok(x.next && x.gap >= 0 && x.gap <= 4 && x.dy < 1, `row ${i + 1}: left of the ×`));
     const h0 = await history(page, 'xrd');
     let d = await dlRow(page, 0, S);
-    assert.equal(d.name, 'LaB6_NIST-SRM-660c.cif');
-    assert.equal(d.buf.toString('utf8'), LAB6, 'the CIF the card refines it with');
-    assert.match(d.buf.toString('utf8'), /^data_LaB6_SRM660c\n_cell_length_a 4\.156826\n/);
+    assert.equal(d.name, 'LaB6_NIST-SRM-660b.cif');
+    assert.equal(d.buf.toString('utf8'), lab6Cif('660b'), 'the CIF the card refines it with');
+    assert.match(d.buf.toString('utf8'), /^data_LaB6_SRM660b\n_cell_length_a 4\.15691\n/);
     d = await dlRow(page, 1, S);
     assert.equal(d.name, 'SrTiO3 Müller.cif');
     assert.ok(d.buf.equals(U8));
@@ -163,6 +164,12 @@ test('B: the standard\'s window: the built-in LaB6\'s CIF, and a CIF added there
     assert.ok(d.buf.equals(BOM8.subarray(3)));
     assert.equal(await page.isVisible('#xrdStdRv'), true, 'the window stays open');
     assert.deepEqual(await history(page, 'xrd'), h0, 'no step of the history');
+    // (v612) the lot 660a chosen in its Settings…: its CIF, under its name
+    await page.click(S + 'Settings'); await page.selectOption(S + 'Lot', '660a'); await page.keyboard.press('Escape'); await settle(page);
+    d = await dlRow(page, 0, S);
+    assert.equal(d.name, 'LaB6_NIST-SRM-660a.cif');
+    assert.equal(d.buf.toString('utf8'), lab6Cif('660a'));
+    assert.match(d.buf.toString('utf8'), /^data_LaB6_SRM660a\n_cell_length_a 4\.1569162\n/);
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });
