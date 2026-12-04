@@ -1,0 +1,102 @@
+{
+ "noirf": {
+  "digest": "c492346b9c03943726776719f9b2f3b38c16423f5360418e9ee272a0c6e505b8",
+  "chi2": "0.9431272692657574"
+ },
+ "noirf-last-held": {
+  "digest": "9d30546437fd018a6fc7f9360485b2e81c6e60f58f1a8900f23bdeaed4e3375a",
+  "chi2": "0.9388682901270935"
+ },
+ "noirf-last-bg": {
+  "digest": "be0d497429f7f462d2d1b352700c817aaa54ca3c7fa3e6042b3fa7bb76b4f8d1",
+  "chi2": "0.9422311335841232"
+ },
+ "needirf-noinstr-countscale": {
+  "digest": "1659a68c2bd015cd722b2d2f4e661fee0f125f4a8cce1c1fec83c8826ff2d073",
+  "chi2": "0.8391056872401824"
+ },
+ "irf-faults-aniso": {
+  "digest": "5803a957fd695678f1cf7ecf6a6155267a07493a813a1bba59831cedebf2d096",
+  "chi2": "0.9452115364626382"
+ },
+ "irf-texture-occ": {
+  "digest": "6278fbf9542543bcd0a67368bb33545a4d8089cda89bea61aa3c28f81a8cdcb0",
+  "chi2": "17.51932305363546"
+ },
+ "std-soller": {
+  "digest": "1109453110b5e2ae71f0923159aac4b9816668602f3f9ac5c88f97dc95c3cad6",
+  "chi2": "0.9473490633203272"
+ },
+ "std-soller-last": {
+  "digest": "03d5063e653d619e9cf258ab5aa9c2e70184fd5cf8bc317789b76bc6a7c3510e",
+  "chi2": "0.9393006205035128"
+ },
+ "std-fcj": {
+  "digest": "1d3b69ca19207e250966008ca740a1bdc441667c8ac9b90981f0a96e077b0cb7",
+  "chi2": "0.9465041101648929"
+ },
+ "std-fcj-to-soller": {
+  "digest": "ce68f3f0ace1f0a427d954dfa63c2e802c700875e5764d304fb2f910ae6b3dd4",
+  "chi2": "2.3675136117994664"
+ },
+ "std-zero-far": {
+  "digest": "3b60f834d58898e7b45a77be3afc8d1d5ed04c5de83a39a4908d0c04db0e0d84",
+  "chi2": "110.39654064868566"
+ },
+ "sample-soller-irf": {
+  "digest": "6a5436dc67059717a570aff743d0437fde4a45444a42374b5c3e496b1576d00f",
+  "chi2": "0.9743066149587906"
+ },
+ "two-phase": {
+  "digest": "30ace09c86eefd87ce5065c1e2650957ff38863a18175c882eb3349b0f345e65",
+  "chi2": "0.9405629543222703"
+ },
+ "two-phase-last-new": {
+  "digest": "56677730ef0a103dadbe3932a6d03ede808d1a97d626da7c5b19282a590cb2a6",
+  "chi2": "5.243448221284193"
+ },
+ "absent-rutile": {
+  "digest": "547c1271e8438d2ed67e7eddfd6621609027245132924c9f2a143adf434cdebc",
+  "chi2": "0.9449246035644134"
+ },
+ "absent-nacl": {
+  "digest": "479a0241d3e5543ac729bbc7aa749306a02659491b6155fb6902313762ea553d",
+  "chi2": "0.9449246035644232"
+ },
+ "absent-nacl-last": {
+  "digest": "057bbac4360139232e5df55b7b92e89334f7d37ac7e4fc19371e4a0d2d8ff992",
+  "chi2": "0.9439754075790455"
+ },
+ "kept-bic": {
+  "digest": "3e547705e0b4ddc7e3675e4b5d0c793c140f8698d072cb89ab60c3c78815ecd3",
+  "chi2": "1.0197644875657548"
+ },
+ "kept-own": {
+  "digest": "ed4f97a5c8dcb6b4a1b5171582e4bcbf554ab8d2dcb4290f05f4d7f606efb7ef",
+  "chi2": "8.183805175627228"
+ },
+ "implausible": {
+  "digest": "6a30abec7b5e2eb1e25f83760aed1424ad746fcf83d00d077b41382963aa5ef7",
+  "chi2": "1.6393812514493524"
+ },
+ "cell-wide": {
+  "digest": "3ac84a0ded3d7e4ad201e196f9564b6b8a3ad7d7e5ece10053709a3f5173da7d",
+  "chi2": "0.9454809689812762"
+ },
+ "no-phase": {
+  "digest": "8f024e3bb4857ea80179dbda8b4745859e85a1f3cf675ddc41cab98822bca69f",
+  "chi2": "100.169582819791"
+ },
+ "few-points": {
+  "digest": "af3e3d72b03ad1daa0fa9f9673c6057d5386cf7c1bcab317ac25941401440229",
+  "chi2": "17657.429340247712"
+ },
+ "shape-sphere": {
+  "digest": "b972914d569e41a734465cb06865e48cd2505c33d237877a15110da7cf933aaf",
+  "chi2": "0.9418542425838192"
+ },
+ "shape-sphere-last": {
+  "digest": "6fff209851d8ff8853b16801b3bb9e9faefb950b373ce6f27416cdf2cdde4660",
+  "chi2": "0.9409081308383721"
+ }
+}

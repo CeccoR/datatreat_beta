@@ -52,13 +52,14 @@ test('under the CSP: theme before paint, the Rietveld worker, an alert dismissed
     const w = await page.evaluate(()=> new Promise(res=>{
       const wk = new Worker(new URL('./xrd-rietveld.worker.js', location.href), { type: 'module' });
       wk.onerror = e=> res('error: ' + (e.message || 'load failed'));
-      wk.onmessage = m=>{ res('reply'); wk.terminate(); };
+      wk.onmessage = ()=>{ res('reply'); wk.terminate(); };
       wk.postMessage({ id: 1, x: [1, 2], y: [1, 2], phases: [], opts: {} });
       setTimeout(()=> res('alive, no reply in 5 s'), 5000);
     }));
     assert.equal(w, 'reply');
-    // The dismiss button of buildAlertsHtml works through the delegated listener.
-    await page.evaluate(async ()=>{ const u = await import('./utils.js'); const d = document.createElement('div'); d.id = 'tA'; d.innerHTML = u.buildAlertsHtml(['x'], []); document.body.appendChild(d); });
+    // The dismiss button of an alert with no action of its own (utils.js fileAlertHtml) works
+    // through the delegated listener.
+    await page.evaluate(async ()=>{ const u = await import('./utils.js'); const d = document.createElement('div'); d.id = 'tA'; d.innerHTML = u.fileAlertHtml('bad', ['x: why.']); document.body.appendChild(d); });
     await page.click('#tA [data-dismiss-alert]');
     assert.equal(await page.locator('#tA .alert').count(), 0);
     assert.deepEqual(errors, []);

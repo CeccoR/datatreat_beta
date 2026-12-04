@@ -1,4 +1,4 @@
-import { settings, redrawAll, makeCsvButton, fitCsvIcons, fitPlotIcons, zoomAgain } from './utils.js';
+import { settings, redrawAll, makeCsvButton, fitCsvIcons, fitPlotIcons, zoomAgain, confirmBanner } from './utils.js';
 
 /* =========================================================
    SVG PLOT HELPER (shared)
@@ -10,34 +10,50 @@ function niceStep(rough){
   const nice = f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10;
   return nice * Math.pow(10, exp);
 }
-function niceTicks(min, max, n){
-  if (max <= min) return [min];
+/* The nice ticks of a range, and whether the guard below cut them short (cut: v580, for the
+   figure composer to refuse a range by hand that does it, figure-layout.js majorPlan). */
+function niceRun(min, max, n){
+  if (max <= min) return { ticks: [min], cut: false };
   const step = niceStep((max - min) / n);
   const start = Math.ceil(min / step - 1e-9) * step;
   const ticks = [];
   for (let v = start; v <= max + step * 1e-9; v += step){
     const r = Math.round(v / step) * step;
     if (r >= min - step * 1e-9 && r <= max + step * 1e-9) ticks.push(r);
+    // A range a few float spacings wide (1e17 to 1e17 + 16) has a step that leaves v where
+    // it is: the ticks so far. To v565 the loop ran on until the array ran out of memory.
+    if (v + step === v) return { ticks, cut: true };
   }
-  return ticks;
+  return { ticks, cut: false };
 }
+function niceTicks(min, max, n){ return niceRun(min, max, n).ticks; }
+/* A log axis's range (the log10 of its ends) ticked at its whole decades: 1000 of them at most,
+   which no finite numbers span (632), and none 2^52 out, where n++ stops moving n (no logarithm
+   of a number either: v592, as the composer's since v580, figure-layout.js axisPlan; to v591
+   such a range counted its decades for ever). */
+function byDecades(lo, hi){ return hi - lo <= 1000 && Math.max(Math.abs(lo), Math.abs(hi)) < 2 ** 52; }
 function fixedTicks(min, max, step){
   // Past 1000 ticks the step does not fit the range (a malformed project's 1e308 nm, say):
   // the nice ticks instead. To v496 the loop ran on until the array ran out of memory.
-  if (!((max - min) / step <= 1000)) return niceTicks(min, max, 5);
+  if (!(step > 0) || !((max - min) / step <= 1000)) return niceTicks(min, max, 5);
   const ticks = [];
   const start = Math.ceil(min / step - 1e-9) * step;
-  for (let v = start; v <= max + step * 1e-9; v += step) ticks.push(Math.round(v / step) * step);
+  for (let v = start; v <= max + step * 1e-9; v += step){
+    ticks.push(Math.round(v / step) * step);
+    if (v + step === v) break;   // (as in niceTicks)
+  }
   return ticks;
 }
+// A read-out's number: no decimals from 1000 up, three from 1, three significant digits below.
+const readoutNum = v =>{ const a = Math.abs(v); return a >= 1000 ? v.toFixed(0) : a >= 1 ? v.toFixed(3) : v.toPrecision(3); };
 // "Wavelength (nm)" + 512.3  ->  "Wavelength = 512.3 nm". The unit is whatever sits
 // in the label's trailing parentheses; absent parentheses, just "<label> = <value>".
-function axisReadout(label, val, fmt){
+function axisReadout(label, val){
   const s = String(label||'');
   const m = s.match(/^(.*?)\s*\(([^)]*)\)\s*$/);
   const name = (m ? m[1] : s).trim();
   const unit = m ? m[2].trim() : '';
-  return `${name} = ${fmt(val)}${unit ? ' '+unit : ''}`;
+  return `${name} = ${readoutNum(val)}${unit ? ' '+unit : ''}`;
 }
 function fmtTick(v){
   if (Math.abs(v) < 1e-10) return '0';
@@ -113,6 +129,14 @@ function labelText(t, text, runs){
 }
 // A figure composer is being opened from a plot's toolbar (figBtn, in attachTools).
 let _figOpening = false;
+/* What a press of a toolbar button came to, said beside it for a moment (its own label is
+   an icon): the Copy image's failure, as the composer's Copy PNG says it in its label. */
+function sayBeside(btn, text){
+  const t = document.createElement('span');
+  t.className = 'plot-tool-say'; t.setAttribute('role', 'status'); t.textContent = text;
+  btn.classList.add('is-saying'); btn.appendChild(t);
+  setTimeout(()=>{ t.remove(); if (!btn.querySelector('.plot-tool-say')) btn.classList.remove('is-saying'); }, 1200);
+}
 /* An element by its id (a plot's svg, its legend), looked for from `from` outward: in its
    plot's box, its card, its section or window first, then in the page. A module has the
    same ids in each instance, only the one on show in the page: its buttons find their own
@@ -123,17 +147,19 @@ function near(from, id){
   for (let a = from && from.parentElement; a; a = a.parentElement){ const e = a.querySelector(sel); if (e) return e; }
   return document.getElementById(id);
 }
-/* ---- A trace picked out (v536; v538) ----
+/* ---- A trace picked out (v536; v538; v546) ----
    Hovered, a curve or a scatter is drawn 1.5× as thick (nothing else changes: no other
    trace dimmed, no glow) and named in a small square label by it: in the trace's colour
    where that reads on the plot's background (a luminance contrast of 3 or more), else in
    the background's colour with a border and text that read on it (a white trace on a white
    plot). The crosshair, and its read-out, sit on one of the trace's own data points, never
-   between two (v538; to v537 the y was interpolated at the pointer's x): on a scatter, or
-   on a line with under one point per SPARSE_PX px across the view, the point nearest the
-   pointer on screen; on a denser line the point nearest the pointer's x. Clicked, the
-   trace stays so (locked): the crosshair takes the lock's colour and follows the pointer
-   along the trace, and ← and → move it one data point along the trace, stopping at its
+   between two (v538; to v537 the y was interpolated at the pointer's x): on the trace
+   picked (the one under the pointer), the point whose x is nearest the pointer's, its y
+   left out but between points as near (to half a pixel), on a line or a scatter alike
+   (v546; v538–v545: on a scatter, or on a line with under one point per 6 px across the
+   view, the point nearest the pointer on screen, x and y). Clicked, the trace stays so
+   (locked): the crosshair takes the lock's colour and follows the pointer's x along the
+   trace, and ← and → move it one data point along the trace, stopping at its
    ends (the keys are the lock's only while it holds; else they step the samples as
    before). A click off every trace, or Esc, lets it go. All of it in the crosshair's layer
    (.plot-cross), which nothing exports and nothing keeps: no project change, no step. Not
@@ -142,7 +168,6 @@ function near(from, id){
    so (svg._noPick: XRPD's Scherrer peaks), what lies on the overlay (draggable lines), and
    bar charts (bars are no trace: their crosshair as before). */
 const PICK_TOL = 6;                 // px from a line, beyond its half width, that hovers it
-const SPARSE_PX = 6;                // px per point across the view under which a line is sparse
 const HL_FACTOR = 1.5;              // a picked trace's line width, × its own
 const _locked = new Set();          // the svgs with a trace locked, for Esc and the arrows
 let _lastLocked = null;             // the one locked last: the arrows' when several are
@@ -158,18 +183,17 @@ function segDist(x, y, ax, ay, bx, by){
 }
 const finitePt = (e, i)=> isFinite(e.xs[i]) && isFinite(e.ys[i]);
 /* The index of trace e's data point the pointer at (cx, cy), px, stands for (see above):
-   the points in the view's x range only, unless it has none. -1: no finite point. */
+   the one whose x is nearest the pointer's, |dx| to the half pixel, then |dy| between
+   those as near; the points in the view's x range only, unless it has none. -1: no finite
+   point. */
 function nearestIndex(P, e, cx, cy){
-  const xs = e.xs, { w } = P.size(), m = P.margin, inView = i => xs[i] >= P.xmin && xs[i] <= P.xmax;
+  const xs = e.xs, inView = i => xs[i] >= P.xmin && xs[i] <= P.xmax;
   let n = 0;
   for (let i = 0; i < xs.length; i++) if (finitePt(e, i) && inView(i)) n++;
-  const sparse = e.type === 'points' || n*SPARSE_PX <= w - m.l - m.r;
   let best = -1, bk = Infinity, bd = Infinity;
   for (let i = 0; i < xs.length; i++){
     if (!finitePt(e, i) || (n && !inView(i))) continue;
-    const dx = Math.abs(P.px(xs[i]) - cx), dy = Math.abs(P.py(e.ys[i]) - cy);
-    // sparse: the distance on screen; dense: |dx| to the half pixel, then |dy|
-    const k = sparse ? Math.hypot(dx, dy) : Math.round(dx*2), d = sparse ? 0 : dy;
+    const k = Math.round(Math.abs(P.px(xs[i]) - cx)*2), d = Math.abs(P.py(e.ys[i]) - cy);
     if (k < bk || (k === bk && d < bd)){ bk = k; bd = d; best = i; }
   }
   return best;
@@ -213,6 +237,9 @@ function backgroundOf(el){
 // samples (utils.js); not from a field, nor under a window open over the plot.
 window.addEventListener('keydown', e=>{
   if (!_locked.size) return;
+  // (the keys of a menu holding the focus are its own: a selector's list, snav.js; a trace
+  // list's row menu, utils.js)
+  if (e.target && e.target.closest && e.target.closest('.an-menu')) return;
   if (e.key === 'Escape'){
     const list = [..._locked]; _locked.clear();
     for (const svg of list){ svg._pick = null; if (svg._plot) svg._plot._repaintPick(); }
@@ -283,9 +310,12 @@ class Plot{
   clearData(){
     this._stored=[]; this.gData.innerHTML=''; this.gOverlay.innerHTML='';
   }
-  clearOverlay(){
-    this._stored = this._stored.filter(e=>e.type!=='vline');
-    this.gOverlay.innerHTML='';
+  /* The vlines of a class (vline's cls) taken off, the others left: the Rietveld card's peaks
+     picked beside its window's lines (v602: to v601 its clearOverlay took every one off, the
+     window's lines too, as a result's widths marked its peaks, so they were not drawn). */
+  clearVlines(cls){
+    this._stored = this._stored.filter(e=> e.type !== 'vline' || e.cls !== cls);
+    this.gOverlay.querySelectorAll('.' + cls).forEach(el=> el.remove());
   }
   setMode(mode){
     if (mode!=='pan' && mode!=='zoom') mode = null; // enforce a single, valid state
@@ -298,6 +328,8 @@ class Plot{
     const wrap = this.svg.closest('.plot-wrap');
     if (wrap){ wrap.style.userSelect = wrap.style.webkitUserSelect = active ? 'none' : ''; wrap.classList.toggle('tool-armed', active); }
     if (this._onModeChange) this._onModeChange(mode);
+    // (linked panels, linkX: one toolbar arms the tool in each)
+    if (this._linked && !this._linking) for (const q of this._linked) if (q !== this){ q._linking = true; try { q.setMode(mode); } finally { q._linking = false; } }
   }
   px(x){ const {w}=this.size(); const m=this.margin; return m.l + (x-this.xmin)/(this.xmax-this.xmin)*(w-m.l-m.r); }
   py(y){ const {h}=this.size(); const m=this.margin; return h-m.b - (y-this.ymin)/(this.ymax-this.ymin)*(h-m.t-m.b); }
@@ -370,7 +402,9 @@ class Plot{
     const xl = svgEl('text',{x:w/2,y:h-4,'font-size':11,fill:'#c4ccd6','text-anchor':'middle','class':'plot-label'}); xl.textContent=this.xlabel;
     const yl = svgEl('text',{x:12,y:h/2,'font-size':11,fill:'#c4ccd6','text-anchor':'middle',transform:`rotate(-90 12 ${h/2})`,'class':'plot-label'});
     if(this.ylabelSvg){ yl.innerHTML=this.ylabelSvg; lowerSubs(yl, 11); } else yl.textContent=this.ylabel;
-    this.gAxes.appendChild(xl); this.gAxes.appendChild(yl);
+    // (a panel over another, whose x title is the one under it's: noXTitle, v545)
+    if (!this._opts.noXTitle) this.gAxes.appendChild(xl);
+    this.gAxes.appendChild(yl);
     // Measured in place; a plot out of sight measures 0 and is redrawn when shown.
     if (yl.getComputedTextLength() > h - 10) wrapYLabel(yl, this.ylabelSvg || this.ylabel, !!this.ylabelSvg, 11);
   }
@@ -391,21 +425,27 @@ class Plot{
     this._pickSoon();
     return this._renderLine(entry);
   }
-  // Open-circle scatter (unconnected). Only points within the x-view are drawn.
-  points(xs, ys, color, r){
-    const entry = {type:'points', xs, ys, color, r:r||2};
+  /* Open-circle scatter (unconnected). Only points within the x-view are drawn. `o` (GC's
+     Integration card, v544): `shape` 'circle' (the default) or 'cross', `fill` (a filled
+     mark), `width` (its stroke), `label` and `key` as line()'s meta. */
+  points(xs, ys, color, r, o){
+    const entry = {type:'points', xs, ys, color, r:r||2, shape: o && o.shape, fill: !!(o && o.fill), sw: o && o.width, label: o && o.label, key: o && o.key};
     this._stored.push(entry);
     this._pickSoon();
     return this._renderPoints(entry);
   }
   _renderPoints(entry, proj){
     const {px,py} = proj || this._projector();
-    const g = svgEl('g',{}); const rr = entry.r;
+    const g = svgEl('g',{}); const rr = entry.r, sw = entry.sw || 1;
+    const paint = { fill: entry.fill ? entry.color : 'none', stroke: entry.color, 'stroke-width': sw };
     for (let i=0;i<entry.xs.length;i++){
       const xv=entry.xs[i], yv=entry.ys[i];
       if (!isFinite(xv)||!isFinite(yv)) continue;
       if (xv<this.xmin||xv>this.xmax) continue; // cull off-view for speed
-      g.appendChild(svgEl('circle',{cx:px(xv).toFixed(2), cy:py(yv).toFixed(2), r:rr, fill:'none', stroke:entry.color, 'stroke-width':1}));
+      const cxs = px(xv).toFixed(2), cys = py(yv).toFixed(2);
+      if (entry.shape !== 'cross'){ g.appendChild(svgEl('circle',{cx:cxs, cy:cys, r:rr, ...paint})); continue; }
+      const cx = +cxs, cy = +cys;
+      g.appendChild(svgEl('path',{d:`M${cx-rr},${cy-rr}L${cx+rr},${cy+rr}M${cx-rr},${cy+rr}L${cx+rr},${cy-rr}`, fill:'none', stroke:entry.color, 'stroke-width':sw}));
     }
     this.gData.appendChild(g);
     entry._el = g;
@@ -478,15 +518,18 @@ class Plot{
      to the furthest values within 1.5 IQR, each value beyond them a circle, and the
      mean a cross. `st` = {q1, med, q3, lo, hi, mean, err, out[]}; `err`, the ± written
      beside the mean, is carried for whatever reads the plot back. `meta.label` names
-     its series. */
+     its series; `meta.minBox` (v576, XRPD's crystallite sizes; v577 every box plot's, the
+     Custom module's too) draws the box no shorter than the mean's cross, about its middle,
+     so that a box of one value (or of values all alike: its quartiles one) shows its
+     colour, not its lines alone. */
   box(xc, st, color, hw, dx, meta){
     const entry = {type:'box', xc, q1:st.q1, med:st.med, q3:st.q3, lo:st.lo, hi:st.hi, mean:st.mean, err:st.err,
-                   out:(st.out||[]).slice(), color, hw:hw||14, dx:dx||0, label: meta && meta.label};
+                   out:(st.out||[]).slice(), color, hw:hw||14, dx:dx||0, label: meta && meta.label, ...(meta && meta.minBox ? { minBox: true } : {})};
     this._stored.push(entry);
     return this._renderBox(entry);
   }
   _renderBox(e){
-    const x = this.px(e.xc) + e.dx, Y = v => this.py(v), hw = e.hw, cap = hw*0.5;
+    const x = this.px(e.xc) + e.dx, Y = v => this.py(v), hw = e.hw, cap = hw*0.5, r = Math.min(3.5, hw*0.4);
     // The lines in the ink error bars are drawn in, which the theme and the export set.
     const ink = { stroke:'#fff', 'stroke-width':1.2, 'class':'plot-errbar' };
     const g = svgEl('g', {});
@@ -495,10 +538,11 @@ class Plot{
     add('line', {x1:x, x2:x, y1:Y(e.q3), y2:Y(e.hi), ...ink});
     add('line', {x1:x-cap, x2:x+cap, y1:Y(e.lo), y2:Y(e.lo), ...ink});
     add('line', {x1:x-cap, x2:x+cap, y1:Y(e.hi), y2:Y(e.hi), ...ink});
-    add('rect', {x:x-hw, y:Math.min(Y(e.q1), Y(e.q3)), width:hw*2, height:Math.abs(Y(e.q1)-Y(e.q3)), fill:e.color});
+    const y0 = Math.min(Y(e.q1), Y(e.q3)), h0 = Math.abs(Y(e.q1)-Y(e.q3)), grow = e.minBox ? Math.max(0, 2*r - h0) : 0;
+    add('rect', {x:x-hw, y:y0 - grow/2, width:hw*2, height:h0 + grow, fill:e.color});
     add('line', {x1:x-hw, x2:x+hw, y1:Y(e.med), y2:Y(e.med), ...ink, 'stroke-width':2});
     if (isFinite(e.mean)){
-      const r = Math.min(3.5, hw*0.4), ym = Y(e.mean);
+      const ym = Y(e.mean);
       add('line', {x1:x-r, x2:x+r, y1:ym-r, y2:ym+r, ...ink});
       add('line', {x1:x-r, x2:x+r, y1:ym+r, y2:ym-r, ...ink});
     }
@@ -569,23 +613,30 @@ class Plot{
     this.gData.appendChild(r);
     return r;
   }
-  vline(xv, color, draggable, onDrag, onDragEnd){
-    const entry = {type:'vline', xv, color, draggable, onDrag, onDragEnd};
+  // (cls: a class its elements take, which tells them from the others on the overlay: an
+  // XRPD card's window's, v600)
+  vline(xv, color, draggable, onDrag, onDragEnd, cls){
+    const entry = {type:'vline', xv, color, draggable, onDrag, onDragEnd, cls};
     this._stored.push(entry);
     return this._renderVline(entry);
   }
   _renderVline(entry){
-    const {h}=this.size(); const m=this.margin;
+    const {h}=this.size(); const m=this.margin, c = entry.cls ? {'class': entry.cls} : {};
     const x0 = this.px(entry.xv);
-    const line = svgEl('line',{x1:x0,x2:x0,y1:m.t,y2:h-m.b,stroke:entry.color,'stroke-width':2,'pointer-events':'none'});
+    const line = svgEl('line',{x1:x0,x2:x0,y1:m.t,y2:h-m.b,stroke:entry.color,'stroke-width':2,'pointer-events':'none', ...c});
     this.gOverlay.appendChild(line);
     if (entry.draggable){
-      const hit = svgEl('line',{x1:x0,x2:x0,y1:m.t,y2:h-m.b,stroke:'transparent','stroke-width':16,'cursor':'ew-resize'});
+      const hit = svgEl('line',{x1:x0,x2:x0,y1:m.t,y2:h-m.b,stroke:'transparent','stroke-width':16,'cursor':'ew-resize', ...c});
       this.gOverlay.appendChild(hit);
       // Grip dot near the top for an easy drag target
-      const grip = svgEl('circle',{cx:x0, cy:m.t+15, r:7.5, fill:entry.color, 'cursor':'ew-resize'});
+      const grip = svgEl('circle',{cx:x0, cy:m.t+15, r:7.5, fill:entry.color, 'cursor':'ew-resize', ...c});
       this.gOverlay.appendChild(grip);
-      const startDrag = e=>{ e.preventDefault(); e.stopPropagation(); this._dragVline(entry, e.pointerId); };
+      // (the primary button alone, of any pointer, as every drag's: to v569 any, the right one too;
+      // v570 a mouse's alone, a pen's barrel button or eraser still dragging, v571)
+      const startDrag = e=>{
+        if (e.button !== 0) return;
+        e.preventDefault(); e.stopPropagation(); this._dragVline(entry, e.pointerId);
+      };
       hit.addEventListener('pointerdown', startDrag);
       grip.addEventListener('pointerdown', startDrag);
     }
@@ -638,7 +689,18 @@ class Plot{
     this._pickSoon();
   }
   _refresh(){ this.drawAxes(); this._redrawFromStored(); if (this._onView) this._onView(); }
-  attachTools(wrapEl){
+  /* The view moved by the pointer (a pan, a zoom, a reset): drawn again, and the panels
+     linked to it (linkX) given its x range at once, each keeping its own y. */
+  _viewMoved(){
+    this._refresh();
+    const L = this._linked;
+    if (L) for (const q of L) if (q !== this && q.svg._plot === q && (q.xmin !== this.xmin || q.xmax !== this.xmax)){ q.xmin = this.xmin; q.xmax = this.xmax; q._refresh(); }
+  }
+  /* `o` (v545, linked panels: linkX): { group } the panels the toolbar serves, this one
+     first: the images and the composer take them all, the tools arm them all. */
+  attachTools(wrapEl, o){
+    const group = o && o.group && o.group.length > 1 ? o.group : null;
+    const also = group ? group.filter(p=> p !== this).map(p=> p.svg) : null;
     // The previous tool row is dropped at the END of this function, not here: it
     // holds the page's download button (and the CSV button built from it), which
     // are adopted rather than recreated, so removing it first would lose them.
@@ -670,7 +732,7 @@ class Plot{
     snapBtn.onclick = ()=>{
       const dlBtn = col.querySelector('.plot-dl-btn');
       const baseName = dlBtn && dlBtn.dataset.dlName ? dlBtn.dataset.dlName.replace(/\.[^.]+$/, '') : 'plot';
-      downloadSvgClean(this.svg, baseName+'_current.svg', viewLeg(), true);
+      downloadSvgClean(this.svg, baseName+'_current.svg', viewLeg(), true, false, also);
     };
     // Copy current view to the clipboard as a PNG (only where the API is available).
     let copyBtn = null;
@@ -682,9 +744,9 @@ class Plot{
       copyBtn.onclick = async ()=>{
         copyBtn.classList.add('is-on');
         try {
-          const blob = await downloadSvgClean(this.svg, 'plot.png', viewLeg(), true, true);
+          const blob = await downloadSvgClean(this.svg, 'plot.png', viewLeg(), true, true, also);
           await navigator.clipboard.write([new ClipboardItem({'image/png': blob})]);
-        } catch(e){ /* clipboard denied / unsupported — silently ignore */ }
+        } catch(e){ sayBeside(copyBtn, 'Copy failed'); }   // (clipboard denied, unsupported: said, as the composer's Copy PNG says it; to v566 nothing)
         finally { setTimeout(()=>copyBtn.classList.remove('is-on'), 200); }
       };
     }
@@ -720,8 +782,12 @@ class Plot{
       try {
         const mod = await import('./figure.js');
         if (!document.querySelector('.fig-backdrop'))
-          mod.openFigureEditor(this, { legendEl: legId ? near(dlBtn, legId) : null, name, ...(this.figure ? { figure: this.figure } : {}) });
-      } catch(err){ console.error('figure composer failed to load', err); }
+          mod.openFigureEditor(this, { legendEl: legId ? near(dlBtn, legId) : null, name, ...(this.figure ? { figure: this.figure } : {}), ...(group ? { also: group.filter(p=> p !== this) } : {}) });
+      } catch(err){
+        // (offline with an old cache, say: said, not only in the console, v567)
+        console.error('figure composer failed to load', err);
+        confirmBanner('The figure composer could not be loaded: reload the page.', 'OK');
+      }
       finally { _figOpening = false; }
     };
 
@@ -743,6 +809,11 @@ class Plot{
     if (old) old.remove();
     col.innerHTML = '';
     col.appendChild(div);
+    // The line above the plot that the toolbar shares (style.css: a .plot-nav-row just before
+    // the plot's box, or before the block that box opens), told how many buttons it holds:
+    // the line keeps clear of them, and no more (a sample selector's name cut only there).
+    const prev = wrapEl.previousElementSibling || (wrapEl.parentElement && wrapEl.parentElement.firstElementChild === wrapEl ? wrapEl.parentElement.previousElementSibling : null);
+    if (wrapEl.classList.contains('plot-wrap') && prev && prev.classList.contains('plot-nav-row')) prev.style.setProperty('--tb-n', String(div.children.length));
     // Re-assert the current mode onto the freshly built buttons/cursor so a re-run
     // of attachTools (e.g. on data refresh) can't leave a stale/partial state.
     this.setMode(this._mode || null);
@@ -753,11 +824,13 @@ class Plot{
   }
   /* A log y-axis (opts.yLog): the values drawn are the log10 of the data, ticked at
      the whole decades in view and labelled as powers of ten. Less than two decades in
-     view, it falls back to nice steps of the exponent, labelled with the value. */
+     view, it falls back to nice steps of the exponent, labelled with the value; so too
+     where it cannot be ticked by its decades (byDecades: to v565 a range with no end, to
+     v591 one 2^52 decades out, counted its decades for ever). */
   yTicksIn(lo, hi){
     if (!this._opts.yLog) return niceTicks(lo, hi, 5);
     const dec = [];
-    for (let n = Math.ceil(lo - 1e-9); n <= Math.floor(hi + 1e-9); n++) dec.push(n);
+    if (byDecades(lo, hi)) for (let n = Math.ceil(lo - 1e-9); n <= Math.floor(hi + 1e-9); n++) dec.push(n);
     return dec.length >= 2 ? dec : niceTicks(lo, hi, 5);
   }
   yTickText(t, yv){
@@ -783,7 +856,6 @@ class Plot{
      colour and kept to the plot's area, a dot on the trace where the two cross. */
   _crossAt(cx, cy, xv, yv, lock){
     const {w,h}=this.size(); const m=this.margin;
-    const fmt=v=>{ const a=Math.abs(v); return a>=1000?v.toFixed(0):a>=1?v.toFixed(3):v.toPrecision(3); };
     const add=(tag,at)=>{ const el = svgEl(tag,at); this.gCross.appendChild(el); return el; };
     const ln = lock ? {stroke:'#ff3ea5','stroke-width':1.2,'stroke-dasharray':'4,3','class':'plot-lockcross','clip-path':`url(#${this._clipId})`}
                     : {stroke:'#c4ccd6','stroke-width':1,'stroke-dasharray':'4,3','opacity':0.75,'class':'plot-crosshair'};
@@ -798,10 +870,10 @@ class Plot{
     const isBar = this._stored && this._stored.some(e=>e.type==='barpx' || e.type==='box');
     const tx = m.l+8;
     const t=svgEl('text',{x:tx,y:m.t+14,'font-size':12,'text-anchor':'start',fill:'#f0f4f6',stroke:'#0b0f12','stroke-width':3.5,'paint-order':'stroke','font-family':'monospace','class':'plot-readout'});
-    if (!isBar){ const l1=svgEl('tspan',{x:tx}); l1.textContent=axisReadout(this.xlabel||'x', xv, fmt); t.appendChild(l1); }
+    if (!isBar){ const l1=svgEl('tspan',{x:tx}); l1.textContent=axisReadout(this.xlabel||'x', xv); t.appendChild(l1); }
     const ta = this._opts.topAxis;
-    if (!isBar && ta){ const l3=svgEl('tspan',{x:tx,dy:16}); l3.textContent=`${ta.label||'x₂'} = ${(ta.fmt||fmt)(ta.of(xv))}`; t.appendChild(l3); }
-    const l2=svgEl('tspan',{x:tx,dy:isBar?0:16}); l2.textContent=axisReadout(ylabTxt, this._opts.yLog ? Math.pow(10, yv) : yv, fmt);
+    if (!isBar && ta){ const l3=svgEl('tspan',{x:tx,dy:16}); l3.textContent=`${ta.label||'x₂'} = ${(ta.fmt||readoutNum)(ta.of(xv))}`; t.appendChild(l3); }
+    const l2=svgEl('tspan',{x:tx,dy:isBar?0:16}); l2.textContent=axisReadout(ylabTxt, this._opts.yLog ? Math.pow(10, yv) : yv);
     t.appendChild(l2);
     this.gCross.appendChild(t);
   }
@@ -834,7 +906,7 @@ class Plot{
         const bx = px(xs[i]), by = py(ys[i]);
         let d = Infinity;
         if (e.type === 'points') d = Math.hypot(bx - cx, by - cy);
-        else if (ax === ax && !((ax < cx - tol && bx < cx - tol) || (ax > cx + tol && bx > cx + tol))) d = segDist(cx, cy, ax, ay, bx, by);
+        else if (!Number.isNaN(ax) && !((ax < cx - tol && bx < cx - tol) || (ax > cx + tol && bx > cx + tol))) d = segDist(cx, cy, ax, ay, bx, by);
         if (d <= tol && d <= bd){ bd = d; best = t; }
         ax = bx; ay = by;
       }
@@ -871,6 +943,30 @@ class Plot{
     if (ly < m.t) ly = Math.min(y + 12, h - m.b - bh);
     r.setAttribute('x', lx); r.setAttribute('y', ly); r.setAttribute('width', bw); r.setAttribute('height', bh);
     tx.setAttribute('x', lx + 5); tx.setAttribute('y', ly + bh/2);
+  }
+  /* A label of a few lines by (x, y) px, in a picked trace's label's style (_pickLabel): in
+     `color` where that reads on the background, else in the background's with a border; kept
+     in the plot. Drawn into `g` (a module's own layer: GC's run overview, a point hovered). */
+  tagAt(g, x, y, lines, color){
+    const {w,h}=this.size(); const m=this.margin;
+    const bg = backgroundOf(this.svg), col = rgbOf(color), own = col && contrastOf(col, bg) >= 3;
+    const ink = inkOn(own ? col : bg);
+    const box = svgEl('g', {'class':'plot-pick-label', 'pointer-events':'none'});
+    const r = svgEl('rect', own ? {x:0, y:0, width:0, height:0, fill:color}
+                                : {x:0, y:0, width:0, height:0, fill:`rgb(${bg.join(',')})`, stroke:ink, 'stroke-width':1});
+    const tx = svgEl('text', {x:0, y:0, 'font-size':11, fill:ink});
+    lines.forEach((l, i)=>{ const s = svgEl('tspan', {x:0, dy: i ? 14 : 0}); s.textContent = l; tx.appendChild(s); });
+    box.append(r, tx); g.appendChild(box);
+    const tw = Math.max(...[...tx.childNodes].map((s, i)=> s.getComputedTextLength() || lines[i].length*6));
+    const bw = tw + 10, bh = 14*lines.length + 4;
+    let lx = x + 12, ly = y - 12 - bh;
+    if (lx + bw > w - m.r) lx = x - 12 - bw;
+    if (lx < m.l) lx = m.l;
+    if (ly < m.t) ly = Math.min(y + 12, h - m.b - bh);
+    r.setAttribute('x', lx); r.setAttribute('y', ly); r.setAttribute('width', bw); r.setAttribute('height', bh);
+    tx.setAttribute('y', ly + 13);
+    tx.querySelectorAll('tspan').forEach(s=> s.setAttribute('x', lx + 5));
+    return box;
   }
   /* The pointer at (cx, cy), px (null: off the plot): the trace locked or hovered drawn out,
      and the crosshair on its data point (nearestIndex). `keep`: the locked point stays the
@@ -960,7 +1056,7 @@ class Plot{
         const dy=(e.clientY-pan.y)/(h-m.t-m.b)*(pan.ymax-pan.ymin);
         P.xmin=pan.xmin-dx; P.xmax=pan.xmax-dx;
         P.ymin=pan.ymin+dy; P.ymax=pan.ymax+dy;
-        P._refresh();
+        P._viewMoved();
         P._clearCrosshair();
       } else if (P._mode === 'zoom' && zoomStart && zoomRect){
         const svgRect = svg.getBoundingClientRect();
@@ -1009,7 +1105,7 @@ class Plot{
           const y1=P.invY(Math.min(cy,zoomStart.cy)), y2=P.invY(Math.max(cy,zoomStart.cy));
           P.xmin=Math.min(x1,x2); P.xmax=Math.max(x1,x2);
           P.ymin=Math.min(y1,y2); P.ymax=Math.max(y1,y2);
-          P._refresh();
+          P._viewMoved();
         }
       }
       endDrag();
@@ -1024,7 +1120,7 @@ class Plot{
       const P = svg._plot; if (!P || !P._mode || e.target.closest('.plot-goverlay')) return;
       P.xmin=P._origXmin; P.xmax=P._origXmax;
       P.ymin=P._origYmin; P.ymax=P._origYmax;
-      P._refresh();
+      P._viewMoved();
     });
   }
 }
@@ -1057,9 +1153,29 @@ window.addEventListener('resize', ()=>{
 });
 
 // With asBlob=true, resolves to a PNG Blob of the (current-view) plot instead of
-// triggering a download — used by the "copy image" button.
-function downloadSvgClean(svgNode, filename, legendEl, currentView, asBlob){
+// triggering a download — used by the "copy image" button. `also` (v545): the svgs of the
+// panels linked to it (linkX), stacked under it in one image, its legend under them all.
+function downloadSvgClean(svgNode, filename, legendEl, currentView, asBlob, also){
   const ns = 'http://www.w3.org/2000/svg';
+  const parts = [svgNode, ...(also || [])].map(s=> cleanCopy(s, currentView));
+  let workSvg, w, h;
+  if (parts.length === 1) ({ workSvg, w, h } = parts[0]);
+  else {
+    w = Math.max(...parts.map(q=> q.w)); h = 0;
+    workSvg = document.createElementNS(ns, 'svg');
+    workSvg.setAttribute('xmlns', ns);
+    workSvg.setAttribute('font-family', 'Arial, sans-serif');
+    for (const q of parts){
+      q.workSvg.setAttribute('x', 0); q.workSvg.setAttribute('y', h);
+      q.workSvg.setAttribute('width', q.w); q.workSvg.setAttribute('height', q.h);
+      workSvg.appendChild(q.workSvg); h += q.h;
+    }
+  }
+  return exportSvg(workSvg, w, h, filename, legendEl, asBlob);
+}
+// A plot's svg as it is exported: cleaned of what the page alone shows, in the export's ink,
+// its ticks drawn on every side; at its full range unless `currentView`. → { workSvg, w, h }
+function cleanCopy(svgNode, currentView){
   const plotObj = svgNode._plot || null;
   const bbox = svgNode.getBoundingClientRect();
   const w = bbox.width || 900; const h = bbox.height || 480;
@@ -1118,7 +1234,8 @@ function downloadSvgClean(svgNode, filename, legendEl, currentView, asBlob){
     const toSvgY = yv => h-m.b - (yv-ry1)/(ry2-ry1)*(h-m.t-m.b);
     const addLine = (x1,y1,x2,y2,sw) => gAxes.appendChild(svgEl('line',{x1,y1,x2,y2,stroke:TS,'stroke-width':sw}));
 
-    if (!plotObj.noXTickLabels){
+    // (a panel over another, its x labels on the one under it, keeps its ticks: xTickMarks)
+    if (!plotObj.noXTickLabels || plotObj._opts.xTickMarks){
       const xTicks = plotObj._opts.xTickStep
         ? fixedTicks(rx1, rx2, plotObj._opts.xTickStep)
         : niceTicks(rx1, rx2, 5);
@@ -1132,7 +1249,8 @@ function downloadSvgClean(svgNode, filename, legendEl, currentView, asBlob){
       }
       if (xTicks.length >= 2){
         const step = xTicks[1]-xTicks[0];
-        for (let xv = xTicks[0]-step/2; xv <= rx2+step/2; xv += step){
+        // (a step that no longer moves xv stops the loop, as in niceTicks)
+        for (let xv = xTicks[0]-step/2; xv <= rx2+step/2 && xv + step > xv; xv += step){
           const px = toSvgX(xv);
           if (px < m.l-1 || px > w-m.r+1) continue;
           addLine(px,h-m.b+SO, px,h-m.b-SI, 0.9);
@@ -1150,7 +1268,7 @@ function downloadSvgClean(svgNode, filename, legendEl, currentView, asBlob){
         addLine(w-m.r+PO, py, w-m.r-PI, py, 1.2); // right
       }
       // On a log axis ticked by decades the minor ticks are the 2…9 of each.
-      const decades = plotObj._opts.yLog && yTicks.every(v=> Number.isInteger(v));
+      const decades = plotObj._opts.yLog && byDecades(ry1, ry2) && yTicks.every(v=> Number.isInteger(v));
       if (decades){
         for (let n = Math.floor(ry1); n <= Math.ceil(ry2); n++) for (let k = 2; k <= 9; k++){
           const py = toSvgY(n + Math.log10(k));
@@ -1160,7 +1278,7 @@ function downloadSvgClean(svgNode, filename, legendEl, currentView, asBlob){
         }
       } else if (yTicks.length >= 2){
         const step = yTicks[1]-yTicks[0];
-        for (let yv = yTicks[0]-step/2; yv <= ry2+step/2; yv += step){
+        for (let yv = yTicks[0]-step/2; yv <= ry2+step/2 && yv + step > yv; yv += step){
           const py = toSvgY(yv);
           if (py < m.t-1 || py > h-m.b+1) continue;
           addLine(m.l-SO,   py, m.l+SI,   py, 0.9);
@@ -1170,6 +1288,12 @@ function downloadSvgClean(svgNode, filename, legendEl, currentView, asBlob){
     }
   }
 
+  return { workSvg, w, h };
+}
+// The export of `workSvg` (w × h): the legend under it, a white page, then the file (its format
+// the settings') or, asBlob, a PNG Blob.
+function exportSvg(workSvg, w, h, filename, legendEl, asBlob){
+  const ns = 'http://www.w3.org/2000/svg';
   // Parse legend
   const legItems = [];
   if (legendEl) legendEl.querySelectorAll('span').forEach(span=>{
@@ -1266,10 +1390,21 @@ document.addEventListener('click', e=>{
   if (!btn) return;
   const el = near(btn, btn.dataset.dlSvg);
   const legEl = btn.dataset.dlLegend ? near(btn, btn.dataset.dlLegend) : null;
-  if (el) downloadSvgClean(el, btn.dataset.dlName || btn.dataset.dlSvg+'.svg', legEl);
+  // (linked panels: the others' svgs, data-dl-also, stacked under it)
+  const also = btn.dataset.dlAlso ? btn.dataset.dlAlso.split(',').map(id=> near(btn, id.trim())).filter(Boolean) : null;
+  if (el && also && also.length) downloadSvgClean(el, btn.dataset.dlName || btn.dataset.dlSvg+'.svg', legEl, false, false, also);
+  else if (el) downloadSvgClean(el, btn.dataset.dlName || btn.dataset.dlSvg+'.svg', legEl);
 });
+
+/* Panels stacked in one box that share their x (v545, GC's chromatogram over its residuals):
+   a pan, a zoom or a reset in one of them, the panel under the pointer, gives the others its
+   x range at once (Plot._viewMoved), each keeping its own y; a tool armed in one is armed in
+   all (setMode). One toolbar serves them (attachTools with { group }): its images stack the
+   panels, its composer takes each as a panel of its own. Called again whenever a panel is
+   made anew. */
+function linkX(plots){ plots.forEach(p=>{ p._linked = plots; }); }
 
 
 export {
-  niceTicks, fmtTick, axisReadout, svgEl, SUB_DROP, TILT_DY, Plot
+  niceRun, niceTicks, fmtTick, axisReadout, svgEl, SUB_DROP, TILT_DY, Plot, linkX
 };

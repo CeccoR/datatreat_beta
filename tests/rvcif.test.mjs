@@ -137,11 +137,11 @@ test('A: the Structure box is empty where there is no phase, and the right phase
     const pre = await page.evaluate(()=> '#' + [...document.querySelectorAll('#xrdAnalyses [id$="PhaseList"]')].pop().id.replace('PhaseList', ''));
     assert.notEqual(pre, P);
     empty(await structure(page, pre), 'a card added');
-    // The standard's window: its LaB6; the samples' card as it was.
+    // The standard's window: its LaB6 (v612: its lot 660b by default); the samples' card as it was.
     await page.click(P + 'Std');
     await page.waitForSelector('#xrdStdRv', { state: 'visible' });
     await settle(page);
-    showing(await structure(page, '#xrdStdR'), 'LaB₆ (NIST SRM 660c)', 'the standard\'s window');
+    showing(await structure(page, '#xrdStdR'), 'LaB₆ (NIST SRM 660b)', 'the standard\'s window');
     await page.keyboard.press('Escape');
     await page.waitForSelector('#xrdStdRv', { state: 'hidden' });
     await switchTab(page, 1);
@@ -219,7 +219,9 @@ test('B: the drop zone with no phase, + CIF from the first, CIFs dropped on the 
     await settle(page);
     ph = await phases(page);
     assert.equal(ph.n, 6);
-    assert.equal(ph.status, '⚠ s00.xrdml: Not a CIF: no data_ block found. · big.tif: not a CIF file (.cif).');
+    // (an error in the status's place, a line a file: v571, ALERTS-REVIEW.md X07; to v570 grey,
+    // "⚠ {file}: {message} · …")
+    assert.equal(await page.innerHTML(P + 'Status'), '<div class="alert bad compact">✕ Not added:<br>s00.xrdml: not a CIF: no data_ block found.<br>big.tif: not a CIF file (.cif).</div>');
     // The notes that named + CIF: the Settings' and the results'.
     for (let i = 0; i < 6; i++){ await page.click(P + 'PhaseList [data-del]'); await settle(page); }
     assert.match(await page.textContent(P + 'Results'), /No phase: add one from a CIF, dropped on Phases beside the pattern or selected with a click there\./);

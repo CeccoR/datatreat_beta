@@ -10,15 +10,15 @@
    v532: each row a trace, its FILE the file it comes from: an XRPD file of two scans two
    traces showing the same file, each named after the sample the file names, each one's
    download the file's own bytes, the head's zip the file once; a GC file one trace, a
-   sample with both its gases; a project of v531 (a Custom file left out, labels, an order)
-   opening as it was.
+   sample with both its gases; a project of v531 (labels, an order) opening as it was, a Custom
+   file it left out whole with its series in (v583).
    v534: the names' column headed LABEL again (TRACE v532–v533), in Custom's list too, its
    series each with its colour's swatch and the palette's button. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { start, openModule, loadFiles, settle, download, readZip, moduleState, MODS } from './helpers.mjs';
+import { start, openModule, loadFiles, settle, download, readZip, moduleState, history, MODS } from './helpers.mjs';
 import { ROWS, caryCsv, drsCsv, xrdml } from './fixtures.mjs';
 
 let env;
@@ -58,7 +58,8 @@ const NAMES = {
   tauc: [['drs1', 'drs1.csv'], ['drs2', 'drs2.csv']],
   xrd: [0, 1, 2].map(k=> [`s0${k}`, `s0${k}.xrdml`]),
   gc: [['alpha', 'alpha.csv'], ['beta', 'beta.csv']],
-  epr: [['sample one', 'e1'], ['sample two', 'e2']],
+  // (EPR's a pair's two files, its .DTA first, each with its grip, as GC's: v581)
+  epr: [['sample one', 'e1.DTAe1.DSC'], ['sample two', 'e2.DTAe2.DSC']],
   sem: [1, 2, 3].map(k=> [`S${k}`, `img${k}.tif`]),
 };
 for (const [vw, vh] of [[1400, 900], [800, 800], [375, 740]]){
@@ -78,7 +79,8 @@ for (const [vw, vh] of [[1400, 900], [800, 800], [375, 740]]){
         for (const [k, r] of [['head', { w: m.headW }], ...m.rows.map((r, i)=> ['row ' + i, r])])
           r.w.forEach((x, j)=> assert.ok(Math.abs(x - want[j]) < 0.6, `${mod} ${k}: column ${j} ${x} px for ${want[j].toFixed(2)} (${r.w.join(', ')})`));
         m.rows.forEach((r, i)=>{
-          assert.deepEqual(r.cls, ['drag-cell', 'incl-cell', 'trace-cell', 'fname', 'note-cell', 'row-acts'], `${mod} row ${i}`);
+          // (GC's and EPR's rows their files, each with its grip, always: v581)
+          assert.deepEqual(r.cls, ['drag-cell', 'incl-cell', 'trace-cell', mod === 'gc' || mod === 'epr' ? 'fname fname-parts' : 'fname', 'note-cell', 'row-acts'], `${mod} row ${i}`);
           assert.ok(r.order, `${mod} row ${i}: the file right of the trace, the note right of the file`);
           assert.equal(r.note, (NOTES[mod] || [])[i] || '', `${mod} row ${i}: its note`);
           assert.ok(r.inCell, `${mod} row ${i}: the name field inside its cell`);
@@ -197,8 +199,8 @@ test('GC: a trace a sample, with both its gases', async ()=>{
 });
 
 // A project saved by v531: its labels (a Cary's the file's, as then), a file left out and its
-// order kept; Custom's file left out, its series each a trace left out.
-test('a project of v531 opens as it was: labels, inclusion, order; Custom\'s file left out, its series left out', async ()=>{
+// order kept; Custom's file left out whole, an old field (v583), its series in.
+test('a project of v531 opens as it was: labels, inclusion, order; Custom\'s file left out whole, an old field, its series in (v583)', async ()=>{
   const { page, errors, close } = await env.page();
   const enc = mod => page.evaluate(async mod=>{ const u = await import('./utils.js'), db = await import('./db.js'); return db.encode(u.getModuleState(mod)); }, mod);
   const put = (mod, st)=> page.evaluate(async ([mod, st])=>{ const u = await import('./utils.js'), db = await import('./db.js'); u.restoreModuleState(mod, db.decode(st)); for (let i = 0; i < 2; i++) await new Promise(r=> requestAnimationFrame(r)); }, [mod, st]);
@@ -214,7 +216,8 @@ test('a project of v531 opens as it was: labels, inclusion, order; Custom\'s fil
     assert.deepEqual(await rows(page, 'tauc'), [['second', 'drs2.csv', true], ['cary', 'cary.csv', true], ['drs1', 'drs1.csv', false]]);
     assert.deepEqual(await page.locator('#tab-tauc .an-card [id$="Idx"]').first().textContent(), '1/2', 'the two included analysed');
 
-    // Custom: a.csv (3 series), b.csv left out by v531 (its 2 series), as v531 saved them.
+    // Custom: a.csv (3 series), b.csv left out by v531 (its 2 series), as v531 saved them: a
+    // file's own inclusion is no field of now, its series in (v583: to v582 each left out).
     const a = 'Time (s),Signal (mV),err,Ref [mV]\n1,2,3,4\n2,3,4,5\n3,4,5,6\n', b = '1;2;3\n2;3;4\n';
     await openModule(page, 'fig');
     await loadFiles(page, 'fig', [{ name: 'a.csv', mimeType: 'text/csv', buffer: Buffer.from(a) }, { name: 'b.csv', mimeType: 'text/csv', buffer: Buffer.from(b) }], 5);
@@ -222,9 +225,46 @@ test('a project of v531 opens as it was: labels, inclusion, order; Custom\'s fil
     fs0.files[1] = { ...fs0.files[1], included: false, held: {} };
     fs0.files[0] = { ...fs0.files[0], names: { 1: 'Mine' } };
     await put('fig', fs0);
-    assert.deepEqual(await rows(page, 'fig'), [['Mine', 'a.csv', true], ['err', 'a.csv', true], ['Ref', 'a.csv', true], ['Series 1', 'b.csv', false], ['Series 2', 'b.csv', false]]);
+    assert.deepEqual(await rows(page, 'fig'), [['Mine', 'a.csv', true], ['err', 'a.csv', true], ['Ref', 'a.csv', true], ['Series 1', 'b.csv', true], ['Series 2', 'b.csv', true]]);
     assert.deepEqual(await page.$$eval('#figFileTableWrap thead th', ts=> ts.map(t=> t.textContent.trim())), ['', '', 'LABEL', 'FILE', '', ''], 'Custom: LABEL');
     assert.deepEqual([await page.locator('#figFileTableWrap button.color-swatch').count(), await page.locator('#figFileTableWrap button.palette-pick-btn').count()], [5, 1], 'Custom: a colour a series, the palette');
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+/* v569: a row's ≡ grip takes a mouse's primary button alone, as a file's own grip (GC's pairs)
+   does: pressed with the right button (or the middle one) and let go over another gap, the
+   row stays where it is, no step (to v568 it moved, a step of the history); the left button
+   moves it. In every module's list (the one utils.js wireListDrag): DRS's and XRPD's here. */
+test('a row\'s grip: the left button drags it, the right and the middle ones do nothing (v569)', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    for (const mod of ['tauc', 'xrd']){
+      await openModule(page, mod);
+      await loadFiles(page, mod, env.fx.files[mod]);
+      const names = async ()=> (await rows(page, mod)).map(r=> r[1]);
+      const n0 = await names(), s0 = (await history(page, mod)).index;
+      const drag = async button =>{
+        const h = await page.locator(`#${mod}FileTableWrap tr.file-row`).nth(0).locator('.drag-handle').boundingBox();
+        const r = await page.locator(`#${mod}FileTableWrap tr.file-row`).last().boundingBox();
+        await page.mouse.move(h.x + h.width/2, h.y + h.height/2);
+        await page.mouse.down({ button });
+        await page.mouse.move(h.x + h.width/2, r.y + r.height*0.8, { steps: 8 });
+        const lit = await page.locator(`#${mod}FileTableWrap tr.file-row.dragging, #${mod}FileTableWrap tr.drop-before, #${mod}FileTableWrap tr.drop-after`).count();
+        await page.mouse.up({ button });
+        await page.keyboard.press('Escape');
+        await settle(page);
+        return lit;
+      };
+      for (const b of ['right', 'middle']){
+        assert.equal(await drag(b), 0, `${mod}: the ${b} button: nothing lit`);
+        assert.deepEqual(await names(), n0, `${mod}: the ${b} button: the order as it was`);
+        assert.equal((await history(page, mod)).index, s0, `${mod}: the ${b} button: no step`);
+      }
+      assert.ok(await drag('left') > 0);
+      assert.deepEqual(await names(), [...n0.slice(1), n0[0]], `${mod}: the left button: the first row last`);
+      assert.equal((await history(page, mod)).index, s0 + 1);
+    }
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });

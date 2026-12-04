@@ -18,7 +18,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { CIF } from './fixtures.mjs';
-import { buildModel, calc, autoRefine, shapeOf, getParams, K_SCHERRER } from '../xrd-rietveld.js';
+import { buildModel, calc, autoRefine, shapeOf, getParams, K_SCHERRER, shapeRejected } from '../xrd-rietveld.js';
 import { prepPhase, fitUsed } from '../xrd-rv-model.js';
 
 const SRT = prepPhase(fs.readFileSync(CIF, 'utf8'), 'SrTiO3.cif');
@@ -31,6 +31,8 @@ const phase = (shape, more = {}) => ({ id: 1, name: SRT.name, cell: SRT.cell, co
   size: true, shape, profile: 'lorentz', strain: 'iso', adp: 'overall', po: null, occ: null, faults: null, ...more });
 // The width (°) of a dimension D (nm), as the engine reads one: D = Kλ/(W·π/180).
 const widthOf = D => K_SCHERRER*LAM1/(D*10)*180/Math.PI;
+// A run's messages' words (each { kind, text }: xrd-math.js MSG, v572).
+const texts = ws => ws.map(m=> m.text).join(' | ');
 // A pattern drawn at P (the engine's names) with the phase as `shape` by WPPM (a sphere's exact
 // line too): the strongest point at 2·10⁴ counts over 200, Poisson noise (normal, √counts) from
 // a fixed seed.
@@ -58,7 +60,7 @@ const boxRes = ()=> boxRun || (boxRun = counted(()=> refineAs(BOX, 'box')));
 
 test('a box of 8 × 5 × 3 nm on the cube\'s axes: kept, held on ⟨100⟩, its dimensions within their 95 % intervals, the check quiet', ()=>{
   const { model, res, randoms } = boxRes(), info = res.shapes[1];
-  assert.ok(info, 'the shape kept: ' + res.warnings.join(' | '));
+  assert.ok(info, 'the shape kept: ' + texts(res.warnings));
   assert.equal(randoms(), 0, 'no random number drawn');
   assert.equal(res.models[1].profile, 'wppm', 'a body is a WPPM phase whatever the profile asked');
   // The keep test: the gain over the cubic class's threshold (k = 0: χ²₁(0.999) + 2)
@@ -100,7 +102,7 @@ test('the extra tilt sets (shapeTiltSets): 0 the default exactly; 1 twice the st
   assert.equal(i0.tiltSets, undefined);
   const { res: r1, randoms } = counted(()=> refineAs(BOX, 'box', null, { ...EXACT, shapeTiltSets: 1 })), i1 = r1.shapes[1];
   assert.equal(randoms(), 0, 'no random number drawn');
-  assert.ok(i1, 'the shape kept: ' + r1.warnings.join(' | '));
+  assert.ok(i1, 'the shape kept: ' + texts(r1.warnings));
   assert.equal(i1.tiltSets, 1);
   assert.equal(i1.starts, 2*i0.starts, 'the same starts again');
   assert.ok(i1.full >= i0.full && i1.minimaStage.ends >= i0.minimaStage.ends + i0.starts, `ends ${i1.minimaStage.ends} against ${i0.minimaStage.ends}`);
@@ -114,9 +116,32 @@ test('a 5 nm sphere searched as an ellipsoid and as a spheroid: not kept, the wa
     const { res } = refineAs(y, shape);
     assert.deepEqual(res.shapes, {}, shape);
     assert.equal(res.models[1].shape, shape);
-    const w = res.warnings.find(t=> t.includes('is not supported by the data'));
-    assert.ok(w && /needs over 13\.2 for its Laue class/.test(w), w);
+    const w = res.warnings.map(m=> m.text).find(t=> t.includes('is not supported by the data'));
+    assert.match(w, new RegExp(`^SrTiO3: the free shape \\(${shape}\\) is not supported by the data: refined briefly, its trial shapes lower χ² by at most \\d\\.\\d, under half the 13\\.2 its Laue class needs to stand above noise, so none was refined further\\. The isotropic size is kept\\.$`));
   }
+});
+
+/* Why a shape was not kept, in words a reader can weigh (v605; xrd-rietveld.js shapeRejected): before
+   it, "(its gain over the isotropic size, about -3204.1 χ²_ν from the trial shapes, needs over
+   13.2 for its Laue class)", a gain of thousands below none where the brief trials ended far above
+   the isotropic fit. Each branch: the brief trials' best gain under half the need, or none; the
+   full fits' under the need, or none; over it with the per-line check fired and ΔBIC not under
+   −10. The gain over the isotropic fit's χ²_ν, said so where that is over 1. */
+test('why a free shape was not kept, in words (v605): each branch of the keep test\'s rejection, a box on a sphere said with no number', ()=>{
+  const { res } = refineAs(draw(false, { 'p1.Ys': widthOf(5) }), 'box');
+  assert.deepEqual([res.shapes, res.warnings.filter(m=> /free shape/.test(m.text)).map(m=> m.text)],
+    [{}, ['SrTiO3: the free shape (box) is not supported by the data: refined briefly, none of its trial shapes fits the pattern as well as the isotropic size. The isotropic size is kept.']]);
+  const early = (gainBrief, nu = 2.5)=> shapeRejected({ rejected: true, early: true, dBIC: 30, keep: { k: 0, nu, gainBrief, need: 13.2, early: 6.6 } });
+  const full = (G, more = {})=> shapeRejected({ rejected: true, dBIC: -4.4, keep: { k: 1, nu: 1.7, gainBrief: G, G, need: 16.1, kept: false, ...more } });
+  assert.deepEqual([early(3.14), early(3.14, 1), early(0), early(-3204.1), full(9.84), full(-2.3), full(20.04, { flagged: true }), full(9.84, { flagged: true })], [
+    'refined briefly, its trial shapes lower χ² by at most 3.1 times the isotropic fit\'s χ²_ν, under half the 13.2 its Laue class needs to stand above noise, so none was refined further',
+    'refined briefly, its trial shapes lower χ² by at most 3.1, under half the 13.2 its Laue class needs to stand above noise, so none was refined further',
+    'refined briefly, none of its trial shapes fits the pattern as well as the isotropic size',
+    'refined briefly, none of its trial shapes fits the pattern as well as the isotropic size',
+    'it lowers χ² by 9.8 times the isotropic fit\'s χ²_ν, where its Laue class needs over 16.1 to stand above noise',
+    'it fits the pattern no better than the isotropic size',
+    'it lowers χ² by 20.0 times the isotropic fit\'s χ²_ν, over the 16.1 its Laue class needs to stand above noise, but the fit misses some lines (the per-line check), so its ΔBIC must be under −10 as well, and it is −4',
+    'it lowers χ² by 9.8 times the isotropic fit\'s χ²_ν, where its Laue class needs over 16.1 to stand above noise']);
 });
 
 test('a result of v522 with the Lorentzian line: drawn with it, its solid searched again from it', ()=>{
@@ -130,7 +155,7 @@ test('a result of v522 with the Lorentzian line: drawn with it, its solid search
   const old = { params: P, free: res.free, held: [], models: { 1: { ...res.models[1], profile: 'lorentz' } }, textures: {}, shapes: { 1: { ...res.shapes[1], keep: undefined, check: undefined, minima: undefined, minimaStage: undefined } },
     isoParams: res.isoParams, detected: res.detected, irf: IRF };
   const again = refineAs(BOX, 'box', old).res;
-  assert.ok(!again.warnings.some(t=> t.includes('is the last result\'s')), 'not carried: ' + again.warnings.join(' | '));
+  assert.ok(!again.warnings.some(m=> m.text.includes('is the last result\'s')), 'not carried: ' + texts(again.warnings));
   const info = again.shapes[1];
   assert.ok(info && !info.carried && info.keep && info.check && info.minima, 'searched again, with v523\'s records');
   assert.equal(again.models[1].profile, 'wppm');
@@ -148,16 +173,12 @@ test('the shape\'s size line (shapeLine): Lorentzian by default, exact asked; bo
   assert.equal(rL.fit.shapeLine, 'lorentz', 'the default, said in the result\'s settings');
   assert.equal(rL.models[1].profile, 'lorentz', 'the Lorentzian line');
   assert.equal(rL.models[1].shape, 'box');
-  assert.ok(rL.shapes[1] || rL.warnings.some(t=> t.includes('is not supported by the data')), 'searched: ' + rL.warnings.join(' | '));
+  assert.ok(rL.shapes[1] || rL.warnings.some(m=> m.text.includes('is not supported by the data')), 'searched: ' + texts(rL.warnings));
   assert.ok(Number.isFinite(rL.stats.chi2));
   const { res: rE } = boxRes();
   assert.equal(rE.fit.shapeLine, 'exact');
-  assert.deepEqual(fitUsed(rE, false).map(u=> u.k), ['shapeLine'], 'the exact line said under its result');
-  assert.deepEqual(fitUsed(rL, false), [], 'the default not said');
-  // A result of v527 or older (no shapeLine in its settings): its line is its models'
-  const { shapeLine, ...old } = rE.fit;
-  assert.equal(shapeLine, 'exact');
-  assert.deepEqual(fitUsed({ ...rE, fit: old }, false).map(u=> u.v), ['exact']);
+  assert.deepEqual(fitUsed(rE).map(u=> u.k), ['shapeLine'], 'the exact line said under its result');
+  assert.deepEqual(fitUsed(rL), [], 'the default not said');
   // Each from the other: its solid searched again (not carried), with the line asked
   const startOf = r => ({ params: r.params, free: r.free, held: r.held || [], models: r.models, textures: r.textures, shapes: r.shapes, isoParams: r.isoParams, detected: r.detected, irf: IRF });
   if (rL.shapes[1]){

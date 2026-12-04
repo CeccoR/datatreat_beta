@@ -65,11 +65,14 @@ const PHI_M7 = 1.279812543885835e-12;
    - ball (diameter 1): 1 − 3ℓ/2 + ℓ³/2;
    - cube (edge 1): (1 − ℓa)(1 − ℓb)(1 − ℓc);
    - cylinder (diameter 1, height 1): (1 − ℓc)·(2/π)(acos ℓs − ℓs√(1 − ℓ²s²)), the overlap
-     of two unit-diameter discs ℓs apart over the disc's area.
+     of two unit-diameter discs ℓs apart over the disc's area;
+   - a polyhedron (POLYHEDRA: the octahedron, the rhombic dodecahedron; edge 1): its profile
+     along the direction (polyProfile, in a, b and c unused), a piecewise cubic.
    Each is 0 beyond the shift that takes the copy off the body (supportOf). */
 function covBase(base, l, a, b, c){
   if (base === 'ball') return l >= 1 ? 0 : 1 - 1.5*l + 0.5*l*l*l;
   if (base === 'cube'){ const p = 1 - l*a, q = 1 - l*b, r = 1 - l*c; return p <= 0 || q <= 0 || r <= 0 ? 0 : p*q*r; }
+  if (POLYHEDRA[base]) return polyAt(a, l);
   // cylinder: a holds s (across the axis), c along it
   const z = 1 - l*c, d = l*a;
   if (z <= 0 || d >= 1) return 0;
@@ -78,7 +81,181 @@ function covBase(base, l, a, b, c){
 function supportOf(base, a, b, c){
   if (base === 'ball') return 1;
   if (base === 'cube') return 1/Math.max(a, b, c);
+  if (POLYHEDRA[base]) return a.T;
   return 1/Math.max(a, c);
+}
+
+/* ---------- convex polyhedra: the regular octahedron and the rhombic dodecahedron ----------
+   Neither is an affine image of a ball, a cylinder or a cube, and their common-volume functions
+   along a general direction have no form as short as the cube's (Leonardi, Leoni, Siboni &
+   Scardi, J. Appl. Cryst. 45 (2012) 1162, give the polyhedra's by the reflection's indices, region
+   by region). They are computed here for any centrally symmetric convex polyhedron, from the chord
+   length L(x) through each point x of the plane normal to the direction: the copy shifted by ℓ
+   overlaps the body, on the chord through x, over (L − ℓ)₊, so
+     A(ℓ) = (1/V)∫(L − ℓ)₊ dx,   ⟨L⟩_V = 2∫A dℓ = (1/V)∫L² dx
+   (Stokes & Wilson's volume-weighted column length). L is linear wherever one upper face lies
+   over one lower face (each such cell a convex polygon: chordTris), so both integrals are exact
+   sums over the cells' triangles, ⟨L⟩_V of the corners' values (polyLengthV), A a piecewise cubic
+   (polyProfile). Checked against rays cast through the solids (tests/regshape.test.mjs). */
+// A centrally symmetric convex polyhedron from its vertices and one normal of each pair of
+// opposite faces: { vol, half: those faces { n (unit), h (the plane's distance), loop (its
+// vertices in turn) }, faces: every face }.
+function polyhedron(verts, normals){
+  const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+  const half = normals.map(n0=>{
+    const s = Math.hypot(n0[0], n0[1], n0[2]), n = n0.map(x=> x/s), h = Math.max(...verts.map(v=> dot(v, n)));
+    const on = verts.filter(v=> dot(v, n) > h - 1e-9), c = [0, 1, 2].map(i=> on.reduce((t, v)=> t + v[i], 0)/on.length);
+    // in turn about n: by their angle round the face's centre
+    const a = Math.abs(n[0]) < 0.9 ? [0, n[2], -n[1]] : [-n[2], 0, n[0]], an = Math.hypot(a[0], a[1], a[2]), e1 = a.map(x=> x/an);
+    const e2 = [n[1]*e1[2] - n[2]*e1[1], n[2]*e1[0] - n[0]*e1[2], n[0]*e1[1] - n[1]*e1[0]];
+    const ang = v => { const d = [v[0] - c[0], v[1] - c[1], v[2] - c[2]]; return Math.atan2(dot(d, e2), dot(d, e1)); };
+    return { n, h, loop: on.sort((p, q)=> ang(p) - ang(q)) };
+  });
+  // the volume: a pyramid on each face from the centre, h·area/3
+  let vol = 0;
+  for (const f of half){
+    const ar = [0, 0, 0];
+    f.loop.forEach((p, i)=> { const q = f.loop[(i + 1) % f.loop.length]; ar[0] += p[1]*q[2] - p[2]*q[1]; ar[1] += p[2]*q[0] - p[0]*q[2]; ar[2] += p[0]*q[1] - p[1]*q[0]; });
+    vol += 2*f.h*Math.abs(dot(ar, f.n))/6;
+  }
+  return { vol, half, faces: half.flatMap(f=> [f, { n: f.n.map(x=> -x), h: f.h, loop: f.loop.map(v=> v.map(x=> -x)) }]) };
+}
+// Edge 1: the octahedron |x| + |y| + |z| ≤ 1/√2, its vertices on ±x, ±y, ±z, its faces normal to
+// ⟨111⟩; the rhombic dodecahedron |x| + |y|, |y| + |z|, |z| + |x| ≤ 2/√3, its fourfold vertices on
+// ±x, ±y, ±z, its threefold ones on ⟨111⟩, its faces normal to ⟨110⟩.
+const AXIS_VERTS = r => [0, 1, 2].flatMap(i=> [r, -r].map(s=> [0, 1, 2].map(j=> j === i ? s : 0)));
+const DIAGONALS = [[1, 1, 1], [1, 1, -1], [1, -1, 1], [-1, 1, 1]];
+const POLYHEDRA = {
+  octa: polyhedron(AXIS_VERTS(Math.SQRT1_2), DIAGONALS),
+  rhombdod: polyhedron([...AXIS_VERTS(2/Math.sqrt(3)), ...DIAGONALS.flatMap(d=> [d, d.map(x=> -x)]).map(d=> d.map(x=> x/Math.sqrt(3)))],
+    [[1, 1, 0], [1, -1, 0], [0, 1, 1], [0, 1, -1], [1, 0, 1], [-1, 0, 1]]),
+};
+/* chordTris(P, w) → n: the triangles of L along the unit w in TRI, each [its area (weight in), L
+   at its corners ascending]. Each pair of opposite faces gives the upper face, its shadow a
+   convex polygon (counter-clockwise) over which the upper surface's height is (h − a·x − b·y)/c.
+   The body being centrally symmetric, each lower face is an upper one turned through the centre,
+   and the cell of (i, −j) is that of (j, −i) turned, with the same L: those of i ≤ j alone, twice
+   where i < j. A face within 10⁻¹² of edge-on is left out (its shadow has no area). */
+let TRI = new Float64Array(512);
+const UP = [], CLIP = [new Float64Array(32), new Float64Array(32)];
+function chordTris(P, w){
+  const [wx, wy, wz] = w;
+  let ax = -wz, ay = 0, az = wx;
+  if (Math.abs(wx) < 0.9){ ax = 0; ay = wz; az = -wy; }
+  const an = Math.hypot(ax, ay, az); ax /= an; ay /= an; az /= an;
+  const bx = wy*az - wz*ay, by = wz*ax - wx*az, bz = wx*ay - wy*ax;
+  let nu = 0;
+  for (const f of P.half){
+    const c = f.n[0]*wx + f.n[1]*wy + f.n[2]*wz;
+    if (Math.abs(c) < 1e-12) continue;
+    const s = c > 0 ? 1 : -1, m = f.loop.length, u = UP[nu] || (UP[nu] = { xy: new Float64Array(16) }), xy = u.xy;
+    let ar = 0;
+    f.loop.forEach((v, i)=> { xy[2*i] = s*(v[0]*ax + v[1]*ay + v[2]*az); xy[2*i + 1] = s*(v[0]*bx + v[1]*by + v[2]*bz); });
+    for (let i = 0; i < m; i++){ const j = (i + 1) % m; ar += xy[2*i]*xy[2*j + 1] - xy[2*j]*xy[2*i + 1]; }
+    if (ar < 0) for (let i = 0, k = m - 1; i < k; i++, k--){ const x = xy[2*i], y = xy[2*i + 1]; xy[2*i] = xy[2*k]; xy[2*i + 1] = xy[2*k + 1]; xy[2*k] = x; xy[2*k + 1] = y; }
+    Object.assign(u, { m, a: s*(f.n[0]*ax + f.n[1]*ay + f.n[2]*az), b: s*(f.n[0]*bx + f.n[1]*by + f.n[2]*bz), c: Math.abs(c), h: f.h });
+    nu++;
+  }
+  let n = 0;
+  for (let i = 0; i < nu; i++) for (let j = i; j < nu; j++){
+    const U = UP[i], D = UP[j];
+    // the cell: U's shadow clipped by D's turned (Sutherland–Hodgman)
+    let src = CLIP[0], dst = CLIP[1], k = U.m;
+    src.set(U.xy.subarray(0, 2*k));
+    for (let e = 0; e < D.m && k; e++){
+      const e1 = (e + 1) % D.m, px = -D.xy[2*e], py = -D.xy[2*e + 1], ex = -D.xy[2*e1] - px, ey = -D.xy[2*e1 + 1] - py;
+      let o = 0;
+      for (let p = 0; p < k; p++){
+        const q = (p + 1) % k, x0 = src[2*p], y0 = src[2*p + 1], x1 = src[2*q], y1 = src[2*q + 1];
+        const s0 = ex*(y0 - py) - ey*(x0 - px), s1 = ex*(y1 - py) - ey*(x1 - px);
+        if (s0 >= 0){ dst[o++] = x0; dst[o++] = y0; }
+        if ((s0 >= 0) !== (s1 >= 0)){ const t = s0/(s0 - s1); dst[o++] = x0 + t*(x1 - x0); dst[o++] = y0 + t*(y1 - y0); }
+      }
+      k = o/2;
+      const sw = src; src = dst; dst = sw;
+    }
+    if (k < 3) continue;
+    // L = U's height less the lower face's, −D's turned: (h − a·x − b·y)/c + (h + a·x + b·y)/c
+    const wt = i === j ? 1 : 2, L = (x, y)=> (U.h - U.a*x - U.b*y)/U.c + (D.h + D.a*x + D.b*y)/D.c;
+    const x0 = src[0], y0 = src[1], f0 = L(x0, y0);
+    let f1 = L(src[2], src[3]);
+    for (let p = 2; p < k; p++){
+      const x1 = src[2*p - 2], y1 = src[2*p - 1], x2 = src[2*p], y2 = src[2*p + 1], f2 = L(x2, y2);
+      const A = wt*((x1 - x0)*(y2 - y0) - (x2 - x0)*(y1 - y0))/2;
+      if (A > 0){
+        if (4*n + 4 > TRI.length){ const T = new Float64Array(2*TRI.length); T.set(TRI); TRI = T; }
+        let a = f0, b = f1, c = f2;
+        if (a > b) [a, b] = [b, a];
+        if (b > c) [b, c] = [c, b];
+        if (a > b) [a, b] = [b, a];
+        TRI[4*n] = A; TRI[4*n + 1] = a; TRI[4*n + 2] = b; TRI[4*n + 3] = c; n++;
+      }
+      f1 = f2;
+    }
+  }
+  return n;
+}
+// ⟨L⟩_V of the polyhedron `base` (edge 1) along the unit w: ∫L² over the volume, a linear L's
+// square over a triangle being its area times the corners' (a² + b² + c² + ab + bc + ca)/6.
+function polyLengthV(base, w){
+  const n = chordTris(POLYHEDRA[base], w);
+  let s = 0;
+  for (let t = 0; t < n; t++){ const a = TRI[4*t + 1], b = TRI[4*t + 2], c = TRI[4*t + 3]; s += TRI[4*t]*(a*a + b*b + c*c + a*b + b*c + c*a); }
+  return s/6/POLYHEDRA[base].vol;
+}
+/* polyProfile(base, w) → { T (the support), LV (⟨L⟩_V), K, k (the knots), g (A at them), da, db
+   (A″ at each interval's ends) }: A along the unit w. A triangle of area S whose L runs over
+   a ≤ b ≤ c adds (S/3)·[a, b, c](x − ℓ)₊³ to V·A: m − ℓ below a (m their mean), m − ℓ + (ℓ − a)³/
+   (3(c − a)(b − a)) to b, (c − ℓ)³/(3(c − a)(c − b)) to c (psiOf), and to V·A″ the density of L over
+   it, a hat on [a, c] peaking at 2/(c − a) on b. So A is cubic between the values L takes at the
+   corners, its second derivative linear: kept as A at those knots and A″ at each interval's ends,
+   each a sum of the triangles' own values (never of polynomial coefficients, which cancel where
+   two corners' values are close). Knots within 10⁻¹² of the longest chord are one. Few (a cube's
+   A is one cubic over its whole support): 2 a direction for the octahedron, 2–4 for the rhombic
+   dodecahedron. */
+const psiOf = (l, a, b, c) => l <= a ? (a + b + c)/3 - l : l >= c ? 0 : l <= b ? (a + b + c)/3 - l + (l - a)*(l - a)*(l - a)/(3*(c - a)*(b - a)) : (c - l)*(c - l)*(c - l)/(3*(c - a)*(c - b));
+function polyProfile(base, w){
+  const P = POLYHEDRA[base], n = chordTris(P, w), V = P.vol, vals = new Float64Array(3*n);
+  let s = 0;
+  for (let t = 0; t < n; t++){ const a = TRI[4*t + 1], b = TRI[4*t + 2], c = TRI[4*t + 3]; s += TRI[4*t]*(a*a + b*b + c*c + a*b + b*c + c*a); vals[3*t] = a; vals[3*t + 1] = b; vals[3*t + 2] = c; }
+  vals.sort();
+  const T = vals[3*n - 1], ks = [0];
+  for (const x of vals) if (x > ks[ks.length - 1] + 1e-12*T) ks.push(x);
+  ks[ks.length - 1] = T;
+  const K = ks.length, g = new Float64Array(K), da = new Float64Array(K - 1), db = new Float64Array(K - 1);
+  for (let m = 0; m < K - 1; m++){
+    const l = ks[m], r = ks[m + 1], mid = (l + r)/2;
+    let sg = 0, sa = 0, sb = 0;
+    for (let t = 0; t < n; t++){
+      const S = TRI[4*t], a = TRI[4*t + 1], b = TRI[4*t + 2], c = TRI[4*t + 3];
+      sg += S*psiOf(l, a, b, c);
+      if (mid <= a || mid >= c) continue;
+      if (mid < b){ const k = 2*S/((c - a)*(b - a)); sa += k*(l - a); sb += k*(r - a); }
+      else { const k = 2*S/((c - a)*(c - b)); sa += k*(c - l); sb += k*(c - r); }
+    }
+    g[m] = sg/V; da[m] = sa/V; db[m] = sb/V;
+  }
+  return { T, LV: s/6/V, K, k: Float64Array.from(ks), g, da, db };
+}
+// A(ℓ) of a profile: the cubic of its interval m (from A and A″ at its ends), found by bisection.
+const polyCubic = (pr, m, l) => { const D = pr.k[m + 1] - pr.k[m], s = (l - pr.k[m])/D; return (1 - s)*pr.g[m] + s*pr.g[m + 1] - D*D/6*s*(1 - s)*((2 - s)*pr.da[m] + (1 + s)*pr.db[m]); };
+function polyAt(pr, l){
+  if (l >= pr.T) return 0;
+  if (l <= 0) return 1;
+  const k = pr.k;
+  let lo = 0, hi = pr.K - 1;
+  while (hi - lo > 1){ const mid = (lo + hi) >> 1; if (k[mid] <= l) lo = mid; else hi = mid; }
+  return polyCubic(pr, lo, l);
+}
+// out[i] += weight·A(i·step) to the support's end, the intervals walked in turn (addMemberCoef).
+function polyFill(out, n, step, pr, weight){
+  out[0] += weight;
+  for (let i = 1, m = 0; i < n; i++){
+    const l = i*step;
+    if (l >= pr.T) break;
+    while (pr.k[m + 1] <= l) m++;
+    out[i] += weight*polyCubic(pr, m, l);
+  }
 }
 /* addMemberCoef(out, n, dL, base, a, b, c, scale, sigma, weight): out[i] += weight·A(L_i),
    L_i = i·dL (Å), for one member: the base body's A along its direction at ℓ = L·scale
@@ -136,6 +313,7 @@ function ballAt(tb, l0){
 function addMemberCoef(out, n, dL, base, a, b, c, scale, sigma, weight){
   if (!(scale > 0)){ for (let i = 0; i < n; i++) out[i] += weight; return; }
   if (!(sigma > 1e-4)){
+    if (POLYHEDRA[base]){ polyFill(out, n, dL*scale, a, weight); return; }
     for (let i = 0; i < n; i++){ const v = covBase(base, i*dL*scale, a, b, c); if (v <= 0 && i) break; out[i] += weight*v; }
     return;
   }
@@ -262,7 +440,7 @@ function wppmLine(o){
   // The common factor (instrument, Lorentzian terms), to where it no longer counts.
   const H = o.Hi*c1, eta = o.etai, W = o.WL || 0, gq = Math.PI*Math.PI*H*H/(4*LN2);
   let nL = N >> 1;
-  const com = o._com && o._com.length >= nL + 1 ? o._com : new Float64Array(nL + 1);
+  const com = new Float64Array(nL + 1);
   nL = commonFactor(com, nL, H, eta, W, gq, dL);
   const size = new Float64Array(nL + 1);
   if (o.size) o.size(size, nL + 1, dL); else size.fill(1);
@@ -555,4 +733,5 @@ function faultKappa(table, r, alpha){
   return s/table.dLayer;
 }
 
-export { wppmLine, wppmPair, wppmPoints, N_MAX as WPPM_N_MAX, lineFwhm, addMemberCoef, covBase, supportOf, quarticInvariants, evalQuartic, faultTable, faultKappa, gaussLegendre as glNodes };
+export { wppmLine, wppmPair, wppmPoints, N_MAX as WPPM_N_MAX, lineFwhm, addMemberCoef, quarticInvariants, evalQuartic, faultTable, faultKappa,
+  POLYHEDRA, polyLengthV, polyProfile, covBase };
