@@ -32,8 +32,11 @@
   exist are ignored (they are no longer useful); new parameters take their defaults. Results saved
   by an old version are never kept or shown as they were, and no code is kept for old algorithms
   or old formats: no per-version cases for old projects.
-- Never commit the user's data (files they upload, screenshots of them), symlinks, nested git
-  repositories or `.claude/worktrees`. Tests use synthetic fixtures only.
+- None of the user's data may be in the repository: not their files (uploads, screenshots of
+  them), not their file or sample names, not the results read from them, in any file, test,
+  comment or doc. The user's data live only in the container (the scratchpad). Tests, docs and
+  examples use synthetic data only.
+- Never commit symlinks, nested git repositories or `.claude/worktrees`.
 
 ## UI layout rules
 - **Plot on the left, tables / info / parameters on the right: tops aligned.** The first thing
