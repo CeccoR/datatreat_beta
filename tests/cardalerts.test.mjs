@@ -123,8 +123,8 @@ test('XRPD Scherrer: peaks unassigned said in the grey rule under the table, no 
       return { text: rule.textContent, grey: getComputedStyle(rule).color === muted && rule.matches('p.txt-meta'), after: rule.previousElementSibling.matches('.size-summary'),
         boxes: w.querySelectorAll('.alert').length, un: [...w.querySelectorAll('.peak-row')].filter(t=> t.cells[2].textContent === 'unassigned').length };
     });
-    assert.deepEqual([r.grey, r.after, r.boxes, r.un], [true, true, 0, 4]);
-    assert.match(r.text, /0\.1° at least; 4 of 8 peaks unassigned, left out of its sizes\.$/);
+    assert.deepEqual([r.grey, r.after, r.boxes, r.un], [true, true, 0, 1]);
+    assert.match(r.text, /0\.1° at least; 1 of 8 peaks unassigned, left out of its sizes\.$/);
     assert.ok(!/[!—]|v\d{3}/.test(r.text), r.text);
     const t = await firstTop(page, '#tab-xrd .an-card:nth-child(1)', { frame: 'svg.plot', head: ':scope .col.mw280 > .param-head' });
     assert.ok(Math.abs(t.top - t.frame) <= 1, `the title's top ${t.top}, the plot frame's ${t.frame}`);

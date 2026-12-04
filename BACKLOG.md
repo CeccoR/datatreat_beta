@@ -26,8 +26,8 @@ was proposed; nothing here is in the code yet.
   a standard nothing says how the width varies: no Caglioti can be invented, and
   nothing is done.
 - **Scherrer: a sample's CIF (v575, done: the matching across samples gone).** Each sample
-  takes one CIF or none and its peaks are named by its phase's reflections (within half the
-  FWHM, 0.1° at least). Left for later: (1) the hkl ticks drawn on the sample's plot, as the
+  takes one CIF or none and its peaks are named by its phase's reflections (within 1.5 times the
+  FWHM, 0.1° at least; v613, to v612 half the FWHM). Left for later: (1) the hkl ticks drawn on the sample's plot, as the
   Rietveld card draws them before a refinement; (2) a sample's cell shifted from its CIF's (a
   solid solution, strain, a displacement): a zero or a cell refined from the assigned peaks
   before they are named again, as the tolerance is fixed. The reflections at Kα2 (v576–v602: a

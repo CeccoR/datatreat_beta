@@ -452,8 +452,10 @@ function topOf(maxima){ const m = Math.max(-Infinity, ...maxima); return m > 0 ?
    reads as (xrd-rv-model.js prepOf, as the Rietveld card reads its phases; the species' name
    the phase's), its reflections those of that phase's cell and symmetry over the pattern's
    range at the sample's wavelength (the λ its sizes take: phaseReflections), and each of its
-   peaks is assigned to the reflections within a tolerance of its 2θ, half its FWHM and 0.1°
-   at least (a peak with no FWHM: 0.1°): one there, that one; several, all of them, their hkl
+   peaks is assigned to the reflections within a tolerance of its 2θ, 1.5 times its FWHM and
+   0.1° at least (a peak with no FWHM: 0.1°; v613, the user's request, to v612 half its FWHM: a
+   cell off its CIF's by Δa/a moves a peak by 2·tanθ·Δa/a, more than half its FWHM at high
+   angle, 0.40° at 120° for 0.2 %): one there, that one; several, all of them, their hkl
    together, (110)/(101); none, unassigned. A sample's sizes and those by reflection take its
    assigned peaks alone; a sample with no CIF has its peaks listed, not grouped, and is in
    neither. To v574 the samples' peaks were matched with one another by their positions,
@@ -488,7 +490,7 @@ function phaseOfCif(q){
 // The tolerance of a peak of FWHM w (°2θ), and its reflections within it, its ends included
 // (to 10⁻⁹°, a difference's rounding), in 2θ order (refl: phaseReflections', a reflection with
 // its 2θ at Kα1 too, tt1, from there to its 2θ at λ: sampleAssign).
-const ASSIGN = { frac: 0.5, floor: 0.1 };
+const ASSIGN = { frac: 1.5, floor: 0.1 };
 const assignTol = w => Math.max(ASSIGN.floor, Number.isFinite(w) && w > 0 ? ASSIGN.frac*w : 0);
 const peakRefl = (pk, refl)=>{ const tol = assignTol(pk.fwhmClassic) + 1e-9; return refl.filter(r=> pk.detPos >= (r.tt1 ?? r.tt) - tol && pk.detPos <= r.tt + tol); };
 // Their label: each one's hkl in brackets, '/' between them, "(110)/(101)"; none, ''.

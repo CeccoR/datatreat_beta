@@ -4,7 +4,7 @@
    - CIFs read by the list's drop zone and + CIF (the file chooser opened by a click), the first
      chosen for the sample on show: s00 the fixture's SrTiO₃, s01 the tetragonal one, s02 none;
      the first's peaks named (100) to (310), the second's with (101)/(110) where two reflections
-     fall within half a FWHM, the third's listed with no hkl; the rule in grey under the table;
+     fall within 1.5 FWHM (v613; to v612 half a FWHM), the third's listed with no hkl; the rule in grey under the table;
      the size chart by sample, a series a species (two), the third not charted and said so; by
      peak, a box per species' reflection; the CSVs with the species and hkl;
    - each sample its own round button, the one on show's; s02 given s00's CIF by its round
@@ -93,6 +93,9 @@ async function addCif(page, files){
 // The card made another kind; a file left out or taken back in (what: its box ticked after).
 async function kindOf(page, k){ await page.click('#tab-xrd .an-card[data-an="1"] .an-type'); await page.click(`.an-menu:not([hidden]) [data-kind="${k}"]`); await settle(page); }
 async function leave(page, i, what){ await page.locator('#xrdFileTableWrap .file-incl').nth(i).click(); await settle(page); assert.ok(what === await page.locator('#xrdFileTableWrap .file-incl').nth(i).isChecked()); }
+// (v613: at 1.5 times the FWHM the tetragonal CIF's pairs of lines 1 % apart both within each
+// peak's tolerance; to v612 at half of it (100), (200), (211), (220) alone)
+const TET = ['(001)/(100)', '(101)/(110)', '(111)', '(002)/(200)', '(112)/(211)', '(202)/(220)', '(103)/(301)/(310)'];
 const HKL = ['(100)', '(110)', '(111)', '(200)', '(211)', '(220)', '(310)'];
 const filesOf = d => Object.fromEntries(readZip(d.buf).map(e=> [e.name.replace(/^.* - /, ''), parseCsv(e.data.toString('utf8').replace(/^﻿/, ''), ';')]));
 const CU = "data_Cu\n_cell_length_a 3.615\n_cell_length_b 3.615\n_cell_length_c 3.615\n_cell_angle_alpha 90\n_cell_angle_beta 90\n_cell_angle_gamma 90\n_chemical_formula_sum 'Cu4'\n"
@@ -111,14 +114,14 @@ test('a CIF a sample, chosen in the card\'s list (v606): the hkl, the species\' 
     let t = await table(page);
     assert.deepEqual(t.head.slice(0, 4), ['#', '2θ (°)', 'hkl', 'Relative Intensity']);
     assert.deepEqual(t.rows.map(r=> r[2]), HKL);
-    assert.equal(t.rule, 'hkl: the reflections of SrTiO3 at λ 1.540598 Å within 0.5 FWHM of a peak\'s 2θ, 0.1° at least.');
+    assert.equal(t.rule, 'hkl: the reflections of SrTiO3 at λ 1.540598 Å within 1.5 FWHM of a peak\'s 2θ, 0.1° at least.');
     assert.deepEqual(await cifs(page), { rows: ['SrTiO₃ ●'], list: true, zone: false, mini: true });
     // s01: its own round button, none on; the tetragonal one read by + CIF, chosen for it.
     await step(page);
     assert.deepEqual((await cifs(page)).rows, ['SrTiO₃']);
     await addCif(page, env.fx.tetra);
     t = await table(page);
-    assert.deepEqual(t.rows.map(r=> r[2]), ['(100)', '(101)/(110)', '(111)', '(200)', '(211)', '(220)', '(301)/(310)']);
+    assert.deepEqual(t.rows.map(r=> r[2]), TET);
     assert.deepEqual((await cifs(page)).rows, ['SrTiO₃', 'BaTiO₃ ●']);
     // s02: none: its peaks listed, no hkl, not charted.
     await step(page);
@@ -132,13 +135,13 @@ test('a CIF a sample, chosen in the card\'s list (v606): the hkl, the species\' 
     // its colour, its name its hkl alone, whole (v576); its species its colour's, in the legend.
     await page.click(P + 'SizeBy [data-size-by="peak"]'); await settle(page);
     c = await chart(page);
-    const TET_HKL = ['(100)', '(101)/(110)', '(111)', '(200)', '(211)', '(220)', '(301)/(310)'], byPeak = [...HKL.map(h=> 'SrTiO3 ' + h), ...TET_HKL.map(h=> 'BaTiO3 ' + h)];
+    const TET_HKL = TET, byPeak = [...HKL.map(h=> 'SrTiO3 ' + h), ...TET_HKL.map(h=> 'BaTiO3 ' + h)];
     assert.deepEqual(c.names, [...HKL, ...TET_HKL]);
     assert.deepEqual([c.legend, c.boxes, c.least >= 6.5], [['SrTiO3', 'BaTiO3'], [...HKL.map(()=> '#3aa0ff'), ...TET_HKL.map(()=> '#ff7a59')], true], `one sample a box, seen: ${c.least} px`);
     // The CSVs: the species and hkl of each peak, the sizes by species and hkl.
     const z = filesOf(await download(page, ()=> page.click('.proj-csv')));
     const pk = z['peaks.csv'], colOf = h => pk.slice(1).map(r=> r[pk[0].indexOf(h)]).filter(v=> v !== '');
-    assert.deepEqual([colOf('Peak_hkl_s00'), colOf('Peak_hkl_s01').slice(0, 2), colOf('Peak_Species_s01')[0], colOf('Peak_hkl_s02'), colOf('Peak_Species_s02')], [HKL, ['(100)', '(101)/(110)'], 'BaTiO3', [], []]);
+    assert.deepEqual([colOf('Peak_hkl_s00'), colOf('Peak_hkl_s01').slice(0, 2), colOf('Peak_Species_s01')[0], colOf('Peak_hkl_s02'), colOf('Peak_Species_s02')], [HKL, TET.slice(0, 2), 'BaTiO3', [], []]);
     assert.deepEqual(z['crystallite_size.csv'].map(r=> r.slice(0, 2)), [['Sample', 'Species'], ['s00', 'SrTiO3'], ['s01', 'BaTiO3'], ['s02', '']]);
     const bp = z['crystallite_size_by_peak.csv'];
     assert.deepEqual([bp[0].slice(0, 3), bp[0].slice(-2), bp.slice(1).map(r=> r[0] + ' ' + r[1])], [['Species', 'hkl', 'Crystallite_size_nm'], ['Crystallite_size_nm_s00', 'Crystallite_size_nm_s01'], byPeak]);
@@ -188,7 +191,7 @@ test('a CIF a sample, chosen in the card\'s list (v606): the hkl, the species\' 
     await openProject(page, 'xrd', 'CIFs again');
     assert.deepEqual([await cifFiles(page), (await cifs(page)).rows], [['SrTiO3.cif', 'BaTiO3_tetra.cif', null], ['SrTiO₃', 'BaTiO₃']]);
     assert.equal((await table(page)).head.includes('hkl'), false, 's02 on show, as it was saved');
-    for (const [want, on] of [[HKL, 'SrTiO₃'], [['(100)', '(101)/(110)', '(111)', '(200)', '(211)', '(220)', '(301)/(310)'], 'BaTiO₃']]){
+    for (const [want, on] of [[HKL, 'SrTiO₃'], [TET, 'BaTiO₃']]){
       await step(page);
       assert.deepEqual([(await table(page)).rows.map(r=> r[2]), await shown(page)], [want, on]);
     }
@@ -343,12 +346,13 @@ test('Kα2 peaks resolved: each peak as any other, unassigned where no line at �
     await openModule(page, 'xrd');
     await loadFiles(page, 'xrd', [env.fx.put('hi.xrdml', xrdml(0, { lo: 115, hi: 140, n: 1924, refl: PEROV_HI }))]);
     await addCif(page, env.fx.cif);
-    const HI = ['(331)', 'unassigned', '(420)', 'unassigned', '(421)', 'unassigned', '(332)', 'unassigned'];
+    // (v613: at 1.5 times the FWHM each Kα2 peak but (332)'s, read wide over its Kα1 peak, takes its line too)
+    const HI = ['(331)', '(331)', '(420)', '(420)', '(421)', '(421)', '(332)', 'unassigned'];
     let t = await table(page);
     assert.deepEqual(t.rows.map(r=> r[2]), HI);
-    assert.equal(t.rule, 'hkl: the reflections of SrTiO3 at λ 1.540598 Å within 0.5 FWHM of a peak\'s 2θ, 0.1° at least; 4 of 8 peaks unassigned, left out of its sizes.');
-    // The mean over the assigned peaks' sizes alone (the table's own, rows 1, 3, 5, 7).
-    const sizes = t.rows.filter((_, i)=> i % 2 === 0).map(r=> +r[5]), mean = sizes.reduce((a, v)=> a + v, 0)/sizes.length;
+    assert.equal(t.rule, 'hkl: the reflections of SrTiO3 at λ 1.540598 Å within 1.5 FWHM of a peak\'s 2θ, 0.1° at least; 1 of 8 peaks unassigned, left out of its sizes.');
+    // The mean over the assigned peaks' sizes alone (the table's own).
+    const sizes = t.rows.filter(r=> r[2] !== 'unassigned').map(r=> +r[5]), mean = sizes.reduce((a, v)=> a + v, 0)/sizes.length;
     const said = await page.$eval(P + 'PeakTableWrap .size-summary b', b=> parseFloat(b.textContent));
     assert.ok(Math.abs(said - mean) < 0.1, `the mean ${said}, the assigned peaks' ${mean}`);
     await page.click(P + 'SizeBy [data-size-by="peak"]'); await settle(page);
@@ -361,7 +365,7 @@ test('Kα2 peaks resolved: each peak as any other, unassigned where no line at �
     // (331)'s Kα2 peak removed by its ×: the table and the rule without it.
     await page.locator(P + 'PeakTableWrap .peak-row').nth(1).locator('.peak-del').click(); await settle(page);
     t = await table(page);
-    assert.deepEqual([t.rows.map(r=> r[2]), t.rule.endsWith('; 3 of 7 peaks unassigned, left out of its sizes.')], [HI.slice(0, 1).concat(HI.slice(2)), true]);
+    assert.deepEqual([t.rows.map(r=> r[2]), t.rule.endsWith('; 1 of 7 peaks unassigned, left out of its sizes.')], [HI.slice(0, 1).concat(HI.slice(2)), true]);
     assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
   } finally { await close(); }
 });

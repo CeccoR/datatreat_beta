@@ -408,3 +408,12 @@ Il lotto del LaB₆ incorporato dello standard Rietveld si sceglie (richiesta de
 | Riga sopra i risultati dello standard (cosa raffina / con cosa è stato raffinato) | i modelli della fase, senza nome | preceduti da `LaB₆ (NIST SRM {lotto}): `, il lotto del risultato o, senza risultato, quello scelto | grigio |
 | Info della card Rietveld (i) | `… against the built-in LaB₆ (NIST SRM 660c, a = 4.156826 Å, held fixed) …` | `… against the built-in LaB₆ (NIST SRM 660b, or the lot 660a or 660c chosen in its window's Settings…: its certified a held fixed) …` | testo |
 | Info della finestra dello standard (i) | `the built-in LaB₆ (NIST SRM 660c)`; `LaB6_NIST-SRM-660c.cif`; `Its cell is held at the CIF's (a certified standard's)` | `the built-in LaB₆ (NIST SRM 660, in the lot its Settings… choose: 660b, 660a or 660c)`; `LaB6_NIST-SRM-660b.cif for 660b`; `… (a certified standard's: the built-in LaB₆'s at its lot's certified a, which its structure gives)`; tra le Settings `the built-in LaB₆'s lot, first in its section (SRM 660a, 660b or 660c; 660b by default)`; poi `A result refined on another lot than the one chosen keeps it, as a result keeps its settings: drawn on that lot's cell, its line naming it, its profile still the samples'; the next Refine refines on the lot chosen. A project saved before the lots were offered opens with 660b, its result refined on 660c kept so.` | testo |
+
+## Dopo (v613)
+
+Scherrer con CIF: la tolleranza dell'assegnazione da metà a 1,5 volte la FWHM del picco, 0,1° almeno (richiesta dell'utente); alla media Kα l'intervallo di v607 allargato di altrettanto.
+
+| Cosa | Prima (v612) | Dopo (v613) | Tipo |
+|---|---|---|---|
+| Regola sotto la tabella dei picchi | `hkl: the reflections of {species} {at λ {λ} Å \| between Kα1 {λ1} Å and λ {λ} Å (the Kα mean)} within 0.5 FWHM of a peak's 2θ, 0.1° at least[; {u} of {n} peaks unassigned, left out of its sizes].` | `… within 1.5 FWHM of a peak's 2θ, 0.1° at least[; …].` | grigio |
+| Info della card (i) | `… those within half a peak's FWHM of its 2θ (0.1° at least) …` | `… those within 1.5 times a peak's FWHM of its 2θ (0.1° at least) …` | testo |
