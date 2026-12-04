@@ -21,7 +21,7 @@ const page = {
   Option:'readonly', screen:'readonly', crypto:'readonly', BroadcastChannel:'readonly', IDBKeyRange:'readonly',
 };
 // What the tests' page.evaluate functions use besides.
-const probe = { DataTransfer:'readonly', File:'readonly', DragEvent:'readonly', PerformanceObserver:'readonly', IDBDatabase:'readonly',
+const probe = { DataTransfer:'readonly', File:'readonly', DragEvent:'readonly', PerformanceObserver:'readonly', IDBDatabase:'readonly', IDBFactory:'readonly', IDBRequest:'readonly',
   IDBObjectStore:'readonly', IDBTransaction:'readonly', DOMException:'readonly', Navigator:'readonly', Crypto:'readonly', SubtleCrypto:'readonly',
   NodeFilter:'readonly', scrollX:'readonly', scrollTo:'readonly' };
 const node = { process:'readonly', Buffer:'readonly', URL:'readonly', console:'readonly', setTimeout:'readonly', clearTimeout:'readonly',

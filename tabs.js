@@ -20,7 +20,7 @@
    wakeLater). The tab bar repaints first and the tab is put in the page a paint later, so
    the click feels immediate even when a wake or a redraw takes a moment.
 ========================================================= */
-import { MODULES, MODULE_LABELS, goTab, getModuleState, restoreModuleState,
+import { MODULES, MODULE_LABELS, goTab, shownSection, dropHash, getModuleState, restoreModuleState,
          getModuleHistory, setModuleHistory, confirmBanner, moduleHasData, X_SVG,
          onSectionChange, moduleBusy, stopModule, makeInstance, attachInstance,
          detachInstance, dropKey, settings, saveSettings, onBusyChange, onAnyChange, dropsBytes, asleep, vacate, shownOf, showAgain, orderModuleCards } from './utils.js';
@@ -603,20 +603,28 @@ function afterPaint(fn){ requestAnimationFrame(()=> requestAnimationFrame(fn)); 
 // Module loader: a themed overlay + spinner covering the content below the top bar
 // while a tab's charts are (re)built on open / tab switch. Shown synchronously so it
 // masks the build; hidden a couple of frames after the restore, once the charts have
-// drawn. Never used on resize.
+// drawn. Never used on resize. The one the page started under where it had tabs to restore
+// (boot-body.js) is this one. Its top is set as it comes on, not while it is on show: the
+// project bar put on show under it then (a restore's) comes with the tab, the spinner still.
 let _loaderEl = null;
-function showModuleLoader(){
+function loaderEl(){
+  if (!_loaderEl) _loaderEl = document.querySelector('.module-loader');
   if (!_loaderEl){
     _loaderEl = document.createElement('div');
     _loaderEl.className = 'module-loader';
     _loaderEl.innerHTML = '<div class="module-loader-spin"></div>';
     document.body.appendChild(_loaderEl);
   }
-  const topbar = document.getElementById('topbar');
-  _loaderEl.style.top = (topbar ? Math.max(0, Math.round(topbar.getBoundingClientRect().bottom)) : 0) + 'px';
-  _loaderEl.classList.add('show');
+  return _loaderEl;
 }
-function hideModuleLoader(){ if (_loaderEl) _loaderEl.classList.remove('show'); }
+function showModuleLoader(){
+  const el = loaderEl();
+  if (el.classList.contains('show')) return;
+  const topbar = document.getElementById('topbar');
+  el.style.top = (topbar ? Math.max(0, Math.round(topbar.getBoundingClientRect().bottom)) : 0) + 'px';
+  el.classList.add('show');
+}
+function hideModuleLoader(){ loaderEl().classList.remove('show'); }
 /* A step that is no tab's and may take a while (a project written to a file, its bytes as
    base64: some 1.7 s for one of 8 SEM images of 2048², one task with no loader to v517):
    the loader on and a frame drawn first, fn, and the loader off once every such step is
@@ -649,6 +657,26 @@ function notice(msg){ ask(msg, 'OK'); }
 
 // Fade the app in once its shell is assembled (see index.html head + style.css).
 function revealApp(){ document.documentElement.classList.remove('app-booting'); }
+/* Tabs to restore: the page starts under the loader where the bar it went with held tabs
+   (boot-body.js reads RESTORE_KEY, kept here as the bar changes once the records are read:
+   none kept where they could not be read, those records left for the next load), Home never on
+   show before them (v614: to v613 Home was revealed as the page loaded, seconds before the
+   tab on show where the version check or the records took them). restored(): what the restore
+   puts on show decided, that loader the tab's now, or off for the section on show (Home, or
+   the one of the address: a fixed section shown as the page went is shown again, v614). */
+const RESTORE_KEY = 'datatreat-restore';
+let _hint = null;
+function keepHint(){
+  if (_hint === null || _hint === TABS.length > 0) return;
+  _hint = TABS.length > 0;
+  try { localStorage.setItem(RESTORE_KEY, _hint ? '1' : '0'); } catch(e){}
+}
+function restored(){
+  const el = document.querySelector('.module-loader[data-boot]');
+  if (!el) return;
+  el.removeAttribute('data-boot');
+  if (_onFixed) goTab(shownSection(), true);
+}
 // Safety nets so the app can never stay hidden if startup errors out.
 window.addEventListener('load', ()=> setTimeout(revealApp, 0));
 setTimeout(revealApp, 2500);
@@ -717,10 +745,12 @@ function activateTab(id){
 }
 /* The tab chosen marked on in the bar, and Home, Projects and Settings off, at the press
    (renderTabs marks none while a fixed section is on show, as it still is till the tab's
-   module is put on show a paint later). */
+   module is put on show a paint later), and their address let go: a reload meanwhile shows
+   the tab, not the section (initTabs, v614). */
 function markOn(t){
   document.querySelectorAll('#tabBar .ptab').forEach(el=>{ const on = el.dataset.id === t.id; el.classList.toggle('is-on', on); el.setAttribute('aria-selected', on ? 'true' : 'false'); });
   document.querySelectorAll('#nav button.is-on').forEach(b=>{ b.classList.remove('is-on'); if (b.hasAttribute('role')) b.setAttribute('aria-selected', 'false'); });
+  dropHash();
 }
 
 // Home / Projects / Settings belong to no tab, so none is highlighted while one of
@@ -884,6 +914,7 @@ function renderTabs(){
   add.setAttribute('aria-label', 'New project'); add.title = 'New project';
   add.textContent = '+';
   bar.appendChild(add);
+  keepHint();
   // The tab on show is scrolled into the strip where the strip is narrower than the tabs (a
   // phone): up to v505 the strip stayed where it was, on the first tab whatever was on.
   const cur = bar.querySelector('.ptab.is-on');
@@ -1061,7 +1092,10 @@ async function initTabs(){
   let recs = [], states = [], missing = 0, kept = [];
   // (a tab of SEM not on show comes back asleep holding its files' references, not their
   // bytes: read as it wakes, lighten; its files not stored are said then)
-  try { ({ recs, states, missing } = await allTabStates(r=> dropsBytes(r.module) && !r.active)); kept = await takeConflicts(); }
+  try {
+    ({ recs, states, missing } = await allTabStates(r=> dropsBytes(r.module) && !r.active)); kept = await takeConflicts();
+    try { _hint = localStorage.getItem(RESTORE_KEY) === '1'; } catch(e){ _hint = false; }
+  }
   catch(e){ notice('Your open tabs could not be read from this browser\'s storage: they are kept as they are for the next load.'); }
   if (missing) notice(`Your open tabs: ${missing} of their files ${missing > 1 ? 'are' : 'is'} not stored in this browser any more: ${missing > 1 ? 'they come back without their' : 'it comes back without its'} bytes; ${takeThem(missing)}.`);
   // (each its order, its being on show and what it showed as its record holds them, and what its
@@ -1086,7 +1120,7 @@ async function initTabs(){
       conflict: { store: k.store, id: k.id, by: k.by } });
   });
   const rest = made.filter(x=> !tabById(x.r.id)).sort((a,b)=> (a.t.order||0) - (b.t.order||0));
-  if (!rest.length){ renderTabs(); afterPaint(revealApp); return; }
+  if (!rest.length){ renderTabs(); restored(); afterPaint(revealApp); return; }
   // (an order that does not rise from the tab before it, or is no number: one past that tab's,
   // and written; two windows' tabs opened at once, or a record of another hand: v517's rise
   // one by one)
@@ -1099,7 +1133,7 @@ async function initTabs(){
   if (TABS.length){
     let o = rest[rest.length - 1].t.order;
     TABS.forEach(t=>{ t.order = ++o; });
-    TABS.unshift(...rest.map(x=> x.t)); rest.forEach(x=> held(x.t)); renderTabs(); persistMoved(); afterPaint(revealApp); return;
+    TABS.unshift(...rest.map(x=> x.t)); rest.forEach(x=> held(x.t)); renderTabs(); persistMoved(); restored(); afterPaint(revealApp); return;
   }
   _restoring = true;
   rest.forEach(x=>{ TABS.push(x.t); held(x.t); });
@@ -1110,9 +1144,14 @@ async function initTabs(){
   _activeId = wanted.t.id;
   const at = tabById(_activeId);
   renderTabs();                          // tab bar + titles
-  goTab(at.module);                      // build the (empty) module shell
-  syncProjectBar(at);                    // project bar built now, not piecemeal after
-  showModuleLoader();                    // spinner over the content area while it loads
+  // (a fixed section shown as the page went, its address's, shown again, the tab behind it asleep
+  // till it is shown from there, loadTabIfActive)
+  if (location.hash.slice(1) !== shownSection()){
+    goTab(at.module);                    // build the (empty) module shell
+    syncProjectBar(at);                  // project bar built now, not piecemeal after
+    showModuleLoader();                  // spinner over the content area while it loads
+  }
+  restored();
   // Reveal the fully-assembled shell in one fade, THEN run the heavy restore a paint
   // later — so the user sees a complete shell appear at once (not built piecemeal),
   // and the charts fill in after, without freezing the boot.
@@ -1216,4 +1255,4 @@ export { TABS, UNTITLED, activeTab, tabById, tabByProject, openTab, activateTab,
          closeTab, closeKept, reopenTab, setTabTitle, setTabDirty, setTabProject, renderTabs,
          onTabActivated, onTabLoaded, onTabTaken, onCloseSave, onCloseConflict, initTabs, persistTab, persistMoved, owed, isRestoring,
          isLive, ensureLive, notice, notStored, tabOf, stateOf, isEmpty, tabsGoing, conflictOn, discardTab, ask,
-         keepLimits as sleepTick, tabsNow, underLoader };
+         keepLimits as sleepTick, tabsNow, underLoader, restored };

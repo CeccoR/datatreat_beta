@@ -1649,6 +1649,9 @@ const VALID_TABS = ['home','tauc','xrd','gc','epr','sem','fig','iodo','projects'
 const HASH_TABS = ['home','projects','settings'];
 const TAB_TITLES = { home:'DataTreat', tauc:'DataTreat · UV-Vis DRS', xrd:'DataTreat · XRPD', gc:'DataTreat · GC', epr:'DataTreat · EPR', sem:'DataTreat · SEM', fig:'DataTreat · Custom', iodo:'DataTreat · Iodometry', projects:'DataTreat · Projects', settings:'DataTreat · Settings' };
 let _activeTab = 'home';
+const shownSection = ()=> _activeTab;
+// (the address's section let go: a module's on show, or chosen, tabs.js markOn)
+const dropHash = ()=>{ if (location.hash) history.replaceState(null, '', location.pathname + location.search); };
 function goTab(tab, fromHash){
   if (!VALID_TABS.includes(tab)) tab = 'home';
   _activeTab = tab;
@@ -1678,7 +1681,7 @@ function goTab(tab, fromHash){
   // an open project tab, whose id is per-session and means nothing in a URL.
   if (!fromHash){
     if (HASH_TABS.includes(tab)){ if (location.hash.slice(1) !== tab) location.hash = tab; }
-    else if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+    else dropHash();
   }
   document.title = TAB_TITLES[tab] || 'DataTreat'; // ease finding the right tab among many windows
   if (tab === 'home') requestAnimationFrame(sizeHomeTiles); // re-fit tiles after any resize while away
@@ -3070,7 +3073,7 @@ window.addEventListener('load', normalizeNavIcons);
 export {
   colorOf, esc, stateKey, bytesKey, moduleStateKey, viewOnlyChange, registerBusy, moduleBusy, stopModule, colorPickerUI, CP_PALETTES, palettePickerUI, settings, fmtNum, fmtData, csvNum, csvLine, saveBlob, downloadBytes,
   X_SVG, DL_SVG, setupDropzone, renderUnifiedFileList, dropGap, includedOf, setIncluded, removeFileAt, moveFileTo, linspace, interpLinear, movingAverage, gradientArr, cumtrapz, meanArr, stdArr, boxStats,
-  maxArr, minArr, NORM_OPTIONS, normOf, fitLinear, tinv, goTab, setTabLoaded, moduleHasData, registerHistory, alertHtml, boxHtml, fileAlertHtml, fileLine, notesHtml, NOT_READ, bytesOf, nextColor, MODULES, MODULE_LABELS, getModuleState, restoreModuleState,
+  maxArr, minArr, NORM_OPTIONS, normOf, fitLinear, tinv, goTab, shownSection, dropHash, setTabLoaded, moduleHasData, registerHistory, alertHtml, boxHtml, fileAlertHtml, fileLine, notesHtml, NOT_READ, bytesOf, nextColor, MODULES, MODULE_LABELS, getModuleState, restoreModuleState,
   getModuleHistory, setModuleHistory, onSectionChange, registerTabRedraw, redrawAll, registerCsvExport, runCsvExport, makeCsvButton, fitCsvIcons, fitPlotIcons, applyTheme, guardNumericInput, quickPress, runProgress,
   guardNumberInputs, createDateTimeField, flashFieldInvalid, numRule, tiltFits, barNames, barChipYmax, confirmBanner, confirmModal, normalizeProjIcons, refreshProjBar, saveSettings, registerModule,
   makeInstance, attachInstance, detachInstance, dropKey, withState, onAnyChange, onBytesBack, takeBack, onBusyChange, busyChanged, shownOf, showAgain, zoomAgain, keeper, kept, objId, exactKey, dropsBytes, asleep, vacate,
