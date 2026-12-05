@@ -1,17 +1,20 @@
-/* The raw chromatograms read (gc-tcd-read.js readTcd, v615: out of the engine, gc-tcd.js), in
-   Node, no browser; every file made up here. Soprane's _TCD.csv export writes the first
+/* The raw chromatograms read (gc-tcd-read.js readTcd, v615: out of the engine, gc-tcd.js; v616),
+   in Node, no browser; every file made up here. Soprane's _TCD.csv export writes the first
    chromatogram's time column and as many lines as the longest chromatogram has: past the first's
    end the time is wrong, the data right. Its time axis rebuilt by the rules agreed with the user:
-   the step the median of the positive steps; the start the first 3 lines a step apart (a header
-   before it unsaid, a line with a number left out, said); a time from 0 again, or zeros then
-   from 0.2, to the end rebuilt, unsaid (the first chromatogram the shortest, the last line
-   "0;;…", the extreme case of three chromatograms of 10 800 points); lines out of step, with no
-   number for a time or empty, followed by 3 consistent lines, left out, said; a jump forward
-   taken, a gap, said; a point no number or blank inside a column NaN, said; a column ending early
-   unsaid; past 8 notes, a count; each refusal saying what and where. A file whose time steps
-   regularly reads as it did to v614, to the bit, notes none; ',' and tab with '.' decimals too.
-   The cases whose reading changed fail on v614 (DT_ROOT, its gc-tcd.js's readTcd under this
-   file's name). */
+   the step the median of the positive steps; the restart told by its signature, a time not going
+   forward on the line after the first chromatogram's last value, the tail from there rebuilt,
+   unsaid, never a way back (v616: the first chromatogram the shortest, the last line "0;;…", the
+   extreme case of three chromatograms of 10 800 points, a first chromatogram of 50 points in 200
+   lines, of 1 and 2 points); the start the first 3 lines a step apart (a header before it unsaid,
+   a line with a number left out, said); lines out of step, with no number for a time or empty,
+   followed by 3 consistent lines, left out, said; a jump forward taken, a gap, said; a second time
+   sequence elsewhere refused, naming its line (v616); a point no number or blank inside a column
+   NaN, said; a column ending early unsaid; one note a file, each kind's first 3 places and how
+   many more (v616); each refusal saying what and where. A file whose time steps regularly reads
+   as it did to v614, to the bit, no note; ',' and tab with '.' decimals too. The cases whose
+   reading or words changed fail on v615 (DT_ROOT); those of v615 failed on v614 (its gc-tcd.js's
+   readTcd under this file's name). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -97,14 +100,27 @@ test('decimal comma, a trailing ";", a column ending early, one with a value alo
   assert.deepEqual(d.cols[0], [-7.5, -7.25, -7, -6.75]);
   assert.deepEqual(d.cols[1], [12.25, 12.5, 12.75, NaN], 'a column ending early: NaN after its end');
   assert.deepEqual(d.cols[2], [NaN, 3, NaN, NaN]);
-  assert.deepEqual(d.notes, ['column 4, line 1: blank: the point left out.'], 'its blank before its value said');
-  assert.deepEqual(readTcd('﻿time\tA\n0\t1.5\n0.2\t2.5\n0.4\t3.5\n'), { t: [0, 0.2, 0.4], cols: [[1.5, 2.5, 3.5]] }, 'a header skipped, unsaid');
+  assert.equal(d.note, '1 point left out (chromatogram 3 (column 4): line 1).', 'its blank before its value said');
+  assert.deepEqual(readTcd('\ufefftime\tA\n0\t1.5\n0.2\t2.5\n0.4\t3.5\n'), { t: [0, 0.2, 0.4], cols: [[1.5, 2.5, 3.5]] }, 'a header skipped, unsaid');
 });
 
-/* ---- Lines out of step, a jump, points no number: taken as the rules say, said ---- */
+/* ---- The restart by its signature (v616): a time not going forward on the line after the
+   first chromatogram's last value; the tail from there, never a way back ---- */
+test('a first chromatogram of 50 points in 200 lines (its restarted time climbing back to the grid), of 1 and of 2 points: the tail, every time on the grid, nothing said', ()=>{
+  for (const lens of [[50, 200, 200], [1, 200, 200], [2, 200]]) reads(readTcd(exportOf(lens)), want(lens), JSON.stringify(lens));
+  reads(readTcd('time;A;B;\r\n7,4;1;2;\r\n3;1;2;\r\n' + exportOf([50, 200])), { ...want([50, 200]), note: '2 lines left out (2–3).' }, 'lines before the start said, the restart not');
+});
+
+test('a second time sequence away from the first chromatogram\'s end, followed by the first again or not: refused, naming its line', ()=>{
+  const back = from => edited(exportOf([400, 400]), l=>{ for (let i = from; i < (from === 100 ? 150 : 400); i++) l[i] = l[i].replace(/^[^;]*/, comma(+(0.2*(i - from)).toFixed(1))); });
+  assert.deepEqual(readTcd(back(100)), { error: 'a second time sequence from line 101 (0 s after 19.8 s), not where the first chromatogram ends: an export this reader does not know.' });
+  assert.deepEqual(readTcd(back(300)), { error: 'a second time sequence from line 301 (0 s after 59.8 s), not where the first chromatogram ends: an export this reader does not know.' });
+});
+
+/* ---- Lines out of step, a jump, points no number: taken as the rules say, said in one note ---- */
 test('lines before the start with a number for a time left out, said (the step found all the same); a header unsaid', ()=>{
   const lens = [300, 300], text = 'time;A;B;\r\n7,4;1;2;\r\n3;1;2;\r\n' + exportOf(lens);
-  reads(readTcd(text), { ...want(lens), notes: ['lines 2–3, their time out of step: left out.'] });
+  reads(readTcd(text), { ...want(lens), note: '2 lines left out (2–3).' });
 });
 
 test('lines out of step, with no number for a time, or empty, followed by 3 consistent lines: left out (all their columns), said', ()=>{
@@ -114,8 +130,7 @@ test('lines out of step, with no number for a time, or empty, followed by 3 cons
     l[250] = l[250].replace(/^[^;]*/, '');                                                  // a time blank
     l.splice(301, 0, '', ';;;');                                                            // two empty lines put in, the time going on
   });
-  reads(readTcd(text), { ...rowsOf(lens, range(0, 400).filter(i=> ![100, 101, 200, 250].includes(i))),
-    notes: ['lines 101–102, their time out of step: left out.', 'line 201, its time not a number: left out.', 'line 251, its time blank: left out.', 'lines 302–303, empty: left out.'] });
+  reads(readTcd(text), { ...rowsOf(lens, range(0, 400).filter(i=> ![100, 101, 200, 250].includes(i))), note: '6 lines left out (101–102, 201, 251, and 1 more).' });
 });
 
 test('a jump forward of a whole number of steps followed by 3 consistent lines: taken, a gap in the time, said; where lines left out are the gap, only they are said', ()=>{
@@ -125,11 +140,10 @@ test('a jump forward of a whole number of steps followed by 3 consistent lines: 
     l.splice(297, 2);
   });
   reads(readTcd(text), { ...rowsOf(lens, range(0, 500).filter(i=> !(i >= 150 && i < 154) && !(i >= 300 && i < 303))),
-    notes: ['line 151, the time jumps from 29.8 to 30.8 s: a gap of 4 points in every chromatogram.',
-      'line 297, its time not a number: left out.', 'line 298, the time jumps from 59.8 to 60.6 s: a gap of 3 points in every chromatogram.'] });
+    note: '1 line left out (297), 2 gaps in the time (line 151, 4 points; line 298, 3 points).' });
 });
 
-test('points no number or blank inside a column, a number after them: NaN, said, by column and lines; a column ending early, unsaid', ()=>{
+test('points no number, or blank before a column\'s last value: NaN, said by chromatogram (its column) and lines; a column ending early, unsaid', ()=>{
   const lens = [300, 300, 300, 120], cell = (l, i, c, v)=>{ const x = l[i].split(';'); x[c] = v; l[i] = x.join(';'); };
   const text = edited(exportOf(lens), l=>{
     cell(l, 49, 2, 'abc'); cell(l, 79, 2, 'x'); cell(l, 80, 2, 'y');
@@ -138,30 +152,35 @@ test('points no number or blank inside a column, a number after them: NaN, said,
   });
   const w = want(lens);
   [[1, 49], [1, 79], [1, 80], [0, 59], [0, 60], [0, 61], [3, 69]].forEach(([j, i])=> w.cols[j][i] = NaN);
-  reads(readTcd(text), { ...w, notes: ['column 3, line 50: "abc", not a number: the point left out.', 'column 2, lines 60–62: blank: the points left out.',
-    'column 5, line 70: "1,2,3", not a number: the point left out.', 'column 3, lines 80–81: not numbers: the points left out.',
-    'column 5, line 201: "end", not a number: the point left out.'] });
+  reads(readTcd(text), { ...w, note: '8 points left out (chromatogram 1 (column 2): lines 60–62; chromatogram 2 (column 3): lines 50, 80–81; chromatogram 4 (column 5): lines 70, 201).' });
 });
 
-test('past 8 notes, 7 said and a count of the rest, from its first line', ()=>{
-  const lens = [200, 200], blank = range(1, 11).map(k=> 10*k), text = edited(exportOf(lens), l=>{
-    for (const i of blank){ const x = l[i].split(';'); x[1] = ''; l[i] = x.join(';'); }
-    l[150] = l[150].replace(/^[^;]*/, '1e3');
+test('one note a file: each kind\'s first 3 places, then how many more; chromatograms named as the card numbers them, their column as the file does', ()=>{
+  const lens = [300, 300, 300, 300, 300], cell = (l, i, c, v)=>{ const x = l[i].split(';'); x[c] = v; l[i] = x.join(';'); };
+  const text = edited(exportOf(lens), l=>{
+    for (const i of range(1, 11).map(k=> 10*k)) cell(l, i, 1, '');           // 10 blanks in the first chromatogram
+    for (const c of [3, 4, 5, 6]) cell(l, 5, c, 'x');                         // a point in each of the others (the second's column dropped below)
+    for (const i of [150, 160, 170, 180]) l[i] = l[i].replace(/^[^;]*/, 'x');  // 4 lines whose time is no number
+    for (const i of [260, 240, 220, 200]) l.splice(i, 1);                     // 4 jumps of a step
+    for (let i = 0; i < l.length; i++) cell(l, i, 2, '');                     // a column blank throughout: dropped
   });
-  const w = rowsOf(lens, range(0, 200).filter(i=> i !== 150));
-  blank.forEach(i=> w.cols[0][i] = NaN);
-  reads(readTcd(text), { ...w, notes: [...[11, 21, 31, 41, 51, 61, 71].map(n=> `column 2, line ${n}: blank: the point left out.`), 'further on, from line 81: 1 more line left out, 3 more points left out.'] });
+  const keep = range(0, 300).filter(i=> ![150, 160, 170, 180, 200, 220, 240, 260].includes(i)), w = rowsOf(lens, keep);
+  w.cols.splice(1, 1);
+  range(1, 11).forEach(k=> w.cols[0][10*k] = NaN);
+  [1, 2, 3].forEach(j=> w.cols[j][5] = NaN);
+  reads(readTcd(text), { ...w, note: '4 lines left out (151, 161, 171, and 1 more), 4 gaps in the time (line 201, 1 point; line 220, 1 point; line 239, 1 point; and 1 more), '
+    + '13 points left out (chromatogram 1 (column 2): lines 11, 21, 31, and 7 more; chromatogram 2 (column 4): line 6; chromatogram 3 (column 5): line 6; and 1 more).' });
 });
 
 test('line numbers past a thousand: their thousands apart', ()=>{
   const lens = [2000, 2000], text = edited(exportOf(lens), l=>{ for (const i of [1199, 1200, 1201]) l[i] = l[i].replace(/^[^;]*/, '0'); });
-  reads(readTcd(text), { ...rowsOf(lens, range(0, 2000).filter(i=> i < 1199 || i > 1201)), notes: ['lines 1\u202f200–1\u202f202, their time out of step: left out.'] });
+  reads(readTcd(text), { ...rowsOf(lens, range(0, 2000).filter(i=> i < 1199 || i > 1201)), note: '3 lines left out (1\u202f200–1\u202f202).' });
 });
 
 /* ---- Refused: what and where ---- */
 test('refused, saying what and where: no text, empty, no number for a time, no regular time, no chromatogram', ()=>{
   assert.deepEqual(readTcd(null), { error: 'not a text.' });
-  for (const t of ['', '\r\n \r\n', '﻿']) assert.deepEqual(readTcd(t), { error: 'the file is empty.' });
+  for (const t of ['', '\r\n \r\n', '\ufeff']) assert.deepEqual(readTcd(t), { error: 'the file is empty.' });
   assert.deepEqual(readTcd('a;b\nc;d\n;;\n'), { error: 'no numeric data: no line has a number in its first column, the time.' });
   assert.deepEqual(readTcd('head\n0;1;\n'), { error: 'no regular time: only line 2 has a number in its first column, the time.' });
   assert.deepEqual(readTcd('1;2;\r\n1;3;\r\n0;4;\r\n'), { error: 'no regular time: in the first column (lines 1–3) the time never increases from one line to the next.' });

@@ -304,13 +304,13 @@ function pairNotes(r, u){
 }
 // A table a project opened from the injections it holds, not from its bytes (U8: gc-model.js heldOf).
 const heldLines = (f, u)=>{ const t = heldOf(f); return t ? [`${u.esc(f.name)}: ${u.esc(t)}.`] : []; };
-/* What the reading of a row's raw chromatograms said (v615, gc-tcd-read.js readTcd's notes:
-   lines left out, a gap in the time, points that are no number), to check, a line each, about
-   that file (heading its row or its pair's second). `tcdOf(f)`, raw chromatograms read (the
-   Integration cards' reading, kept by their bytes: gc-integ.js read); bytes not stored or that
-   cannot be read, nothing said here (the Integration card says why). */
-const tcdNotes = (r, u, tcdOf)=> [r, r.mate].filter(isTcd)
-  .flatMap(f=> (tcdOf(f).notes || []).map(n=> ({ what: 'check', line: `${u.esc(f.name)}: ${u.esc(n)}`, files: [f] })));
+/* What the reading of a row's raw chromatograms said (v615, gc-tcd-read.js readTcd's note:
+   lines left out, gaps in the time, points that are no number; v616 one line a file, to v615 a
+   line each), to check, about that file (heading its row or its pair's second). `tcdOf(f)`, raw
+   chromatograms read (the Integration cards' reading, kept by their bytes: gc-integ.js read);
+   bytes not stored or that cannot be read, nothing said here (the Integration card says why). */
+const tcdNotes = (r, u, tcdOf)=> [r, r.mate].filter(f=> isTcd(f) && tcdOf(f).note)
+  .map(f=> ({ what: 'check', line: `${u.esc(f.name)}: ${u.esc(tcdOf(f).note)}`, files: [f] }));
 /* The notes (alerts.js: { what, key, line, files }), in the boxes' order: to check, the pairs
    of every row, then the tables' rows left out and empty cells, then the raw chromatograms'
    reading; a project opened, the tables not read again from their bytes; how they were read,

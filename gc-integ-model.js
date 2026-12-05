@@ -688,14 +688,14 @@ export function progressOf(U, S, C){
   return { st, left, pending, m: C.method, pct, state };
 }
 /* The facts the card's alerts say (gc-integ-html.js alertsHtml): the files that could not
-   be read (errs); what to check (warn: what the reading of a file said, v615, a note each, a
+   be read (errs); what to check (warn: what the reading of a file said, v615, its note, a
    count that differs, two files of raw chromatograms paired, raw chromatograms alone, a gas's
    injections outside its standards' range). */
 export function alertFacts(U, S, C){
   const es = entriesOf(S), warn = [];
   es.forEach(e=>{
     if (e.d.error) return;
-    (e.d.notes || []).forEach(note=> warn.push({ kind: 'read', e, note }));
+    if (e.d.note) warn.push({ kind: 'read', e, note: e.d.note });
     if (e.table && e.rows !== e.n) warn.push({ kind: 'rows', e });
     if (!e.table && e.twin) warn.push({ kind: 'twin', e });
     else if (!e.table) warn.push({ kind: 'alone', e });
@@ -791,7 +791,7 @@ export function takeDropped(S, name, bytes){
    table no longer names the standards of a calibration file of v544–v548's, none being
    kept). What is not loaded, and why, goes into `bad`; the files loaded already, by name,
    into `dup` (v567: to v566 among `bad`); what the reading of raw chromatograms loaded said,
-   a line a note, into `check` (v615). */
+   a line a file, into `check` (v615). */
 export function pairDropped(S, cal, held, got, bad){
   const pool = [...held.filter(h=> !got.some(g=> g.name === h.name)), ...got], stem = x => stemOf(x.name).stem;
   const loaded = new Set(cal.files.flatMap(f=> [f.name, f.table.name]));
@@ -808,7 +808,7 @@ export function pairDropped(S, cal, held, got, bad){
     if (why){ bad.push(`${t.name} + ${c.name}: ${full(why)}`); return; }
     prime(S, c.bytes, c.d);
     add.push({ name: c.name, rawBytes: c.bytes, levels: c.d.cols.map(blankLevel), table: { name: t.name, rawBytes: t.bytes } });
-    (c.d.notes || []).forEach(n=> check.push(`${c.name}: ${n}`));
+    if (c.d.note) check.push(`${c.name}: ${c.d.note}`);
   });
   const wait = pool.filter(x=> !x.done);
   wait.forEach(x=> bad.push(x.kind === 'tcd'

@@ -194,8 +194,8 @@ function warnLine(u, gasOf, w){
   return `${u.esc(e.label)}: ${w.out} of ${w.n} injections' ${gasOf(w.g).label} outside the standards' range (${sig(w.lo, 3)}–${sig(w.hi, 3)} %mol): extrapolated${w.below ? `, below the lowest standard, where the intercept (${sig(w.L.intercept, 4)}) weighs most` : ''}.`;
 }
 /* (f: gc-integ-model.js alertFacts's) What the reading of a file said (v615, gc-tcd-read.js:
-   lines left out, a gap in the time, points that are no number) is said here, to check, a line
-   a note after the file's name, as a file that cannot be read is said in the box before it;
+   lines left out, gaps in the time, points that are no number) is said here, to check, in a
+   line after the file's name, as a file that cannot be read is said in the box before it;
    under the drop zone too (gc-html.js fileNotes). Raw chromatograms with no table, or paired with raw
    chromatograms, are said under the drop zone, to check (gc-html.js pairNotes), and in the
    file list's tooltip: here a grey line names them (v567: to v566 a third time, in this

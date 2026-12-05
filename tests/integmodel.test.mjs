@@ -722,19 +722,19 @@ test('the status, the alerts\' facts, the CSVs; the calibration window\'s files 
    the first file's first where none is (a card never drawn: a project's CSVs from the Projects
    list), the file's last for one past it; none for a file not read or no file. Fails on v591
    (no such function: chromatogram.csv was the card's last drawing, none for a card not drawn). */
-/* v615: what the reading of raw chromatograms said (gc-tcd-read.js: lines left out, a gap in the
-   time, points that are no number), to check: in the card's alerts a line a note after the file's
-   name, as a file that cannot be read is said there; in the calibration window, under the drop
-   that loaded them. */
-test('what the reading of raw chromatograms said, to check: the card\'s alerts, a line a note; the calibration window\'s drop (v615)', ()=>{
+/* v615: what the reading of raw chromatograms said (gc-tcd-read.js: lines left out, gaps in the
+   time, points that are no number; v616 one note a file), to check: in the card's alerts after
+   the file's name, as a file that cannot be read is said there; in the calibration window, under
+   the drop that loaded them. */
+test('what the reading of raw chromatograms said, to check: the card\'s alerts, a line a file; the calibration window\'s drop (v615; v616)', ()=>{
   const l = new TextDecoder().decode(BYTES['mini_TCD.csv']).split('\r\n'), x = l[202].split(';');
   l.splice(100, 2); x[2] = 'abc'; l[200] = x.join(';');
-  const odd = bytes(l.join('\r\n')), notes = ['line 101, the time jumps from 269.8 to 270.4 s: a gap of 2 points in every chromatogram.', 'column 3, line 201: "abc", not a number: the point left out.'];
+  const odd = bytes(l.join('\r\n')), notes = ['1 gap in the time (line 101, 2 points), 1 point left out (chromatogram 2 (column 3): line 201).'];
   const cards = [{ id: 3, type: 'integ', name: 'Integ' }], { S, card } = instance([{ ...tableRec('mini.csv'), mate: { name: 'odd_TCD.csv', label: 'odd_TCD', color: '#f00', rawBytes: odd, tcd: { n: 3 } } }], cards);
   const f = M.alertFacts(U, S, card(cards[0]));
   assert.deepEqual(f.warn.map(w=> [w.kind, w.e.name, w.note]), notes.map(n=> ['read', 'odd_TCD.csv', n]));
   assert.equal(H.alertsHtml(HU, S.gasOf, f), boxHtml('warn', ['Raw chromatograms to check:', ...notes.map(n=> 'odd_TCD.csv: ' + PAGE.esc(n))]));
-  // dropped on the calibration window with its table: loaded, its notes said
+  // dropped on the calibration window with its table: loaded, its note said
   const P = M.pairDropped(S, M.calIn(U, null), [], [M.takeDropped(S, 'odd_TCD.csv', odd), M.takeDropped(S, 'odd.csv', calTable(['a', 'b', 'c']))], []);
   assert.deepEqual([P.add.map(a=> a.name), P.check], [['odd_TCD.csv'], notes.map(n=> 'odd_TCD.csv: ' + n)]);
   assert.deepEqual(M.pairDropped(S, M.calIn(U, null), [], [M.takeDropped(S, 'std_TCD.csv', BYTES['standards_TCD.csv']), M.takeDropped(S, 'std.csv', BYTES['standards.csv'])], []).check, [], 'a regular file: nothing to say');

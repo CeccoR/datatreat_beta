@@ -487,20 +487,20 @@ test('a note dismissed marks its file where a state holds it as a pair\'s second
   assert.ok(o === other && !('seen' in paired.files[0].mate), 'a state with nothing to mark the same; a state\'s own objects never changed');
 });
 
-/* v615: what the reading of raw chromatograms said (gc-tcd-read.js notes), in the box to check,
-   a line a note after the file's name, about that file, heading its row or a pair's second, read
+/* v615: what the reading of raw chromatograms said (gc-tcd-read.js note; v616 one a file), in the
+   box to check, after the file's name, about that file, heading its row or a pair's second, read
    by the reader handed in (gc.js: the Integration cards' reading, kept by the bytes); bytes not
    read, nothing said there. Its × marks the file, a pair's second in the states too (inRows). */
-test('raw chromatograms\' reading said to check, a line a note, about their file; its × marks it, a pair\'s second too (v615)', ()=>{
+test('raw chromatograms\' reading said to check, a line a file, about it; its × marks it, a pair\'s second too (v615; v616)', ()=>{
   const d = new Date(2026, 0, 1), a = new Uint8Array([1]), b = new Uint8Array([2]);
   const tc = (name, rawBytes)=> ({ name, label: name.slice(0, 1), rawBytes, tcd: { n: 1 } });
   const all = [{ name: 'r.csv', label: 'R', injDates: [d], gas: { h2: [1] }, mate: tc('r_TCD.csv', a) }, tc('s<_TCD.csv', b), tc('gone_TCD.csv', null)];
-  const said = { r_TCD: ['line 5, empty: left out.'], 's<_TCD': ['line 7, its time out of step: left out.', 'column 2, line 9: blank: the point left out.'] };
-  const read = f => f.rawBytes ? { t: [], cols: [], notes: said[f.name.replace('.csv', '')] } : { error: 'its bytes are not stored in this browser any more' };
+  const said = { r_TCD: '1 line left out (5).', 's<_TCD': '1 line left out (7), 1 point left out (chromatogram 1 (column 2): line 9).' };
+  const read = f => f.rawBytes ? { t: [], cols: [], note: said[f.name.replace('.csv', '')] } : { error: 'its bytes are not stored in this browser any more' };
   const hist = { states: [{ files: all.map(f=> f.mate ? { ...f, mate: { ...f.mate } } : { ...f }) }], patch(fn){ this.states = this.states.map(fn); } };
   const notes = H.fileNotes(all, HU, read);
-  assert.deepEqual(notes.filter(n=> n.what === 'check' && !n.key).map(n=> [n.what, n.line, n.files]), [['check', 'r_TCD.csv: line 5, empty: left out.', [all[0].mate]],
-    ['check', 's&lt;_TCD.csv: line 7, its time out of step: left out.', [all[1]]], ['check', 's&lt;_TCD.csv: column 2, line 9: blank: the point left out.', [all[1]]]]);
+  assert.deepEqual(notes.filter(n=> n.what === 'check' && !n.key).map(n=> [n.what, n.line, n.files]), [['check', 'r_TCD.csv: 1 line left out (5).', [all[0].mate]],
+    ['check', 's&lt;_TCD.csv: 1 line left out (7), 1 point left out (chromatogram 1 (column 2): line 9).', [all[1]]]]);
   markSeen(hist, notes, 'check', { put: M.inRows });
   const [st] = hist.states;
   assert.deepEqual([all[0].seen, all[0].mate.seen, all[1].seen, st.files[0].seen, st.files[0].mate.seen, st.files[1].seen],

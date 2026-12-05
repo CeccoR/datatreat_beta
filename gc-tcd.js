@@ -45,8 +45,9 @@ const deepFreeze = o =>{ if (o && typeof o === 'object' && !Object.isFrozen(o)){
    to gc-tcd.worker.js (tests/gctcd-engine.test.mjs holds their hash beside it), and with any
    change to the reader of the raw chromatograms (gc-tcd-read.js) that changes the data a file it
    already accepted reads as. tcd-2 (v615): the reader taken out to gc-tcd-read.js, the engine's
-   numbers the same. */
-export const ENGINE_ID = 'tcd-2';
+   numbers the same. tcd-3 (v616): the reader's restart told by its signature, a file whose first
+   chromatogram is short read anew (v615 misread its time). */
+export const ENGINE_ID = 'tcd-3';
 /* Frozen throughout: a variant is made from a copy, structuredClone(DEFAULT_METHOD). Its JSON
    is part of the key the app keeps the results under (gc-integ-model.js methodKey): any change
    to it, even of a setting no fit reads, fits every saved project again. */
