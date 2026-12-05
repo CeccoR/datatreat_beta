@@ -156,6 +156,42 @@ test('GC\'s Calibration window: a file gone from the disk refused with why, the 
   } finally { await close(); }
 });
 
+/* v615: what the reading of raw chromatograms said (gc-tcd-read.js), to check, wherever they are
+   read: under GC's drop zone (its × marking the file), in the Integration card's alerts (compact,
+   no ×), under the Calibration window's drop that loads them. A file whose first chromatogram
+   ends first, its time from 0 again past its end (Soprane's export), loaded, nothing said. */
+// (lines 31–32 timed out of step, the second chromatogram's line 101 no number)
+function oddTcd(name, n){
+  const l = tcdFile(name, n).buffer.toString().split('\r\n'), x = l[100].split(';');
+  l[30] = l[30].replace(/^[^;]*/, '1'); l[31] = l[31].replace(/^[^;]*/, '2');
+  x[2] = 'n/a'; l[100] = x.join(';');
+  return csv(name, l.join('\r\n'));
+}
+// (the first chromatogram ending at line 150, the time from 0 again after it)
+function restartTcd(name, n){
+  const l = tcdFile(name, n).buffer.toString().split('\r\n').map((s, i)=>{ if (i < 150 || !s) return s; const x = s.split(';'); x[0] = String(0.5*(i - 150)); x[1] = ''; return x.join(';'); });
+  return csv(name, l.join('\r\n'));
+}
+test('GC\'s raw chromatograms: what their reading said, under the drop zone, in the Integration card, under the Calibration window\'s drop; the time from 0 again past the first\'s end, nothing (v615)', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    await openModule(page, 'gc');
+    const said = ['run_TCD.csv: lines 31–32, their time out of step: left out.', 'run_TCD.csv: column 3, line 101: "n/a", not a number: the point left out.'];
+    await loadFiles(page, 'gc', [gcTable('run.csv', 3), oddTcd('run_TCD.csv', 3), gcTable('again.csv', 3), restartTcd('again_TCD.csv', 3)], 2);
+    assert.deepEqual(await boxes(page, '#gcAlerts'), [['warn', '⚠ Loaded, to check:', ...said]], 'under the drop zone; the restart unsaid');
+    const card = '#tab-gc .an-card .gci-alerts';
+    await page.waitForFunction(sel=> document.querySelector(sel) && document.querySelector(sel).textContent.includes('Raw chromatograms to check'), card);
+    assert.deepEqual(await boxes(page, card), [['warn', '⚠ Raw chromatograms to check:', ...said]], 'in the Integration card');
+    await page.click('#gcAlerts [data-action="gc-dismiss-check"]'); await settle(page);
+    assert.deepEqual([await boxes(page, '#gcAlerts'), (await boxes(page, card)).length], [[], 1], 'the drop zone\'s box dismissed, the card\'s worked out again');
+    const m = page.locator('.gci-cal-modal');
+    await page.locator('#tab-gc .an-card .gci-cal').first().click(); await m.waitFor({ state: 'visible' });
+    await drop(page, '.gci-cal-modal .gci-cal-in', [gcTable('std.csv', 3), oddTcd('std_TCD.csv', 3)]);
+    assert.deepEqual(await boxes(page, '.gci-cal-modal .gci-cal-alerts'), [['warn', '⚠ Loaded, to check:', ...said.map(l=> l.replace('run', 'std'))]], 'under the Calibration window\'s drop');
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
 test('XRPD\'s standard window: a file gone from the disk refused with why (not the browser\'s words); a drop of several, the first taken, said as an info', async ()=>{
   const { page, errors, close } = await env.page();
   try {

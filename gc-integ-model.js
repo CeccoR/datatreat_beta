@@ -31,7 +31,8 @@
    calibration (cal), the overview's gas and y (ovGas, ovY), what it shows (selName, selK)
    and Analysis's values kept (valuesKept).
 ========================================================= */
-import { DEFAULT_METHOD, ENGINE_ID, readTcd, windowCurves, fitCalibration, transferK } from './gc-tcd.js';
+import { DEFAULT_METHOD, ENGINE_ID, windowCurves, fitCalibration, transferK } from './gc-tcd.js';
+import { readTcd } from './gc-tcd-read.js';
 import { decodeText } from './textdata.js';
 import { looksTcd, stemOf } from './gc-pair.js';
 import { fixed } from './db.js';
@@ -687,13 +688,14 @@ export function progressOf(U, S, C){
   return { st, left, pending, m: C.method, pct, state };
 }
 /* The facts the card's alerts say (gc-integ-html.js alertsHtml): the files that could not
-   be read (errs); what to check (warn: a count that differs, two files of raw chromatograms
-   paired, raw chromatograms alone, a gas's injections outside its standards' range); a
-   calibration taken from the GC software's table for some file (transfer). */
+   be read (errs); what to check (warn: what the reading of a file said, v615, a note each, a
+   count that differs, two files of raw chromatograms paired, raw chromatograms alone, a gas's
+   injections outside its standards' range). */
 export function alertFacts(U, S, C){
   const es = entriesOf(S), warn = [];
   es.forEach(e=>{
     if (e.d.error) return;
+    (e.d.notes || []).forEach(note=> warn.push({ kind: 'read', e, note }));
     if (e.table && e.rows !== e.n) warn.push({ kind: 'rows', e });
     if (!e.table && e.twin) warn.push({ kind: 'twin', e });
     else if (!e.table) warn.push({ kind: 'alone', e });
@@ -788,11 +790,12 @@ export function takeDropped(S, name, bytes){
    read primed); a file whose partner is not there waits (`held`, not in the project; v588: a
    table no longer names the standards of a calibration file of v544–v548's, none being
    kept). What is not loaded, and why, goes into `bad`; the files loaded already, by name,
-   into `dup` (v567: to v566 among `bad`). */
+   into `dup` (v567: to v566 among `bad`); what the reading of raw chromatograms loaded said,
+   a line a note, into `check` (v615). */
 export function pairDropped(S, cal, held, got, bad){
   const pool = [...held.filter(h=> !got.some(g=> g.name === h.name)), ...got], stem = x => stemOf(x.name).stem;
   const loaded = new Set(cal.files.flatMap(f=> [f.name, f.table.name]));
-  const add = [], dup = [];
+  const add = [], dup = [], check = [];
   pool.forEach(x=>{ if (loaded.has(x.name)){ x.done = true; dup.push(x.name); } });
   // (a pair's counts: the table's injections, its rows with a date and a value as the
   // file list counts them, one a chromatogram)
@@ -805,12 +808,13 @@ export function pairDropped(S, cal, held, got, bad){
     if (why){ bad.push(`${t.name} + ${c.name}: ${full(why)}`); return; }
     prime(S, c.bytes, c.d);
     add.push({ name: c.name, rawBytes: c.bytes, levels: c.d.cols.map(blankLevel), table: { name: t.name, rawBytes: t.bytes } });
+    (c.d.notes || []).forEach(n=> check.push(`${c.name}: ${n}`));
   });
   const wait = pool.filter(x=> !x.done);
   wait.forEach(x=> bad.push(x.kind === 'tcd'
     ? `${x.name}: raw chromatograms without their GC table: drop the table too, the same name without _TCD (.csv or .txt); this file waits here for it.`
     : `${x.name}: a GC table without its raw chromatograms: drop them too, the same name with _TCD; this file waits here for them.`));
-  return { add, held: wait, dup };
+  return { add, held: wait, dup, check };
 }
 // The calibration with the pairs added (pairDropped's).
 export function calWith(cal, add){

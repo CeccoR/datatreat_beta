@@ -6,8 +6,8 @@
    and one electrical spike) integrated back to its areas within their sd, the step and the
    system peak too, the spike found; a window past the data's end NaN; no trapezoid any more
    (v545: neither in the method nor in a result); the curves of a window redrawn from its
-   stored parameters; the raw-text reader (decimal comma, a trailing ';', a short column,
-   CRLF; '.' decimals and ',' separators); the calibration line with and without intercept;
+   stored parameters (the raw-text reader, gc-tcd-read.js, outside the engine from v615:
+   gctcd-read.test.mjs); the calibration line with and without intercept;
    the software's factor carried over (median of area/%mol); and the workers' pool
    (gc-tcd-pool.js) on worker_threads made to look like Web Workers: the results of one call
    each, in order, progress said, cancelled by an AbortSignal; files of their own times and
@@ -176,23 +176,6 @@ test('spikes: one point far from its neighbours is found, a peak’s apex is not
   y[60] += 80;
   const sp = G.findSpikes(y, null, { rounds: 6 });
   assert.deepEqual([...sp.keys()].filter(i=> sp[i]), [60]);
-});
-
-test('readTcd: decimal comma, a trailing ";", a short column, CRLF; "." decimals with "," or tab separators', ()=>{
-  const text = '0;-7,5;12,25;;\r\n0,2;-7,25;12,5;3;\r\n0,4;-7;12,75;;\r\n0,6;-6,75;;;\r\n';
-  const d = G.readTcd(text);
-  assert.deepEqual(d.t, [0, 0.2, 0.4, 0.6]);
-  assert.equal(d.cols.length, 3, 'the column blank throughout but one value kept; the trailing one dropped');
-  assert.deepEqual(d.cols[0], [-7.5, -7.25, -7, -6.75]);
-  assert.deepEqual(d.cols[1].slice(0, 3), [12.25, 12.5, 12.75]);
-  assert.ok(Number.isNaN(d.cols[1][3]), 'a column ending early: NaN after its end');
-  assert.deepEqual(d.cols[2].map(v=> Number.isNaN(v) ? null : v), [null, 3, null, null]);
-  const e = G.readTcd('0,-7.5,12.25\n0.2,-7.25,12.5\n');
-  assert.deepEqual(e, { t: [0, 0.2], cols: [[-7.5, -7.25], [12.25, 12.5]] });
-  assert.deepEqual(G.readTcd('﻿time\tA\n0\t1.5\n0.2\t2.5\n'), { t: [0, 0.2], cols: [[1.5, 2.5]] });
-  assert.ok(G.readTcd('').error);
-  assert.ok(G.readTcd('a;b\nc;d\n').error);
-  assert.match(G.readTcd('0;1\n0,2;2\n0;3\n').error, /does not increase/);
 });
 
 test('fitCalibration: least squares with and without intercept, R², the residuals', ()=>{

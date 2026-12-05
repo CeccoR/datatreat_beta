@@ -268,8 +268,9 @@ export function sampleCell(all, f, i, u){
    to v571 a mark on the file's data in memory, which a reopened project lost). One box a kind
    (utils.js FILE ALERTS, v567; to v566 a box each, under headers of their own): to check, the
    pairs that cannot serve the analysis, the rows left out (dates that do not exist, no gas
-   value) and the empty cells skipped; how the files were read, the dates read day/month and
-   the alternative export. Each line a note about the record that heads its row. */
+   value) and the empty cells skipped, what the reading of the raw chromatograms said (v615);
+   how the files were read, the dates read day/month and the alternative export. Each line a
+   note about the record that heads its row, or about its raw chromatograms. */
 /* The empty cells skipped, per file and gas (the blank cells of a row kept), and the rows
    with none of the file's gases, left out at parse (`emptyRows`; to v566 counted as an
    empty cell for each gas). */
@@ -303,13 +304,20 @@ function pairNotes(r, u){
 }
 // A table a project opened from the injections it holds, not from its bytes (U8: gc-model.js heldOf).
 const heldLines = (f, u)=>{ const t = heldOf(f); return t ? [`${u.esc(f.name)}: ${u.esc(t)}.`] : []; };
+/* What the reading of a row's raw chromatograms said (v615, gc-tcd-read.js readTcd's notes:
+   lines left out, a gap in the time, points that are no number), to check, a line each, about
+   that file (heading its row or its pair's second). `tcdOf(f)`, raw chromatograms read (the
+   Integration cards' reading, kept by their bytes: gc-integ.js read); bytes not stored or that
+   cannot be read, nothing said here (the Integration card says why). */
+const tcdNotes = (r, u, tcdOf)=> [r, r.mate].filter(isTcd)
+  .flatMap(f=> (tcdOf(f).notes || []).map(n=> ({ what: 'check', line: `${u.esc(f.name)}: ${u.esc(n)}`, files: [f] })));
 /* The notes (alerts.js: { what, key, line, files }), in the boxes' order: to check, the pairs
-   of every row, then the tables' rows left out and empty cells; a project opened, the tables
-   not read again from their bytes; how they were read, the tables' dates, then their
-   alternative export (these fixed by the table's bytes: no key). */
-export function fileNotes(all, u){
+   of every row, then the tables' rows left out and empty cells, then the raw chromatograms'
+   reading; a project opened, the tables not read again from their bytes; how they were read,
+   the tables' dates, then their alternative export (these fixed by the file's bytes: no key). */
+export function fileNotes(all, u, tcdOf){
   const tables = all.filter(isTable), by = (what, list, lines)=> list.flatMap(f=> lines(f, u).map(line=> ({ what, line, files: [f] })));
-  return [...all.flatMap(r=> pairNotes(r, u)), ...by('check', tables, badDateLines), ...by('check', tables, blankLines),
+  return [...all.flatMap(r=> pairNotes(r, u)), ...by('check', tables, badDateLines), ...by('check', tables, blankLines), ...all.flatMap(r=> tcdNotes(r, u, tcdOf)),
     ...by('opened', tables, heldLines), ...by('read', tables, dayMonthLines), ...by('read', tables, altLines)];
 }
 

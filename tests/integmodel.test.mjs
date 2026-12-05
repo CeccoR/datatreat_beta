@@ -51,6 +51,7 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { rng } from './fixtures.mjs';
 import * as G from '../gc-tcd.js';
+import { readTcd } from '../gc-tcd-read.js';
 import * as GM from '../gc-model.js';
 import * as M from '../gc-integ-model.js';
 import * as H from '../gc-integ-html.js';
@@ -160,7 +161,7 @@ export const BYTES = {
 for (const [k, t] of Object.entries(TEXT)) BYTES[k] = bytes(t);
 const label = name => name.replace(/\.[^.]+$/, '');
 const tableRec = name => ({ name, label: label(name), color: '#3aa0ff', ...GM.readGc(TEXT[name]) });
-const tcdRec = name =>{ const d = G.readTcd(new TextDecoder().decode(BYTES[name])); return { name, label: label(name), color: '#ff7a59', rawBytes: BYTES[name], tcd: { n: d.error ? 0 : d.cols.length } }; };
+const tcdRec = name =>{ const d = readTcd(new TextDecoder().decode(BYTES[name])); return { name, label: label(name), color: '#ff7a59', rawBytes: BYTES[name], tcd: { n: d.error ? 0 : d.cols.length } }; };
 // The rows of a file list (each made afresh): pairs, raw chromatograms alone and paired, a table alone, bytes not stored.
 export const ROWS = [
   ()=> ({ ...tableRec('run.csv'), mate: tcdRec('run_TCD.csv') }),
@@ -179,7 +180,7 @@ export const ROWS = [
    a clean one, a spike, a glitch zone), made up for the others (their areas, sd, apex, χ²ᵣ
    and windows' marks, some not integrated, some the engine could not fit) ---- */
 const DEF = M.methodIn(U, null), ALT_M = M.methodIn(U, { windows: [{ key: 'H2O2', from: 270, to: 326 }] });
-const MINI_RES = (()=>{ const d = G.readTcd(new TextDecoder().decode(BYTES['mini_TCD.csv'])); return d.cols.map(y=> M.compact(U, G.integrateChromatogram(d.t, y, DEF))); })();
+const MINI_RES = (()=>{ const d = readTcd(new TextDecoder().decode(BYTES['mini_TCD.csv'])); return d.cols.map(y=> M.compact(U, G.integrateChromatogram(d.t, y, DEF))); })();
 function madeUp(R, rows, o = {}){
   return rows.map(([A, B], k)=>{
     if (o.err && k === o.err) return { error: 'the integration failed <x>', gases: {}, windows: [] };
@@ -352,7 +353,7 @@ test('the results taken in, saved and written into the states that hold their fi
   const d = M.dataOf(S, all[0].mate);
   assert.equal(M.dataOf(S, all[0].mate), d);
   assert.deepEqual(M.dataOf(S, { rawBytes: null }), { error: 'its bytes are not stored in this browser any more' });
-  assert.match(M.dataOf(S, all[2]).error, /does not increase/);
+  assert.match(M.dataOf(S, all[2]).error, /never increases/);
   const b = new Uint8Array([1]); M.prime(S, b, { t: [], cols: [] }); assert.deepEqual(M.dataOf(S, { rawBytes: b }), { t: [], cols: [] });
   const t = M.tableOf(S, BYTES['standards.csv']);
   assert.deepEqual([t === M.tableOf(S, BYTES['standards.csv']), t.names.length, M.tableOf(S, null), M.tableOf(S, BYTES['nothing.csv']).error.slice(0, 10)], [true, 6, null, 'not a GC t']);
@@ -687,7 +688,7 @@ test('the status, the alerts\' facts, the CSVs; the calibration window\'s files 
   // the calibration window: a file told by what it holds
   const T = M.takeDropped(S, 'x_TCD.csv', BYTES['standards_TCD.csv']), Tb = M.takeDropped(S, 'b.csv', BYTES['broken_TCD.csv']);
   assert.deepEqual([T.kind, T.d.cols.length, Tb.bad, M.takeDropped(S, 'n.csv', BYTES['notext.csv']).bad, M.takeDropped(S, 'h.csv', BYTES['nothing.csv']).bad.slice(0, 40), M.takeDropped(S, 's.csv', BYTES['standards.csv']).kind],
-    ['tcd', 6, 'b.csv: raw chromatograms that cannot be read: The time does not increase at line 2 (1 s).', 'n.csv: neither raw chromatograms nor a GC table: no injection date and H₂ or O₂ column under a header.', 'h.csv: neither raw chromatograms nor a G', 'table']);
+    ['tcd', 6, 'b.csv: raw chromatograms that cannot be read: no regular time: in the first column (lines 1–3) the time never increases from one line to the next.', 'n.csv: neither raw chromatograms nor a GC table: no injection date and H₂ or O₂ column under a header.', 'h.csv: neither raw chromatograms nor a G', 'table']);
   const take = names => names.map(n=> M.takeDropped(S, n, new Uint8Array(BYTES[n])));
   // a lone file waits; its partner pairs it; counts that differ refused; already loaded
   let cal = M.calIn(U, null), bad = [], P = M.pairDropped(S, cal, [], take(['standards_TCD.csv']), bad);
@@ -721,6 +722,24 @@ test('the status, the alerts\' facts, the CSVs; the calibration window\'s files 
    the first file's first where none is (a card never drawn: a project's CSVs from the Projects
    list), the file's last for one past it; none for a file not read or no file. Fails on v591
    (no such function: chromatogram.csv was the card's last drawing, none for a card not drawn). */
+/* v615: what the reading of raw chromatograms said (gc-tcd-read.js: lines left out, a gap in the
+   time, points that are no number), to check: in the card's alerts a line a note after the file's
+   name, as a file that cannot be read is said there; in the calibration window, under the drop
+   that loaded them. */
+test('what the reading of raw chromatograms said, to check: the card\'s alerts, a line a note; the calibration window\'s drop (v615)', ()=>{
+  const l = new TextDecoder().decode(BYTES['mini_TCD.csv']).split('\r\n'), x = l[202].split(';');
+  l.splice(100, 2); x[2] = 'abc'; l[200] = x.join(';');
+  const odd = bytes(l.join('\r\n')), notes = ['line 101, the time jumps from 269.8 to 270.4 s: a gap of 2 points in every chromatogram.', 'column 3, line 201: "abc", not a number: the point left out.'];
+  const cards = [{ id: 3, type: 'integ', name: 'Integ' }], { S, card } = instance([{ ...tableRec('mini.csv'), mate: { name: 'odd_TCD.csv', label: 'odd_TCD', color: '#f00', rawBytes: odd, tcd: { n: 3 } } }], cards);
+  const f = M.alertFacts(U, S, card(cards[0]));
+  assert.deepEqual(f.warn.map(w=> [w.kind, w.e.name, w.note]), notes.map(n=> ['read', 'odd_TCD.csv', n]));
+  assert.equal(H.alertsHtml(HU, S.gasOf, f), boxHtml('warn', ['Raw chromatograms to check:', ...notes.map(n=> 'odd_TCD.csv: ' + PAGE.esc(n))]));
+  // dropped on the calibration window with its table: loaded, its notes said
+  const P = M.pairDropped(S, M.calIn(U, null), [], [M.takeDropped(S, 'odd_TCD.csv', odd), M.takeDropped(S, 'odd.csv', calTable(['a', 'b', 'c']))], []);
+  assert.deepEqual([P.add.map(a=> a.name), P.check], [['odd_TCD.csv'], notes.map(n=> 'odd_TCD.csv: ' + n)]);
+  assert.deepEqual(M.pairDropped(S, M.calIn(U, null), [], [M.takeDropped(S, 'std_TCD.csv', BYTES['standards_TCD.csv']), M.takeDropped(S, 'std.csv', BYTES['standards.csv'])], []).check, [], 'a regular file: nothing to say');
+});
+
 test('the chromatogram on show for its CSV, drawn or not: the one chosen, the first where none is, the last for one past it; none for a file not read (v592)', ()=>{
   const cards = [{ id: 1, type: 'integ' }], { S, card } = instance([ROWS[2](), ROWS[7]()], cards), C = card(cards[0]);
   M.loadResults(U, S.store, { [M.keyOf(U, S.ctx.all[0].mate, DEF)]: MINI_RES });
@@ -803,8 +822,8 @@ test('the markup: the instructions, the card\'s and the window\'s bodies, Window
   assert.deepEqual([{ state: 'running' }, { state: 'pending', pending: true }, { state: 'stopped', left: 2 }, { state: 'done' }].map(H.integrateTitle), ['Stop the integration: what is shown stays as it is',
     'Integrate every file and standard with the windows as edited: all of it changes at once when they are done', 'Integrate the chromatograms not integrated yet', 'Every chromatogram is integrated with these windows']);
   const e = { label: 'L<b>', rows: 3, n: 1, tcd: { name: 't<i>' }, twin: 'w&', d: { error: 'e<>' } };
-  const ah = H.alertsHtml(HU, gasOf, { errs: [e], warn: [{ kind: 'rows', e }, { kind: 'twin', e }, { kind: 'alone', e }, { kind: 'out', e, g: 'o2', out: 2, n: 5, lo: 0.02, hi: 0.1, below: true, L: { intercept: -123.456 } }] });
-  for (const s of ['t&lt;i&gt;: e&lt;&gt;', 'L&lt;b&gt;: 3 injections in the table, 1 chromatogram: not aligned: integrated all the same; Analysis uses the table alone.',
+  const ah = H.alertsHtml(HU, gasOf, { errs: [e], warn: [{ kind: 'read', e, note: 'line 5, <empty>: left out.' }, { kind: 'rows', e }, { kind: 'twin', e }, { kind: 'alone', e }, { kind: 'out', e, g: 'o2', out: 2, n: 5, lo: 0.02, hi: 0.1, below: true, L: { intercept: -123.456 } }] });
+  for (const s of ['t&lt;i&gt;: e&lt;&gt;', '⚠ Raw chromatograms to check:<br>t&lt;i&gt;: line 5, &lt;empty&gt;: left out.<br>L&lt;b&gt;: 3 injections in the table, 1 chromatogram: not aligned: integrated all the same; Analysis uses the table alone.',
     'L&lt;b&gt;: 2 of 5 injections\' O<sub>2</sub> outside the standards\' range (0.02–0.1 %mol): extrapolated, below the lowest standard, where the intercept (-123.5) weighs most.']) assert.ok(ah.includes(s), s);
   // (v567: raw chromatograms with no table, or paired with raw chromatograms, a grey line here; to
   // check under the drop zone; the GC software's scale said by the Production Rate cards)
@@ -825,6 +844,9 @@ test('the markup: the instructions, the card\'s and the window\'s bodies, Window
   // the window's files, status, rows, fit, lines (v588: no box of a calibration of no table, none being kept)
   assert.equal(H.dropAlertHtml(HU, []), '');
   assert.equal(H.dropAlertHtml(HU, ['a<b: why.'], ['c<']), PAGE.alertHtml('bad', 'Not loaded:', ['a&lt;b: why.']) + PAGE.alertHtml('info', 'Already loaded, not loaded again:', ['c&lt;.']));
+  // (v615: what the reading of raw chromatograms loaded said, to check, between the two)
+  assert.equal(H.dropAlertHtml(HU, ['a<b: why.'], ['c<'], ['d<: line 5, empty: left out.']), PAGE.alertHtml('bad', 'Not loaded:', ['a&lt;b: why.'])
+    + PAGE.alertHtml('warn', 'Loaded, to check:', ['d&lt;: line 5, empty: left out.']) + PAGE.alertHtml('info', 'Already loaded, not loaded again:', ['c&lt;.']));
   const files = [{ name: 'f<1>', table: { name: 't&' } }, { name: 'g"', table: { name: 'h>' } }];
   assert.ok(H.calFilesHtml(HU, files).includes('<span class="xrd-std-name">t&amp; + f&lt;1&gt;</span>') && H.calFilesHtml(HU, files).includes('<span class="xrd-std-name">h&gt; + g&quot;</span>') && H.calFilesHtml(HU, files).includes('data-cal-del="1"'));
   assert.ok(!cal.includes('gci-cal-warn') && !H.CAL_INFO.includes('named by column'), 'no box for it');
@@ -964,7 +986,7 @@ export function step(E, [op, a, b, x]){
     const bad = [], got = [];
     for (const name of a){ const t = M.takeDropped(S, name, new Uint8Array(BYTES[name])); if (t.bad) bad.push(t.bad); else got.push(t); }
     const P = M.pairDropped(S, C.cal, W.held, got, bad);
-    W.held = P.held; W.alerts = H.dropAlertHtml(HU, bad, P.dup);
+    W.held = P.held; W.alerts = H.dropAlertHtml(HU, bad, P.dup, P.check);
     if (P.add.length){ C.calSel = M.calRows(U, S, C).length; C.cal = M.calWith(C.cal, P.add); calChanged(); }
   }
   else if (op === 'level'){

@@ -88,6 +88,8 @@ export function createInteg(ctx){
     load: obj => M.loadResults(U, S.store, obj),
     ensure: force => ensure(S, force),
     prime: (bytes, d)=> M.prime(S, bytes, d),
+    // (raw chromatograms read, kept by their bytes: what the file list says of them, v615)
+    read: rec => M.dataOf(S, rec),
     // (files' bytes taken back, v604: gc-integ-model.js keptFor, withUsed)
     keptFor: bytes => M.keptFor(U, S, bytes),
     withUsed: s => M.withUsed(U, S, s),
@@ -751,7 +753,8 @@ function calChanged(S, C, W, levels){ C.valuesKept.clear(); draw(S, C, true); if
 
 /* The files dropped (v549), each told by what it holds and paired (gc-integ-model.js
    takeDropped, pairDropped): a pair loaded when its table has as many injections as there
-   are chromatograms; a file whose partner is not there waits (W.held) until it is dropped. A
+   are chromatograms, what the reading of its raw chromatograms said to check (v615); a file
+   whose partner is not there waits (W.held) until it is dropped. A
    file whose bytes cannot be read (gone from the disk: utils.js NOT_READ) is said and left out,
    not the rest of the drop (to v566 it ended the drop with no word). Each drop's alerts
    replace the last's. Standards taken in are integrated, a Stop before not holding them, as
@@ -767,7 +770,7 @@ async function onCalDrop(S, C, W, list){
   }
   const P = M.pairDropped(S, C.cal, W.held, got, bad);
   W.held = P.held;
-  W.q('.gci-cal-alerts').innerHTML = H.dropAlertHtml(HU, bad, P.dup);
+  W.q('.gci-cal-alerts').innerHTML = H.dropAlertHtml(HU, bad, P.dup, P.check);
   if (!P.add.length) return;
   C.calSel = M.calRows(U, S, C).length;
   C.cal = M.calWith(C.cal, P.add);

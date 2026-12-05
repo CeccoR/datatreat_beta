@@ -42,8 +42,11 @@ const deepFreeze = o =>{ if (o && typeof o === 'object' && !Object.isFrozen(o)){
 /* The engine's id (v588), part of the key the app keeps each result under (gc-integ-model.js
    keyOf): a project's result of another engine, or of none (saved to v587), is never taken, its
    chromatogram integrated again as the project opens. A new one with any change to this file or
-   to gc-tcd.worker.js (tests/gctcd-engine.test.mjs holds their hash beside it). */
-export const ENGINE_ID = 'tcd-1';
+   to gc-tcd.worker.js (tests/gctcd-engine.test.mjs holds their hash beside it), and with any
+   change to the reader of the raw chromatograms (gc-tcd-read.js) that changes the data a file it
+   already accepted reads as. tcd-2 (v615): the reader taken out to gc-tcd-read.js, the engine's
+   numbers the same. */
+export const ENGINE_ID = 'tcd-2';
 /* Frozen throughout: a variant is made from a copy, structuredClone(DEFAULT_METHOD). Its JSON
    is part of the key the app keeps the results under (gc-integ-model.js methodKey): any change
    to it, even of a setting no fit reads, fits every saved project again. */
@@ -890,49 +893,6 @@ function apexTime(par, t0, t1, grid){
   let k = 0;
   for (let i = 1; i < v.length; i++) if (v[i] > v[k]) k = i;
   return tf[k];
-}
-
-/* ---------------------------------------------------------
-   Reading the raw chromatograms (<run>_TCD.csv): ';'-separated, decimal comma, no header,
-   time (s) then one column per injection, each line ending with ';', a column possibly
-   ending early with blanks. Also ','- or tab-separated with '.' decimals.
-   → { t, cols } (cols[j][i] NaN where blank; columns blank throughout dropped), or { error }.
---------------------------------------------------------- */
-export function readTcd(text){
-  if (typeof text !== 'string') return { error: 'Not a text.' };
-  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
-  const lines = text.split(/\r\n|\n|\r/).filter(l=> l.trim() !== '');
-  if (!lines.length) return { error: 'The file is empty.' };
-  const probe = lines.slice(0, 20).join('\n');
-  const sep = probe.includes(';') ? ';' : probe.includes('\t') ? '\t' : ',';
-  const comma = sep !== ',' && /(^|[;\t])\s*[-+]?\d+,\d/.test(probe);
-  const num = s =>{
-    s = s.trim();
-    if (s === '') return NaN;
-    if (comma) s = s.replace(',', '.');
-    if (!/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(s)) return NaN;
-    return Number(s);
-  };
-  const rows = [];
-  let width = 0;
-  for (const l of lines){
-    const cells = l.split(sep);
-    if (cells.length > 1 && cells[cells.length - 1].trim() === '') cells.pop();
-    const r = cells.map(num);
-    if (!Number.isFinite(r[0])) continue;          // a header or a line with no time
-    rows.push(r); width = Math.max(width, r.length);
-  }
-  if (rows.length < 2) return { error: 'No numeric data: time in the first column, one column per chromatogram.' };
-  if (width < 2) return { error: 'Only one column: no chromatogram after the time.' };
-  const t = rows.map(r=> r[0]);
-  for (let i = 1; i < t.length; i++) if (!(t[i] > t[i - 1])) return { error: `The time does not increase at line ${i + 1} (${t[i]} s).` };
-  const cols = [];
-  for (let j = 1; j < width; j++){
-    const c = rows.map(r=> j < r.length ? r[j] : NaN);
-    if (c.some(Number.isFinite)) cols.push(c);
-  }
-  if (!cols.length) return { error: 'No chromatogram: the columns after the time are blank.' };
-  return { t, cols };
 }
 
 /* ---------------------------------------------------------

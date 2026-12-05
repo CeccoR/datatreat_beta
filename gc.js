@@ -65,7 +65,8 @@ const tablesKept = keeper('gc-tables', 8);
                           `files`, with which the per-sample arrays each card keeps are
                           aligned; the alerts under the drop zone (gc-html.js fileNotes), the
                           dates read day first or left out, the empty cells skipped, the files
-                          read as the alternative export and the pairs to check among them,
+                          read as the alternative export, the pairs to check among them and
+                          what the reading of raw chromatograms said (v615),
                           each box's × marking its files seen (modkit.js notes, v572: `seen`
                           in the record; to v571 marks in memory, S.seen); each card's
                           settings in the history. A gas's values, which nothing
@@ -145,9 +146,10 @@ function kitHooks(S){
     // (the plots' gas chips, H₂ / O₂: the view alone, a step but no change unsaved; utils.js VIEW_KEYS)
     // (and the Integration cards' run overview: its gases and its y, v544)
     view: ['gasSel', 'ovGas', 'ovY'],
-    // (what the reading of the files said, gc-html.js fileNotes; a box's × marking a file in
-    // the states that hold it as a pair's second too, gc-model.js inRows)
-    notes: ()=> H.fileNotes(S.all, HU), markIn: M.inRows,
+    // (what the reading of the files said, gc-html.js fileNotes, the raw chromatograms' as the
+    // Integration cards read them; a box's × marking a file in the states that hold it as a
+    // pair's second too, gc-model.js inRows)
+    notes: ()=> H.fileNotes(S.all, HU, f => S.integ.read(f)), markIn: M.inRows,
     // Only a table heading its row is a sample (raw chromatograms alone, or paired with raw
     // chromatograms, have no injection times: Analysis leaves them out, v544).
     sample: M.isTable,

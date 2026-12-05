@@ -25,7 +25,7 @@
    section draws (gasSel).
 ========================================================= */
 import { textLines, readTable, parseNum, width, commonWidth, decodeText } from './textdata.js';
-import { readTcd } from './gc-tcd.js';
+import { readTcd } from './gc-tcd-read.js';
 import { looksTcd } from './gc-pair.js';
 import { fixed } from './db.js';
 import { keepSeen, inKeys, heldLine, thrownWhy, sameKeys } from './alerts.js';

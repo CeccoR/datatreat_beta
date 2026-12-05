@@ -10,7 +10,7 @@
 
 /* A file of raw chromatograms (TCD), told by its content, never by its name: no header, its
    first lines all numbers (the time, then a value per injection), `;` between them with a
-   decimal comma or point (the instrument's), or a tab or `,` with a point, as the engine's
+   decimal comma or point (the instrument's), or a tab or `,` with a point, as gc-tcd-read.js's
    readTcd reads them; a line may end with its separator. A GC table's first line names its
    columns. */
 export function looksTcd(text){

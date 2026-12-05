@@ -1,6 +1,6 @@
 /* DataTreat service worker — cache-first offline app shell.
    Bump CACHE when any precached asset changes to force a refresh. */
-const CACHE = 'datatreat-v614';
+const CACHE = 'datatreat-v615';
 const ASSETS = [
   './',
   './index.html',
@@ -57,6 +57,7 @@ const ASSETS = [
   './gc-integ-model.js',
   './gc-integ-html.js',
   './gc-tcd.js',
+  './gc-tcd-read.js',
   './gc-tcd-pool.js',
   './gc-tcd.worker.js',
   './sem-read.js',
