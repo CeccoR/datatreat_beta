@@ -507,6 +507,37 @@ test('raw chromatograms\' reading said to check, a line a file, about it; its ×
   assert.ok(!PAGE.notesHtml(H.fileNotes(all, HU, read), w=> w).includes('Loaded, to check'), 'seen');
 });
 
+/* v618 (the user's request): files dropped on the module pair by name, else by what they hold
+   (gc-model.js pairRows, gc-pair.js pairUp): a table and raw chromatograms of unrelated names, as
+   many injections as chromatograms, the only two of that count; by name first, whatever their
+   counts, as to v617; a count shared, none paired, said; the only two of two counts, said; a file
+   alone in the list takes its partner in its place, one parted by hand never. By hand
+   (handPair): raw chromatograms onto a table of another count refused, two tables let be (as to
+   v617), the files of the rows changed marked on copies. */
+test('pairRows and handPair (v618): by name, else by counts; shared counts and two counts said; by hand refused of two counts, the files marked', ()=>{
+  const d = new Date(2026, 0, 1), tb = (name, n, x = {})=> ({ name, label: name, injDates: Array(n).fill(d), gas: { h2: Array(n).fill(1) }, ...x }), tc = (name, n)=> ({ name, label: name, tcd: { n } });
+  const names = P => P.rows.map(r=> r.map(f=> f.name));
+  let P = M.pairRows([], [tb('run 12.10.csv', 12), tc('export.csv', 12)]);
+  assert.deepEqual([names(P), P.said], [[['run 12.10.csv', 'export.csv']], []], 'unrelated names, as many');
+  P = M.pairRows([], [tb('run.csv', 12), tc('run_TCD.csv', 11), tc('other.csv', 12)]);
+  assert.deepEqual([names(P), P.said], [[['run.csv', 'run_TCD.csv'], ['other.csv']], []], 'by name first, whatever the counts');
+  P = M.pairRows([], [tc('y.csv', 5), tb('a.csv', 5), tb('b.csv', 7), tc('x.csv', 7)]);
+  assert.deepEqual(names(P), [['a.csv', 'y.csv'], ['b.csv', 'x.csv']], 'two pairs by their counts, the table first');
+  P = M.pairRows([], [tb('a.csv', 5), tb('b.csv', 5), tc('x.csv', 5)]);
+  assert.deepEqual([names(P), P.said], [[['a.csv'], ['b.csv'], ['x.csv']],
+    ['a.csv, b.csv, x.csv: 5 injections or chromatograms each, which table goes with which raw chromatograms cannot be told: not paired; drop one pair at a time, or drag a file by its own grip onto its partner.']]);
+  P = M.pairRows([], [tb('a.csv', 5), tc('x.csv', 6)]);
+  assert.deepEqual([names(P), P.said], [[['a.csv'], ['x.csv']], ['a.csv + x.csv: 5 injections in the table, 6 chromatograms: not paired; drag a file by its own grip onto its partner.']]);
+  const listed = [[tb('t.csv', 4)], [tb('h.csv', 3, { hand: true })]];
+  P = M.pairRows(listed, [tc('u.csv', 4), tc('v.csv', 3)]);
+  assert.deepEqual([names(P), P.said], [[['t.csv', 'u.csv'], ['h.csv'], ['v.csv']], []], 'a file alone takes its partner in its place; one parted by hand none');
+  const rows = [[tb('t.csv', 4)], [tc('u.csv', 5)], [tb('w.csv', 5)]];
+  assert.deepEqual(M.handPair(rows, { i: 1, p: 0 }, { i: 0, p: 0 }), { rows, why: '“t.csv” + “u.csv”: 4 injections in the table, 5 chromatograms: not paired; they must be as many.' });
+  const H1 = M.handPair(rows, { i: 1, p: 0 }, { i: 2, p: 0 });
+  assert.deepEqual([H1.why, H1.rows.map(r=> r.map(f=> [f.name, f.hand === true])), rows[1][0].hand], ['', [[['t.csv', false]], [['w.csv', true], ['u.csv', true]]], undefined], 'paired, marked on copies');
+  assert.deepEqual(M.handPair(rows, { i: 2, p: 0 }, { i: 0, p: 0 }).rows.map(r=> r.map(f=> f.name)), [['t.csv', 'w.csv'], ['u.csv']], 'two tables let be, as to v617');
+});
+
 test('the cards\' markup, the parameter table and the alerts, every label escaped', ()=>{
   const b = H.cardBody({ id: 4 }, HU), r = H.resHtml({ id: 4 }, HU);
   for (const id of ['gc4Src', 'gc4ParamTableWrap', 'gc4Svg1', 'gc4Legend']) assert.ok(b.includes(`id="${id}"`), id);

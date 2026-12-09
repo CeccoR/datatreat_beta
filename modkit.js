@@ -1,4 +1,4 @@
-import { esc, fileAlertHtml, notesHtml, fileLine, NOT_READ, bytesOf, includedOf, setIncluded, removeFileAt, moveFileTo, renderUnifiedFileList, setTabLoaded, setupDropzone, registerHistory, registerTabRedraw, registerCsvExport, csvLine, nextColor, colorOf, takeBack } from './utils.js';
+import { esc, fileAlertHtml, notesHtml, fileLine, NOT_READ, bytesOf, includedOf, setIncluded, removeFileAt, moveFileTo, renderUnifiedFileList, setTabLoaded, setupDropzone, registerHistory, registerTabRedraw, registerCsvExport, csvLine, nextColor, colorOf, takeBack, confirmBanner } from './utils.js';
 import { createDeck } from './cards.js';
 import { decodeText } from './textdata.js';
 import { markSeen, keepSeen, thrownWhy, withBytes, backFix } from './alerts.js';
@@ -54,7 +54,9 @@ import { dropPart } from './filelist-model.js';
                        in FILE, each with a grip of its own, whatever the rows hold (v581: to
                        v580 GC's only while raw chromatograms or a pair were loaded); a file
                        dragged by its grip onto another pairs or swaps them, off every file it
-                       stands alone (filelist-model.js dropPart), a step ('pair')
+                       stands alone (filelist-model.js dropPart), a step ('pair'); drop(rows,
+                       from, to), where given, takes it instead: { rows, why }, why a banner's
+                       words where it refuses it (GC's counts, v618: gc-pair.js pairByHand)
      noteChange(i, v, again)  a select in a file's note changed (GC's Sample): file
                        all[i], `v` its value; the module takes it, then the list is drawn
                        again (the other rows' choices may follow) and redraw('note'), a step
@@ -112,23 +114,26 @@ export function moduleKit(mod, o){
      them (`opened`, lines after its notes: v591, to v590 a box of their own, one heading
      twice beside the notes'). ---- */
   const pre = mod + '-dismiss-';
-  let opened = [];
-  kit.drawAlerts = ()=>{ $(mod + 'Alerts').innerHTML = parts.invalid + notesHtml(notes(), w=> pre + w, { opened }) + parts.upload; };
-  const clearAlerts = ()=>{ for (const k in parts) parts[k] = ''; opened = []; };
+  let opened = [], paired = [];
+  kit.drawAlerts = ()=>{ $(mod + 'Alerts').innerHTML = parts.invalid + notesHtml(notes(), w=> pre + w, { opened }, { check: paired }) + parts.upload; };
+  const clearAlerts = ()=>{ for (const k in parts) parts[k] = ''; opened = []; paired = []; };
   root.addEventListener('click', e=>{
     const btn = e.target.closest('[data-action]'), act = btn && root.contains(btn) ? btn.dataset.action : '';
     if (!act.startsWith(pre)) return;
     const part = act.slice(pre.length);
     if (part in parts) parts[part] = '';
-    else { markSeen(hist, notes(), part, { put: o.markIn }); if (part === 'opened') opened = []; }
+    else { markSeen(hist, notes(), part, { put: o.markIn }); if (part === 'opened') opened = []; if (part === 'check') paired = []; }
     kit.drawAlerts();
   });
-  /* A drop's files not loaded, each its line (utils.js fileLine: the file and why), and
-     those already loaded (by name): each drop's replace the last drop's, whatever it
-     loaded, and what a project opened left out (utils.js FILE ALERTS). */
-  kit.said = (bad, dup)=>{
+  /* A drop's files not loaded, each its line (utils.js fileLine: the file and why), those
+     already loaded (by name), and what the drop left to check (`check`, plain lines first in the
+     box to check, before the files' notes, its × taking them too: GC's files the drop could not
+     pair, v618): each drop's replace the last drop's, whatever it loaded, and what a project
+     opened left out (utils.js FILE ALERTS). */
+  kit.said = (bad, dup, check = [])=>{
     parts.invalid = fileAlertHtml('bad', bad.map(esc), pre + 'invalid');
     parts.upload = fileAlertHtml('dup', dup.map(esc), pre + 'upload');
+    paired = check.map(esc);
     opened = [];
   };
 
@@ -136,7 +141,7 @@ export function moduleKit(mod, o){
      goes with them. ---- */
   const changed = op =>{ if (o.listed) o.listed(op); o.refresh(); };
   const cb = {
-    onRemove(i){ removeFileAt(all, i, slots(), isSample); if (!all.length){ parts.invalid = ''; opened = []; } changed('remove'); },
+    onRemove(i){ removeFileAt(all, i, slots(), isSample); if (!all.length){ parts.invalid = ''; opened = []; paired = []; } changed('remove'); },
     onReorder(from, to){ moveFileTo(all, from, to, slots(), isSample); changed('reorder'); },
     onInclude(i, on){ setIncluded(all, i, on, slots(), isSample); changed('include'); },
     onIncludeAll(on){ all.forEach((_, j)=> setIncluded(all, j, on, slots(), isSample)); changed('include'); },
@@ -147,7 +152,8 @@ export function moduleKit(mod, o){
     onRemoveAll(){ all.length = 0; clearAlerts(); if (o.cleared) o.cleared(); changed('clear'); },
   };
   const pairs = o.pairs && { rows: ()=> o.pairs.row ? all.map(o.pairs.row) : all, cb: { ...cb, parts: o.pairs.parts, onPartDrop(from, to){
-    const rows = all.map(o.pairs.files), out = dropPart(rows, from, to);
+    const rows = all.map(o.pairs.files), { rows: out, why } = o.pairs.drop ? o.pairs.drop(rows, from, to) : { rows: dropPart(rows, from, to) };
+    if (why){ confirmBanner(why, 'OK'); return; }
     if (out === rows) return;
     o.pairs.regroup(out);
     changed('pair');
@@ -194,8 +200,9 @@ export function moduleKit(mod, o){
      { name, label, ...what it holds, color, rawBytes } (the file as it came, for its
      download); then `done(had)`, `had` the files there were. `more`: { names() the names
      loaded beside the records' own (GC's files paired inside a row), collect(records) to
-     place the records read instead of adding each (GC pairs them), none: why a file the
-     reader gives null for is not read }. */
+     place the records read instead of adding each (GC pairs them), giving the lines the drop
+     leaves to check (kit.said's `check`), none: why a file the reader gives null for is not
+     read }. */
   kit.dropText = (read, done, more = {})=> setupDropzone($(mod + 'Dropzone'), $(mod + 'Files'), async list=>{
     const had = all.length, names = new Set([...all.map(f=> f.name), ...(more.names ? more.names() : [])]), bad = [], dup = [], got = [], back = [];
     for (const f of list){
@@ -212,8 +219,9 @@ export function moduleKit(mod, o){
     }
     // (the bytes taken back first: what the tab was saved as, with them, is its state then)
     if (back.length) kit.takeBack(back);
-    if (more.collect) more.collect(got); else got.forEach(kit.add);
-    kit.said(bad, dup);
+    let check = [];
+    if (more.collect) check = more.collect(got); else got.forEach(kit.add);
+    kit.said(bad, dup, check);
     done(had);
   });
   /* ---- BYTES BACK (v604, alerts.js): a file of the list (a pair's second too) without its

@@ -80,7 +80,7 @@ const MODS = {
   tauc: { name: 'DRS', files: k => [csv(`d${k}.csv`, drsCsv({ Eg: 2.8 + 0.1*k, seed: 3 + k }))], junk: csv('junk.csv', 'hello\n'),
     why: 'no header naming its columns: the wavelength in nm, and F(R) or %R', names: st => st.files.map(f=> f.name) },
   gc: { name: 'GC', files: k => [csv(`g${k}.csv`, gcCsv({ seed: 7 + k }))], junk: csv('junk.csv', 'hello\n'),
-    why: 'not a GC table: no injection date and H₂ or O₂ column under a header', names: st => st.files.map(f=> f.name) },
+    why: 'neither a GC table (no injection date and H₂ or O₂ column under a header) nor raw chromatograms (its first lines not all numbers)', names: st => st.files.map(f=> f.name) },
   fig: { name: 'Custom', files: k => [csv(`c${k}.csv`, `x,y\n1,${k}\n2,${k + 2}\n3,${k + 1}\n`)], junk: csv('junk.csv', 'hello\n'),
     why: 'no column of numbers found', names: st => st.files.map(f=> f.name) },
   sem: { name: 'SEM', files: k => [tifs[k]], junk: csv('junk.txt', 'hello'), why: 'not a TIFF', names: st => st.files.map(f=> f.name) },
@@ -145,11 +145,11 @@ test('GC\'s Calibration window: a file gone from the disk refused with why, the 
     await drop(page, '.gci-cal-modal .gci-cal-in', [gcTable('std.csv', 2), tcdFile('std_TCD.csv', 2)]);
     assert.deepEqual(await said(), [], 'a pair loaded');
     await drop(page, '.gci-cal-modal .gci-cal-in', [gcTable('std.csv', 2), csv('junk.csv', 'hello\n')]);
-    assert.deepEqual(await said(), [['bad', '✕ Not loaded:', 'junk.csv: neither raw chromatograms nor a GC table: no injection date and H₂ or O₂ column under a header.'],
+    assert.deepEqual(await said(), [['bad', '✕ Not loaded:', 'junk.csv: neither a GC table (no injection date and H₂ or O₂ column under a header) nor raw chromatograms (its first lines not all numbers).'],
       ['info', 'Already loaded, not loaded again:', 'std.csv.']]);
     await drop(page, '.gci-cal-modal .gci-cal-in', [gcTable('two.csv', 2), csv('gone.csv', 'x'), tcdFile('two_TCD.csv', 2)], ['gone.csv']);
     assert.deepEqual(await said(), [['bad', '✕ Not loaded:', `gone.csv: ${GONE}`]]);
-    assert.deepEqual(await m.locator('.gci-cal-files .xrd-std-name').allTextContents(), ['std.csv + std_TCD.csv', 'two.csv + two_TCD.csv'], 'the pair around it loaded');
+    assert.deepEqual(await m.locator('.gci-cal-files tr.file-row').evaluateAll(trs=> trs.map(tr=> [...tr.querySelectorAll('.fname-text')].map(e=> e.textContent).join(' + '))), ['std.csv + std_TCD.csv', 'two.csv + two_TCD.csv'], 'the pair around it loaded');
     await drop(page, '.gci-cal-modal .gci-cal-in', [csv('gone2.csv', 'x')], ['gone2.csv']);
     assert.deepEqual(await said(), [['bad', '✕ Not loaded:', `gone2.csv: ${GONE}`]]);
     assert.deepEqual(errors, []);

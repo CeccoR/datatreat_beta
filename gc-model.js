@@ -26,7 +26,7 @@
 ========================================================= */
 import { textLines, readTable, parseNum, width, commonWidth, decodeText } from './textdata.js';
 import { readTcd } from './gc-tcd-read.js';
-import { looksTcd } from './gc-pair.js';
+import { looksTcd, pairUp, pairByHand, pairedLines } from './gc-pair.js';
 import { fixed } from './db.js';
 import { keepSeen, inKeys, heldLine, thrownWhy, sameKeys } from './alerts.js';
 
@@ -112,7 +112,7 @@ export const okP = v => v > 0 && v <= P_MAX*P_ATM;
 export const PER_SAMPLE = ['ms', 'Qs', 'Ts', 'Ps', 'startArr', 'endArr', 'lightOnDates'];
 // A table's empty cells per gas (the rows with no gas value, `emptyRows`, apart: v567).
 export function blankCounts(f){ return GASES.map(g=> f.gas[g.key] ? f.gas[g.key].filter(noValue).length : 0); }
-// Why a file the GC reader gives nothing for is not loaded (modkit.js dropText's `none`).
+// Why a table's bytes read as no table (heldOf; a drop's file that is neither, gc-pair.js NEITHER).
 export const NOT_GC = 'not a GC table: no injection date and H₂ or O₂ column under a header';
 
 /* ---- Reading a file ---- */
@@ -436,15 +436,33 @@ export const gasPresent = (files, k)=> files.some(f=> hasGas(f, k));
 
 /* ---- PAIRS (v544) ----
    A table and its raw chromatograms share a row of the file list: the table's record, the
-   raw chromatograms its `mate`. Files dropped pair by their names (filelist-model.js autoPair,
-   by gc-pair.js sideOf: the same name but for a final _TCD, any case, a browser's " (1)"
-   aside), with each other or with a file alone in the list; a file dragged by its own grip
-   onto another pairs or swaps (filelist-model.js dropPart), a list of tables alone too
-   (v581). Which kind each file is never changes the pairing: two tables or two files of raw
-   chromatograms may be paired, which is said (gc-html.js pairNotes): of two tables the first
-   is the sample, the second ignored; two files of raw chromatograms have no times, no sample.
+   raw chromatograms its `mate`. Files dropped pair with each other or with a file alone in the
+   list (pairRows): by their names, the same but for a final _TCD on the raw chromatograms', any
+   case, a browser's " (1)" aside; else by what they hold, as many injections as chromatograms
+   (v618: gc-pair.js pairUp, the Calibration window's too; to v617 by their names alone, any
+   kind). A file dragged by its own grip onto another pairs or swaps (filelist-model.js
+   dropPart), a list of tables alone too (v581), whatever either holds: two tables or two files
+   of raw chromatograms paired so are said (gc-html.js pairNotes): of two tables the first is
+   the sample, the second ignored; two files of raw chromatograms have no times, no sample.
    Pairing is a change: a step of the history, saved. */
 export const rowFiles = r => r.mate ? [(({ mate: _m, ...x })=> x)(r), r.mate] : [r];
+// What a file is to the pairing (gc-pair.js), and its count: a table's injections, raw chromatograms' chromatograms.
+const kindOf = f => isTcd(f) ? 'tcd' : 'table', countOf = f => isTcd(f) ? f.tcd.n : f.injDates.length;
+/* The rows after a drop (gc.js collect): `rows` the list's (arrays of files), `added` the
+   records the drop read, paired with each other and with the files alone in the list not
+   parted by hand (`hand`, v618: pairByHand), by gc-pair.js pairUp: a file alone takes its
+   partner from the drop in its place, the table first; then the drop's own rows, in the order
+   of their first file. → { rows, said } (said: what the drop leaves to check, its lines). */
+export function pairRows(rows, added){
+  const P = pairUp(rows.filter(r=> r.length === 1 && r[0].hand !== true).map(r=> r[0]), added, kindOf, countOf);
+  const pairOf = new Map();
+  P.pairs.forEach(p=>{ pairOf.set(p[0], p); pairOf.set(p[1], p); });
+  const out = rows.map(r=> r.length === 1 && pairOf.has(r[0]) ? pairOf.get(r[0]).slice() : r.slice()), placed = new Set(out.flat());
+  for (const f of added) if (!placed.has(f)){ const row = pairOf.has(f) ? pairOf.get(f).slice() : [f]; row.forEach(x=> placed.add(x)); out.push(row); }
+  return { rows: out, said: pairedLines(P, countOf) };
+}
+// A file of the list dragged by its grip onto another (modkit.js pairs.drop): gc-pair.js pairByHand.
+export const handPair = (rows, from, to)=> pairByHand(rows, from, to, kindOf, countOf, false);
 /* The rows given anew (arrays of files): the list's records (`all`) made of them, the
    table first beside raw chromatograms, and the per-sample arrays (`slots`, every card's)
    following the samples by name: a sample still one keeps its entries, one that is a

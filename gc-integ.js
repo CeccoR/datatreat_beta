@@ -1,4 +1,4 @@
-import { esc, csvLine, fmtNum, fileAlertHtml, fileLine, NOT_READ, bytesOf, setupDropzone, X_SVG, bytesKey, exactKey, objId, numField, takeNum, flashFieldInvalid, kept, quickPress, runProgress, wireRowMenu, ctlMenu, STD_ROWS } from './utils.js';
+import { esc, csvLine, fmtNum, fileAlertHtml, fileLine, NOT_READ, bytesOf, setupDropzone, X_SVG, bytesKey, exactKey, objId, numField, takeNum, flashFieldInvalid, kept, quickPress, runProgress, wireRowMenu, ctlMenu, renderUnifiedFileList, confirmBanner } from './utils.js';
 import { Plot, svgEl, linkX, niceTicks } from './plot.js';
 import { plotWrap, chipRow, viewOf, setView, PLOT_DL_ICON } from './modcharts.js';
 import { cardInfo, fileSafe, nameDownloads } from './cards.js';
@@ -701,14 +701,14 @@ function exportEntries(S, C, n){
 }
 
 /* =========================================================
-   THE CALIBRATION'S WINDOW (a card's): a table and its raw chromatograms, both needed, the
-   standards named by the table; the standard chosen drawn as the card's chromatogram, over
-   its residuals, at the left of the standards' table, CLAUDE.md's tops aligned. Its state W:
+   THE CALIBRATION'S WINDOW (a card's): its files in the module's list (v618, the user's
+   request: utils.js renderUnifiedFileList, its pairs as the GC tab's, calList), tables and raw
+   chromatograms paired (by name, by what they hold, by hand), the standards the pairs' injections,
+   named by their tables; the standard chosen drawn as the card's chromatogram, over its
+   residuals, at the left of the standards' table, CLAUDE.md's tops aligned. Its state W:
      m, q(sel)             its backdrop in the layer, an element of it
      isOpen, from          whether open, what had the focus before it opened
      rowsNow               the standards' rows as last drawn (gc-integ-model.js calRows)
-     held                  the files dropped waiting for their partner (not in the project),
-                           let go as it closes
      stdNav, onKey         the standards' selector (snav.js), its keys' listener (while open)
 ========================================================= */
 function calWindow(S, C){
@@ -717,7 +717,7 @@ function calWindow(S, C){
   m.style.display = 'none';
   m.innerHTML = H.calHtml(HU, C.p);
   S.ctx.layer.appendChild(m);
-  const W = { m, q: s => m.querySelector(s), from: null, isOpen: false, rowsNow: [], held: [], stdNav: null, onKey: null };
+  const W = { m, q: s => m.querySelector(s), from: null, isOpen: false, rowsNow: [], stdNav: null, onKey: null };
   W.onKey = e => onCalKey(S, C, W, e);
   const info = W.q('.instr-info'), instr = W.q('.xrd-std-instr');
   info.addEventListener('click', ()=>{ const o = instr.style.display === 'none'; instr.style.display = o ? '' : 'none'; info.classList.toggle('is-on', o); info.setAttribute('aria-expanded', String(o)); });
@@ -742,18 +742,19 @@ function onCalKey(S, C, W, e){
   }
 }
 function openCal(S, C, W){ if (W.isOpen) return; W.isOpen = true; W.from = document.activeElement; W.m.style.display = 'flex'; document.addEventListener('keydown', W.onKey); paintWindow(S, C, W); ensure(S); W.q('.gci-cal-box').focus({ preventScroll: true }); }
-// (the files waiting for their partner, and what was said of them, let go)
-function closeCal(W){ if (!W.isOpen) return; W.isOpen = false; W.held = []; W.q('.gci-cal-alerts').innerHTML = ''; W.stdNav.close(); W.m.style.display = 'none'; document.removeEventListener('keydown', W.onKey); if (W.from && W.from.isConnected) W.from.focus({ preventScroll: true }); W.from = null; }
+// (what a drop said let go)
+function closeCal(W){ if (!W.isOpen) return; W.isOpen = false; W.q('.gci-cal-alerts').innerHTML = ''; W.stdNav.close(); W.m.style.display = 'none'; document.removeEventListener('keydown', W.onKey); if (W.from && W.from.isConnected) W.from.focus({ preventScroll: true }); W.from = null; }
 function destroyCal(W){ closeCal(W); W.stdNav.close(); W.m.remove(); }
 // A change: the card's, a step; the cards below follow.
 // (`levels`: a level typed or ticked, its field kept as it is: the fits drawn again, not the table)
 function calChanged(S, C, W, levels){ C.valuesKept.clear(); draw(S, C, true); if (levels) paintFits(S, C, W); else paintWindow(S, C, W); S.kit.commit(); S.ctx.changed(); }
 
 /* The files dropped (v549), each told by what it holds and paired (gc-integ-model.js
-   takeDropped, pairDropped): a pair loaded when its table has as many injections as there
-   are chromatograms, what the reading of its raw chromatograms said to check (v615); a file
-   whose partner is not there waits (W.held) until it is dropped. A
-   file whose bytes cannot be read (gone from the disk: utils.js NOT_READ) is said and left out,
+   takeDropped, calDrop): a pair loaded when its table has as many injections as there are
+   chromatograms, what the reading of its raw chromatograms said to check (v615); a file whose
+   partner is not there loaded, waiting (v618: in the list, not in the standards; to v617 held
+   by the window until its partner came, not in the project), the standard on show the first
+   of the pairs made. A file whose bytes cannot be read (gone from the disk: utils.js NOT_READ) is said and left out,
    not the rest of the drop (to v566 it ended the drop with no word). Each drop's alerts
    replace the last's. Standards taken in are integrated, a Stop before not holding them, as
    files dropped on the module are (gc.js: v569; to v568 they waited for Re-integrate, the
@@ -766,26 +767,44 @@ async function onCalDrop(S, C, W, list){
     const x = M.takeDropped(S, f.name, b);
     if (x.bad) bad.push(x.bad); else got.push(x);
   }
-  const P = M.pairDropped(S, C.cal, W.held, got, bad);
-  W.held = P.held;
-  W.q('.gci-cal-alerts').innerHTML = H.dropAlertHtml(HU, bad, P.dup, P.check);
-  if (!P.add.length) return;
-  C.calSel = M.calRows(U, S, C).length;
-  C.cal = M.calWith(C.cal, P.add);
+  const R = M.calDrop(S, C.cal, got, bad);
+  W.q('.gci-cal-alerts').innerHTML = H.dropAlertHtml(HU, bad, R.dup, R.check);
+  if (R.cal === C.cal) return;
+  C.cal = R.cal;
+  const at = M.calRows(U, S, C).findIndex(x=> R.made.has(x.f.name));
+  if (at >= 0) C.calSel = at;
   ensure(S, C);
   calChanged(S, C, W);
 }
-/* Its files removed, its unit, the levels typed or ticked, a row picked, an intercept's chip;
-   a file's row and a standard's have a menu of their controls (v585, utils.js wireRowMenu): the
-   file's ×, the standard's Use. */
+/* The list's rows and what they do (v618: utils.js renderUnifiedFileList, as the module's list):
+   a row a file of the calibration (gc-integ-model.js calListRow, calPartsList: a file waiting
+   marked), each change a step; a file dragged by its grip onto another pairs, swaps or parts
+   them (calByHand: a pair a table and raw chromatograms of as many injections as chromatograms,
+   else a banner says why and nothing changes). */
+function calList(S, C, W){
+  const files = C.cal.files, set = fn =>{ const c = M.calCopy(C.cal); fn(c.files); C.cal = c; calChanged(S, C, W); };
+  renderUnifiedFileList(W.q('.gci-cal-files'), files.map(M.calListRow), {
+    onRemove: i => set(fs=> fs.splice(i, 1)),
+    onReorder: (from, to)=> set(fs=>{ const [f] = fs.splice(from, 1); fs.splice(to, 0, f); }),
+    onRemoveAll: ()=> set(fs=> fs.splice(0)),
+    onInclude: (i, on)=> set(fs=>{ if (on) delete fs[i].included; else fs[i].included = false; }),
+    onIncludeAll: on => set(fs=> fs.forEach(f=>{ if (on) delete f.included; else f.included = false; })),
+    onLabelChange: (i, v)=> set(fs=>{ fs[i].label = v; }),
+    parts: (_, i)=> M.calPartsList(files[i]),
+    onPartDrop(from, to){
+      const R = M.calByHand(S, C.cal, from, to);
+      if (R.why){ confirmBanner(R.why, 'OK'); return; }
+      if (R.cal === C.cal) return;
+      C.cal = R.cal;
+      ensure(S, C);
+      calChanged(S, C, W);
+    },
+  });
+}
+/* Its unit, the levels typed or ticked, a row picked, an intercept's chip; a standard's row has
+   a menu of its Use (v585, utils.js wireRowMenu; its files' rows the list's own, calList). */
 function wireCalEdits(S, C, W){
   const q = W.q;
-  q('.gci-cal-files').addEventListener('click', e=>{
-    const b = e.target.closest('[data-cal-del]');
-    if (!b) return;
-    const c = M.calCopy(C.cal); c.files.splice(+b.dataset.calDel, 1); C.cal = c; calChanged(S, C, W);
-  });
-  wireRowMenu(q('.gci-cal-files'), STD_ROWS);
   wireRowMenu(q('.gci-cal-levels tbody'), { rows: 'tr[data-row]', ...ctlMenu('input[type="checkbox"]'), label: r => r.querySelector('.gci-cal-src').title });
   q('.gci-cal-unit-in').addEventListener('change', e=>{ const c = M.calCopy(C.cal); c.unit = oneOf(e.target.value, M.UNITS); C.cal = c; calChanged(S, C, W); });
   q('.gci-cal-levels').addEventListener('change', e=> onLevel(S, C, W, e));
@@ -864,12 +883,13 @@ function drawStd(S, C, W, keep){
   nameDownloads(W.q('.gci-cal-pair'), `${n} - GC_standard_chromatogram.svg`, `${n} - standard_chromatogram.csv`);
 }
 // (drawn anew while the standards are integrated: the field typed in keeps the focus)
-/* With no standards (v578), the drop zone alone and what a drop said: no table, plot, line,
-   button or words drawn (to v577 an empty table, its words, each gas's empty plot). */
+/* With no standards (v578; v618 no pair used), the drop zone, what a drop said and the files'
+   list alone: no table, plot, line, button or words drawn (to v577 an empty table, its words,
+   each gas's empty plot). */
 function paintWindow(S, C, W){
   if (!W.isOpen) return;
-  const was = focusedLevel(W), box = W.q('.gci-cal-table'), top = box.scrollTop, none = !C.cal.files.length;
-  W.q('.gci-cal-files').innerHTML = H.calFilesHtml(HU, C.cal.files);
+  const was = focusedLevel(W), box = W.q('.gci-cal-table'), top = box.scrollTop, none = !M.calUsed(C).length;
+  calList(S, C, W);
   W.m.classList.toggle('gci-cal-none', none);
   if (none){ noStds(C, W); return; }
   W.q('.gci-cal-unit-in').value = C.cal.unit;
@@ -898,7 +918,7 @@ function noStds(C, W){
    failure, a Stop, the windows edited said as on the card; its standards' counts (to v577 a
    line beside the unit, "Re-integrate on the card" after a Stop). */
 function paintCalRun(S, C, W){
-  if (!C.cal.files.length) return;
+  if (!M.calUsed(C).length) return;
   const x = M.progressOf(U, S, C);
   paintRun(C, x, H.calStatusHtml(HU, S.gasOf, x, M.stdsLeft(U, S, C), W.rowsNow.length), W.q('.gci-cal-status'), W.q('.gci-cal-side .rv-prog'), W.q('.gci-cal-side .gci-integ'));
 }
