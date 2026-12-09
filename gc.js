@@ -3,8 +3,7 @@ import { Plot, svgEl } from './plot.js';
 import { cardInfo, fileSafe, nameDownloads } from './cards.js';
 import { moduleKit, wideCsv, isObj, num, oneOf, dateOf, arrOf, without, cardList } from './modkit.js';
 import { CSV_ICON, plotWrap, viewOf, setView, viewKey, chipRow, toggleChip, valueBars } from './modcharts.js';
-import { autoPair } from './filelist-model.js';
-import { sideOf } from './gc-pair.js';
+import { NEITHER } from './gc-pair.js';
 import { createInteg, INTEG_INFO } from './gc-integ.js';
 import * as M from './gc-model.js';
 import * as H from './gc-html.js';
@@ -101,11 +100,12 @@ function createGc({ key, root, layer, shown }){
   };
   S.kit = moduleKit('gc', kitHooks(S));
   S.all = S.kit.all; S.files = S.kit.files;
-  /* Files dropped: tables and raw chromatograms read, paired by their names, placed. The
+  /* Files dropped: tables and raw chromatograms read, paired (by their names, else by what
+     they hold: v618), placed, what the pairing left said. The
      first raw chromatograms of a project bring an Integration card, above the first
      Production Rate card; the integration starts (a Stop before it does not hold it). */
   S.kit.dropText((text, bytes)=> M.readGcAny(text, bytes, (b, d)=> S.integ.prime(b, d)), ()=>{ afterFilesChange(S); S.integ.ensure(true); }, {
-    names: ()=> S.all.filter(r=> r.mate).map(r=> r.mate.name), none: M.NOT_GC,
+    names: ()=> S.all.filter(r=> r.mate).map(r=> r.mate.name), none: NEITHER,
     collect: recs => collect(S, recs),
   });
   S.resList = S.$('gcResList');
@@ -236,20 +236,22 @@ function sampleNames(S){
    dropPart): paired, swapped or alone, the samples' values following (regroup; the cards'
    samples picked let go, listed). */
 const pairsOf = S => ({
-  files: M.rowFiles, parts: M.partsOf,
+  files: M.rowFiles, parts: M.partsOf, drop: M.handPair,
   row: r => r.mate ? { ...r, rawFiles: [{ name: r.name, bytes: r.rawBytes }, { name: r.mate.name, bytes: r.mate.rawBytes }] } : r,
   regroup(rows){ M.regroup(S.all, S.files, slotsAll(S), rows); M.relink(S.all); },
 });
-// The records a drop read, paired by their names and placed (modkit dropText's collect).
+// The records a drop read, paired and placed (modkit dropText's collect): what the pairing left
+// to check, its lines (gc-pair.js pairedLines).
 function collect(S, recs){
-  if (!recs.length) return;
-  const rows = autoPair(S.all.map(M.rowFiles), recs, sideOf);
-  M.regroup(S.all, S.files, slotsAll(S), rows);
+  if (!recs.length) return [];
+  const P = M.pairRows(S.all.map(M.rowFiles), recs);
+  M.regroup(S.all, S.files, slotsAll(S), P.rows);
   M.relink(S.all);
   if (S.all.some(M.hasTcd) && !cards(S).some(a=> a.type === 'integ')){
     const at = cards(S).findIndex(a=> a.type === 'rate');
     S.deck.add('integ', { at: at < 0 ? 0 : at, quiet: true });
   }
+  return P.said;
 }
 
 // (The alerts are drawn with the list, kit.showFiles: the empty-cell alert follows the files.)

@@ -322,7 +322,7 @@ const stateOf = card => card.locator('.gci-status').getAttribute('data-state');
    the same files integrated now, before the standards), the windows edited still pending, the
    calibration none (its window the drop zone alone), nothing said; its results this engine's
    from then on: an undo, a redo and the page reloaded integrate nothing. Fails on v586. */
-test('GC Integration: results of no engine\'s id and of another\'s integrated again with the windows applied, a calibration of no table none, said; the Projects list\'s CSVs after them, the chromatogram on show\'s among them; then nothing integrated (v588, v591, v592)', async ()=>{
+test('GC Integration: results of no engine\'s id and of another\'s integrated again with the windows applied, a calibration of no table waiting for it (v618; v591–v617 none, said); the Projects list\'s CSVs after them, the chromatogram on show\'s among them; then nothing integrated (v588, v591, v592)', async ()=>{
   const { page, errors, close } = await env.page();
   try {
     await openModule(page, 'gc');
@@ -363,13 +363,14 @@ test('GC Integration: results of no engine\'s id and of another\'s integrated ag
     assert.equal(await fitted(page), n0 + 16, 'each chromatogram of its files once, no standard (as the list\'s CSVs did)');
     const s = await moduleState(page, 'gc'), integ = s.cards.find(c=> c.type === 'integ');
     assert.ok(Object.keys(s.integ).length === 2 && Object.keys(s.integ).every(k=> k.includes(stamp + '[["H2O2",268,328],')), 'this engine\'s, the windows applied: ' + Object.keys(s.integ).join(' '));
-    assert.deepEqual([integ.method.windows[0].to, integ.edit.windows[0].to, integ.cal.files, await stateOf(card2)], [328, 330, [], 'pending'], 'the windows edited pending still; the calibration none');
+    assert.deepEqual([integ.method.windows[0].to, integ.edit.windows[0].to, integ.cal.files.map(f=> [f.name, 'table' in f, f.levels.length]), await stateOf(card2)], [328, 330, [['std_TCD.csv', false, 6]], 'pending'],
+      'the windows edited pending still; the calibration\'s raw chromatograms waiting for their table, their levels kept (v618: to v617 left out)');
     assert.deepEqual(await csvs(page), csv, 'the CSVs of those files integrated now');
-    // (said under the drop zone, U8: v591, to v590 nothing)
-    assert.deepEqual(await page.$$eval('#gcAlerts .alert', els=> els.map(e=> [e.classList.contains('warn'), e.innerText.replace(/\s+/g, ' ').trim()])),
-      [[true, `⚠ Opened, to check: Calibration of Integration, std_TCD.csv: its data are not in the project, so it could not be computed again: calibrate again.`]], 'the calibration left out said');
+    // (nothing left out to say under the drop zone: v618; v591–v617 the calibration left out said)
+    assert.deepEqual(await page.$$eval('#gcAlerts .alert', els=> els.length), 0, 'nothing left out');
     await card2.locator('.gci-cal').click(); await m.waitFor({ state: 'visible' }); await settle(page);
-    assert.deepEqual(await m.evaluate(M=> [M.classList.contains('gci-cal-none'), M.querySelectorAll('.xrd-std-row, .gci-cal-levels tbody tr, .alert').length]), [true, 0], 'the drop zone alone');
+    assert.deepEqual(await m.evaluate(M=> [M.classList.contains('gci-cal-none'), M.querySelectorAll('.gci-cal-levels tbody tr, .alert').length,
+      [...M.querySelectorAll('.gci-cal-files tr.file-row')].map(tr=> [tr.querySelector('.fname-text').textContent, !!tr.querySelector('.fpart.is-warn')])]), [true, 0, [['std_TCD.csv', true]]], 'no standard; the file listed, waiting');
     await m.locator('.xrd-std-x').click(); await settle(page);
     // an undo and a redo (the overview's gas, a step), then the project saved and the page
     // reloaded: nothing integrated
