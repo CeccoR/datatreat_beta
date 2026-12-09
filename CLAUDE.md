@@ -48,3 +48,8 @@
 - **Sample selectors** (`snav.js`): the `‹ n/N ›` part has one fixed width everywhere, enough
   for `‹ 000/000 ›`; the name after it takes the room up to the toolbar and is cut with "…"
   only where it would reach it.
+- **Numeric fields**, everywhere in the app, behave alike, through one shared helper:
+  - either '.' or ',' is read as the decimal mark, and no thousands separator is accepted;
+  - on Enter or on leaving the field, the field shows the value taken, rewritten in the app's
+    one format ('.2' becomes '0.2', '1,5' becomes '1.5');
+  - no field parses numbers on its own.
