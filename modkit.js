@@ -1,4 +1,4 @@
-import { esc, fileAlertHtml, notesHtml, fileLine, NOT_READ, bytesOf, includedOf, setIncluded, removeFileAt, moveFileTo, renderUnifiedFileList, setTabLoaded, setupDropzone, registerHistory, registerTabRedraw, registerCsvExport, csvLine, nextColor, colorOf, takeBack, confirmBanner } from './utils.js';
+import { esc, fileAlertHtml, notesHtml, fileLine, NOT_READ, bytesOf, includedOf, setIncluded, removeFileAt, moveFileTo, renderUnifiedFileList, setTabLoaded, setupDropzone, registerHistory, registerTabRedraw, registerCsvExport, csvLine, nextColor, colorOf, takeBack } from './utils.js';
 import { createDeck } from './cards.js';
 import { decodeText } from './textdata.js';
 import { markSeen, keepSeen, thrownWhy, withBytes, backFix } from './alerts.js';
@@ -55,8 +55,9 @@ import { dropPart } from './filelist-model.js';
                        v580 GC's only while raw chromatograms or a pair were loaded); a file
                        dragged by its grip onto another pairs or swaps them, off every file it
                        stands alone (filelist-model.js dropPart), a step ('pair'); drop(rows,
-                       from, to), where given, takes it instead: { rows, why }, why a banner's
-                       words where it refuses it (GC's counts, v618: gc-pair.js pairByHand)
+                       from, to), where given, takes it instead: { rows, why }, why the words
+                       the list says under the file dropped on where it refuses it (GC's
+                       counts and kinds: gc-pair.js pairByHand)
      noteChange(i, v, again)  a select in a file's note changed (GC's Sample): file
                        all[i], `v` its value; the module takes it, then the list is drawn
                        again (the other rows' choices may follow) and redraw('note'), a step
@@ -153,8 +154,7 @@ export function moduleKit(mod, o){
   };
   const pairs = o.pairs && { rows: ()=> o.pairs.row ? all.map(o.pairs.row) : all, cb: { ...cb, parts: o.pairs.parts, onPartDrop(from, to){
     const rows = all.map(o.pairs.files), { rows: out, why } = o.pairs.drop ? o.pairs.drop(rows, from, to) : { rows: dropPart(rows, from, to) };
-    if (why){ confirmBanner(why, 'OK'); return; }
-    if (out === rows) return;
+    if (why || out === rows) return why;
     o.pairs.regroup(out);
     changed('pair');
   } } };

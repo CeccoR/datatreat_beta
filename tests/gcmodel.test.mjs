@@ -509,25 +509,27 @@ test('raw chromatograms\' reading said to check, a line a file, about it; its ×
 
 /* v618 (the user's request): files dropped on the module pair by name, else by what they hold
    (gc-model.js pairRows, gc-pair.js pairUp): a table and raw chromatograms of unrelated names, as
-   many injections as chromatograms, the only two of that count; by name first, whatever their
-   counts, as to v617; a count shared, none paired, said; the only two of two counts, said; a file
-   alone in the list takes its partner in its place, one parted by hand never. By hand
-   (handPair): raw chromatograms onto a table of another count refused, two tables let be (as to
-   v617), the files of the rows changed marked on copies. */
-test('pairRows and handPair (v618): by name, else by counts; shared counts and two counts said; by hand refused of two counts, the files marked', ()=>{
+   many injections as chromatograms, the only two of that count; by name first, but of two counts
+   not paired, said (v620, the user's decision: to v619 paired all the same); a count shared, none
+   paired, said; the only two of two counts, said; a file alone in the list takes its partner in
+   its place, one parted by hand never. By hand (handPair): raw chromatograms onto a table of
+   another count refused, two tables too (v620: to v619 let be, as to v617), the files of the rows
+   changed marked on copies. */
+test('pairRows and handPair (v618; v620): by name, else by counts; a name of two counts, shared counts and two counts said; by hand refused of two counts or of a kind, the files marked', ()=>{
   const d = new Date(2026, 0, 1), tb = (name, n, x = {})=> ({ name, label: name, injDates: Array(n).fill(d), gas: { h2: Array(n).fill(1) }, ...x }), tc = (name, n)=> ({ name, label: name, tcd: { n } });
   const names = P => P.rows.map(r=> r.map(f=> f.name));
   let P = M.pairRows([], [tb('run 12.10.csv', 12), tc('export.csv', 12)]);
   assert.deepEqual([names(P), P.said], [[['run 12.10.csv', 'export.csv']], []], 'unrelated names, as many');
   P = M.pairRows([], [tb('run.csv', 12), tc('run_TCD.csv', 11), tc('other.csv', 12)]);
-  assert.deepEqual([names(P), P.said], [[['run.csv', 'run_TCD.csv'], ['other.csv']], []], 'by name first, whatever the counts');
+  assert.deepEqual([names(P), P.said], [[['run.csv'], ['run_TCD.csv'], ['other.csv']], ['run.csv + run_TCD.csv: 12 injections in the table, 11 chromatograms: not paired; they must be as many.']],
+    'by name, of two counts: loaded unpaired, said, and paired with none other');
   P = M.pairRows([], [tc('y.csv', 5), tb('a.csv', 5), tb('b.csv', 7), tc('x.csv', 7)]);
   assert.deepEqual(names(P), [['a.csv', 'y.csv'], ['b.csv', 'x.csv']], 'two pairs by their counts, the table first');
   P = M.pairRows([], [tb('a.csv', 5), tb('b.csv', 5), tc('x.csv', 5)]);
   assert.deepEqual([names(P), P.said], [[['a.csv'], ['b.csv'], ['x.csv']],
     ['a.csv, b.csv, x.csv: 5 injections or chromatograms each, which table goes with which raw chromatograms cannot be told: not paired; drop one pair at a time, or drag a file by its own grip onto its partner.']]);
   P = M.pairRows([], [tb('a.csv', 5), tc('x.csv', 6)]);
-  assert.deepEqual([names(P), P.said], [[['a.csv'], ['x.csv']], ['a.csv + x.csv: 5 injections in the table, 6 chromatograms: not paired; drag a file by its own grip onto its partner.']]);
+  assert.deepEqual([names(P), P.said], [[['a.csv'], ['x.csv']], ['a.csv + x.csv: 5 injections in the table, 6 chromatograms: not paired; they must be as many.']]);
   const listed = [[tb('t.csv', 4)], [tb('h.csv', 3, { hand: true })]];
   P = M.pairRows(listed, [tc('u.csv', 4), tc('v.csv', 3)]);
   assert.deepEqual([names(P), P.said], [[['t.csv', 'u.csv'], ['h.csv'], ['v.csv']], []], 'a file alone takes its partner in its place; one parted by hand none');
@@ -535,7 +537,27 @@ test('pairRows and handPair (v618): by name, else by counts; shared counts and t
   assert.deepEqual(M.handPair(rows, { i: 1, p: 0 }, { i: 0, p: 0 }), { rows, why: '“t.csv” + “u.csv”: 4 injections in the table, 5 chromatograms: not paired; they must be as many.' });
   const H1 = M.handPair(rows, { i: 1, p: 0 }, { i: 2, p: 0 });
   assert.deepEqual([H1.why, H1.rows.map(r=> r.map(f=> [f.name, f.hand === true])), rows[1][0].hand], ['', [[['t.csv', false]], [['w.csv', true], ['u.csv', true]]], undefined], 'paired, marked on copies');
-  assert.deepEqual(M.handPair(rows, { i: 2, p: 0 }, { i: 0, p: 0 }).rows.map(r=> r.map(f=> f.name)), [['t.csv', 'w.csv'], ['u.csv']], 'two tables let be, as to v617');
+  assert.deepEqual(M.handPair(rows, { i: 2, p: 0 }, { i: 0, p: 0 }), { rows, why: '“t.csv” + “w.csv”: two GC tables: not paired; a GC table pairs with raw chromatograms.' }, 'two tables refused (v620)');
+  assert.equal(M.handPair([[tc('p.csv', 4)], [tc('q.csv', 4)]], { i: 1, p: 0 }, { i: 0, p: 0 }).why, '“p.csv” + “q.csv”: two raw-chromatogram files: not paired; a GC table pairs with raw chromatograms.');
+});
+
+/* v620 (the user's request: "don't impose it, but if the table is not in chronological order,
+   take it as it is and warn"): a table whose injections go back in time read as it is, in the
+   file's order (the order its raw chromatograms' columns pair in), and said to check: the first
+   place it goes back (its line in the file, the two times), how many times; one in order, nothing. */
+test('a table out of time order (v620): read in the file\'s order, said where it first goes back and how many times; one in order, nothing', ()=>{
+  const head = 'Injection Date,H2 (A) [%Mol],O2 (A) [%Mol]\n', row = (t, k)=> `11/3/2026 ${t},0.0${k},0.02\n`;
+  const ordered = head + ['9:00:00 AM', '10:07:00 AM', '3:22:00 PM'].map(row).join('');
+  const back = head + '\n' + ['9:00:00 AM', '3:22:00 PM', '10:07:00 AM', '4:00:00 PM'].map(row).join('');
+  const t = M.readGc(back), o = M.readGc(ordered), hours = r => r.injDates.map(d=> d.getHours());
+  assert.deepEqual([hours(t), t.outOfOrder && { ...t.outOfOrder, t: undefined, prev: undefined }, 'outOfOrder' in o], [[9, 15, 10, 16], { n: 1, line: 5, t: undefined, prev: undefined }, false], 'kept as it is; its line in the file, the empty line counted');
+  assert.equal(M.outOfOrderWhy(t), 'its injections are not in time order (line 5, 10:07 after 15:22 on 3 Nov): kept in the file\'s order');
+  const twice = M.readGc(head + ['3:22:00 PM', '10:07:00 AM', '4:00:00 PM'].map(row).join('') + '11/2/2026 11:00:00 PM,0.05,0.02\n');
+  assert.equal(M.outOfOrderWhy(twice), 'its injections are not in time order (2 times, the first at line 3, 10:07 after 15:22 on 3 Nov): kept in the file\'s order');
+  const f = { name: 'run<1>.csv', label: 'run', ...t };
+  const checks = all => H.fileNotes(all, HU, noTcd).filter(n=> n.what === 'check').map(n=> n.line);
+  assert.deepEqual(checks([f]), ['run&lt;1&gt;.csv: its injections are not in time order (line 5, 10:07 after 15:22 on 3 Nov): kept in the file&#39;s order.']);
+  assert.deepEqual([checks([{ ...f, ...o, outOfOrder: undefined }]), M.outOfOrderWhy({ outOfOrder: { n: 'x', line: 2, t: 0, prev: 0 } })], [[], ''], 'in order nothing; a project\'s value that is none, nothing');
 });
 
 test('the cards\' markup, the parameter table and the alerts, every label escaped', ()=>{

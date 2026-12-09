@@ -695,19 +695,23 @@ test('the status, the alerts\' facts, the CSVs; the calibration window\'s files 
     ['tcd', 6, 'b.csv: raw chromatograms that cannot be read: no regular time: in the first column (lines 1–3) the time never increases from one line to the next.', 'n.csv: neither a GC table (no injection date and H₂ or O₂ column under a header) nor raw chromatograms (its first lines not all numbers).', 'h.csv: neither a GC table (no injection ', 'table']);
   const take = names => names.map(n=> M.takeDropped(S, n, new Uint8Array(BYTES[n])));
   // a lone file loaded, waiting (v618: in the calibration, its list's; to v617 held by the window);
-  // its partner pairs it in its place; a pair by name of two counts refused; already loaded
-  const bad0 = [], R1 = M.calDrop(S, M.calIn(U, null), take(['standards_TCD.csv']), bad0);
-  assert.deepEqual([R1.cal.files.map(f=> [f.name, !!f.table, f.levels.length]), R1.check, bad0, [...R1.made]], [[['standards_TCD.csv', false, 6]],
-    ['standards_TCD.csv: raw chromatograms (6 chromatograms) without their GC table: waiting for it, left out of the standards; drop it too, or drag a file by its own grip onto its partner.'], [], []]);
-  const bad = [], R2 = M.calDrop(S, R1.cal, take(['standards.csv', 'stds2.csv', 'stds2_TCD.csv', 'old.csv']), bad);
-  assert.deepEqual(R2.cal.files.map(f=> [f.name, f.table ? f.table.name : null, f.levels ? f.levels.length : null]), [['standards_TCD.csv', 'standards.csv', 6], ['old.csv', null, null]]);
-  assert.deepEqual([bad, R2.check, [...R2.made]], [['stds2.csv + stds2_TCD.csv: 5 injections in the table, 6 chromatograms: they must be as many, a name for each chromatogram: nothing integrated.'],
-    ['old.csv: a GC table (4 injections) without its raw chromatograms: waiting for them, left out of the standards; drop them too, or drag a file by its own grip onto its partner.'], ['standards_TCD.csv']]);
+  // its partner pairs it in its place; a pair by name of two counts loaded unpaired, said (v620:
+  // to v619 not loaded); already loaded
+  const R1 = M.calDrop(S, M.calIn(U, null), take(['standards_TCD.csv']));
+  assert.deepEqual([R1.cal.files.map(f=> [f.name, !!f.table, f.levels.length]), R1.check, [...R1.made]], [[['standards_TCD.csv', false, 6]],
+    ['standards_TCD.csv: raw chromatograms (6 chromatograms) without their GC table: waiting for it, left out of the standards; drop it too, or drag a file by its own grip onto its partner.'], []]);
+  const R2 = M.calDrop(S, R1.cal, take(['standards.csv', 'stds2.csv', 'stds2_TCD.csv', 'old.csv']));
+  assert.deepEqual(R2.cal.files.map(f=> [f.name, f.table ? f.table.name : null, f.levels ? f.levels.length : null]),
+    [['standards_TCD.csv', 'standards.csv', 6], ['stds2.csv', null, null], ['stds2_TCD.csv', null, 6], ['old.csv', null, null]]);
+  assert.deepEqual([R2.check, [...R2.made]], [['stds2.csv + stds2_TCD.csv: 5 injections in the table, 6 chromatograms: not paired; they must be as many.',
+    'old.csv: a GC table (4 injections) without its raw chromatograms: waiting for them, left out of the standards; drop them too, or drag a file by its own grip onto its partner.'], ['standards_TCD.csv']]);
   assert.ok(S.read.has(R2.cal.files[0].rawBytes), 'its read primed');
-  assert.deepEqual([R1.cal.files.length, M.calIn(U, R2.cal).files.map(f=> f.name)], [1, ['standards_TCD.csv', 'old.csv']], 'a copy; the file alone kept in the state');
-  // by name, the first waiting of the stem: old (1)_TCD.csv beside old.csv, 4 each; old (2).csv left waiting
-  const bad3 = [], R3 = M.calDrop(S, R2.cal, take(['old (2).csv', 'old (1)_TCD.csv', 'standards.csv']), bad3);
-  assert.deepEqual([bad3, R3.dup, R3.cal.files.map(f=> [f.name, f.table ? f.table.name : null])], [[], ['standards.csv'], [['standards_TCD.csv', 'standards.csv'], ['old (1)_TCD.csv', 'old.csv'], ['old (2).csv', null]]]);
+  assert.deepEqual([R1.cal.files.length, M.calIn(U, R2.cal).files.map(f=> f.name)], [1, ['standards_TCD.csv', 'stds2.csv', 'stds2_TCD.csv', 'old.csv']], 'a copy; the files alone kept in the state');
+  // by name, the first waiting of the stem: old (1)_TCD.csv beside old.csv, 4 each; old (2).csv left waiting;
+  // stds2's two, both waiting already, not paired by a drop of others
+  const R3 = M.calDrop(S, R2.cal, take(['old (2).csv', 'old (1)_TCD.csv', 'standards.csv']));
+  assert.deepEqual([R3.dup, R3.cal.files.map(f=> [f.name, f.table ? f.table.name : null])],
+    [['standards.csv'], [['standards_TCD.csv', 'standards.csv'], ['stds2.csv', null], ['stds2_TCD.csv', null], ['old (1)_TCD.csv', 'old.csv'], ['old (2).csv', null]]]);
   // a thumbnail; a gas's line and its levels
   const d = M.dataOf(S, { rawBytes: BYTES['standards_TCD.csv'] });
   assert.equal(M.thumbPoints(d, 0, 258, 341.6, 72, 22).split(' ').length, 206, 'every other point, 258 s to 340 s');
@@ -733,18 +737,18 @@ test('the calibration\'s files (v618): three pairs of unrelated names by their c
   const { S, card } = instance([], [{ id: 1, type: 'integ' }]), C = card({ id: 1, type: 'integ' });
   const tab = (name, n)=> M.takeDropped(S, name, calTable(Array.from({ length: n }, (_, k)=> `${name} ${k + 1}`))), raw = (name, from)=> M.takeDropped(S, name, BYTES[from]);
   // three pairs over six files, none named after another: 6, 4 and 3 injections and chromatograms
-  let bad = [], R = M.calDrop(S, C.cal, [tab('monday.csv', 6), raw('x1.csv', 'standards_TCD.csv'), tab('tuesday.csv', 4), raw('x2.csv', 'old (1)_TCD.csv'), tab('later.csv', 3), raw('x3.csv', 'lone_TCD.csv')], bad);
-  assert.deepEqual([bad, R.check, R.cal.files.map(f=> [f.name, f.table ? f.table.name : null])], [[], [], [['x1.csv', 'monday.csv'], ['x2.csv', 'tuesday.csv'], ['x3.csv', 'later.csv']]]);
+  let R = M.calDrop(S, C.cal, [tab('monday.csv', 6), raw('x1.csv', 'standards_TCD.csv'), tab('tuesday.csv', 4), raw('x2.csv', 'old (1)_TCD.csv'), tab('later.csv', 3), raw('x3.csv', 'lone_TCD.csv')]);
+  assert.deepEqual([R.check, R.cal.files.map(f=> [f.name, f.table ? f.table.name : null])], [[], [['x1.csv', 'monday.csv'], ['x2.csv', 'tuesday.csv'], ['x3.csv', 'later.csv']]]);
   C.cal = R.cal;
   const rows = M.calRows(U, S, C);
   assert.deepEqual([rows.length, rows.map(x=> x.name).filter((_, k)=> [0, 6, 10].includes(k))], [13, ['monday.csv 1', 'tuesday.csv 1', 'later.csv 1']], 'the standards every pair\'s, named by its table');
   assert.deepEqual([M.tcdRecs(S, C).map(r=> r.name), M.calListRow(C.cal.files[0]).label, M.calPartsList(C.cal.files[0])], [['x1.csv', 'x2.csv', 'x3.csv'], 'monday', [{ name: 'monday.csv', warn: '' }, { name: 'x1.csv', warn: '' }]]);
   // a count two tables share: none paired, said; the only table and raw chromatograms left of two counts: said; both waiting
-  bad = []; R = M.calDrop(S, M.calIn(U, null), [tab('a.csv', 6), tab('b.csv', 6), raw('y.csv', 'standards_TCD.csv')], bad);
+  R = M.calDrop(S, M.calIn(U, null), [tab('a.csv', 6), tab('b.csv', 6), raw('y.csv', 'standards_TCD.csv')]);
   assert.deepEqual([R.cal.files.map(f=> [f.name, !!f.table]), R.check], [[['a.csv', false], ['b.csv', false], ['y.csv', false]],
     ['a.csv, b.csv, y.csv: 6 injections or chromatograms each, which table goes with which raw chromatograms cannot be told: not paired; drop one pair at a time, or drag a file by its own grip onto its partner.']]);
-  const R4 = M.calDrop(S, M.calIn(U, null), [tab('c.csv', 6), raw('z.csv', 'old (1)_TCD.csv')], []);
-  assert.deepEqual([R4.cal.files.length, R4.check], [2, ['c.csv + z.csv: 6 injections in the table, 4 chromatograms: not paired; drag a file by its own grip onto its partner.']]);
+  const R4 = M.calDrop(S, M.calIn(U, null), [tab('c.csv', 6), raw('z.csv', 'old (1)_TCD.csv')]);
+  assert.deepEqual([R4.cal.files.length, R4.check], [2, ['c.csv + z.csv: 6 injections in the table, 4 chromatograms: not paired; they must be as many.']]);
   assert.deepEqual([M.calPartsList(R4.cal.files[0]), M.calPartsList(R4.cal.files[1])], [[{ name: 'c.csv', warn: 'a GC table waiting for its raw chromatograms: left out of the standards until paired' }],
     [{ name: 'z.csv', warn: 'raw chromatograms waiting for their GC table: left out of the standards until paired' }]]);
   // by hand: y.csv dragged onto b.csv, paired (b.csv's row the pair, the table first); a.csv alone
@@ -758,10 +762,16 @@ test('the calibration\'s files (v618): three pairs of unrelated names by their c
   // off every file: parted, both marked; a drop never pairs them again, the files not parted by hand it does
   const H3 = M.calByHand(S, H2.cal, { i: 1, p: 1 }, null);
   assert.deepEqual(H3.cal.files.map(f=> [f.name, !!f.table, !!f.hand]), [['b.csv', false, true], ['a.csv', false, true], ['y.csv', false, true]]);
-  const R5 = M.calDrop(S, H3.cal, [raw('w.csv', 'standards_TCD.csv'), tab('d.csv', 6)], []);
+  const R5 = M.calDrop(S, H3.cal, [raw('w.csv', 'standards_TCD.csv'), tab('d.csv', 6)]);
   assert.deepEqual(R5.cal.files.map(f=> [f.name, f.table ? f.table.name : null]), [['b.csv', null], ['a.csv', null], ['y.csv', null], ['w.csv', 'd.csv']]);
   // kept in the state as made, the marks and the files alone with them
   assert.equal(canon(M.calIn(U, H3.cal)), canon(H3.cal));
+  // a table out of time order (v620): kept in its order, its standards so, said at its drop
+  const back = M.takeDropped(S, 'back.csv', bytes('"Analysis";"Injection date";"H2 (B) [%Mol]";"O2 (B) [%Mol]";\r\n"late";10/29/2026 3:22:36 PM;1;2;\r\n"early";10/29/2026 10:07:36 AM;1;2;\r\n'));
+  const R6 = M.calDrop(S, M.calIn(U, null), [back, raw('two.csv', 'twinA_TCD.csv')]);
+  assert.deepEqual([R6.cal.files.map(f=> [f.name, f.table ? f.table.name : null]), R6.check], [[['two.csv', 'back.csv']], ['back.csv: its injections are not in time order (line 3, 10:07 after 15:22 on 29 Oct): kept in the file\'s order.']]);
+  C.cal = R6.cal;
+  assert.deepEqual(M.calRows(U, S, C).map(x=> x.name), ['late', 'early'], 'in the file\'s order');
 });
 
 /* v615: what the reading of raw chromatograms said (gc-tcd-read.js: lines left out, gaps in the
@@ -777,9 +787,9 @@ test('what the reading of raw chromatograms said, to check: the card\'s alerts, 
   assert.deepEqual(f.warn.map(w=> [w.kind, w.e.name, w.note]), notes.map(n=> ['read', 'odd_TCD.csv', n]));
   assert.equal(H.alertsHtml(HU, S.gasOf, f), boxHtml('warn', ['Raw chromatograms to check:', ...notes.map(n=> 'odd_TCD.csv: ' + PAGE.esc(n))]));
   // dropped on the calibration window with its table: loaded, its note said
-  const P = M.calDrop(S, M.calIn(U, null), [M.takeDropped(S, 'odd_TCD.csv', odd), M.takeDropped(S, 'odd.csv', calTable(['a', 'b', 'c']))], []);
+  const P = M.calDrop(S, M.calIn(U, null), [M.takeDropped(S, 'odd_TCD.csv', odd), M.takeDropped(S, 'odd.csv', calTable(['a', 'b', 'c']))]);
   assert.deepEqual([P.cal.files.map(a=> a.name), P.check], [['odd_TCD.csv'], notes.map(n=> 'odd_TCD.csv: ' + n)]);
-  assert.deepEqual(M.calDrop(S, M.calIn(U, null), [M.takeDropped(S, 'std_TCD.csv', BYTES['standards_TCD.csv']), M.takeDropped(S, 'std.csv', BYTES['standards.csv'])], []).check, [], 'a regular file: nothing to say');
+  assert.deepEqual(M.calDrop(S, M.calIn(U, null), [M.takeDropped(S, 'std_TCD.csv', BYTES['standards_TCD.csv']), M.takeDropped(S, 'std.csv', BYTES['standards.csv'])]).check, [], 'a regular file: nothing to say');
 });
 
 test('the chromatogram on show for its CSV, drawn or not: the one chosen, the first where none is, the last for one past it; none for a file not read (v592)', ()=>{
@@ -1028,7 +1038,7 @@ export function step(E, [op, a, b, x]){
   else if (op === 'drop'){
     const bad = [], got = [];
     for (const name of a){ const t = M.takeDropped(S, name, new Uint8Array(BYTES[name])); if (t.bad) bad.push(t.bad); else got.push(t); }
-    const R = M.calDrop(S, C.cal, got, bad);
+    const R = M.calDrop(S, C.cal, got);
     W.alerts = H.dropAlertHtml(HU, bad, R.dup, R.check);
     if (R.cal !== C.cal){ C.cal = R.cal; const at = M.calRows(U, S, C).findIndex(x=> R.made.has(x.f.name)); if (at >= 0) C.calSel = at; calChanged(); }
   }

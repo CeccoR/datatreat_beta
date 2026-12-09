@@ -12,7 +12,7 @@
    HU), and the cards' own instructions (cards.js cardInfo) where they end with them.
 ========================================================= */
 import { NORM, PER, normOf, P_ATM, P_UNITS, INJ_DELAY_AUTO, GASES, molarVolume, inUnit, injDelay, mOf, aOf, qOf, tOf, pOf, startOf, endOf,
-  lightOnWarn, seriesName, gasTxt, blankCounts, byName, headOf, isHead, isTable, isTcd, rowFiles, heldOf } from './gc-model.js';
+  lightOnWarn, seriesName, gasTxt, blankCounts, byName, headOf, isHead, isTable, isTcd, rowFiles, heldOf, outOfOrderWhy } from './gc-model.js';
 import { boxHtml } from './alerts.js';
 import { failedWhy } from './gc-integ-html.js';
 
@@ -288,6 +288,8 @@ function badDateLines(f, u){
   const n = u.num(f.badDates, 0, v=> Number.isInteger(v) && v > 0);
   return n ? [`${u.esc(f.name)}: ${n} row${n > 1 ? 's' : ''} left out: ${n > 1 ? 'their' : 'its'} injection date does not exist.`] : [];
 }
+// A table whose injections are not in time order, kept so (v620: gc-model.js outOfOrderWhy).
+const orderLines = (f, u)=>{ const w = outOfOrderWhy(f); return w ? [`${u.esc(f.name)}: ${u.esc(w)}.`] : []; };
 // A file read as the alternative export (gc-model.js readGc, `altExport`).
 const altLines = (f, u)=> f.altExport === true ? [`${u.esc(f.name)}: the alternative export (Inject Time, Amount in ppm).`] : [];
 /* A row whose files cannot be what their pair needs (PAIRS, gc-model.js): two tables (the
@@ -312,12 +314,13 @@ const heldLines = (f, u)=>{ const t = heldOf(f); return t ? [`${u.esc(f.name)}: 
 const tcdNotes = (r, u, tcdOf)=> [r, r.mate].filter(f=> isTcd(f) && tcdOf(f).note)
   .map(f=> ({ what: 'check', line: `${u.esc(f.name)}: ${u.esc(tcdOf(f).note)}`, files: [f] }));
 /* The notes (alerts.js: { what, key, line, files }), in the boxes' order: to check, the pairs
-   of every row, then the tables' rows left out and empty cells, then the raw chromatograms'
+   of every row, then the tables' rows left out, their injections out of time order (v620) and
+   empty cells, then the raw chromatograms'
    reading; a project opened, the tables not read again from their bytes; how they were read,
    the tables' dates, then their alternative export (these fixed by the file's bytes: no key). */
 export function fileNotes(all, u, tcdOf){
   const tables = all.filter(isTable), by = (what, list, lines)=> list.flatMap(f=> lines(f, u).map(line=> ({ what, line, files: [f] })));
-  return [...all.flatMap(r=> pairNotes(r, u)), ...by('check', tables, badDateLines), ...by('check', tables, blankLines), ...all.flatMap(r=> tcdNotes(r, u, tcdOf)),
+  return [...all.flatMap(r=> pairNotes(r, u)), ...by('check', tables, badDateLines), ...by('check', tables, orderLines), ...by('check', tables, blankLines), ...all.flatMap(r=> tcdNotes(r, u, tcdOf)),
     ...by('opened', tables, heldLines), ...by('read', tables, dayMonthLines), ...by('read', tables, altLines)];
 }
 

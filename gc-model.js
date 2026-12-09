@@ -214,18 +214,22 @@ export function altColumns(fields, rows, h){
   return Object.keys(gas).length ? { date, gas, alt: true, name: name >= 0 && name < n ? name : -1 } : null;
 }
 export function readGc(text, withNames){
-  const t = readTable(textLines(text), (f, sep, rows, h)=> gcColumns(f) || altColumns(f, rows, h), (r, c)=> !!dateFields(r[c.date]));
+  const lines = textLines(text), t = readTable(lines, (f, sep, rows, h)=> gcColumns(f) || altColumns(f, rows, h), (r, c)=> !!dateFields(r[c.date]));
   if (!t) return null;
-  const { date, gas: idx, alt, name } = t.cols, injDates = [], gas = {}, names = [];
+  const { date, gas: idx, alt, name } = t.cols, injDates = [], gas = {}, names = [], at = [];
+  // (each line of the table's body, its line in the file: textLines leaves the empty ones out)
+  const fileLine = [];
+  String(text).split(/\r\n|\r|\n/).forEach((l, k)=>{ if (l.trim()) fileLine.push(k + 1); });
+  const body0 = lines.length - t.rows.length;
   // The lines with a date, and its fields; day first when every date exists so and not
   // month first, its times never back by more than an hour.
-  const rows = t.rows.map(r=> [r, dateFields(r[date])]).filter(x=> x[1]);
+  const rows = t.rows.map((r, i)=> [r, dateFields(r[date]), fileLine[body0 + i]]).filter(x=> x[1]);
   const md = rows.map(x=> parseGCDate(x[1], false)), df = rows.map(x=> parseGCDate(x[1], true));
   const dm = !md.every(Boolean) && df.every((d, i)=> d && (!i || d - df[i - 1] >= -3600e3));
   const named = rows.every(x=> namesMonth(x[1]));
   let emptyRows = 0, badDates = 0, lost = 0;
   for (const k in idx) gas[k] = [];
-  for (const [i, [r]] of rows.entries()){
+  for (const [i, [r, , line]] of rows.entries()){
     const d = (dm ? df : md)[i], vals = {};
     let any = false;
     // (the alternative's ppm as %mol, the unit every table, plot and CSV is in)
@@ -237,7 +241,7 @@ export function readGc(text, withNames){
     // that gas's series (tablesOf) and the alerts count it (gc-html.js blankLines).
     // A row with no gas at all is left out, as it was, and the alert counts it too (to
     // v474 it went unsaid).
-    if (any){ injDates.push(d); for (const k in idx) gas[k].push(vals[k]); if (name >= 0) names.push(String(r[name] || '').trim()); }
+    if (any){ injDates.push(d); at.push(line); for (const k in idx) gas[k].push(vals[k]); if (name >= 0) names.push(String(r[name] || '').trim()); }
     else emptyRows++;
   }
   /* No injection left: refused with why, the rows with a value whose date went (the other
@@ -249,9 +253,26 @@ export function readGc(text, withNames){
   if (!injDates.length) return lost ? { error: `no injection to read: ${lost} row${lost > 1 ? 's' : ''} with an injection date that does not exist${rest ? `, ${rest} with no gas value` : ''}` }
     : rows.length ? { error: `no injection to read: ${rest} row${rest > 1 ? 's' : ''} with an injection date and no gas value` } : null;
   for (const k in gas) fixed(gas[k]);
+  /* Injections not in time order (v620, the user's request: taken as they are, in the file's
+     order, the order they pair with the raw chromatograms' columns in; the rates sort them):
+     how many times an injection comes before the one above it, the first's line, its time and
+     that one's (`outOfOrder`, said: outOfOrderWhy). */
+  const back = injDates.map((d, k)=> k && d < injDates[k - 1] ? k : 0).filter(Boolean);
   // (`withNames`, the calibration's window only: each injection's name, null with no column of them)
   return { injDates, gas, emptyRows, ...(dm && { dayMonth: true }), ...(badDates && { badDates }), ...(named && { monthNames: true }), ...(alt && { altExport: true }),
+    ...(back.length && { outOfOrder: { n: back.length, line: at[back[0]], t: +injDates[back[0]], prev: +injDates[back[0] - 1] } }),
     ...(withNames && { names: name >= 0 ? names : null }) };
+}
+/* What a table's injections out of time order say (readGc's outOfOrder; a project's own, any
+   value: '' where it is not one), plain text after the file's name: the module's file list and
+   the Calibration window alike. */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const hm = d => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`, day = d => `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+export function outOfOrderWhy(f){
+  const o = f.outOfOrder, ok = v => Number.isInteger(v) && v > 0;
+  if (!isObj(o) || !ok(o.n) || !ok(o.line) || !Number.isFinite(o.t) || !Number.isFinite(o.prev)) return '';
+  const t = new Date(o.t), p = new Date(o.prev), when = `${hm(t)}${day(t) === day(p) ? '' : ' on ' + day(t)} after ${hm(p)} on ${day(p)}`;
+  return `its injections are not in time order (${o.n > 1 ? `${o.n} times, the first at ` : ''}line ${o.line}, ${when}): kept in the file's order`;
 }
 
 /* ---- Raw chromatograms (TCD, v544) ----
@@ -301,7 +322,7 @@ export function firstInjection(f){
    that is no number an empty one; none of either, it is left out. A record that is all that
    already is kept as it is: the empty-cell and the dates' alerts dismissed stay so (its marks,
    `seen`). */
-const READ = ['injDates', 'gas', 'emptyRows', 'dayMonth', 'badDates', 'monthNames', 'altExport'];
+const READ = ['injDates', 'gas', 'emptyRows', 'dayMonth', 'badDates', 'monthNames', 'altExport', 'outOfOrder'];
 export function tableIn(U, f0){
     const f = f0.rawBytes != null && !(f0.rawBytes instanceof Uint8Array) ? { ...f0, rawBytes: null } : f0, t = f.rawBytes ? tableRead(f.rawBytes) : null;
     if (isTable(t)){ const g = { ...f }; for (const k of READ) if (k in t) g[k] = t[k]; else delete g[k]; return g; }
@@ -462,7 +483,7 @@ export function pairRows(rows, added){
   return { rows: out, said: pairedLines(P, countOf) };
 }
 // A file of the list dragged by its grip onto another (modkit.js pairs.drop): gc-pair.js pairByHand.
-export const handPair = (rows, from, to)=> pairByHand(rows, from, to, kindOf, countOf, false);
+export const handPair = (rows, from, to)=> pairByHand(rows, from, to, kindOf, countOf);
 /* The rows given anew (arrays of files): the list's records (`all`) made of them, the
    table first beside raw chromatograms, and the per-sample arrays (`slots`, every card's)
    following the samples by name: a sample still one keeps its entries, one that is a

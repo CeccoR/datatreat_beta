@@ -1,4 +1,4 @@
-import { esc, csvLine, fmtNum, fileAlertHtml, fileLine, NOT_READ, bytesOf, setupDropzone, X_SVG, bytesKey, exactKey, objId, numField, takeNum, flashFieldInvalid, kept, quickPress, runProgress, wireRowMenu, ctlMenu, renderUnifiedFileList, confirmBanner } from './utils.js';
+import { esc, csvLine, fmtNum, fileAlertHtml, fileLine, NOT_READ, bytesOf, setupDropzone, X_SVG, bytesKey, exactKey, objId, numField, takeNum, flashFieldInvalid, kept, quickPress, runProgress, wireRowMenu, ctlMenu, renderUnifiedFileList } from './utils.js';
 import { Plot, svgEl, linkX, niceTicks } from './plot.js';
 import { plotWrap, chipRow, viewOf, setView, PLOT_DL_ICON } from './modcharts.js';
 import { cardInfo, fileSafe, nameDownloads } from './cards.js';
@@ -767,7 +767,7 @@ async function onCalDrop(S, C, W, list){
     const x = M.takeDropped(S, f.name, b);
     if (x.bad) bad.push(x.bad); else got.push(x);
   }
-  const R = M.calDrop(S, C.cal, got, bad);
+  const R = M.calDrop(S, C.cal, got);
   W.q('.gci-cal-alerts').innerHTML = H.dropAlertHtml(HU, bad, R.dup, R.check);
   if (R.cal === C.cal) return;
   C.cal = R.cal;
@@ -780,7 +780,7 @@ async function onCalDrop(S, C, W, list){
    a row a file of the calibration (gc-integ-model.js calListRow, calPartsList: a file waiting
    marked), each change a step; a file dragged by its grip onto another pairs, swaps or parts
    them (calByHand: a pair a table and raw chromatograms of as many injections as chromatograms,
-   else a banner says why and nothing changes). */
+   else nothing changes and the list says why under that file, v620: to v619 a banner). */
 function calList(S, C, W){
   const files = C.cal.files, set = fn =>{ const c = M.calCopy(C.cal); fn(c.files); C.cal = c; calChanged(S, C, W); };
   renderUnifiedFileList(W.q('.gci-cal-files'), files.map(M.calListRow), {
@@ -793,8 +793,7 @@ function calList(S, C, W){
     parts: (_, i)=> M.calPartsList(files[i]),
     onPartDrop(from, to){
       const R = M.calByHand(S, C.cal, from, to);
-      if (R.why){ confirmBanner(R.why, 'OK'); return; }
-      if (R.cal === C.cal) return;
+      if (R.why || R.cal === C.cal) return R.why;
       C.cal = R.cal;
       ensure(S, C);
       calChanged(S, C, W);

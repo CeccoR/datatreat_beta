@@ -869,7 +869,8 @@ function moveFileTo(all, from, to, slots, isSample = anySample){
          the whole file it would land on (none: the dragged file itself, dashed, where it
          has a partner to leave), and callbacks.onPartDrop({ i, p }, { i, p } | null) takes
          the drop: the file p of row i onto file p of row i (null: off every file, to stand
-         alone). The grip answers the pointer only (mouse, pen, touch): no key pairs or swaps.
+         alone); where it refuses it, it gives why, and the file dropped on is shaken in red
+         with why under it, as a value refused (flashFieldInvalid: GC's pairs, v620). The grip answers the pointer only (mouse, pen, touch): no key pairs or swaps.
 ========================================================= */
 // A perfect 1:1 cross with rounded stroke caps (replaces the plain ✕ glyph).
 // Inked box 15×15, centred on (12,12) — same size as the download glyph below.
@@ -1095,7 +1096,8 @@ function dropPart(L, e){
   const moved = d.moved || movedFrom(d.x, d.y, e.clientX, e.clientY);
   const t = moved ? markPart(L, e.clientX, e.clientY) : null, from = d.from, paired = d.paired && moved;
   endPart(L);
-  if (t){ if (cb.onPartDrop) cb.onPartDrop(from, partOf(t)); }
+  // (a drop the module refuses, its why: the file dropped on shaken in red, the why under it, as a value refused: v620)
+  if (t){ const why = cb.onPartDrop ? cb.onPartDrop(from, partOf(t)) : ''; if (why) flashFieldInvalid(t, why); }
   else if (paired && cb.onPartDrop) cb.onPartDrop(from, null);
 }
 

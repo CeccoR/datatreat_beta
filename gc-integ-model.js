@@ -36,6 +36,7 @@ import { readTcd } from './gc-tcd-read.js';
 import { decodeText } from './textdata.js';
 import { looksTcd, pairUp, pairByHand, pairedLines, NEITHER } from './gc-pair.js';
 import { fixed } from './db.js';
+import { outOfOrderWhy } from './gc-model.js';
 
 /* ---- The colours, the marks and the rules (pure: the module's, for every instance) ---- */
 export const PEAK_COLORS = ['#9b7bff', '#4cc9a0', '#e3b341', '#d95fd0'];
@@ -822,38 +823,36 @@ const stem = name => name.replace(/\.[^.]+$/, '');
 export const calListRow = f => ({ name: f.table ? f.table.name : f.name, label: f.label != null ? f.label : stem(f.table ? f.table.name : f.name), ...(f.included === false ? { included: false } : {}),
   ...(f.table ? { rawFiles: [{ name: f.table.name, bytes: f.table.rawBytes }, { name: f.name, bytes: f.rawBytes }] } : { rawBytes: f.rawBytes }) });
 export const calPartsList = f => calParts(f).map(x=> ({ name: x.name, warn: f.table ? '' : x.kind === 'tcd' ? 'raw chromatograms waiting for their GC table: left out of the standards until paired' : 'a GC table waiting for its raw chromatograms: left out of the standards until paired' }));
-/* A file dragged by its grip onto another (gc-pair.js pairByHand, the module's list's rule, and
-   a table pairs only with raw chromatograms: strict): the calibration with its rows so, or why not. */
+/* A file dragged by its grip onto another (gc-pair.js pairByHand, the module's list's rule): the
+   calibration with its rows so, or why not. */
 export function calByHand(S, cal, from, to){
-  const rows = cal.files.map(calParts), P = pairByHand(rows, from, to, x => x.kind, x => calCount(S, x), true);
+  const rows = cal.files.map(calParts), P = pairByHand(rows, from, to, x => x.kind, x => calCount(S, x));
   return P.why || P.rows === rows ? { cal, why: P.why } : { cal: { ...cal, files: P.rows.map(calRow) }, why: '' };
 }
 /* The files dropped on the window (`got`, takeDropped's), the calibration after (v618): the files
    not in it yet (by name: `dup`) loaded, paired as the module's list pairs them (gc-pair.js
    pairUp: by their names, else by what they hold), with each other and with its files alone not
-   parted by hand. A pair by name of two counts is not loaded (`bad`, as to v617); a file alone
-   takes its partner in its place, then the drop's rows; a file left alone is loaded, waiting.
+   parted by hand: a file alone takes its partner in its place, then the drop's rows; a file left
+   alone, a pair by name of two counts too (v620, the user's decision: to v619 not loaded), is
+   loaded, waiting. `bad` is takeDropped's alone. What the reading of a file loaded said, said too:
+   raw chromatograms' (v615), a table's injections out of time order (v620, kept so).
    Said to check (`check`): what the pairing left (pairedLines), the files waiting, what the
    reading of raw chromatograms loaded said (v615). → { cal (the same where nothing is
    loaded), dup, check, made: the raw chromatograms of the pairs made } (to v617 a file alone
    waited in the window, `held`, not in the project). */
-export function calDrop(S, cal, got, bad){
+export function calDrop(S, cal, got){
   const loaded = new Set(cal.files.flatMap(f=> f.table ? [f.name, f.table.name] : [f.name])), count = x => calCount(S, x);
   const dup = got.filter(x=> loaded.has(x.name)).map(x=> x.name), news = got.filter(x=> !loaded.has(x.name)), check = [];
   news.forEach(x=>{ if (x.kind === 'tcd') prime(S, x.bytes, x.d); });
   const fresh = news.map(x=> x.kind === 'tcd' ? { kind: 'tcd', name: x.name, rawBytes: x.bytes, levels: x.d.cols.map(blankLevel) } : { kind: 'table', name: x.name, rawBytes: x.bytes });
-  const noteOf = new Map(news.map((x, k)=> [fresh[k], x.kind === 'tcd' ? x.d.note : '']));
+  const noteOf = new Map(news.map((x, k)=> [fresh[k], x.kind === 'tcd' ? x.d.note : outOfOrderWhy(x.t)]));
   const rows = cal.files.map(calParts), P = pairUp(rows.filter(r=> r.length === 1 && !r[0].hand).map(r=> r[0]), fresh, x => x.kind, count);
-  const off = new Set(), pairOf = new Map(), made = new Set();
-  P.pairs.forEach(p=>{
-    if (count(p[0]) === count(p[1])){ p.forEach(x=> pairOf.set(x, p)); made.add(p[1].name); return; }
-    p.filter(x=> fresh.includes(x)).forEach(x=> off.add(x));
-    bad.push(`${p[0].name} + ${p[1].name}: ${plural(count(p[0]), 'injection')} in the table, ${plural(count(p[1]), 'chromatogram')}: they must be as many, a name for each chromatogram: nothing integrated.`);
-  });
-  const out = rows.map(r=> r.length === 1 && pairOf.has(r[0]) ? pairOf.get(r[0]) : r), placed = new Set(out.flat()), told = new Set([...P.twins.flatMap(x=> x.files), ...(P.apart || [])]);
+  const pairOf = new Map(), made = new Set();
+  P.pairs.forEach(p=>{ p.forEach(x=> pairOf.set(x, p)); made.add(p[1].name); });
+  const out = rows.map(r=> r.length === 1 && pairOf.has(r[0]) ? pairOf.get(r[0]) : r), placed = new Set(out.flat()), told = new Set([...P.twins.flatMap(x=> x.files), ...P.apart.flat()]);
   check.push(...pairedLines(P, count));
   for (const x of fresh){
-    if (off.has(x) || placed.has(x)) continue;
+    if (placed.has(x)) continue;
     const row = pairOf.get(x) || [x];
     row.forEach(y=> placed.add(y));
     out.push(row);
@@ -861,7 +860,7 @@ export function calDrop(S, cal, got, bad){
       ? `${x.name}: raw chromatograms (${plural(count(x), 'chromatogram')}) without their GC table: waiting for it, left out of the standards; drop it too, or drag a file by its own grip onto its partner.`
       : `${x.name}: a GC table (${plural(count(x), 'injection')}) without its raw chromatograms: waiting for them, left out of the standards; drop them too, or drag a file by its own grip onto its partner.`);
   }
-  fresh.forEach(x=>{ if (placed.has(x) && noteOf.get(x)) check.push(`${x.name}: ${noteOf.get(x)}`); });
+  fresh.forEach(x=>{ if (placed.has(x) && noteOf.get(x)) check.push(`${x.name}: ${full(noteOf.get(x))}`); });
   return { cal: fresh.some(x=> placed.has(x)) ? { ...cal, files: out.map(calRow) } : cal, dup, check, made };
 }
 // How many of the standards' chromatograms are not integrated with the card's method.
