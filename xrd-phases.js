@@ -9,9 +9,9 @@
      window's, one chosen by its round button among the built-in LaB6 and the CIFs; a click
      on a row shows its structure (xrd-rv.js);
    - the Scherrer card's: its CIFs, one chosen for the sample on show by its round button (the
-     species its peaks are named by), or none, the one chosen clicked again; a click on a row
-     presses its round button; + CIF offers the CIFs of the tab's other cards beside files
-     (xrd-peaks.js).
+     species its peaks are named by), or None, a row of its own at the top (v617: to v616 the
+     one chosen clicked again); a click on a row presses its round button; + CIF offers the
+     CIFs of the tab's other cards beside files (xrd-peaks.js).
 ========================================================= */
 import { X_SVG, DL_SVG, downloadBytes, wireRowMenu, ctlMenu } from './utils.js';
 import { fileSafe, kindMenu } from './cards.js';
@@ -22,8 +22,7 @@ import { phaseRowsHtml } from './xrd-rv-html.js';
      list()        the phases, each { id, cif (its text), file, prep (xrd-rv-model.js prepOf's),
                    color (its key; none, no key) }
      rows()        how its rows are drawn (phaseRowsHtml's: radio, on, label, sel, builtIn,
-                   off, titles)
-     none          the round button chosen, clicked again: none chosen
+                   off, titles, none)
      select(id)    a row clicked (its structure on show); none: the click presses its tick or
                    round button
      file(q)       its CIF's download's name, where it is not its file's (else its name's)
@@ -32,7 +31,7 @@ import { phaseRowsHtml } from './xrd-rv-html.js';
      offers()      the CIFs + CIF offers beside files: [{ text, take() }] (none: the file chooser
                    at once)
      layer         where its menu goes (offers)
-     pick(id, on)  a tick changed; a round button chosen (on) or left with none chosen
+     pick(id, on)  a tick changed; a round button chosen (the None row's: NONE_ID)
      drop(id)      its × pressed
      drawn()       after its rows are drawn (the Rietveld card's lock: lockRows)
      signal        its listeners' (the card's)
@@ -126,9 +125,8 @@ function wireRows(L){
   const { o, el } = L, sig = { signal: o.signal };
   el.addEventListener('click', e=> clicked(L, e), sig);
   el.addEventListener('change', e=> changed(L, e), sig);
-  el.addEventListener('keydown', e=> keyed(L, e), sig);
   wireRowMenu(el, { rows: '.rv-cif', ...ctlMenu('input, button'), signal: o.signal,
-    label: r =>{ const q = find(L, +r.dataset.sel); return q ? q.prep.name : ''; } });
+    label: r =>{ const q = find(L, +r.dataset.sel); return q ? q.prep.name : 'None'; } });
 }
 /* A phase's CIF downloaded (its button left of its ×; up to v502 none): its text as the
    card read it, which is the file's in UTF-8 whatever its encoding (decodeText: a UTF-16
@@ -144,28 +142,12 @@ function clicked(L, e){
   const del = e.target.closest('[data-del]');
   if (del){ if (!o.locked() && !del.disabled) o.drop(+del.dataset.del); return; }
   /* A tick or choice locked (the card's lock): its click cancelled, which puts its state
-     back, a click's, Space's or an arrow key's between the choices, and no change follows.
-     The round button chosen clicked again (o.none): none chosen, as no change event comes. */
-  const box = e.target.closest('input');
-  if (box){
-    if (o.locked()) e.preventDefault();
-    else if (o.none && box.dataset.pick != null){ const q = find(L, +box.dataset.pick); if (q && o.rows().on(q)) o.pick(q.id, false); }
-    return;
-  }
+     back, a click's, Space's or an arrow key's between the choices, and no change follows. */
+  if (e.target.closest('input')){ if (o.locked()) e.preventDefault(); return; }
   const row = e.target.closest('[data-sel]');
   if (!row) return;
   if (o.select) o.select(+row.dataset.sel);
   else row.querySelector('input').click();
-}
-// Space on the round button chosen (o.none): none, as a click on it gives (the browser presses
-// no round button already on, so no click comes).
-function keyed(L, e){
-  const { o } = L, b = e.target;
-  if (e.key !== ' ' || !o.none || b.dataset.pick == null || o.locked()) return;
-  const q = find(L, +b.dataset.pick);
-  if (!q || !o.rows().on(q)) return;
-  e.preventDefault();
-  o.pick(q.id, false);
 }
 // A tick changed for the pattern on show; a round button chosen.
 function changed(L, e){

@@ -1035,15 +1035,20 @@ function freshEntries(S, fs){
 // Every file gone (the card's list of CIFs stays, the samples' with it, as the Rietveld card's
 // phases do).
 function clearEntries(S){ S.list = cifList(S.list, S.cifs); S.processed=[]; S.perParams=[]; S.manualPeaks=[]; S.removedPeaks=[]; S.cifs=[]; S.panel.sel=S.panel.hov=null; }
-// A sample's CIF chosen (k: its index; q: { file, cif }, one of the list's, or none).
+// A sample's CIF chosen (k: its index; q: { file, cif }, one of the list's, or none: None).
 function setCif(S, k, q){ S.cifs[k] = cifEntry(q); }
-// CIFs taken into the list (qs: { file, cif } each, at its end; one there already not twice),
-// the first chosen for sample k (none: -1).
-function takeCifs(S, k, qs){
-  S.list = cifList(S.list, [...S.cifs, ...qs]);
-  if (k >= 0 && qs.length) setCif(S, k, qs[0]);
+// CIFs taken into the list (qs: { file, cif } each, at its end; one there already not twice).
+function listCifs(S, qs){ S.list = cifList(S.list, [...S.cifs, ...qs]); }
+/* CIFs added (dropped, selected, or taken from another card), several at once or one: each
+   into the list. Into a list that held none, the first given to every sample in use (v617, the
+   user's request; to v616 the first to the sample on show alone, whatever the list held); a
+   sample left out keeps its own. Into a list that held some, given to none. */
+function takeCifs(S, qs){
+  const first = !cifList(S.list, S.cifs).length;
+  listCifs(S, qs);
+  if (first && qs.length) S.cifs = S.cifs.map(()=> cifEntry(qs[0]));
 }
-// The list's CIF i removed (its ×): the samples that had it left with none.
+// The list's CIF i removed (its ×): the samples that had it left with none (None).
 function dropCif(S, i){
   const all = cifList(S.list, S.cifs), q = all[i];
   if (!q) return;
@@ -1074,4 +1079,4 @@ export { nearestIdx, computeBaseline, findPeaks, computeFWHM, fwhmSigma, fwhmGeo
   fieldInputs, guardsOf, TOGGLES, SIZE_ONLY, PEAK_SEARCH, numIn, fieldIn, takeInputs, setWin, widthHint, presetOf, procKeys,
   PEAK_BASE, PEAK_HOVER, PEAK_SEL, FWHM_BASE, FWHM_HOVER, FWHM_SEL, anaOf, nearestOf, markStyles, toggled, nudge,
   stackShown, stackOf, sizeLab, barLayout, barYmax, sizeDlNames,
-  switchMode, clearRemoved, dropPeak, slotsOf, addEntry, freshEntries, clearEntries, setCif, takeCifs, dropCif, takeState, showsOf, showNext };
+  switchMode, clearRemoved, dropPeak, slotsOf, addEntry, freshEntries, clearEntries, setCif, listCifs, takeCifs, dropCif, takeState, showsOf, showNext };

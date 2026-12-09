@@ -26,6 +26,7 @@ import { PLOT_DL_ICON, CSV_ICON } from './modcharts.js';
 import { snavHtml, snav } from './snav.js';
 import { readCifs, notAddedLines, phaseReflections } from './xrd-rv-model.js';
 import { phaseList } from './xrd-phases.js';
+import { NONE_ID } from './xrd-rv-html.js';
 import { winControls, winDraw, winAt, winIdx } from './xrd-win.js';
 import { setModal } from './xrd-setmodal.js';
 import * as M from './xrd-peaks-model.js';
@@ -803,49 +804,52 @@ const csvEntries = (S, pre)=> M.csvTables(pre, { files: files(S), procs: S.proce
 
 /* ---- The card's CIFs (v575; v606 in the Rietveld card's phases' list, xrd-phases.js) ----
    Its list: its CIFs and every sample's (xrd-peaks-model.js cifList), each by its formula and
-   space group, its download and its ×; the sample on show's chosen by its round button, or
-   none (the one chosen clicked again). CIFs dropped on it or selected by its zones are read as
-   the Rietveld card reads its phases (xrd-rv-model.js readCifs), the first chosen for the
-   sample on show; where the tab's other cards have CIFs it has not (host.cifs: every Rietveld
-   card's phases' and every Scherrer card's list's, each once: xrd-peaks-model.js cifPool), + CIF
-   offers them first in a menu, one taken as a file read is. A CIF removed goes from the
-   samples that had it. Under the list, what the last CIFs read said (their refusal, until the
-   next CIF chosen or read, or a state put back). To v605 a selector under the parameters:
+   space group, its download and its ×, under None (v617); the sample on show's choice, one
+   CIF or None, by its round button (to v616 the CIF chosen clicked again gave none). CIFs
+   dropped on it or selected by its zones are read as the Rietveld card reads its phases
+   (xrd-rv-model.js readCifs): into an empty list, the first given to every sample, the others
+   to none; into a list holding some, each to none (v617: to v616 the first to the sample on
+   show). Where the tab's other cards have CIFs it has not (host.cifs: every Rietveld card's
+   phases' and every Scherrer card's list's, each once: xrd-peaks-model.js cifPool), + CIF
+   offers them first in a menu, one taken as a file read is. A CIF removed goes from the samples
+   that had it, None theirs. Under the list, what the last CIFs read said (their refusal, until
+   the next CIF chosen or read, or a state put back). To v605 a selector under the parameters:
    none, the tab's CIFs, and Add CIF…, which read one. */
 function wireCif(S){
   if (S.std) return;
-  S.cifBox = phaseList(S.$, { p: S.p, list: ()=> M.cifPhases(S.list, S.cifs), rows: ()=> H.cifRows(S.cifs[curIdx(S)], files(S).length), none: true,
+  S.cifBox = phaseList(S.$, { p: S.p, list: ()=> M.cifPhases(S.list, S.cifs), rows: ()=> H.cifRows(S.cifs[curIdx(S)], files(S).length),
     locked: ()=> false, add: fl => addCifs(S, fl), offers: ()=> offersOf(S), layer: S.host.layer,
-    pick: (id, on)=> pickCif(S, id, on), drop: id =>{ M.dropCif(S, id); S.cifSaid = ''; cifChanged(S); }, signal: S.ac.signal });
+    pick: id => pickCif(S, id), drop: id =>{ M.dropCif(S, id); S.cifSaid = ''; cifChanged(S); }, signal: S.ac.signal });
 }
 function renderCifs(S){
   S.cifBox.render();
   if (S.cifSaid !== S.K.cifNote){ S.K.cifNote = S.cifSaid; S.$('CifNote').innerHTML = S.cifSaid; }
 }
-// The list's CIF i chosen for the sample on show, or (on false) none.
-function pickCif(S, i, on){
-  const k = curIdx(S), q = M.cifList(S.list, S.cifs)[i];
-  if (!files(S)[k] || !q) return;
-  M.setCif(S, k, on ? q : null);
+// The sample on show given the list's CIF i, or None (NONE_ID).
+function pickCif(S, i){
+  const k = curIdx(S), q = i === NONE_ID ? null : M.cifList(S.list, S.cifs)[i];
+  if (!files(S)[k] || q === undefined) return;
+  M.setCif(S, k, q);
   S.cifSaid = '';
   cifChanged(S);
 }
-/* The tab's other cards' CIFs this one has not, by their names (cifPool), each taken as a file
-   read is (takeCifs: for the sample f on show as it was picked). */
+// The tab's other cards' CIFs this one has not, by their names (cifPool), each taken as a file
+// read is (takeCifs).
 function offersOf(S){
-  const own = M.cifList(S.list, S.cifs), f = files(S)[curIdx(S)];
-  return M.cifPool(S.host.cifs()).filter(q=> !own.some(o=> M.sameCif(o, q))).map(q=> ({ text: q.text, take: ()=>{ S.cifSaid = ''; takeCifs(S, [q], f); } }));
+  const own = M.cifList(S.list, S.cifs);
+  return M.cifPool(S.host.cifs()).filter(q=> !own.some(o=> M.sameCif(o, q))).map(q=> ({ text: q.text, take: ()=>{ S.cifSaid = ''; takeCifs(S, [q]); } }));
 }
-// CIFs read (the first that reads for the sample on show; one not read said in a compact box
-// under the list, "Not added: …", as the Rietveld card says it).
+// CIFs read (one not read said in a compact box under the list, "Not added: …", as the Rietveld
+// card says it).
 async function addCifs(S, fl){
-  const f = files(S)[curIdx(S)], { got, errs } = await readCifs(fl);
+  const { got, errs } = await readCifs(fl);
   S.cifSaid = errs.length ? boxHtml('bad', notAddedLines(errs).map(esc)) : '';
-  if (got.length) takeCifs(S, got.map(c=> ({ file: c.file, cif: c.text })), f);
+  if (got.length) takeCifs(S, got.map(c=> ({ file: c.file, cif: c.text })));
   else renderCifs(S);
 }
-// (f: none, or one gone meanwhile, -1: no sample's)
-function takeCifs(S, qs, f){ M.takeCifs(S, files(S).indexOf(f), qs); cifChanged(S); }
+// CIFs added: into the list, into an empty one the first given to every sample
+// (xrd-peaks-model.js takeCifs), a step of the history.
+function takeCifs(S, qs){ M.takeCifs(S, qs); cifChanged(S); }
 // A sample's CIF changed, or the list: the views that show it, a step of the history.
 function cifChanged(S){ renderCifs(S); renderTable(S); renderResults(S); S.host.commit(); }
 

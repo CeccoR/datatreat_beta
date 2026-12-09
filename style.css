@@ -2201,6 +2201,8 @@ button.btn.plot-dl-btn.is-on:active:not(:disabled) {
 .rv-cif .rv-key { flex: none; width: 10px; height: 10px; border-radius: 3px; }
 .rv-cif .rv-cif-f { flex: 1 1 auto; min-width: 0; color: var(--text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rv-cif .rv-cif-sg { flex: none; color: var(--muted); font-size: 12px; white-space: nowrap; }
+/* (the Scherrer card's None row, v617: no phase, its word in the muted grey) */
+.rv-cif-none .rv-cif-f { color: var(--muted); font-weight: 400; }
 .rv-cif .rv-del { flex: none; background: none; border: none; color: var(--muted); padding: 2px 3px; cursor: pointer; line-height: 1; display: inline-flex; }
 .rv-cif .rv-del:hover:not(:disabled) { color: var(--bad); }
 .rv-cif .rv-del:disabled { opacity: .3; cursor: default; }

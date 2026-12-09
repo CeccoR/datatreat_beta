@@ -148,10 +148,15 @@ const phasesBoxHtml = (p, offers = false)=> `<div class="peak-box rv-cifs" id="$
    phase); a built-in one's × disabled (builtIn); every tick or round button disabled (off: a
    Scherrer card with no sample); its controls' titles (titles: { pick, del }) where the card
    does not set them (the Rietveld card's lockRows does). dlIcon and xIcon: utils.js DL_SVG
-   and X_SVG. A row takes the focus and has a menu of its controls (v585, xrd-phases.js). */
-function phaseRowsHtml(list, { p, radio, on, label, sel, builtIn = ()=> false, off = false, titles = {}, dlIcon: DL_ICON, xIcon: X_SVG }){
+   and X_SVG. A row takes the focus and has a menu of its controls (v585, xrd-phases.js).
+   (v617) With `none` (the Scherrer card's: { on, label, title }), a None row first, a round
+   button among the others (its id NONE_ID), no formula, download or ×: no phase chosen. */
+const NONE_ID = -1;
+function phaseRowsHtml(list, { p, radio, on, label, sel, builtIn = ()=> false, off = false, titles = {}, none = null, dlIcon: DL_ICON, xIcon: X_SVG }){
   const tip = k => titles[k] ? ` title="${esc(titles[k])}"` : '';
-  return list.map(q=>{
+  return (none && list.length ? `<div class="rv-cif rv-cif-none" data-sel="${NONE_ID}" tabindex="-1" aria-haspopup="menu" title="${esc(none.title)}">`
+    + `<input type="radio" name="${p}Pick" data-pick="${NONE_ID}"${none.on ? ' checked' : ''}${off ? ' disabled' : ''}${tip('pick')} aria-label="${esc(none.label)}"><span class="rv-cif-f">None</span></div>` : '')
+    + list.map(q=>{
     const built = builtIn(q);
     const pickEl = `<input type="${radio ? 'radio' : 'checkbox'}"${radio ? ` name="${p}Pick"` : ''} data-${radio ? 'pick' : 'on'}="${esc(q.id)}"${on(q) ? ' checked' : ''}${off ? ' disabled' : ''}${tip('pick')} aria-label="${esc(label(q))}">`;
     return `<div class="rv-cif${q.id === sel ? ' is-sel' : ''}" data-sel="${esc(q.id)}" tabindex="-1" aria-haspopup="menu" title="${esc(q.prep.name)}${q.file ? ' · ' + esc(q.file) : built ? ' · built in' : ''}">${pickEl}`
@@ -534,6 +539,6 @@ const settingsModalHtml = (p, std) => `<div class="modal-box rvs-box" role="dial
     </div>`;
 
 export { esc, modelsLine, summaryOf, refinedOf, hklHtml, barIdx, optBars, formulaPretty,
-  f3, fmtP, solidCaption, instrLine, instrNotesHtml, widthsNote, group, fitLineHtml, phasesBoxHtml, phaseRowsHtml, rvRows, cellDetailsHtml, settingsBodyHtml, widthsTableHtml, testsHtml,
+  f3, fmtP, solidCaption, instrLine, instrNotesHtml, widthsNote, group, fitLineHtml, phasesBoxHtml, NONE_ID, phaseRowsHtml, rvRows, cellDetailsHtml, settingsBodyHtml, widthsTableHtml, testsHtml,
   RV_INFO, RV_STD_INFO, legendHtml, patternLegendHtml, sizeChipsHtml, solidsNoneHtml, solidHeadHtml, whLegendHtml, CELL_NONE, noPatternHtml, resultsHtml,
   resHtml, cardHtml, settingsModalHtml };
