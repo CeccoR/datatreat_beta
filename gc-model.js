@@ -542,13 +542,6 @@ export function shownGases(P, files, sec){
   return chosen.length ? chosen : there;
 }
 
-// Parse a raw field string into a finite number, or null if incomplete/invalid.
-export function parseIntervalField(v){
-  const s = String(v).trim().replace(',', '.');   // accept comma decimals
-  if (s==='' || s==='-' || s==='+' || s==='.' || s==='-.' || s==='+.') return null;
-  const n = Number(s);
-  return Number.isFinite(n) ? n : null;
-}
 /* Why the interval's bound `which` cannot be `v` (null when it can): a start not before
    the end, or an end not after the start, of a sample it applies to (`k`; every sample
    for the common value, isShared). The words are the same when a value typed is refused

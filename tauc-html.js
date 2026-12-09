@@ -50,15 +50,15 @@ function taucBody(p, u){
               ${EXPONENTS.map(e=> `<option value="${e.a}"${e.a === 0.5 ? ' selected' : ''}>${e.label} (${e.name})</option>`).join('')}
             </select>
             <label class="txt-label" for="${p}N">[F(R)hν]<sup id="${p}NExp">0.5</sup> smoothing window</label>
-            <input type="number" class="pg-field" id="${p}N" value="1" min="1">
+            <input type="text" inputmode="numeric" class="pg-field" id="${p}N" value="1" autocomplete="off">
             <label class="txt-label" for="${p}N2">Derivative smoothing window</label>
-            <input type="number" class="pg-field" id="${p}N2" value="20" min="1">
+            <input type="text" inputmode="numeric" class="pg-field" id="${p}N2" value="20" autocomplete="off">
             <label class="txt-label" for="${p}M">Tauc linear region regression window</label>
-            <input type="number" class="pg-field" id="${p}M" value="25" min="2">
+            <input type="text" inputmode="numeric" class="pg-field" id="${p}M" value="25" autocomplete="off">
             <div class="pg-stat">NRMSE: <b id="${p}RMSE1">-</b></div>
             <div class="pg-stat">R²: <b id="${p}R21">-</b></div>
             <label class="txt-label" for="${p}M2">Baseline regression window</label>
-            <input type="number" class="pg-field" id="${p}M2" value="100" min="2">
+            <input type="text" inputmode="numeric" class="pg-field" id="${p}M2" value="100" autocomplete="off">
             <div class="pg-stat">NRMSE: <b id="${p}RMSE2">-</b></div>
             <div class="pg-stat">R²: <b id="${p}R22">-</b></div>
             <div class="pg-result">
@@ -86,11 +86,11 @@ function urbachBody(p, u){
             <label class="txt-label" for="${p}Ref">Tauc reference</label>
             <select id="${p}Ref" class="pg-field an-ref" title="The Tauc analysis whose linear region the Urbach region is placed on"></select>
             <label class="txt-label" for="${p}N">ln[F(R)] smoothing window</label>
-            <input type="number" class="pg-field" id="${p}N" value="1" min="1">
+            <input type="text" inputmode="numeric" class="pg-field" id="${p}N" value="1" autocomplete="off">
             <label class="txt-label" for="${p}N2">Derivative smoothing window</label>
-            <input type="number" class="pg-field" id="${p}N2" value="20" min="1">
+            <input type="text" inputmode="numeric" class="pg-field" id="${p}N2" value="20" autocomplete="off">
             <label class="txt-label" for="${p}M">Urbach linear region regression window</label>
-            <input type="number" class="pg-field" id="${p}M" value="25" min="2">
+            <input type="text" inputmode="numeric" class="pg-field" id="${p}M" value="25" autocomplete="off">
             <div class="pg-stat">NRMSE: <b id="${p}RMSE1">-</b></div>
             <div class="pg-stat">R²: <b id="${p}R21">-</b></div>
             <div class="pg-stat pg-gap" title="The fit with the reference Tauc card's baseline taken out of F(R)">NRMSE (subtracted): <b id="${p}RMSE1s">-</b></div>

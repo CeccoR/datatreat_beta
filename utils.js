@@ -6,6 +6,7 @@ import { ALERT_ICON, boxHtml, notesFor } from './alerts.js';
 import { listHtml, menuHtml } from './filelist-html.js';
 import { downloadOf, zipEntries, gapFor, landing, outside, halfAt, movedFrom, rowMenu, menuOrder, menuKey, LONG_PRESS_MS } from './filelist-model.js';
 import { menuAt } from './cards-model.js';
+import { fieldNum, numText } from './textdata.js';
 const COLORS = [
   '#3aa0ff','#ff7a59','#5fcf6a','#d050ff','#ffcc4d','#ff5050','#4dd0e1','#c0ca33','#9575cd','#f06292',
   '#ff9800','#00bcd4','#8bc34a','#e91e63','#00897b','#ff5722','#1565c0','#f9a825','#6a1b9a','#558b2f',
@@ -181,14 +182,14 @@ class ColorPickerUI {
         <div class="cp-hex-wrap"><span>#</span><input class="cp-hex" type="text" maxlength="6" spellcheck="false" autocomplete="off"></div>
       </div>
       <div class="cp-rgb">
-        <div class="cp-rgb-row"><span>R</span><input type="range" class="cp-slider cp-r-sl" min="0" max="255"><input type="number" class="cp-num" min="0" max="255"></div>
-        <div class="cp-rgb-row"><span>G</span><input type="range" class="cp-slider cp-g-sl" min="0" max="255"><input type="number" class="cp-num" min="0" max="255"></div>
-        <div class="cp-rgb-row"><span>B</span><input type="range" class="cp-slider cp-b-sl" min="0" max="255"><input type="number" class="cp-num" min="0" max="255"></div>
+        <div class="cp-rgb-row"><span>R</span><input type="range" class="cp-slider cp-r-sl" min="0" max="255"><input type="text" inputmode="numeric" class="cp-num" data-max="255" autocomplete="off"></div>
+        <div class="cp-rgb-row"><span>G</span><input type="range" class="cp-slider cp-g-sl" min="0" max="255"><input type="text" inputmode="numeric" class="cp-num" data-max="255" autocomplete="off"></div>
+        <div class="cp-rgb-row"><span>B</span><input type="range" class="cp-slider cp-b-sl" min="0" max="255"><input type="text" inputmode="numeric" class="cp-num" data-max="255" autocomplete="off"></div>
       </div>
       <div class="cp-hsl">
-        <div class="cp-rgb-row"><span>H</span><input type="range" class="cp-slider cp-h-sl" min="0" max="360"><input type="number" class="cp-num" min="0" max="360"></div>
-        <div class="cp-rgb-row"><span>S</span><input type="range" class="cp-slider cp-s-sl" min="0" max="100"><input type="number" class="cp-num" min="0" max="100"></div>
-        <div class="cp-rgb-row"><span>L</span><input type="range" class="cp-slider cp-l-sl" min="0" max="100"><input type="number" class="cp-num" min="0" max="100"></div>
+        <div class="cp-rgb-row"><span>H</span><input type="range" class="cp-slider cp-h-sl" min="0" max="360"><input type="text" inputmode="numeric" class="cp-num" data-max="360" autocomplete="off"></div>
+        <div class="cp-rgb-row"><span>S</span><input type="range" class="cp-slider cp-s-sl" min="0" max="100"><input type="text" inputmode="numeric" class="cp-num" data-max="100" autocomplete="off"></div>
+        <div class="cp-rgb-row"><span>L</span><input type="range" class="cp-slider cp-l-sl" min="0" max="100"><input type="text" inputmode="numeric" class="cp-num" data-max="100" autocomplete="off"></div>
       </div>
       <div class="cp-presets">${CP_PRESETS.map(c=>`<div class="cp-preset" style="background:${c}" title="${c}" data-color="${c}"></div>`).join('')}</div>
       <div class="cp-recent-head">Recent colors</div>
@@ -250,26 +251,20 @@ class ColorPickerUI {
     };
     [this._rSl, this._gSl, this._bSl].forEach(s=>s.addEventListener('input', onSlider));
 
-    // RGB number inputs
-    const onNum = ()=>{
-      const clamp = v=>Math.max(0,Math.min(255,+v||0));
-      this._hsv = _rgbToHsv(clamp(this._rNum.value), clamp(this._gNum.value), clamp(this._bNum.value));
-      this._emit();
-    };
-    [this._rNum, this._gNum, this._bNum].forEach(n=>n.addEventListener('change', onNum));
-
-    /* HSL, the same colour said the other way: hue, how much of it, how light. The
-       sliders read straight from these fields, so the hue survives a colour dragged
+    /* The numbers, RGB and HSL: a whole number from 0 to the field's most (numField; to v618
+       one out of range was clamped, quietly), the colour read from the field with the other
+       two as they stand. HSL is the same colour said the other way: hue, how much of it, how
+       light. Its sliders read straight from its fields, so the hue survives a colour dragged
        to black or grey, which going round by RGB would lose. */
-    const readHsl = (hEl, sEl, lEl)=>{
-      const cl = (v, hi)=> Math.max(0, Math.min(hi, +v || 0));
-      this._hsv = _hslToHsv(cl(hEl.value, 360) / 360, cl(sEl.value, 100) / 100, cl(lEl.value, 100) / 100);
+    const nums = (els, to)=> els.forEach(n=> numField(n, { min: 0, max: +n.dataset.max, whole: true }, ()=>{
+      this._hsv = to(...els.map(e=> fieldNum(e.value, true)));
       this._emit();
-    };
+    }));
+    const hsl = (h, s, l)=> _hslToHsv(h/360, s/100, l/100);
+    nums([this._rNum, this._gNum, this._bNum], _rgbToHsv);
+    nums([this._hNum, this._sNum, this._lNum], hsl);
     [this._hSl, this._sSl, this._lSl].forEach(s=>
-      s.addEventListener('input', ()=> readHsl(this._hSl, this._sSl, this._lSl)));
-    [this._hNum, this._sNum, this._lNum].forEach(n=>
-      n.addEventListener('change', ()=> readHsl(this._hNum, this._sNum, this._lNum)));
+      s.addEventListener('input', ()=>{ this._hsv = hsl(+this._hSl.value, +this._sSl.value, +this._lSl.value); this._emit(); }));
 
     // Hex input
     this._hexIn.addEventListener('input', ()=>{
@@ -1557,7 +1552,7 @@ function makeInstance(mod, key, spare){
   const m = _made[mod];
   let root = spare && m.spare;
   if (root) m.spare = null;
-  else { root = m.tpl.cloneNode(true); guardNumberInputs(root); }   // (the page's number fields are guarded as it loads, the copies' here)
+  else root = m.tpl.cloneNode(true);
   const layer = document.createElement('div');
   layer.className = 'inst-layer';
   _modOf[key] = mod;
@@ -2539,66 +2534,51 @@ function flashFieldInvalid(el, rule){
   window.addEventListener('resize', gone);
   r._off = ()=>{ clearTimeout(t); el.removeEventListener('input', gone); window.removeEventListener('pointerdown', gone, true); window.removeEventListener('scroll', scrolled, true); window.removeEventListener('resize', gone); };
 }
-/* The rule of a numeric field (guardNumericInput's bounds), said under it when a value is
-   refused: none where it has no bound (a number: obvious). A least bound under any number
-   written (Number.MIN_VALUE: above 0) reads "above 0"; a greatest one past any typed
-   (1e300), none. */
+/* The rule of a numeric field (takeNum's bounds), said under it when a value is refused:
+   none where it has no bound (a number: obvious). A least bound under any number written
+   (Number.MIN_VALUE: above 0) reads "above 0"; a greatest one past any typed (1e300), none. */
 function numRule({ min = null, max = null, integer = false } = {}){
   const lo = min == null ? '' : min > 0 && min < 1e-300 ? 'above 0' : `at least ${min}`;
   const hi = max == null || max >= 1e100 ? '' : `at most ${max}`;
   const b = [lo, hi].filter(Boolean);
   return b.length || integer ? `${integer ? 'A whole number' : 'A number'}${b.length ? ', ' + b.join(' and ') : ''}.` : '';
 }
-// Guard one input so it only ever commits a valid value: views update on confirm
-// (blur / Enter), and any invalid entry (empty, non-numeric, out of range, or a
-// non-integer where one is required) shakes the field and snaps it back to the
-// last value that was successfully confirmed — never a live/partial update.
-function guardNumericInput(el, opts){
-  if (!el) return;
-  const { min=null, max=null, integer=false, def=null } = opts || {};
-  const parse = ()=>{ const v = parseFloat(String(el.value).trim().replace(',', '.')); return isFinite(v) ? v : NaN; };
-  // Seed the "last confirmed" value from the field's initial (valid) content.
-  const seed = parse();
-  el._lastValid = isFinite(seed) ? seed : (def!=null ? def : (min!=null ? min : 0));
-  // Re-seed on focus so programmatic value changes (session restore, param sync)
-  // become the new revert target without every setter having to notify us.
-  el.addEventListener('focus', ()=>{ const v = parse(); if (isFinite(v)) el._lastValid = v; });
+/* ---- Numeric fields (CLAUDE.md, v619) ----
+   Every field of the app that takes a number is a text box (inputmode decimal; numeric for a
+   whole number), never an <input type="number">, which a browser reads by its own locale (a
+   ',' typed dropped) and steps with arrows. It is read by takeNum alone, on Enter or as it is
+   left, never while typed in: its text as textdata.js fieldNum reads it (either decimal mark,
+   no grouping; a whole number with no mark at all), then its rules, { min, max (inclusive;
+   Number.MIN_VALUE: above 0), whole, blank (an empty field taken as none, null), back (the
+   text it goes back to; by default the one it had as it was taken into) }. Taken, the field
+   shows the value in the app's one format (textdata.js numText: '.2' shows 0.2, '1,5' 1.5);
+   refused, it flashes, its bounds said in red under it (flashFieldInvalid, numRule), and
+   shows what it had again. → the value (null: a blank), or undefined (refused). To v618 each module read its
+   own (parseFloat, a comma swapped for the point), and GC's standards and Iodometry's
+   calibration left what was typed as it stood. */
+function takeNum(el, { min = null, max = null, whole = false, blank = false, back } = {}){
+  const v = fieldNum(el.value, whole);
+  if (v === undefined || (v === null ? !blank : (min != null && v < min) || (max != null && v > max))){
+    flashFieldInvalid(el, numRule({ min, max, integer: whole }));
+    el.value = back ?? el._was ?? el.defaultValue;
+    return undefined;
+  }
+  el.value = el._was = numText(v);
+  return v;
+}
+// The text a numeric field has as it is taken into: what a value refused goes back to.
+document.addEventListener('focusin', e=>{ const t = e.target; if (t.matches && t.matches('input[inputmode="decimal"], input[inputmode="numeric"]')) t._was = t.value; }, true);
+/* A field wired so (rules: takeNum's): its change taken, the value handed to take(v); refused,
+   the change goes no further, to no other listener of the field's nor of a box round it. Enter
+   takes it as leaving does. */
+function numField(el, rules, take){
   el.addEventListener('change', e=>{
-    const raw = String(el.value).trim().replace(',', '.');
-    const v = parseFloat(raw);
-    const bad = raw==='' || !isFinite(v)
-      || (integer && !Number.isInteger(v))
-      || (min!=null && v<min) || (max!=null && v>max);
-    if (bad){
-      // Reject: shake, restore the last confirmed value, and keep the invalid
-      // entry from reaching the module's own listeners (so views stay untouched). Its
-      // bounds said under it (v571: numRule).
-      flashFieldInvalid(el, numRule({ min, max, integer }));
-      el.value = String(el._lastValid);
-      e.stopImmediatePropagation();
-      return;
-    }
-    el._lastValid = v;
-    el.value = String(v);
-    el.dispatchEvent(new Event('input', { bubbles:true })); // let input-based consumers re-read
+    const v = takeNum(el, rules);
+    if (v === undefined) e.stopImmediatePropagation();
+    else take(v);
   });
-  el.addEventListener('keydown', e=>{ if (e.key==='Enter') el.blur(); });
+  el.addEventListener('keydown', e=>{ if (e.key === 'Enter') el.blur(); });
 }
-// Auto-wire every <input type="number"> under root, reading bounds from its
-// min/max attributes (step decides integer-ness). Covers most module fields; one
-// built later (a Tauc analysis card) is wired by its builder.
-function guardNumberInputs(root){
-  (root || document).querySelectorAll('input[type="number"]').forEach(el=>{
-    const min = el.getAttribute('min')!==null && el.min!=='' ? +el.min : null;
-    const max = el.getAttribute('max')!==null && el.max!=='' ? +el.max : null;
-    const stepAttr = el.getAttribute('step');
-    const integer = !stepAttr || Number.isInteger(+stepAttr);
-    const def = el.defaultValue!=='' && isFinite(+el.defaultValue) ? +el.defaultValue : (min!=null ? min : 0);
-    guardNumericInput(el, { min, max, integer, def });
-  });
-}
-// Apply to all number inputs present in the page (modals included).
-guardNumberInputs(document);
 
 /* =========================================================
    CUSTOM DATE-TIME FIELD  (GG/MM/AAAA hh:mm, 24h)
@@ -3074,8 +3054,8 @@ export {
   colorOf, esc, stateKey, bytesKey, moduleStateKey, viewOnlyChange, registerBusy, moduleBusy, stopModule, colorPickerUI, CP_PALETTES, palettePickerUI, settings, fmtNum, fmtData, csvNum, csvLine, saveBlob, downloadBytes,
   X_SVG, DL_SVG, setupDropzone, renderUnifiedFileList, dropGap, includedOf, setIncluded, removeFileAt, moveFileTo, linspace, interpLinear, movingAverage, gradientArr, cumtrapz, meanArr, stdArr, boxStats,
   maxArr, minArr, NORM_OPTIONS, normOf, fitLinear, tinv, goTab, shownSection, dropHash, setTabLoaded, moduleHasData, registerHistory, alertHtml, boxHtml, fileAlertHtml, fileLine, notesHtml, NOT_READ, bytesOf, nextColor, MODULES, MODULE_LABELS, getModuleState, restoreModuleState,
-  getModuleHistory, setModuleHistory, onSectionChange, registerTabRedraw, redrawAll, registerCsvExport, runCsvExport, makeCsvButton, fitCsvIcons, fitPlotIcons, applyTheme, guardNumericInput, quickPress, runProgress,
-  guardNumberInputs, createDateTimeField, flashFieldInvalid, numRule, tiltFits, barNames, barChipYmax, confirmBanner, confirmModal, normalizeProjIcons, refreshProjBar, saveSettings, registerModule,
+  getModuleHistory, setModuleHistory, onSectionChange, registerTabRedraw, redrawAll, registerCsvExport, runCsvExport, makeCsvButton, fitCsvIcons, fitPlotIcons, applyTheme, takeNum, numField, quickPress, runProgress,
+  createDateTimeField, flashFieldInvalid, tiltFits, barNames, barChipYmax, confirmBanner, confirmModal, normalizeProjIcons, refreshProjBar, saveSettings, registerModule,
   makeInstance, attachInstance, detachInstance, dropKey, withState, onAnyChange, onBytesBack, takeBack, onBusyChange, busyChanged, shownOf, showAgain, zoomAgain, keeper, kept, objId, exactKey, dropsBytes, asleep, vacate,
   fixed, isColor, customLast, orderModuleCards
 };

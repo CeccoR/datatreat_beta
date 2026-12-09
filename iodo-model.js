@@ -256,9 +256,6 @@ export function applied(d, cal){
 /* ---- Numbers as the page writes them (a CSV's: csvNum) ---- */
 export const sig = (v, d = 4)=> Number.isFinite(v) ? String(+v.toPrecision(d)) : 'n/a';
 export const fix = (v, d)=> Number.isFinite(v) ? v.toFixed(d) : 'n/a';
-// A field's number, either decimal mark; '' none (null); anything else not one (undefined).
-const NUM_RE = /^[+-]?(\d+([.,]\d*)?|[.,]\d+)([eE][+-]?\d+)?$/;
-export const fieldNum = s =>{ s = String(s).trim(); return !s ? null : NUM_RE.test(s) && Number.isFinite(parseNum(s)) ? parseNum(s) : undefined; };
 
 /* ---- The module's state ---- */
 // The marks of the Analysis card's plot.

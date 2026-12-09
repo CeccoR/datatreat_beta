@@ -1,4 +1,4 @@
-import { fmtNum, csvLine, includedOf, linspace, movingAverage, gradientArr, maxArr, minArr, fitLinear, tinv, fileLine, guardNumberInputs, esc, registerModule, fixed, keeper, objId, exactKey } from './utils.js';
+import { fmtNum, csvLine, includedOf, linspace, movingAverage, gradientArr, maxArr, minArr, fitLinear, tinv, fileLine, numField, esc, registerModule, fixed, keeper, objId, exactKey } from './utils.js';
 import { Plot } from './plot.js';
 import { cardInfo, fileSafe, nameDownloads } from './cards.js';
 import { moduleKit, wideCsv, isObj, num, ownKey, without, cardList, finitePairs } from './modkit.js';
@@ -6,6 +6,7 @@ import { plotWrap, swatchLegend, viewOf, setView, chipRow, toggleChip, valueBars
 import { snavHtml, snav } from './snav.js';
 import * as M from './tauc-model.js';
 import * as H from './tauc-html.js';
+import { fieldNum, numText } from './textdata.js';
 
 /* =========================================================
    TAUC MODULE
@@ -236,7 +237,7 @@ function makePanel(S, spec, card){
   // Push the current sample's stored params into the input fields
   P.writeStoreToInputs = ()=>{
     const p = P.params(S.currIndex);
-    for (const k of spec.keys) V.$(M.FIELD[k]).value = p[k];
+    for (const k of spec.keys) V.$(M.FIELD[k]).value = numText(p[k]);
     if (V.$('NExp')) V.$('NExp').textContent = spec.fmtA(p.a);
   };
   P.syncModeButton = ()=>{ const c = V.$('ModeAll'); if (c) c.textContent = P.mode==='shared' ? 'all' : 'one'; };
@@ -281,10 +282,10 @@ function analyze(S, P, V, k){
 function wirePanel(S, P, V){
   const { spec, $ } = V;
   // Param updates apply on confirm (blur / Enter), not while typing. The exponent is
-  // a <select>, so its change already is a deliberate choice; the numeric fields are
-  // guarded (invalid input shakes + reverts) by guardNumberInputs, and their change
-  // fires only once a valid value is committed. Changing the exponent rescales the
-  // y-axis, so it does a full reset; the smoothing/window fields keep the zoom.
+  // a <select>, so its change already is a deliberate choice; the windows are numeric
+  // fields (utils.js numField: a whole number, at least the window's least, else refused,
+  // shaken and set back), taken only once a valid value is committed. Changing the
+  // exponent rescales the y-axis, so it does a full reset; the windows keep the zoom.
   spec.keys.forEach(k=> listenField(S, P, V, k, $(M.FIELD[k])));
   // Single all/one toggle (tauc-model.js switchMode).
   $('ModeAll').addEventListener('click', ()=> modeToggled(S, P, V));
@@ -300,14 +301,16 @@ function wirePanel(S, P, V){
   };
 }
 function listenField(S, P, V, k, el){
-  el.addEventListener('change', ()=> fieldChanged(S, P, V, k, el));
+  if (k === 'a') el.addEventListener('change', ()=> fieldChanged(S, P, V, k));
+  else numField(el, { min: M.LEAST[k], whole: true }, ()=> fieldChanged(S, P, V, k));
 }
-function fieldChanged(S, P, V, k, el){
+function fieldChanged(S, P, V, k){
   const { spec, $ } = V;
   // Read the input fields into the active store (shared, or the current sample): the
   // edit routed to shared or this sample's slot
-  M.storeValues(P, S.currIndex, M.fieldValues(spec.keys, x=> $(M.FIELD[x]).value));
-  if (k === 'a' && $('NExp')) $('NExp').textContent = spec.fmtA(parseFloat(el.value));
+  const vals = M.fieldValues(spec.keys, x=>{ const el = $(M.FIELD[x]); return x === 'a' ? +el.value : fieldNum(el.value, true); });
+  M.storeValues(P, S.currIndex, vals);
+  if (k === 'a' && $('NExp')) $('NExp').textContent = spec.fmtA(vals.a);
   // A setting that reshapes the curve (`suggestOn`) places the lines again where it
   // applies: for every sample in all mode, for the one on show in one mode.
   if (spec.suggestOn && spec.suggestOn.includes(k) && S.files.length){
@@ -541,13 +544,12 @@ function deckHooks(S){
     added: a => added(S, a), switched: a => switched(S, a), wake: a => wake(S, a),
   };
 }
-// The card is in the page: the panel finds its elements there by id. Number fields are
-// guarded before the panel listens to them, so an invalid entry never reaches it. On a
-// kind switch (prev, the kind left) that kind's settings are kept for a switch back.
+// The card is in the page: the panel finds its elements there by id (its numeric fields
+// wired by it: an invalid entry never reaches it). On a kind switch (prev, the kind left)
+// that kind's settings are kept for a switch back.
 function buildPanel(S, a, card, prev){
   const was = S.live.get(a.id);
   if (prev && was) a.states[prev] = was.panel.snapshot();
-  guardNumberInputs(card);
   const panel = makePanel(S, SPECS[a.type](S, a), card);
   // (a kind it has no settings of yet: a new card's, the defaults, fitted to the files)
   panel.restore(a.states[a.type] || {});

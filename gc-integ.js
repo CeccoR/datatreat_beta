@@ -1,4 +1,4 @@
-import { esc, csvLine, fmtNum, fileAlertHtml, fileLine, NOT_READ, bytesOf, setupDropzone, X_SVG, bytesKey, exactKey, objId, guardNumericInput, flashFieldInvalid, kept, quickPress, runProgress, wireRowMenu, ctlMenu, STD_ROWS } from './utils.js';
+import { esc, csvLine, fmtNum, fileAlertHtml, fileLine, NOT_READ, bytesOf, setupDropzone, X_SVG, bytesKey, exactKey, objId, numField, takeNum, flashFieldInvalid, kept, quickPress, runProgress, wireRowMenu, ctlMenu, STD_ROWS } from './utils.js';
 import { Plot, svgEl, linkX, niceTicks } from './plot.js';
 import { plotWrap, chipRow, viewOf, setView, PLOT_DL_ICON } from './modcharts.js';
 import { cardInfo, fileSafe, nameDownloads } from './cards.js';
@@ -7,6 +7,7 @@ import { integrateMany } from './gc-tcd-pool.js';
 import { snavHtml, snav } from './snav.js';
 import * as M from './gc-integ-model.js';
 import * as H from './gc-integ-html.js';
+import { numText } from './textdata.js';
 
 /* =========================================================
    GC: THE INTEGRATION CARD (v544; laid out as a DRS card from v545; the calibration's
@@ -578,17 +579,14 @@ function paintMethod(S, C, m = C.edit, refused = null){
   box.querySelectorAll('input').forEach(inp=> wireEdge(S, C, inp));
   if (focus){ const f = box.querySelector(`input[data-k="${focus}"]`); if (f) f.focus(); }
 }
-// A window's edge typed: a number (either decimal mark), else refused and put back.
+// A window's edge typed: a numeric field (utils.js numField: no number, refused and put back).
 function wireEdge(S, C, inp){
-  guardNumericInput(inp, {});
   const [wi, side] = inp.dataset.k.slice(1).split(':');
-  inp.addEventListener('change', ()=>{
-    const v = +String(inp.value).replace(',', '.'), n = M.clone(C.edit);
-    if (!M.fin(v)){ flashFieldInvalid(inp); inp.value = C.edit.windows[+wi][side]; return; }
+  numField(inp, {}, v=>{
+    const n = M.clone(C.edit);
     n.windows[+wi][side] = v;
     setMethod(S, C, n, inp.dataset.k);
   });
-  inp.addEventListener('keydown', e=>{ if (e.key === 'Enter') inp.blur(); });
 }
 /* ---- Peaks: the values of the chromatogram on show ---- */
 function paintValues(S, C, e){ C.$('Values').innerHTML = H.valuesHtml(HU, S.gasOf, M.peaksOf(U, S, C, e)); }
@@ -804,7 +802,9 @@ function wireCalEdits(S, C, W){
     c.zero[g] = z; C.cal = c; calChanged(S, C, W);
   });
 }
-// A level typed (blank: none; a number at least 0, else refused and put back) or a row ticked.
+/* A level typed, a numeric field (utils.js takeNum: blank, none; a number at least 0, else
+   refused, its rule under it, and put back; taken, shown as the app writes a number: to v618
+   left as typed), or a row ticked. */
 function onLevel(S, C, W, e){
   const inp = e.target.closest('input[data-fi]');
   if (!inp) return;
@@ -813,9 +813,9 @@ function onLevel(S, C, W, e){
   while (f.levels.length <= j) f.levels.push(M.blankLevel());
   if (inp.type === 'checkbox'){ f.levels[j].on = inp.checked; inp.closest('tr').classList.toggle('is-excluded', !inp.checked); }
   else {
-    const v = M.levelIn(inp.value);
-    if (Number.isNaN(v)){ flashFieldInvalid(inp); inp.value = f.levels[j][inp.dataset.g] == null ? '' : String(f.levels[j][inp.dataset.g]); return; }
-    f.levels[j][inp.dataset.g] = v;
+    const g = inp.dataset.g, v = takeNum(inp, { min: 0, blank: true, back: numText(f.levels[j][g]) });
+    if (v === undefined) return;
+    f.levels[j][g] = v;
   }
   C.cal = c; calChanged(S, C, W, true);
 }
@@ -909,7 +909,19 @@ function focusedLevel(W){
 }
 function refocus(W, was){
   const f = W.m.querySelector('input' + was.k);
-  if (f){ if (f.type === 'text'){ f.value = was.v; } f.focus({ preventScroll: true }); if (was.s != null) try { f.setSelectionRange(was.s, was.s); } catch(e){ /* not a text field */ } }
+  if (!f) return;
+  if (f.type === 'text' && f.value !== was.v){ f.value = was.v; changeOnLeave(f); }
+  f.focus({ preventScroll: true });
+  if (was.s != null) try { f.setSelectionRange(was.s, was.s); } catch(e){ /* not a text field */ }
+}
+/* A text the page put back in a field drawn anew is no edit to the browser, which sends no
+   change as the field is left (Enter, Tab, a click): sent then, unless the field sends its own
+   (typed in again). To v618 a level typed as the standards were integrated was dropped so. */
+function changeOnLeave(f){
+  const left = ()=>{ f.removeEventListener('change', took); f.dispatchEvent(new Event('change', { bubbles: true })); };
+  const took = ()=> f.removeEventListener('blur', left);
+  f.addEventListener('blur', left, { once: true });
+  f.addEventListener('change', took, { once: true });
 }
 function paintFits(S, C, W){
   const fits = W.q('.gci-cal-fits');

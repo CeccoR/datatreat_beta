@@ -29,7 +29,8 @@ import { createHash } from 'node:crypto';
 import * as M from '../epr-model.js';
 import { isFixed } from '../db.js';
 import * as H from '../epr-html.js';
-import { boxSmooth, widthText } from '../smooth.js';
+import { boxSmooth } from '../smooth.js';
+import { fieldNum } from '../textdata.js';
 import { settleNames, saved, recIn } from '../cards-model.js';
 import { autoPair, dropPart } from '../filelist-model.js';
 
@@ -268,13 +269,10 @@ test('an old project: old fields ignored, the defaults, its spectra read again f
   assert.equal(M.ptsOf([files[0]], 0.2).t, M.ptsOf([{ b: now.b }], 0.2).t);
 });
 
-test('the smoothing width typed, and the points it spans', ()=>{
-  assert.equal(M.widthIn('0,5'), 0.5); assert.equal(M.widthIn('-2'), 0); assert.equal(M.widthIn('x'), 0);
-  assert.equal(M.widthOf('0.3333', '0.3333', 1/3), 1/3);
-  assert.equal(M.widthOf(' 0,25 ', '0.3333', 1/3), 0.25);
-  assert.ok(Number.isNaN(M.widthOf('', 'x', 1)));
+test('the points a smoothing width spans', ()=>{
   const f1 = { label: 'A', b: [0, 0.25, 0.5, 0.75] }, f2 = { label: 'B <b>', b: [0, 0.5, 1] };
   assert.deepEqual(M.ptsOf([f1], 1), { t: '≈ 4 pts', tip: 'A: 4 steps of 0.25 mT' });
+  assert.deepEqual(M.ptsOf([f1], NaN), { t: '', tip: '' }, 'no number typed: nothing');
   assert.deepEqual(M.ptsOf([f1, f2], 1), { t: '≈ 2–4 pts', tip: 'A: 4 steps of 0.25 mT\nB <b>: 2 steps of 0.5 mT' });
   assert.deepEqual(M.ptsOf([f1, f2], 0.125), { t: '≈ 0.25–0.5 pts', tip: 'A: 0.5 steps of 0.25 mT\nB <b>: 0.25 steps of 0.5 mT' });
   assert.equal(M.ptsOf([f1, { label: 'C', b: [0, 0.2501, 0.5002] }], 1).t, '≈ 4 pts');
@@ -373,9 +371,8 @@ function restoreCase(S, s){
 export function stepCase(S, [k, a, b]){
   const rec = S.recs[a];
   if (k === 'norm'){ if (rec) rec.norm = PAGE.normOf(b); }
-  else if (k === 'smooth'){ if (!rec) return; const raw = String(b).trim().replace(',', '.'), v = parseFloat(raw);
-    if (raw === '' || !isFinite(v) || v < 0) return;
-    if (String(v) !== widthText(rec.smoothW)) rec.smoothW = M.widthIn(String(v)); }
+  // (a numeric field, utils.js numField: a number from 0, else refused)
+  else if (k === 'smooth'){ const v = fieldNum(b); if (rec && v != null && v >= 0) rec.smoothW = v; }
   else if (k === 'include'){ const f = S.all[a]; if (f){ if (b) delete f.included; else f.included = false; } }
 }
 // What the page shows: each card's plot (options, range, lines), its points, the CSVs, the state.

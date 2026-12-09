@@ -87,6 +87,26 @@ export function parseNum(s){
 // ('250 37,5' split on ',' gives '250 37', which parseNum would take for 250).
 export const isNum = s => s != null && (NUM.test(s = String(s).trim()) || GROUPED.test(s));
 
+/* ---- A numeric field of the page (CLAUDE.md, v619: every one reads and shows so, through
+   utils.js takeNum and numField) ----
+   What is typed: a number with either decimal mark, '.' or ',', and no grouping ('1.234,5',
+   '1,234.5' and '1 234' are none, where parseNum, for the files, takes a grouped one), an
+   exponent allowed (1e-3); a whole number (whole) with no mark at all ('1.000' and '1,000'
+   may mean a thousand). → the number (−0 is 0); null for a blank; undefined for anything
+   else (Infinity, '0x10', '1e' included). */
+export function fieldNum(s, whole = false){
+  s = String(s ?? '').trim();
+  if (!s) return null;
+  if (!NUM.test(s) || (whole && /[.,]/.test(s))) return undefined;
+  const v = parseFloat(s.replace(',', '.')) + 0;
+  return Number.isFinite(v) && (!whole || Number.isInteger(v)) ? v : undefined;
+}
+/* A number as a field shows it, the app's one format: the shortest text that reads back as
+   that number (String), '.' its decimal mark, no grouping, no zero added ('.2' typed shows
+   0.2, '1,50' 1.5, '1e3' 1000; an exponent only where JavaScript writes one, under 1e-6 and
+   from 1e21); none (null, NaN) an empty field. */
+export const numText = v => Number.isFinite(v) ? String(v) : '';
+
 /* The separator a file is written with: the one under which `fit(rows, sep)`, its lines
    split into fields, takes the most, on a tie the first of SEPS. `fit` gives { score,
    ...what it read } or null (none, or not this separator). → { sep, rows, ...that } or null. */

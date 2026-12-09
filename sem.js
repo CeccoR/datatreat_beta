@@ -1,10 +1,11 @@
-import { esc, csvLine, fmtNum, setupDropzone, renderUnifiedFileList, includedOf, setIncluded, removeFileAt, moveFileTo, fileAlertHtml, notesHtml, NOT_READ, bytesOf, setTabLoaded, registerHistory, registerTabRedraw, registerCsvExport, registerBusy, busyChanged, registerModule, onSectionChange, flashFieldInvalid, numRule, confirmBanner, kept, getModuleHistory, takeBack } from './utils.js';
+import { esc, csvLine, fmtNum, setupDropzone, renderUnifiedFileList, includedOf, setIncluded, removeFileAt, moveFileTo, fileAlertHtml, notesHtml, NOT_READ, bytesOf, setTabLoaded, registerHistory, registerTabRedraw, registerCsvExport, registerBusy, busyChanged, registerModule, onSectionChange, flashFieldInvalid, numField, confirmBanner, kept, getModuleHistory, takeBack } from './utils.js';
 import { readTescanTiff, readFile, SemReadError, reducedCopy, cropStats, resample, cardKey, cardLevels } from './sem-read.js';
 import { snavHtml, snav } from './snav.js';
 import { isObj } from './modkit.js';
 import * as M from './sem-model.js';
 import * as H from './sem-html.js';
 import { markSeen, backFix } from './alerts.js';
+import { numText } from './textdata.js';
 
 /* =========================================================
    SEM MODULE
@@ -314,15 +315,6 @@ function pageArrows(row){
 }
 // A finger holds an image this long (ms) before it drags it.
 const HOLD_MS = 300;
-
-/* ---- Fields ---- */
-// A field's number, or null (the field shakes, its range said under it: v571) where it is
-// none or out of lo–hi.
-function readField(el, lo, hi){
-  const v = parseFloat(String(el.value).trim().replace(',', '.'));
-  if (!Number.isFinite(v) || v < lo || v > hi){ flashFieldInvalid(el, numRule({ min: lo, max: hi })); return null; }
-  return v;
-}
 
 /* =========================================================
    THE INSTANCE
@@ -660,7 +652,7 @@ function renderFields(S){
   const f = S.files[S.cur], e = f && info(f);
   if (!e) return;
   const c = f.crop;
-  ['x', 'y', 'w', 'h'].forEach(k=>{ const el = S.$('semCrop' + k.toUpperCase()); if (document.activeElement !== el) el.value = String(c[k]); el.disabled = !!f.cropDef; });
+  ['x', 'y', 'w', 'h'].forEach(k=>{ const el = S.$('semCrop' + k.toUpperCase()); if (document.activeElement !== el) el.value = numText(c[k]); el.disabled = !!f.cropDef; });
   const asp = S.$('semAspect');
   asp.value = f.aspect; asp.disabled = !!f.cropDef;
   S.$('semCropDef').checked = !!f.cropDef;
@@ -916,11 +908,11 @@ function cropChanged(S){
   renderFields(S); refreshLevels(S);
   S.hist.commit();
 }
+// (numeric fields, utils.js numField: a whole number of pixels, else refused and set back)
 function wireCrop(S){
   ['X', 'Y', 'W', 'H'].forEach(K=>{
     const el = S.$('semCrop' + K);
-    el.addEventListener('keydown', e=>{ if (e.key === 'Enter') el.blur(); });
-    el.addEventListener('change', ()=> cropTyped(S, el, K));
+    numField(el, { whole: true }, v=> cropTyped(S, el, K, v));
   });
   S.$('semAspect').addEventListener('change', e=>{
     const f = S.files[S.cur]; if (!f) return;
@@ -934,11 +926,13 @@ function wireCrop(S){
   });
   S.$('semLinkAll').addEventListener('click', ()=> linkAll(S));
 }
-function cropTyped(S, el, K){
+// A value typed, the crop made to fit the image (sem-model.js typeCrop): one it changes is taken
+// so, the field flashed and what it took said under it, as the XRPD window's ends (v619: to v618
+// the flash alone; a value not whole rounded).
+function cropTyped(S, el, K, v){
   const f = S.files[S.cur]; if (!f) return;
-  const r = info(f), v = Math.round(parseFloat(String(el.value).replace(',', '.')));
-  if (!Number.isFinite(v)){ flashFieldInvalid(el); renderFields(S); return; }
-  if (M.typeCrop(f, r, K.toLowerCase(), v)) flashFieldInvalid(el);
+  const k = K.toLowerCase();
+  if (M.typeCrop(f, info(f), k, v)) flashFieldInvalid(el, M.cropRule(f, k));
   cropChanged(S);
 }
 function setLinked(S, f, on){
@@ -1175,7 +1169,7 @@ function renderIntensity(S){
   scope.innerHTML = H.scopeHtml(HU, S.groups.filter(g=> M.inGroup(U, S, g).length));
   scope.value = sc;
   renderLinkAll(S);
-  const I = M.edited(S), a = f.adj || M.ADJ_DEF, setv = (id, v) => { const el = S.$(id); if (document.activeElement !== el) el.value = String(+(+v).toPrecision(6)); };
+  const I = M.edited(S), a = f.adj || M.ADJ_DEF, setv = (id, v) => { const el = S.$(id); if (document.activeElement !== el) el.value = numText(v); };
   S.$('semNorm').value = I.mode;
   for (const [id, [k]] of Object.entries(M.INT_FIELDS)) setv(id, I[k]);
   for (const [id, [k]] of Object.entries(M.ADJ_FIELDS)) setv(id, a[k]);
@@ -1218,24 +1212,18 @@ function drawHist(S){
 }
 function wireIntensity(S){
   S.$('semIntScope').addEventListener('change', e=>{ M.setScope(S, e.target.value); renderAll(S); refreshLevels(S); S.hist.commit(); });
-  for (const [id, [k, lo, hi]] of Object.entries(M.INT_FIELDS)){
-    const el = S.$(id);
-    el.addEventListener('keydown', e=>{ if (e.key === 'Enter') el.blur(); });
-    el.addEventListener('change', ()=>{
-      const v = readField(el, lo, hi), E = M.edited(S);
-      if (v == null || !S.files.length || !E){ renderIntensity(S); return; }
-      E[k] = v; refreshLevels(S); S.hist.commit();
-    });
-  }
-  for (const [id, [k, lo, hi]] of Object.entries(M.ADJ_FIELDS)){
-    const el = S.$(id);
-    el.addEventListener('keydown', e=>{ if (e.key === 'Enter') el.blur(); });
-    el.addEventListener('change', ()=>{
-      const f = S.files[S.cur], v = readField(el, lo, hi);
-      if (v == null || !f){ renderIntensity(S); return; }
-      f.adj = { ...(f.adj || M.ADJ_DEF), [k]: v }; refreshLevels(S); S.hist.commit();
-    });
-  }
+  // (numeric fields, utils.js numField: a number in the field's range, else refused, the
+  // range said under it, and set back)
+  for (const [id, [k, lo, hi]] of Object.entries(M.INT_FIELDS)) numField(S.$(id), { min: lo, max: hi }, v=>{
+    const E = M.edited(S);
+    if (!S.files.length || !E){ renderIntensity(S); return; }
+    E[k] = v; refreshLevels(S); S.hist.commit();
+  });
+  for (const [id, [k, lo, hi]] of Object.entries(M.ADJ_FIELDS)) numField(S.$(id), { min: lo, max: hi }, v=>{
+    const f = S.files[S.cur];
+    if (!f){ renderIntensity(S); return; }
+    f.adj = { ...(f.adj || M.ADJ_DEF), [k]: v }; refreshLevels(S); S.hist.commit();
+  });
   wireIntChoices(S);
 }
 function wireIntChoices(S){

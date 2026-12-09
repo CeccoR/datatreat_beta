@@ -56,8 +56,10 @@ export const URB_METHODS = [
   { key: 's', label: 'subtracted', name: 'E_U (subtracted)', color: '#ff7a59' },
 ];
 
-const clampN = v => Math.max(1, Math.round(v));
-const clampM = v => Math.max(2, Math.round(v));
+// The least of each window, in points: a smoothing's 1, a regression's 2 (its field's too).
+export const LEAST = { N: 1, N2: 1, M: 2, M2: 2 };
+const clampN = v => Math.max(LEAST.N, Math.round(v));
+const clampM = v => Math.max(LEAST.M, Math.round(v));
 // Two-sided 99% confidence: the 99.5% quantile of Student's t, the factor every
 // error reported here (Eg, E_U) is multiplied by.
 export const T_Q = 0.995;
@@ -687,14 +689,14 @@ export function restorePanel(U, spec, P, s0, files){
   fitPer(P, files);
 }
 
-// The values of the parameters' fields (`raw(k)` a field's text), as they are taken:
-// the exponent when it is a number, a window rounded, at least its least.
-export function fieldValues(keys, raw){
+// The values of the parameters' fields (`num(k)` a field's number, the exponent's its list's),
+// as they are taken: the exponent when it is a number, a window rounded, at least its least.
+export function fieldValues(keys, num){
   const vals = {};
   for (const k of keys){
-    const r = raw(k);
-    if (k === 'a'){ const v = parseFloat(r); if (isFinite(v)) vals.a = v; }
-    else vals[k] = CLAMP[k](+r || 0);
+    const v = num(k);
+    if (k === 'a'){ if (Number.isFinite(v)) vals.a = v; }
+    else vals[k] = CLAMP[k](v || 0);
   }
   return vals;
 }

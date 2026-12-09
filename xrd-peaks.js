@@ -19,7 +19,7 @@
    all / one as the other settings. (v606) The card's CIFs in the Rietveld card's phases' list
    (xrd-phases.js), each sample's one of them or none.
 ========================================================= */
-import { esc, fmtNum, csvLine, linspace, interpLinear, meanArr, stdArr, boxStats, maxArr, minArr, X_SVG, guardNumericInput, guardNumberInputs, flashFieldInvalid, fitCsvIcons, barNames, barChipYmax, NORM_OPTIONS, normOf, keeper, boxHtml, wireRowMenu, ctlMenu } from './utils.js';
+import { esc, fmtNum, csvLine, linspace, interpLinear, meanArr, stdArr, boxStats, maxArr, minArr, X_SVG, numField, flashFieldInvalid, fitCsvIcons, barNames, barChipYmax, NORM_OPTIONS, normOf, keeper, boxHtml, wireRowMenu, ctlMenu } from './utils.js';
 import { svgEl, Plot, axisReadout } from './plot.js';
 import { meanStep } from './smooth.js';
 import { PLOT_DL_ICON, CSV_ICON } from './modcharts.js';
@@ -31,6 +31,7 @@ import { winControls, winDraw, winAt, winIdx } from './xrd-win.js';
 import { setModal } from './xrd-setmodal.js';
 import * as M from './xrd-peaks-model.js';
 import * as H from './xrd-peaks-html.js';
+import { numText } from './textdata.js';
 
 /* A view (a plot, a table, a chart, a legend) is drawn again only when what it is drawn
    from changed: each keeps the key of its inputs as last drawn, the objects among them by
@@ -91,7 +92,6 @@ export const STD_INFO = H.STD_INFO;
    o: { prefix, standard } */
 export function createPeakAnalysis(host, root, o){
   const S = makeState(host, root, o);
-  guardFields(S);
   wireNotes(S);
   wireModes(S);
   wireFields(S);
@@ -226,13 +226,6 @@ const paramsAll = S => files(S).map((_, k)=> paramsOf(S, k));
    With no file a field, the box, the chips and the λ preset set the stored values all the
    same, for the files to come, as a step of the history (up to v484 a field and the box
    were not kept: the next refresh put the stored values back in them). */
-// Validation feedback (shake + auto-correct) for the decimal (type=text) fields;
-// the number fields are guarded as any of the page's. Wired before the fields' own
-// change handlers.
-function guardFields(S){
-  guardNumberInputs(S.root);
-  M.guardsOf(S.std).forEach(([id,min,def])=> guardNumericInput(S.$(id), { min, def }));
-}
 // The widths' hints as they are typed (and as they are left: a value refused is set back
 // with no input event); the size chart's chips.
 function wireNotes(S){
@@ -278,14 +271,11 @@ function onNorm(S, e){
   if (files(S).length) renderResults(S);
   S.host.commit();
 }
-// The baseline's box: as a change of its window (no peak deletion undone); then each field.
+// The baseline's box: as a change of its window (no peak deletion undone); then each field, a
+// numeric one (utils.js numField: a number, at least its least, else refused and set back).
 function wireFields(S){
   S.$('BlOn').addEventListener('change', ()=> onBlOn(S));
-  Object.entries(S.fields).forEach(([key, id])=>{
-    const el = S.$(id);
-    el.addEventListener('change', ()=> onField(S, key));
-    el.addEventListener('keydown', e=>{ if (e.key==='Enter') el.blur(); });
-  });
+  Object.entries(S.fields).forEach(([key, id])=> numField(S.$(id), { min: M.FIELD_MIN[key] }, ()=> onField(S, key)));
 }
 function onBlOn(S){
   readInputsToStore(S);
@@ -325,7 +315,7 @@ function readInputsToStore(S){
 // Push stored values for the sample on show into the input fields
 function writeStoreToInputs(S){
   const pr = paramsOf(S, curIdx(S));
-  for (const key in S.fields) S.$(S.fields[key]).value = pr[key];
+  for (const key in S.fields) S.$(S.fields[key]).value = numText(pr[key]);
   // (disabled, not hidden: the width means nothing with no baseline)
   S.$('BlOn').checked = pr.blOn; S.$('BlWin').disabled = !pr.blOn;
   if (!S.std){ S.$('Norm').value = S.norm; syncLambdaSelect(S); renderCifs(S); syncSetWho(S); }
@@ -347,7 +337,7 @@ function wireWin(S){
   S.winC = winControls(S.$, {
     get: ()=>{ const k = curIdx(S), f = files(S)[k]; return { w: paramsOf(S, k).win, x: f ? f.x : null }; },
     set: w => winChosen(S, w),
-  }, { guardNumericInput, flashFieldInvalid });
+  }, { numField, flashFieldInvalid });
 }
 const syncWin = S => S.winC.sync(!files(S).length);
 function winChosen(S, w){
@@ -388,10 +378,11 @@ function wireNav(S){
   S.nav = snav(S.$('Prev').closest('.snav'), { count: ()=> files(S).length, index: ()=> curIdx(S), label: i=> files(S)[i].label, go: i=> S.host.step(i - curIdx(S)) });
 }
 // Wavelength preset selector: choosing a source fills + locks the λ value and
-// recomputes; "Custom" unlocks the field for a free value.
+// recomputes (the field's change: taken and shown as one typed is); "Custom" unlocks the
+// field for a free value.
 function onPreset(sel, inp){
   if (sel.value === 'custom'){ inp.readOnly = false; inp.focus(); if (inp.select) inp.select(); }
-  else { inp.readOnly = true; inp.value = parseFloat(sel.value); inp.dispatchEvent(new Event('change', { bubbles:true })); }
+  else { inp.readOnly = true; inp.value = sel.value; inp.dispatchEvent(new Event('change', { bubbles:true })); }
 }
 
 /* ---- The processing ----

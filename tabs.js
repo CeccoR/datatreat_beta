@@ -23,7 +23,8 @@
 import { MODULES, MODULE_LABELS, goTab, shownSection, dropHash, getModuleState, restoreModuleState,
          getModuleHistory, setModuleHistory, confirmBanner, moduleHasData, X_SVG,
          onSectionChange, moduleBusy, stopModule, makeInstance, attachInstance,
-         detachInstance, dropKey, settings, saveSettings, onBusyChange, onAnyChange, dropsBytes, asleep, vacate, shownOf, showAgain, orderModuleCards } from './utils.js';
+         detachInstance, dropKey, settings, saveSettings, numField, onBusyChange, onAnyChange, dropsBytes, asleep, vacate, shownOf, showAgain, orderModuleCards } from './utils.js';
+import { numText } from './textdata.js';
 import { allTabStates, readTabRec, readProject, putTabRec, putTabRecNow, patchTabRec, patchTabRecNow, deleteTabRec, deleteTabRecsNow, keepTabRec,
          putConflict, putConflictNow, dropConflict, takeConflicts, onTabLost, uid, encode, park, decode, unload, load, unread, refsIn } from './db.js';
 
@@ -1239,16 +1240,12 @@ async function discardTab(t){
   const $ = id => document.getElementById(id);
   const min = $('settingSleepMin'), max = $('settingAwakeMax');
   if (!min || !max) return;
-  const show = ()=>{ min.value = settings.sleepMin; max.value = settings.awakeMax; };
-  const num = (el, lo, hi, int)=>{ const v = parseFloat(String(el.value).replace(',', '.')); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, int ? Math.round(v) : v)) : null; };
-  const apply = ()=>{
-    const a = num(min, 0.1, 1440), b = num(max, 1, 1000, true);
-    if (a != null) settings.sleepMin = a;
-    if (b != null) settings.awakeMax = b;
-    saveSettings(); show(); keepLimits();
-  };
-  [min, max].forEach(el=> el.addEventListener('change', apply));
-  show();
+  // (numeric fields, utils.js numField: the minutes from 0.1 to 1440, the tabs a whole number
+  // from 1 to 1000; else refused, as it was)
+  const take = k => v =>{ settings[k] = v; saveSettings(); keepLimits(); };
+  numField(min, { min: 0.1, max: 1440 }, take('sleepMin'));
+  numField(max, { min: 1, max: 1000, whole: true }, take('awakeMax'));
+  min.value = numText(settings.sleepMin); max.value = numText(settings.awakeMax);
 })();
 
 export { TABS, UNTITLED, activeTab, tabById, tabByProject, openTab, activateTab,

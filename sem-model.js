@@ -162,6 +162,8 @@ export function typeCrop(f, r, k, v){
   f.clamped = false; f.cropDef = false;
   return f.crop[k] !== v;
 }
+// What a value typed that the crop changed (typeCrop) became, said under its field (k: x, y, w, h).
+export const cropRule = (f, k)=> `Inside the image, its sides at least ${MIN_CROP} px or the image's${ASPECTS[f.aspect] ? ', at its ratio' : ''}: ${f.crop[k]} taken.`;
 // A new ratio keeps the crop's width and middle where it can, else its height.
 export function setAspect(f, r, a){
   const ar = ASPECTS[a], c = f.crop;

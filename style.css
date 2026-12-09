@@ -674,7 +674,6 @@ main {
   margin: 8px 0 4px;
 }
 input[type="text"],
-input[type="number"],
 select {
   width: 100%;
   padding: 7px 9px;
@@ -1483,7 +1482,7 @@ span.color-swatch.swatch-gap { margin-right: 5px; }
   border: 2px solid rgba(0,0,0,0.22);
   cursor: pointer;
 }
-.cp-popup input[type="number"].cp-num {
+.cp-popup input.cp-num {
   width: 56px;
   text-align: center;
   font-size: 11px;

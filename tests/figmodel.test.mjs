@@ -38,6 +38,7 @@ import { createHash } from 'node:crypto';
 import * as M from '../fig-model.js';
 import * as H from '../fig-html.js';
 import { settleNames, saved } from '../cards-model.js';
+import { fieldNum } from '../textdata.js';
 
 const UPDATE = !!process.env.UPDATE_GOLDEN || process.env.npm_lifecycle_event === 'test:update';
 const GOLDEN = new URL('./golden/figmodel.json', import.meta.url);
@@ -288,7 +289,6 @@ test('what the plots draw: the series plotted, their data, normalisations, range
   assert.deepEqual(M.csvCols(U, bars, bl).map(x=> x.h), ['Name - category', 'Name', 'Name - err y']);
   assert.deepEqual(M.csvCols(U, { type: 'box', norm: 'none', series: bars.series }, bl).map(x=> [x.h, x.v.length]), [['Name', 4]]);
   // An operation typed; Add series' files and what Done gives.
-  assert.deepEqual(['2', '0,5', '-1e2', '.5', '1.', ' 3', 'abc', '', '1e', '1,2,3'].map(M.opIn), [2, 0.5, -100, 0.5, 1, null, null, null, null, null]);
   assert.deepEqual([...M.pickGroups(map)].map(([f, ss])=> [f.name, ss.map(s=> s.col)]), [['a.csv', [1, 3]], ['c.csv', [1]], ['t.csv', [1, 2, 4]]]);
   const ser = [{ file: 'a.csv', col: 1 }, { file: 'x.csv', col: 1 }, { file: 't.csv', col: 4 }];
   const listed = new Set(map.keys());
@@ -428,8 +428,8 @@ function stepCase(S, st){
   else if (k === 'pick'){ if (!rec) return; const map = seriesMap(S), box = [...M.pickGroups(map).values()].flat().map(s=> s.key), on = new Set(rec.series.map(r=> M.keyOf(r.file, r.col)));
     const want = box.filter((key, i)=> b[i] === undefined ? on.has(key) : b[i] !== on.has(key)), next = M.pickedSeries(rec.series, want, new Set(box), map); if (next) rec.series = next; }
   else if (k === 'norm'){ if (rec && PAGE.ownKey(M.NORMS, b) && b !== rec.norm) rec.norm = b; }
-  else if (k === 'op'){ const e = rec && M.plotted(rec, seriesMap(S))[b]; if (!e || !M.OPS[rec.type].includes(c)) return; const r = rec.series.find(x=> M.keyOf(x.file, x.col) === e.s.key), v = M.opIn(d.trim());
-    if (v === null || Object.is(r[c], v)) return; rec.series = rec.series.map(x=> x === r ? { ...r, [c]: v } : x); }
+  else if (k === 'op'){ const e = rec && M.plotted(rec, seriesMap(S))[b]; if (!e || !M.OPS[rec.type].includes(c)) return; const r = rec.series.find(x=> M.keyOf(x.file, x.col) === e.s.key), v = fieldNum(d);
+    if (v == null || Object.is(r[c], v)) return; rec.series = rec.series.map(x=> x === r ? { ...r, [c]: v } : x); }
   else if (k === 'del'){ const e = rec && M.plotted(rec, seriesMap(S))[b]; if (!e) return; const r = rec.series.find(x=> M.keyOf(x.file, x.col) === e.s.key); rec.series = rec.series.filter(x=> x !== r); }
   else if (k === 'figure'){ if (rec && M.plotted(rec, seriesMap(S)).length && JSON.stringify(b) !== JSON.stringify(rec.fig)) rec.fig = b; }
 }

@@ -1,4 +1,4 @@
-import { esc, registerModule, keeper, objId, exactKey, colorOf, isColor, csvNum, flashFieldInvalid, boxStats, meanArr, stdArr, barNames, X_SVG, removeFileAt, wireRowMenu, ctlMenu } from './utils.js';
+import { esc, registerModule, keeper, objId, exactKey, colorOf, isColor, csvNum, takeNum, boxStats, meanArr, stdArr, barNames, X_SVG, removeFileAt, wireRowMenu, ctlMenu } from './utils.js';
 import { Plot } from './plot.js';
 import { cardInfo, fileSafe, nameDownloads } from './cards.js';
 import { moduleKit, wideCsv, isObj, ownKey, cardList } from './modkit.js';
@@ -6,6 +6,7 @@ import { plotWrap, viewOf, setView, valueBars } from './modcharts.js';
 import { snavHtml, snav } from './snav.js';
 import * as M from './fig-model.js';
 import * as H from './fig-html.js';
+import { numText } from './textdata.js';
 
 /* =========================================================
    CUSTOM MODULE (v527; named Figure to v530: its key, 'fig', and its projects' kept)
@@ -347,15 +348,13 @@ function onDel(S, a, e){
   a.series = a.series.filter(x=> x !== r);
   paintPanel(S, a); drawCard(S, a); S.kit.commit();
 }
-// An operation taken as it is confirmed: a number; else the field shakes and shows the
-// record's value again (fig-model.js opIn).
+// An operation taken as it is confirmed, a numeric field (utils.js takeNum): a number; else
+// the field shakes and shows the record's value again.
 function onOp(S, a, e){
   const el = e.target.closest('[data-op]'), r = el && refOf(a, el);
   if (!r) return;
-  const k = el.dataset.op, v = M.opIn(el.value.trim());
-  if (v === null){ flashFieldInvalid(el); el.value = String(r[k]); return; }
-  el.value = String(v);
-  if (Object.is(r[k], v)) return;
+  const k = el.dataset.op, v = takeNum(el, { back: numText(r[k]) });
+  if (v === undefined || Object.is(r[k], v)) return;
   a.series = a.series.map(x=> x === r ? { ...r, [k]: v } : x);
   drawCard(S, a); S.kit.commit();
 }

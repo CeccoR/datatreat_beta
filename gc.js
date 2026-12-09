@@ -1,4 +1,4 @@
-import { settings, fmtNum, csvLine, cumtrapz, maxArr, minArr, meanArr, stdArr, createDateTimeField, flashFieldInvalid, guardNumericInput, fitCsvIcons, esc, registerModule, keeper, objId, exactKey } from './utils.js';
+import { settings, fmtNum, csvLine, cumtrapz, maxArr, minArr, meanArr, stdArr, createDateTimeField, flashFieldInvalid, numField, fitCsvIcons, esc, registerModule, keeper, objId, exactKey } from './utils.js';
 import { Plot, svgEl } from './plot.js';
 import { cardInfo, fileSafe, nameDownloads } from './cards.js';
 import { moduleKit, wideCsv, isObj, num, oneOf, dateOf, arrOf, without, cardList } from './modkit.js';
@@ -8,6 +8,7 @@ import { sideOf } from './gc-pair.js';
 import { createInteg, INTEG_INFO } from './gc-integ.js';
 import * as M from './gc-model.js';
 import * as H from './gc-html.js';
+import { numText } from './textdata.js';
 
 /* =========================================================
    GC MODULE
@@ -367,9 +368,8 @@ function refreshLightOnWarnings(S, C){
 // The injection delay: its value, and Auto.
 function wireDelay(S, C, wrap){
   const P = C.P, delayIn = wrap.querySelector('.gcDelay'), delayBox = wrap.querySelector('.gcDelayAuto');
-  guardNumericInput(delayIn, { min:0 });
-  delayIn.addEventListener('change', ()=>{
-    P.delayMan = +delayIn.value;
+  numField(delayIn, { min: 0 }, v=>{
+    P.delayMan = v;
     refreshLightOnWarnings(S, C); compute(S, C); S.kit.commit();
   });
   // Off, the field opens on the value that was in force, ready to be changed.
@@ -386,7 +386,7 @@ function wireUnit(S, C, wrap){
   const P = C.P, unitIn = wrap.querySelector('.gc-unit');
   unitIn.addEventListener('change', ()=>{
     P.pUnit = oneOf(unitIn.value, Object.keys(M.P_UNITS));
-    wrap.querySelectorAll('input[data-f="p"]').forEach(inp=>{ inp.value = M.inUnit(inp.classList.contains('gcShared') ? P.pShared : M.pOf(P, +inp.dataset.i), P.pUnit); });
+    wrap.querySelectorAll('input[data-f="p"]').forEach(inp=>{ inp.value = numText(M.inUnit(inp.classList.contains('gcShared') ? P.pShared : M.pOf(P, +inp.dataset.i), P.pUnit)); });
     S.kit.commit();
   });
 }
@@ -418,12 +418,12 @@ function modeToggled(S, C, btn){
   if (pair === 'start' || pair === 'end') C.sel = C.hov = null;
   renderTable(S, C); compute(S, C); S.kit.commit();
 }
-// m/A/Q/T/p inputs (shared + per-sample) — recompute the whole series on a valid change.
+// m/A/Q/T/p inputs (shared + per-sample), numeric fields (utils.js numField) — recompute the
+// whole series on a valid change.
 function wireNum(S, C, inp, apply, min = 0.001, max = null){
-  guardNumericInput(inp, { min, max });
   const shared = inp.classList.contains('gcShared');
-  inp.addEventListener('change', ()=>{
-    apply(+inp.value);
+  numField(inp, { min, max }, v=>{
+    apply(v);
     if (shared) mirrorShared(C, inp.dataset.f, inp.value);
     compute(S, C); S.kit.commit();
   });
@@ -465,27 +465,23 @@ function wireBounds(S, C, wrap){
     if (P.endMode==='one')   wireBound(S, C, wrap.querySelector(`.gcCell[data-i="${i}"][data-f="end"]`),   'end',   false, i);
   });
 }
-// Wire a single interval-bound input (start or end; shared or per-sample i). Since the
-// two bounds can be in different all/one modes, each input validates against the
-// effective counterpart so that end>start holds for every affected sample. Invalid
-// input shakes the field and reverts.
+// Wire a single interval-bound input (start or end; shared or per-sample i), a numeric field
+// (utils.js numField: no number, refused). Since the two bounds can be in different all/one
+// modes, each input validates against the effective counterpart so that end>start holds for
+// every affected sample. Invalid input shakes the field and reverts.
 function wireBound(S, C, inp, which, isShared, i){
   if (!inp) return;
-  guardNumericInput(inp, {});
   const P = C.P, echo = ()=>{ if (isShared) mirrorShared(C, which, inp.value); };
-  inp.addEventListener('change', ()=>{
+  numField(inp, {}, v=>{
     const cur = isShared ? (which==='start'?P.startShared:P.endShared) : (which==='start'?P.startArr[i]:P.endArr[i]);
-    const v = M.parseIntervalField(inp.value);
-    if (v===null){ inp.value = cur; echo(); return; }
     // A shared start must stay below every sample's end; a per-sample start below its own end.
     const why = M.intervalWhy(P, S.files, which, v, isShared, i);
-    if (why){ inp.value = cur; echo(); refuseParam(C, inp, why); return; }
+    if (why){ inp.value = numText(cur); echo(); refuseParam(C, inp, why); return; }
     if (isShared){ if (which==='start') P.startShared=v; else P.endShared=v; }
     else { if (which==='start') P.startArr[i]=v; else P.endArr[i]=v; }
     echo();
     updateRegression(S, C); S.kit.commit();
   });
-  inp.addEventListener('keydown', e=>{ if (e.key==='Enter') inp.blur(); });
 }
 // Each sample's light-on date and time (utils.js createDateTimeField).
 function wireDates(S, C, wrap){

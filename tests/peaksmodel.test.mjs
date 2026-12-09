@@ -58,6 +58,7 @@ import { createHash } from 'node:crypto';
 import { xrdml, rng, CIF, TETRA_CIF, PEROV_HI } from './fixtures.mjs';
 import { readXrdmlScanText } from '../xrd-instr.js';
 import { boxSmooth, meanStep } from '../smooth.js';
+import { fieldNum, numText } from '../textdata.js';
 import * as M from '../xrd-peaks-model.js';
 import * as H from '../xrd-peaks-html.js';
 import * as XM from '../xrd-model.js';
@@ -992,13 +993,12 @@ const normOf = v => v === 'local' || v === 'none' ? v : 'global';
 test('the fields: a value typed, the store, a width\'s hint, the λ preset', ()=>{
   assert.deepEqual(Object.values(M.fieldInputs(true)), ['Smooth', 'BlWin', 'PkHeight', 'PkProm', 'PkDist']);
   assert.deepEqual(Object.keys(M.fieldInputs(false)), ['smoothPts', 'snipPts', 'pkHeight', 'pkProm', 'pkDist', 'K', 'lambda']);
-  assert.deepEqual(M.guardsOf(true), [['Smooth', 0, 0], ['BlWin', 1, 400], ['PkHeight', 0, 5], ['PkProm', 0, 3], ['PkDist', 0, 0.3]]);
-  assert.deepEqual(M.guardsOf(false).slice(-3), [['PkDist', 0, 0.3], ['K', 1e-6, 0.9], ['Lambda', 1e-6, 1.540598]]);
-  assert.deepEqual([M.numIn(' 0,5 ', 9), M.numIn('', 9), M.numIn('x', 9), M.numIn('2abc', 9), M.numIn(-1, 9)], [0.5, 9, 9, 2, -1]);
+  // Each field's least (its numeric field's rule, utils.js numField).
+  assert.deepEqual(M.FIELD_MIN, { smoothPts: 0, snipPts: 1, pkHeight: 0, pkProm: 0, pkDist: 0, K: 1e-6, lambda: 1e-6 });
   // A value typed, at its least (the widths' points, v608: to v607 a width in °2θ kept exact as
-  // its field showed it); a field emptied: the default.
+  // its field showed it); a field emptied, or holding no number (v619: '2abc' too), the default.
   assert.deepEqual([M.fieldIn('snipPts', '6'), M.fieldIn('snipPts', '0'), M.fieldIn('snipPts', ''), M.fieldIn('smoothPts', '12,5')], [6, 1, 400, 12.5]);
-  assert.deepEqual([M.fieldIn('pkHeight', '-3'), M.fieldIn('K', 'x')], [0, 0.9]);
+  assert.deepEqual([M.fieldIn('pkHeight', '-3'), M.fieldIn('K', 'x'), M.fieldIn('pkDist', '2abc'), M.fieldIn('pkDist', '1.234,5')], [0, 0.9, 0.3, 0.3]);
   // Into the store: the shared value under all, the sample's own under one; with no file,
   // every value shared (those a file loaded takes); the box with its width.
   const S = { paramMode: M.modeDef(false), shared: { ...M.FIELD_DEF }, perParams: [] };
@@ -1296,8 +1296,8 @@ export function caseOf(n){
 }
 export const allCases = ()=> Array.from({ length: 60 }, (_, n)=> caseOf(n));
 
-/* xrd-peaks.js's wiring of a case, in short: the instance's S, the fields' texts (T, and each
-   guard's last value; v608: the widths' points, to v607 a width's °2θ as written and kept exact),
+/* xrd-peaks.js's wiring of a case, in short: the instance's S, the fields' texts (T; v608: the
+   widths' points, to v607 a width's °2θ as written and kept exact),
    the box, the selects, the add-peak mode, the sample on show; the standard's model. */
 const LAMBDA_OPTS = ['1.540598', '1.541838', '1.544426', '0.709317', '1.789010', '2.289760', 'custom'];
 let caseIds = new WeakMap(), caseN = 0;
@@ -1312,7 +1312,7 @@ export function caseEnv(c){
   const S = { std, fields: M.fieldInputs(std), processed: [], manualPeaks: [], removedPeaks: [], perParams: [], cifs: [], list: [], paramMode: { ...M.modeDef(std) }, shared: { ...M.sharedDef(std) },
     sizeBy: 'sample', norm: 'global', panel: { sel: null, hov: null } };
   const T = { Smooth: std ? '0' : '20', BlWin: '400', PkHeight: '5', PkProm: '3', PkDist: '0.3', ...(std ? {} : { K: '0.9', Lambda: '1.540598' }) };
-  const E = { std, fs, S, idx: 0, T, last: Object.fromEntries(Object.entries(T).map(([k, v])=> [k, parseFloat(v)])),
+  const E = { std, fs, S, idx: 0, T,
     blOn: true, blWinOff: false, norm: 'global', preset: '1.540598', ro: true, on: false, at: null, instr: c.instr ? stdModel() : null };
   if (!std) lambdaSync(E);
   return E;
@@ -1322,7 +1322,7 @@ const fpOf = (E, i)=> M.fileParams(E.S.perParams[i] || {}, E.S.paramMode, E.S.sh
 function lambdaSync(E){ E.preset = M.presetOf(E.T.Lambda, LAMBDA_OPTS); E.ro = E.preset !== 'custom'; }
 function writeStore(E){
   const pr = fpOf(E, cur(E));
-  for (const key in E.S.fields) E.T[E.S.fields[key]] = String(pr[key]);
+  for (const key in E.S.fields) E.T[E.S.fields[key]] = numText(pr[key]);
   E.blOn = pr.blOn; E.blWinOff = !pr.blOn;
   if (!E.std){ E.norm = E.S.norm; lambdaSync(E); }
 }
@@ -1351,14 +1351,13 @@ function restore(E, s){
 // The kept peaks of the table on show (none: no table).
 function rowsOf(E){ const n = E.fs.length, i = Math.min(cur(E), n - 1), pr = E.S.processed[i]; return n && pr ? pr.peaks.filter(pk=> !pk.removed) : []; }
 const GUARD = { Smooth: 0, BlWin: 1, PkHeight: 0, PkProm: 0, PkDist: 0, K: 1e-6, Lambda: 1e-6 };
-// A field focused (its guard takes its value), typed and applied: refused by the guard (set
-// back), or stored (its text the number), then processed as the field's change does.
+// A field typed and applied (a numeric field, utils.js numField): refused (the field showing
+// what it had), or stored (its text the number as the app writes it), then processed as the
+// field's change does.
 function typeIn(E, id, text){
-  const v0 = parseFloat(String(E.T[id]).trim().replace(',', '.'));
-  if (isFinite(v0)) E.last[id] = v0;
-  const raw = String(text).trim().replace(',', '.'), v = parseFloat(raw);
-  if (raw === '' || !isFinite(v) || v < GUARD[id]){ E.T[id] = String(E.last[id]); return; }
-  E.last[id] = v; E.T[id] = String(v);
+  const v = fieldNum(text);
+  if (v == null || v < GUARD[id]) return;
+  E.T[id] = numText(v);
   const key = Object.keys(E.S.fields).find(k=> E.S.fields[k] === id);
   readInputs(E); writeStore(E);
   if (!E.fs.length || M.SIZE_ONLY.has(key)) return;

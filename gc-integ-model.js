@@ -822,11 +822,6 @@ export function calWith(cal, add){
   c.files.push(...add);
   return c;
 }
-// A level as typed: blank is none (null), a number at least 0 (either decimal mark), else NaN (refused).
-export function levelIn(text){
-  const s = text.trim().replace(',', '.'), v = s === '' ? null : Number(s);
-  return v !== null && !(fin(v) && v >= 0) ? NaN : v;
-}
 // How many of the standards' chromatograms are not integrated with the card's method.
 export const stdsLeft = (U, S, C)=> C.cal.files.reduce((s, f)=>{ const r = resIn(S, C, keyOf(U, f, C.method)); return s + (r ? r.filter(x=> !x).length : dataOf(S, f).error ? 0 : dataOf(S, f).cols.length); }, 0);
 // A thumbnail's polyline of a standard's chromatogram over the windows (range lo–hi), or ''.

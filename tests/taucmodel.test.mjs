@@ -196,7 +196,7 @@ test('a card\'s parameters and lines: all and one, values that are no number, a 
   assert.equal(T.mode, 'shared'); assert.equal(T.shared.N, 4); assert.equal(T.sharedVlines, T.vlinesFor(1));
   M.switchMode(U, T.spec, T, files, 1);
   assert.deepEqual([T.per[1].N, T.per[1].vlines], [4, T.sharedVlines]);
-  M.storeValues(T, 1, M.fieldValues(T.spec.keys, k=> ({ a: '0.5', N: '2.6', N2: 'x', M: '1', M2: '80' })[k]));
+  M.storeValues(T, 1, M.fieldValues(T.spec.keys, k=> ({ a: 0.5, N: 2.6, N2: undefined, M: 1, M2: 80 })[k]));
   assert.deepEqual(T.params(1), { a: 0.5, N: 3, N2: 1, M: 2, M2: 80 });
   // A file taken back in: the entry it left with, copied.
   const left = { N: 3, vlines: { v1: 1 } }, back = T.back(left);

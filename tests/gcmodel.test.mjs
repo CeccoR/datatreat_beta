@@ -315,7 +315,6 @@ test('a card\'s parameters: all and one, the toggle and its refusal, the state r
   assert.equal(M.intervalWhy(P, files, 'end', 4, false, 0), 'The interval must end after it starts: 4 h is not after the start of a, 5 h.');
   assert.equal(M.intervalWhy(P, [files[0]], 'end', 4, false, 0), 'The interval must end after it starts: 4 h is not after the start, 5 h.');
   assert.equal(M.intervalWhy(P, files, 'end', 6, false, 0), null);
-  assert.deepEqual(['1,5', '-', '+.', ' 2 ', 'x'].map(M.parseIntervalField), [1.5, null, null, 2, null]);
   // The state saved and read back as it was.
   P.normBy = 'A'; P.ms[0] = 9; P.pUnit = 'psi'; P.delayAuto = false; P.delayMan = 30; P.gasSel = { a: ['o2'], r: ['h2', 'o2'] };
   const s = M.snapshotOf(P), Q = M.newParams(files);

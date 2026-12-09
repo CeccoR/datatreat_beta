@@ -1,10 +1,11 @@
-import { esc, registerModule, keeper, objId, exactKey, csvNum, flashFieldInvalid, barNames, X_SVG, setupDropzone, nextColor, fitLinear, csvLine, fileLine, NOT_READ, bytesOf, wireRowMenu, ctlMenu } from './utils.js';
+import { esc, registerModule, keeper, objId, exactKey, csvNum, flashFieldInvalid, numField, barNames, X_SVG, setupDropzone, nextColor, fitLinear, csvLine, fileLine, NOT_READ, bytesOf, wireRowMenu, ctlMenu } from './utils.js';
 import { Plot, svgEl, axisReadout } from './plot.js';
 import { moduleKit, wideCsv, isObj, num } from './modkit.js';
 import { viewOf, setView, viewKey, swatchLegend } from './modcharts.js';
 import { snavHtml, snav } from './snav.js';
 import * as M from './iodo-model.js';
 import * as H from './iodo-html.js';
+import { fieldNum, numText } from './textdata.js';
 
 /* =========================================================
    IODOMETRY MODULE (v533)
@@ -199,20 +200,13 @@ function wireNav(S){
 // A trace's results (iodo-model.js resultOf).
 const resultOf = (S, f)=> M.resultOf(U, f, S.tRead, S.cal);
 
-/* ---- The parameters: confirmed (Enter, or the field left), a number in range; else the field
-   shakes and shows the value it had ---- */
-function takeField(S, el, ok, set, now){
-  const v = M.fieldNum(el.value);
-  if (v == null || !ok(v)){ flashFieldInvalid(el); el.value = String(now); return; }
-  el.value = String(v);
-  if (Object.is(v, now)) return;
-  set(v);
-  drawAll(S, true); S.kit.commit();
-}
+/* ---- The parameters: numeric fields (utils.js numField), confirmed (Enter, or the field
+   left): the reading's time above 0, the prominence at least 0; else the field shakes, its
+   rule under it (v619: to v618 the shake alone), and shows the value it had ---- */
 function wireParams(S){
-  S.$('iodoTRead').addEventListener('change', e=> takeField(S, e.target, v=> v > 0, v=>{ S.tRead = v; }, S.tRead));
-  S.$('iodoProm').addEventListener('change', e=> takeField(S, e.target, v=> v >= 0, v=>{ S.minProm = v; }, S.minProm));
-  S.root.querySelectorAll('#iodoTRead, #iodoProm').forEach(el=> el.addEventListener('keydown', e=>{ if (e.key === 'Enter') e.target.blur(); }));
+  const take = k => v =>{ if (Object.is(v, S[k])) return; S[k] = v; drawAll(S, true); S.kit.commit(); };
+  numField(S.$('iodoTRead'), { min: Number.MIN_VALUE }, take('tRead'));
+  numField(S.$('iodoProm'), { min: 0 }, take('minProm'));
   // Suggest: every trace's injection found again (the minimum prominence as it is).
   S.$('iodoSuggest').addEventListener('click', ()=>{ if (M.suggestAll(S.allFiles, S.minProm)){ drawAll(S, true); S.kit.commit(); } });
   S.$('iodoCalBtn').addEventListener('click', ()=> openCal(S));
@@ -221,8 +215,8 @@ function wireParams(S){
 /* ---- The Analysis card: the trace on show, its injection, background and reading ---- */
 function paintAnalysis(S){
   const f = curFile(S), $ = S.$;
-  $('iodoTRead').value = String(S.tRead);
-  $('iodoProm').value = String(S.minProm);
+  $('iodoTRead').value = numText(S.tRead);
+  $('iodoProm').value = numText(S.minProm);
   const L = M.calLine(U, S.cal);
   $('iodoCalSum').innerHTML = H.calSumHtml(S.cal, L, HU);
   if (!f) return;
@@ -376,12 +370,18 @@ function makeCal(S){
   S.layer.appendChild(calEl);
   S.stdBody = cq(S, '.iodo-std tbody');
   calEl.addEventListener('input', ()=> sync(S));
-  // (a field confirmed holding no number flashes, its words under its group: v571, C19)
-  calEl.addEventListener('change', e=>{ if (e.target.id === 'iodoCalMode') sync(S); else if (e.target.matches('input[inputmode="decimal"]') && M.fieldNum(e.target.value) === undefined) flashFieldInvalid(e.target); });
+  // (a field confirmed: holding a number, shown as the app writes one, textdata.js numText,
+  // v619; holding none, it flashes, its text kept and its words under its group: v571, C19)
+  calEl.addEventListener('change', e=>{ if (e.target.id === 'iodoCalMode') sync(S); else if (e.target.matches('input[inputmode="decimal"]')) calTyped(e.target); });
   calEl.addEventListener('keydown', e=>{ if (e.key === 'Enter' && e.target.matches('input') && !cq(S, '[data-apply]').disabled){ e.preventDefault(); closeCal(S, true); } });
   calEl.addEventListener('click', e=> onCalClick(S, e));
   // A standard's row: a menu of its × (v587, utils.js wireRowMenu).
   wireRowMenu(S.stdBody, { rows: 'tr[data-i]', ...ctlMenu('[data-del]'), label: r => `Standard ${+r.dataset.i + 1}` });
+}
+// A numeric field of the window's (a draft's: what holds no number is kept, to be put right).
+function calTyped(el){
+  const v = fieldNum(el.value);
+  if (v === undefined) flashFieldInvalid(el); else el.value = numText(v);
 }
 function openCal(S){
   if (S.draft) return;
@@ -389,8 +389,8 @@ function openCal(S){
   S.calFrom = document.activeElement;
   cq(S, '#iodoCalMode').value = d.mode;
   cq(S, '#iodoCalUnit').value = d.unit;
-  cq(S, '#iodoCalSlope').value = d.slope == null ? '' : String(d.slope);
-  cq(S, '#iodoCalIcpt').value = d.intercept == null ? '' : String(d.intercept);
+  cq(S, '#iodoCalSlope').value = numText(d.slope);
+  cq(S, '#iodoCalIcpt').value = numText(d.intercept);
   drawStds(S);
   S.calEl.style.display = 'flex';
   document.addEventListener('keydown', S.onCalKey);
@@ -404,7 +404,7 @@ function drawStds(S){
 // uses, named in what it gives.
 function readDraft(S){
   const bad = [], d = S.draft;
-  const take = (el, name)=>{ const v = M.fieldNum(el.value); if (v === undefined){ bad.push([el, name]); return null; } return v; };
+  const take = (el, name)=>{ const v = fieldNum(el.value); if (v === undefined){ bad.push([el, name]); return null; } return v; };
   d.mode = M.modeIn(cq(S, '#iodoCalMode').value);
   d.unit = cq(S, '#iodoCalUnit').value;
   d.slope = take(cq(S, '#iodoCalSlope'), 'the slope');

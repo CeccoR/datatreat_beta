@@ -98,8 +98,8 @@ const clampRule = (x, v)=>{ const [a, b] = xRange(x); return `Within the pattern
 /* ---- The page ---- */
 /* The controls (winHtml's, found by $): Whole or Partial, the two fields. o: { get() → { w,
    x }: the window on show and its pattern's 2θ (x null: no pattern), set(w): a window chosen,
-   a step }. u: utils.js's guardNumericInput (a value that is no number shaken and set back)
-   and flashFieldInvalid, which need a page to load. Partial chosen opens the window
+   a step }. u: utils.js's numField (a numeric field: a value that is no number shaken and set
+   back) and flashFieldInvalid, which need a page to load. Partial chosen opens the window
    (winOpened); a value typed moves its end (winMoved), clamped and said so. → { sync(lock),
    show(w) }: the controls as the window on show is (lock: a run going on, or no pattern),
    the fields alone (a line being dragged). */
@@ -114,16 +114,14 @@ export function winControls($, o, u){
   });
   for (const side in ends){
     const el = ends[side];
-    u.guardNumericInput(el, {});
-    el.addEventListener('change', ()=>{
-      const { w, x } = o.get(), v = parseFloat(String(el.value).trim().replace(',', '.'));
-      if (!x || !w.on || !fin(v)) return;
+    u.numField(el, {}, v=>{
+      const { w, x } = o.get();
+      if (!x || !w.on) return;
       const nw = winMoved(w, side, winRound(v), x);
       if (nw[side] !== winRound(v)) u.flashFieldInvalid(el, clampRule(x, nw[side]));
       show(nw);
       if (nw.lo !== w.lo || nw.hi !== w.hi) o.set(nw);
     });
-    el.addEventListener('keydown', e=>{ if (e.key === 'Enter') el.blur(); });
   }
   return {
     show,

@@ -19,7 +19,7 @@
    (v600) Its window (xrd-win.js), the card's: Refine refines the points within it alone, a
    result keeps the range it was refined on and is drawn there.
 ========================================================= */
-import { fmtData, csvLine, flashFieldInvalid, guardNumericInput, settings, fitCsvIcons, maxArr, barNames, barChipYmax, NORM_OPTIONS, normOf, confirmModal, keeper, boxHtml, quickPress, runProgress } from './utils.js';
+import { fmtData, csvLine, flashFieldInvalid, numField, settings, fitCsvIcons, maxArr, barNames, barChipYmax, NORM_OPTIONS, normOf, confirmModal, keeper, boxHtml, quickPress, runProgress } from './utils.js';
 import { Plot } from './plot.js';
 import { PLOT_DL_ICON, CSV_ICON } from './modcharts.js';
 import { snavHtml, snav } from './snav.js';
@@ -1057,7 +1057,7 @@ function wireWin(S){
   S.winC = winControls(S.$, {
     get: ()=>{ const f = curFile(S); return { w: S.win, x: f ? f.x : null }; },
     set: w => winChosen(S, w),
-  }, { guardNumericInput, flashFieldInvalid });
+  }, { numField, flashFieldInvalid });
 }
 function winChosen(S, w){
   if (M.locked(S)) return;

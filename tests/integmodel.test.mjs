@@ -56,6 +56,7 @@ import * as GM from '../gc-model.js';
 import * as M from '../gc-integ-model.js';
 import * as H from '../gc-integ-html.js';
 import { boxHtml } from '../alerts.js';
+import { fieldNum } from '../textdata.js';
 
 // The page's dates are local: the tests' time zone, as the browser tests' (helpers.mjs).
 process.env.TZ = 'UTC';
@@ -704,8 +705,6 @@ test('the status, the alerts\' facts, the CSVs; the calibration window\'s files 
   bad = []; P = M.pairDropped(S, cal, [], take(['old (2).csv', 'old (1)_TCD.csv', 'standards.csv']), bad);
   // (v567: those loaded already apart, an info of their own)
   assert.deepEqual([bad, P.dup, P.add], [['old (2).csv + old (1)_TCD.csv: 3 injections in the table, 4 chromatograms: they must be as many, a name for each chromatogram: nothing integrated.'], ['standards.csv'], []]);
-  // a level as typed
-  assert.deepEqual(['0,05', ' 0.2 ', '', '-1', 'x', '0', '1e-2'].map(M.levelIn).map(String), ['0.05', '0.2', 'null', 'NaN', 'NaN', '0', '0.01']);
   // a thumbnail; a gas's line and its levels
   const d = M.dataOf(S, { rawBytes: BYTES['standards_TCD.csv'] });
   assert.equal(M.thumbPoints(d, 0, 258, 341.6, 72, 22).split(' ').length, 206, 'every other point, 258 s to 340 s');
@@ -977,7 +976,7 @@ export function step(E, [op, a, b, x]){
   else if (op === 'stepK') M.stepK(S, C, a);
   else if (op === 'gas'){ if (S.GAS[a] && a !== C.ovGas) C.ovGas = a; }
   else if (op === 'y'){ if (a !== C.ovY) C.ovY = U.oneOf(a, ['conc', 'area']); }
-  else if (op === 'edge'){ const v = +String(b).replace(',', '.'), m = M.clone(C.edit); if (M.fin(v)){ m.windows[0][a] = v; setMethod(S, C, m); } }
+  else if (op === 'edge'){ const v = fieldNum(b), m = M.clone(C.edit); if (v != null){ m.windows[0][a] = v; setMethod(S, C, m); } }
   else if (op === 'reset') setMethod(S, C, M.methodIn(U, null));
   else if (op === 'apply'){ C.method = M.clone(C.edit); calChanged(); }
   else if (op === 'open') W.open = true;
@@ -995,7 +994,8 @@ export function step(E, [op, a, b, x]){
     if (!f) return;
     while (f.levels.length <= j) f.levels.push(M.blankLevel());
     if (b === 'on') f.levels[j].on = !W.checked(row);
-    else { const v = M.levelIn(x); if (Number.isNaN(v)) return; f.levels[j][b] = v; }
+    // (a numeric field, utils.js takeNum: blank, none; a number at least 0, else refused)
+    else { const v = fieldNum(x); if (v === undefined || v < 0) return; f.levels[j][b] = v; }
     C.cal = c; calChanged();
   }
   else if (op === 'row'){ if (W.open && W.rows.length){ const r = a % W.rows.length; if (r !== C.calSel) C.calSel = r; } }
