@@ -26,7 +26,7 @@
 ========================================================= */
 import { textLines, readTable, parseNum, width, commonWidth, decodeText } from './textdata.js';
 import { readTcd } from './gc-tcd-read.js';
-import { looksTcd, pairUp, pairByHand, pairedLines } from './gc-pair.js';
+import { looksTcd, pairUp, pairByHand, pairedLines, unpaired } from './gc-pair.js';
 import { fixed } from './db.js';
 import { keepSeen, inKeys, heldLine, thrownWhy, sameKeys } from './alerts.js';
 
@@ -462,9 +462,10 @@ export const gasPresent = (files, k)=> files.some(f=> hasGas(f, k));
    case, a browser's " (1)" aside; else by what they hold, as many injections as chromatograms
    (v618: gc-pair.js pairUp, the Calibration window's too; to v617 by their names alone, any
    kind). A file dragged by its own grip onto another pairs or swaps (filelist-model.js
-   dropPart), a list of tables alone too (v581), whatever either holds: two tables or two files
-   of raw chromatograms paired so are said (gc-html.js pairNotes): of two tables the first is
-   the sample, the second ignored; two files of raw chromatograms have no times, no sample.
+   dropPart), a list of tables alone too (v581), where the pair so made is a table and raw
+   chromatograms as many (v620: gc-pair.js pairByHand; to v619 two of a kind too). A state
+   restored takes its pairs by that rule (v621: unpairRows; to v620 a project's two tables used
+   the first, two files of raw chromatograms were shown in Integration alone, two counts paired).
    Pairing is a change: a step of the history, saved. */
 export const rowFiles = r => r.mate ? [(({ mate: _m, ...x })=> x)(r), r.mate] : [r];
 // What a file is to the pairing (gc-pair.js), and its count: a table's injections, raw chromatograms' chromatograms.
@@ -480,10 +481,12 @@ export function pairRows(rows, added){
   P.pairs.forEach(p=>{ pairOf.set(p[0], p); pairOf.set(p[1], p); });
   const out = rows.map(r=> r.length === 1 && pairOf.has(r[0]) ? pairOf.get(r[0]).slice() : r.slice()), placed = new Set(out.flat());
   for (const f of added) if (!placed.has(f)){ const row = pairOf.has(f) ? pairOf.get(f).slice() : [f]; row.forEach(x=> placed.add(x)); out.push(row); }
-  return { rows: out, said: pairedLines(P, countOf) };
+  return { rows: out, said: pairedLines(P, kindOf, countOf) };
 }
 // A file of the list dragged by its grip onto another (modkit.js pairs.drop): gc-pair.js pairByHand.
 export const handPair = (rows, from, to)=> pairByHand(rows, from, to, kindOf, countOf);
+// The rows of a state restored (gc.js restoreState), its pairs that cannot be one unpaired (v621): gc-pair.js unpaired.
+export const unpairRows = rows => unpaired(rows, kindOf, countOf);
 /* The rows given anew (arrays of files): the list's records (`all`) made of them, the
    table first beside raw chromatograms, and the per-sample arrays (`slots`, every card's)
    following the samples by name: a sample still one keeps its entries, one that is a
@@ -508,11 +511,9 @@ export function regroup(all, files, S, rows){
   now.forEach(f=>{ delete f.held; });
   files.splice(0, files.length, ...now);
 }
-// The trace list's FILE column for a pair's row: each file, and what is wrong with it.
-export function partsOf(r){
-  const fs = rowFiles(r), two = fs.length > 1, tt = two && isTable(fs[0]) && isTable(fs[1]), cc = two && isTcd(fs[0]) && isTcd(fs[1]);
-  return fs.map((f, k)=> ({ name: f.name, warn: tt && k ? 'a second table: ignored (the first is the sample)' : cc ? 'raw chromatograms paired with raw chromatograms: no injection times' : '' }));
-}
+// The trace list's FILE column for a row: each file (v621: a pair a table and raw chromatograms
+// always, none to mark; to v620 a second table, and raw chromatograms paired with raw ones, marked).
+export const partsOf = r => rowFiles(r).map(f=> ({ name: f.name }));
 
 // The analyses' kinds (cards.js), as the menu lists them.
 // (v544: Integration, the raw chromatograms integrated again, gc-integ.js; offered while

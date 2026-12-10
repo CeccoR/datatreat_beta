@@ -101,10 +101,10 @@ export function createInteg(ctx){
   };
 }
 const idled = S =>{ if (!S.job || S.dead) S.idle.splice(0).forEach(f=> f()); };
-// What a project opened left out of the cards' calibrations, their files' data not in it: a
-// line a card, for the module's box Opened, to check (gc.js; v591).
-const openedLines = S => S.ctx.cards().filter(a=> a.type === 'integ').map(a=> [a.name, S.ctx.inst(a.id)])
-  .filter(([, c])=> c && c.calLost().length).map(([name, c])=> H.calLostLine(HU, name, c.calLost()));
+// What a project opened left out of the cards' calibrations, their files' data not in it, a line a
+// card (v591), and the pairs it unpaired, a line each (v621), for the module's box Opened, to check (gc.js).
+const openedLines = S => S.ctx.cards().filter(a=> a.type === 'integ').map(a=> [a.name, S.ctx.inst(a.id)]).filter(([, c])=> c)
+  .flatMap(([name, c])=> [...(c.calLost().length ? [H.calLostLine(HU, name, c.calLost())] : []), ...c.calApart().map(why=> H.calApartLine(HU, name, why))]);
 /* A file's results written: the store's and, where a card's results come from them, every
    state of the history that holds the file (→ true: the cards below to follow). A run's are
    the store's alone until it applies them, its step holding them. */
@@ -227,9 +227,10 @@ function paint(S, all){
                             card's (gc-integ-model.js heldOf, v582; v584 every file's, one it
                             had not then too), else null
      pressT, turnT          Integrate's last press and turn (utils.js quickPress)
-     cal, calLost           its calibration (gc-integ-model.js calIn), and the files of it the
-                            state last put back held whose data are not in the project (calLost:
-                            said as a project opens, gc.js openedLines)
+     cal, calLost, calApart its calibration (gc-integ-model.js calIn), the files of it the state
+                            last put back held whose data are not in the project (calLost), and
+                            why the pairs it held that cannot be one were unpaired (calApart,
+                            v621): said as a project opens, openedLines
      ovGas, ovY             the run overview's gas and y (view keys of the state)
      selName, selK          what it shows (no state): the file, by its name, and its chromatogram
      chrom, resid, over     its plots: the chromatogram, its residuals, the run overview
@@ -248,7 +249,7 @@ function makeCard(S, a, el){
   const C = {
     a, el, p, $: id => el.querySelector('#' + p + id),
     method: M.methodIn(U, null), edit: M.methodIn(U, null), run: null, stopped: false, halted: false, stopRes: null, pressT: -Infinity, turnT: -Infinity,
-    cal: M.calIn(U, null), calLost: [], ovGas: 'h2', ovY: 'conc', selName: null, selK: 0, chrom: null, resid: null, over: null, ovPts: [],
+    cal: M.calIn(U, null), calLost: [], calApart: [], ovGas: 'h2', ovY: 'conc', selName: null, selK: 0, chrom: null, resid: null, over: null, ovPts: [],
     calSel: 0, calPlots: { chrom: null, resid: null }, calDrawn: null,
     W: null, valuesKept: new Map(), shownJ: null, fileNav: null, injNav: null, drag: null, hovK: -1, ovLook: null,
   };
@@ -320,7 +321,7 @@ function cardApi(S, C){
     compute(keep){ draw(S, C, keep); },
     computeQuiet(){ renderSel(S, C); paintAlerts(S, C); paintStatus(S, C); },
     hasResults: ()=> false,
-    calLost: ()=> C.calLost,
+    calLost: ()=> C.calLost, calApart: ()=> C.calApart,
     exportEntries: n => exportEntries(S, C, n),
     snapshot: ()=> M.snapshotOf(U, C),
     // (a run goes on through an undo or a redo, which the history it holds keeps above its

@@ -34,7 +34,7 @@
 import { DEFAULT_METHOD, ENGINE_ID, windowCurves, fitCalibration, transferK } from './gc-tcd.js';
 import { readTcd } from './gc-tcd-read.js';
 import { decodeText } from './textdata.js';
-import { looksTcd, pairUp, pairByHand, pairedLines, NEITHER } from './gc-pair.js';
+import { looksTcd, pairUp, pairByHand, pairedLines, unpaired, NEITHER } from './gc-pair.js';
 import { fixed } from './db.js';
 import { outOfOrderWhy } from './gc-model.js';
 
@@ -315,16 +315,14 @@ export const status = S => ({ job: S.job, failed: S.failed });
 /* ---- A card: the pairs and files of raw chromatograms it shows ----
    One entry each, in list order (the row's included). A table with its raw chromatograms:
    the table's label, its dates when they are as many as the chromatograms; raw
-   chromatograms alone, or two files of them paired: each by itself, with no time. */
+   chromatograms alone, with no time (v621: to v620 two files of them paired too, each by
+   itself, a project's). */
 export function entriesOf(S){
   const out = [], { ctx } = S;
   ctx.all.forEach(r=>{
     if (r.included === false) return;
-    const mate = r.mate;
-    if (ctx.isTcd(r)){
-      out.push({ name: r.name, label: r.label, tcd: r, table: null, twin: mate && ctx.isTcd(mate) ? mate.name : null });
-      if (mate && ctx.isTcd(mate)) out.push({ name: mate.name, label: `${r.label} · ${mate.name}`, tcd: mate, table: null, twin: r.name });
-    } else if (mate && ctx.isTcd(mate)) out.push({ name: mate.name, label: r.label, tcd: mate, table: r });
+    if (ctx.isTcd(r)) out.push({ name: r.name, label: r.label, tcd: r, table: null });
+    else if (ctx.isTcd(r.mate)) out.push({ name: r.mate.name, label: r.label, tcd: r.mate, table: r });
   });
   return out.map(e=>{ const d = dataOf(S, e.tcd); return { ...e, d, n: d.error ? 0 : d.cols.length, rows: e.table ? e.table.injDates.length : null }; });
 }
@@ -698,16 +696,15 @@ export function progressOf(U, S, C){
 }
 /* The facts the card's alerts say (gc-integ-html.js alertsHtml): the files that could not
    be read (errs); what to check (warn: what the reading of a file said, v615, its note, a
-   count that differs, two files of raw chromatograms paired, raw chromatograms alone, a gas's
-   injections outside its standards' range). */
+   count that differs, raw chromatograms alone, a gas's injections outside its standards'
+   range). */
 export function alertFacts(U, S, C){
   const es = entriesOf(S), warn = [];
   es.forEach(e=>{
     if (e.d.error) return;
     if (e.d.note) warn.push({ kind: 'read', e, note: e.d.note });
     if (e.table && e.rows !== e.n) warn.push({ kind: 'rows', e });
-    if (!e.table && e.twin) warn.push({ kind: 'twin', e });
-    else if (!e.table) warn.push({ kind: 'alone', e });
+    if (!e.table) warn.push({ kind: 'alone', e });
   });
   /* A gas calibrated by standards whose injections fall outside the standards' range:
      extrapolated, said (below the lowest standard the intercept weighs most: the real O₂
@@ -829,6 +826,19 @@ export function calByHand(S, cal, from, to){
   const rows = cal.files.map(calParts), P = pairByHand(rows, from, to, x => x.kind, x => calCount(S, x));
   return P.why || P.rows === rows ? { cal, why: P.why } : { cal: { ...cal, files: P.rows.map(calRow) }, why: '' };
 }
+/* A calibration a state holds, its pairs taken by the rule (v621, the user's decision: a project
+   saved before v620 may hold two of a kind, or a table and raw chromatograms of two counts, paired
+   by their names; to v620 opened so): each file told by what it holds, a pair that cannot be one
+   unpaired, its files waiting in its place (gc-pair.js unpaired: the module's rule), raw
+   chromatograms with their levels; and why, as a drop says it. → { cal, said } (cal the same
+   where none). */
+export function calUnpaired(S, cal){
+  const rows = cal.files.map(f=> calParts(f).map(x=> ({ ...x, kind: kindOf(x.rawBytes) }))), P = unpaired(rows, x => x.kind, x => calCount(S, x));
+  if (!P.said.length) return { cal, said: [] };
+  const was = new Map(rows.map((r, i)=> [r, cal.files[i]]));
+  const alone = ({ kind, levels, ...x })=> kind === 'tcd' ? { ...x, levels: levels || [] } : x;
+  return { cal: { ...cal, files: P.rows.map(r=> was.get(r) || alone(r[0])) }, said: P.said };
+}
 /* The files dropped on the window (`got`, takeDropped's), the calibration after (v618): the files
    not in it yet (by name: `dup`) loaded, paired as the module's list pairs them (gc-pair.js
    pairUp: by their names, else by what they hold), with each other and with its files alone not
@@ -850,7 +860,7 @@ export function calDrop(S, cal, got){
   const pairOf = new Map(), made = new Set();
   P.pairs.forEach(p=>{ p.forEach(x=> pairOf.set(x, p)); made.add(p[1].name); });
   const out = rows.map(r=> r.length === 1 && pairOf.has(r[0]) ? pairOf.get(r[0]) : r), placed = new Set(out.flat()), told = new Set([...P.twins.flatMap(x=> x.files), ...P.apart.flat()]);
-  check.push(...pairedLines(P, count));
+  check.push(...pairedLines(P, x => x.kind, count));
   for (const x of fresh){
     if (placed.has(x)) continue;
     const row = pairOf.get(x) || [x];
@@ -894,13 +904,15 @@ export function levelsOf(L){
 // (and the windows as edited where they are not those applied: `edit`, v578)
 export const snapshotOf = (U, C)=> ({ method: clone(C.method), ...(isPending(U, C) ? { edit: clone(C.edit) } : {}), cal: calCopy(C.cal), ovGas: [C.ovGas], ovY: C.ovY });
 /* A state put back: the method its results come from, the windows as edited (a window an
-   edit lacks, the method's; none, the method's), its calibration (and its files left out:
-   calLost), the overview's gas and y; no stop said. */
+   edit lacks, the method's; none, the method's), its calibration with its pairs taken by the
+   rule (why those unpaired: calApart, v621; its files left out: calLost), the overview's gas
+   and y; no stop said. */
 export function restoreCard(U, S, C, s0){
   const s = U.isObj(s0) ? s0 : {};
   C.method = methodIn(U, s.method);
   C.edit = U.isObj(s.edit) ? methodIn(U, s.edit, C.method) : clone(C.method);
-  C.cal = calIn(U, s.cal);
+  const P = calUnpaired(S, calIn(U, s.cal));
+  C.cal = P.cal; C.calApart = P.said;
   C.calLost = calLost(U, s.cal);
   C.ovGas = (Array.isArray(s.ovGas) ? Object.keys(S.GAS).find(g=> s.ovGas.includes(g)) : null) || 'h2';
   C.ovY = U.oneOf(s.ovY, ['conc', 'area']);

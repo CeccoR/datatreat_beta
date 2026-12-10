@@ -12,7 +12,7 @@
    HU), and the cards' own instructions (cards.js cardInfo) where they end with them.
 ========================================================= */
 import { NORM, PER, normOf, P_ATM, P_UNITS, INJ_DELAY_AUTO, GASES, molarVolume, inUnit, injDelay, mOf, aOf, qOf, tOf, pOf, startOf, endOf,
-  lightOnWarn, seriesName, gasTxt, blankCounts, byName, headOf, isHead, isTable, isTcd, rowFiles, heldOf, outOfOrderWhy } from './gc-model.js';
+  lightOnWarn, seriesName, gasTxt, blankCounts, byName, headOf, isHead, isTable, isTcd, heldOf, outOfOrderWhy } from './gc-model.js';
 import { boxHtml } from './alerts.js';
 import { failedWhy } from './gc-integ-html.js';
 
@@ -266,8 +266,8 @@ export function sampleCell(all, f, i, u){
    reopened (or its tab brought back), gone with a file removed; a box's × marks its files
    seen (alerts.js markSeen: the record's `seen`, which the undo steps and the project keep;
    to v571 a mark on the file's data in memory, which a reopened project lost). One box a kind
-   (utils.js FILE ALERTS, v567; to v566 a box each, under headers of their own): to check, the
-   pairs that cannot serve the analysis, the rows left out (dates that do not exist, no gas
+   (utils.js FILE ALERTS, v567; to v566 a box each, under headers of their own): to check, raw
+   chromatograms with no table, the rows left out (dates that do not exist, no gas
    value) and the empty cells skipped, what the reading of the raw chromatograms said (v615);
    how the files were read, the dates read day/month and the alternative export. Each line a
    note about the record that heads its row, or about its raw chromatograms. */
@@ -292,18 +292,11 @@ function badDateLines(f, u){
 const orderLines = (f, u)=>{ const w = outOfOrderWhy(f); return w ? [`${u.esc(f.name)}: ${u.esc(w)}.`] : []; };
 // A file read as the alternative export (gc-model.js readGc, `altExport`).
 const altLines = (f, u)=> f.altExport === true ? [`${u.esc(f.name)}: the alternative export (Inject Time, Amount in ppm).`] : [];
-/* A row whose files cannot be what their pair needs (PAIRS, gc-model.js): two tables (the
-   first used), two files of raw chromatograms, and raw chromatograms with no table, which
-   Analysis leaves out. Its note names the issue by its key (alerts.js markOf): the file paired
-   with the row's (`pair:` its name) or none (`alone`), so that a × marks that issue alone and
-   a pair made wrong again with another file, or the file left alone, is said (v573: to v572
-   the row's file marked for the box, whatever it was paired with later). */
-function pairNotes(r, u){
-  const [a, b] = rowFiles(r), note = (key, line)=> [{ what: 'check', key, line, files: [r] }];
-  if (b && isTable(a) && isTable(b)) return note('pair:' + b.name, `${u.esc(r.label)}: two tables paired (${u.esc(a.name)}, ${u.esc(b.name)}): the first is used, as it is alone; ${u.esc(b.name)} is ignored. Drag a file by its own grip to pair it.`);
-  if (b && isTcd(a) && isTcd(b)) return note('pair:' + b.name, `${u.esc(r.label)}: two files of raw chromatograms paired (${u.esc(a.name)}, ${u.esc(b.name)}): shown in Integration, left out of Analysis, with no injection times. Drag a file by its own grip to pair it.`);
-  return !b && isTcd(a) ? note('alone', `${u.esc(a.name)}: raw chromatograms with no table: shown in Integration, left out of Analysis, with no injection times.`) : [];
-}
+/* A row of raw chromatograms with no table, which Analysis leaves out (PAIRS, gc-model.js). Its
+   note names the issue by its key (alerts.js markOf), `alone`, so that a × marks that issue alone
+   (v573; to v620 two tables paired, and two files of raw chromatograms, said too, by the file
+   paired with the row's, a project's: v621 unpaired as it opens, gc-model.js unpairRows). */
+const pairNotes = (r, u)=> isTcd(r) && !r.mate ? [{ what: 'check', key: 'alone', line: `${u.esc(r.name)}: raw chromatograms with no table: shown in Integration, left out of Analysis, with no injection times.`, files: [r] }] : [];
 // A table a project opened from the injections it holds, not from its bytes (U8: gc-model.js heldOf).
 const heldLines = (f, u)=>{ const t = heldOf(f); return t ? [`${u.esc(f.name)}: ${u.esc(t)}.`] : []; };
 /* What the reading of a row's raw chromatograms said (v615, gc-tcd-read.js readTcd's note:
@@ -313,11 +306,11 @@ const heldLines = (f, u)=>{ const t = heldOf(f); return t ? [`${u.esc(f.name)}: 
    bytes not stored or that cannot be read, nothing said here (the Integration card says why). */
 const tcdNotes = (r, u, tcdOf)=> [r, r.mate].filter(f=> isTcd(f) && tcdOf(f).note)
   .map(f=> ({ what: 'check', line: `${u.esc(f.name)}: ${u.esc(tcdOf(f).note)}`, files: [f] }));
-/* The notes (alerts.js: { what, key, line, files }), in the boxes' order: to check, the pairs
-   of every row, then the tables' rows left out, their injections out of time order (v620) and
-   empty cells, then the raw chromatograms'
-   reading; a project opened, the tables not read again from their bytes; how they were read,
-   the tables' dates, then their alternative export (these fixed by the file's bytes: no key). */
+/* The notes (alerts.js: { what, key, line, files }), in the boxes' order: to check, the raw
+   chromatograms with no table, then the tables' rows left out, their injections out of time
+   order (v620) and empty cells, then the raw chromatograms' reading; a project opened, the
+   tables not read again from their bytes; how they were read, the tables' dates, then their
+   alternative export (these fixed by the file's bytes: no key). */
 export function fileNotes(all, u, tcdOf){
   const tables = all.filter(isTable), by = (what, list, lines)=> list.flatMap(f=> lines(f, u).map(line=> ({ what, line, files: [f] })));
   return [...all.flatMap(r=> pairNotes(r, u)), ...by('check', tables, badDateLines), ...by('check', tables, orderLines), ...by('check', tables, blankLines), ...all.flatMap(r=> tcdNotes(r, u, tcdOf)),

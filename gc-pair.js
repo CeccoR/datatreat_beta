@@ -5,7 +5,8 @@
    follow the convention, else by what they hold (pairUp, v618: the module's file list,
    gc-model.js pairRows, and the Calibration window, gc-integ-model.js calDrop), and by hand, a
    file dragged by its grip onto another (pairByHand, both lists; what it does to the rows is the
-   list's, EPR's pairs alike, filelist-model.js dropPart: v581), and what is said of them. A row
+   list's, EPR's pairs alike, filelist-model.js dropPart: v581), a project's pairs taken by the
+   rule (unpaired, v621), and what is said of them. A row
    is an array of one or two file records, in the order the list shows them; gc.js keeps a row
    as one record, the first file's, the second its `mate`; the Calibration window one of its
    files, a pair's raw chromatograms with their table.
@@ -88,17 +89,22 @@ export function pairUp(alone, got, kindOf, countOf){
   return { pairs, twins, apart };
 }
 const plural = (n, w)=> `${n} ${w}${n === 1 ? '' : 's'}`;
-// (a table's injections and raw chromatograms' chromatograms, as the lines below say them)
-const counts = (t, c, countOf)=> `${plural(countOf(t), 'injection')} in the table, ${plural(countOf(c), 'chromatogram')}`;
+/* Why two files cannot be a pair (a drop's, by hand, a project's: v620; v621), or '': two of a
+   kind, or a table and raw chromatograms of two counts, the table's first. `q`, how a name is
+   said (by hand, in quotes: the line stands alone under the file dropped on). */
+function whyNot(a, b, kindOf, countOf, q = n => n){
+  if (kindOf(a) === kindOf(b)) return `${q(a.name)} + ${q(b.name)}: two ${kindOf(a) === 'table' ? 'GC tables' : 'raw-chromatogram files'}: not paired; a GC table pairs with raw chromatograms.`;
+  const [t, c] = kindOf(a) === 'table' ? [a, b] : [b, a], n = countOf(t), m = countOf(c);
+  return n === m ? '' : `${q(t.name)} + ${q(c.name)}: ${plural(n, 'injection')} in the table, ${plural(m, 'chromatogram')}: not paired; they must be as many.`;
+}
 /* What a drop's pairing left to check (pairUp's twins and apart: the module's list and the
    Calibration window alike, ALERTS-REVIEW.md R4), plain lines: a count several tables or files
    of raw chromatograms share, none of them paired, which can be paired by hand, by a file's
    grip; a table and raw chromatograms of a name, or the only two left, of two counts, not
    paired, they cannot be (v620: to v619 the only two said with the hand's remedy). */
-const MANY = 'they must be as many';
-export const pairedLines = ({ twins, apart }, countOf)=> [
+export const pairedLines = ({ twins, apart }, kindOf, countOf)=> [
   ...twins.map(({ n, files })=> `${files.map(f=> f.name).join(', ')}: ${n === 1 ? '1 injection or chromatogram' : `${n} injections or chromatograms`} each, which table goes with which raw chromatograms cannot be told: not paired; drop one pair at a time, or drag a file by its own grip onto its partner.`),
-  ...apart.map(([t, c])=> `${t.name} + ${c.name}: ${counts(t, c, countOf)}: not paired; ${MANY}.`)];
+  ...apart.map(([t, c])=> whyNot(t, c, kindOf, countOf))];
 
 /* A file dragged by its own grip and dropped (v618: the module's list and the Calibration
    window alike; filelist-model.js dropPart: paired, swapped, or alone): `rows` the list's (arrays
@@ -113,10 +119,24 @@ export function pairByHand(rows, from, to, kindOf, countOf){
   if (out === rows) return { rows };
   const moved = new Set(out.flatMap(r=> r.some(f=> was.get(f).length !== r.length || was.get(f).some(x=> !r.includes(x))) ? r : []));
   for (const r of out){
-    if (r.length < 2 || !r.some(f=> moved.has(f))) continue;
-    const [t, c] = kindOf(r[0]) === 'table' ? r : [r[1], r[0]];
-    if (kindOf(t) === kindOf(c)) return { rows, why: `“${r[0].name}” + “${r[1].name}”: two ${kindOf(t) === 'table' ? 'GC tables' : 'raw-chromatogram files'}: not paired; a GC table pairs with raw chromatograms.` };
-    if (countOf(t) !== countOf(c)) return { rows, why: `“${t.name}” + “${c.name}”: ${counts(t, c, countOf)}: not paired; ${MANY}.` };
+    const why = r.length > 1 && r.some(f=> moved.has(f)) ? whyNot(r[0], r[1], kindOf, countOf, n => `“${n}”`) : '';
+    if (why) return { rows, why };
   }
   return { rows: out.map(r=> r.map(f=> moved.has(f) ? { ...f, hand: true } : f)), why: '' };
+}
+
+/* The rows a state holds, as the rule takes them now (v621, the user's decision: a project saved
+   before v620 may hold two of a kind, or a table and raw chromatograms of two counts, paired by
+   their names or by hand; to v620 opened so): a pair that cannot be one unpaired, each of its
+   files a row of its own in its place, as a drop leaves them (no mark of the hand; a row left out
+   leaves both out), and why, as a drop says it; the other rows as they are, the same arrays.
+   → { rows (the same where none), said } */
+export function unpaired(rows, kindOf, countOf){
+  const said = [], out = rows.flatMap(r=>{
+    const why = r.length > 1 ? whyNot(r[0], r[1], kindOf, countOf) : '';
+    if (!why) return [r];
+    said.push(why);
+    return r.map(({ hand: _h, ...f })=> [r[0].included === false ? { ...f, included: false } : f]);
+  });
+  return { rows: said.length ? out : rows, said };
 }

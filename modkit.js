@@ -76,9 +76,10 @@ import { dropPart } from './filelist-model.js';
      restore(s, gone)  the module's own state put back (its files are in place); `gone`
                        the places among the included of the files left out, whose entries
                        its per-sample arrays drop (without)
-     opened()          what that state held and the module left out besides its files, as a
-                       project opens: lines (markup) of the box Opened, to check, after what it
-                       found in the files (GC's calibrations of no data, v591); none, nothing
+     opened()          what that state held and the module left out or changed besides its
+                       files, as a project opens: lines (markup) of the box Opened, to check,
+                       after what it found in the files (GC's calibrations of no data, v591, and
+                       its pairs that cannot be one, unpaired, v621); none, nothing
      redrawTab()       the tab shown or resized
      csv()             the CSV export's files, [{ name, text }]
      sample(f)         whether a record is a sample of the analysis at all, included or not
@@ -259,11 +260,12 @@ export function moduleKit(mod, o){
     // (an entry that is no file counts as included: it holds no included:false)
     raw.reduce((j, f, i)=>{ if (isObj(f) && (f.included === false || !(o.rawSample || isSample)(f))) return j; if (!kept[i]) gone.add(j); return j + 1; }, 0);
     all.splice(0, all.length, ...kept.filter(Boolean));
+    // (counted before the module's restore, which may make two rows of one: GC's pairs, v621)
+    const lost = raw.length - all.length;
     files.splice(0, files.length, ...includedOf(all, isSample));
     o.restore(s, gone);
     o.refresh();
     clearAlerts();
-    const lost = raw.length - all.length;
     opened = [...(lost ? [leftOut(lost, 'no data in the project')] : []), ...(o.opened ? o.opened() : [])];
     kit.drawAlerts();
   }, { view: o.view });

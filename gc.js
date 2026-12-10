@@ -85,6 +85,8 @@ const tablesKept = keeper('gc-tables', 8);
      integ                the Integration cards' common part (gc-integ.js createInteg)
      resList              the Results' list of the cards' sections
      cardsNext            what the cards of a tab woken or reloaded showed (showNext), by id
+     apart                why the pairs the state last put back held that cannot be one were
+                          unpaired (restoreState, v621): said as a project opens
 ========================================================= */
 const drawable = S => S.shown() || !(S.stale = true);
 const cards = S => S.deck.records;
@@ -97,7 +99,7 @@ function createGc({ key, root, layer, shown }){
   const S = {
     root, key, layer, shown, $: id => root.querySelector('#' + id), stale: false, drawnAt: '',
     kit: null, all: null, files: null,
-    walk: null, deck: null, live: new Map(), integ: null, resList: null, cardsNext: null,
+    walk: null, deck: null, live: new Map(), integ: null, resList: null, cardsNext: null, apart: [],
   };
   S.kit = moduleKit('gc', kitHooks(S));
   S.all = S.kit.all; S.files = S.kit.files;
@@ -151,8 +153,8 @@ function kitHooks(S){
     // Integration cards read them; a box's × marking a file in the states that hold it as a
     // pair's second too, gc-model.js inRows)
     notes: ()=> H.fileNotes(S.all, HU, f => S.integ.read(f)), markIn: M.inRows,
-    // Only a table heading its row is a sample (raw chromatograms alone, or paired with raw
-    // chromatograms, have no injection times: Analysis leaves them out, v544).
+    // Only a table heading its row is a sample (raw chromatograms alone have no injection
+    // times: Analysis leaves them out, v544).
     sample: M.isTable,
     // (a record as a state holds it, before the restore takes it: a place among the per-sample
     // arrays unless it is raw chromatograms, so that one left out takes its entries with it)
@@ -178,8 +180,9 @@ function kitHooks(S){
     // by them written in (v604).
     back: (file, x)=> M.backOf(file, x, S.integ.keptFor), backState: s => S.integ.withUsed(s),
     restore: (s, gone)=> restoreState(S, s, gone),
-    // (a project opened: the Integration cards' standards it held whose data are not in it, v591)
-    opened: ()=> S.integ.opened(),
+    // (a project opened: the pairs it held that cannot be one, unpaired, v621; the Integration
+    // cards' standards it held whose data are not in it, v591, and their pairs so)
+    opened: ()=> [...S.apart.map(esc), ...S.integ.opened()],
     redrawTab: ()=> redrawTab(S),
     csv: ()=> cards(S).flatMap(a=> S.live.get(a.id).exportEntries(fileSafe(a.name))),
   };
@@ -203,11 +206,17 @@ function snapshotOf(S){
 /* The cards (none, one of the defaults, as a new project starts). A card built afresh takes its
    settings when its analysis is made (init), its per-sample arrays without the entries of the
    files the restore left out (gc-model.js cardsOf, initOf). The files' samples as they should
-   be (relink): a project from before them, each file its own. */
+   be (relink): a project from before them, each file its own. Its pairs that cannot be one, a
+   project's of before v620 (two of a kind, two counts), unpaired as a drop leaves them, the
+   samples' values following (regroup: a table that heads its row now takes what it held, else
+   the defaults), and why said as the project opens (S.apart, v621: gc-model.js unpairRows). */
 function restoreState(S, s, gone){
   M.relink(S.all);
   S.integ.load(s.integ);
   S.deck.load(M.cardsOf(cardList(s.cards, M.KINDS)), src=> ({ init: M.initOf(U, src, gone) }), a=>{ S.live.get(a.id).restore(a.init); delete a.init; });
+  const P = M.unpairRows(S.all.map(M.rowFiles));
+  S.apart = P.said;
+  if (P.said.length){ M.regroup(S.all, S.files, slotsAll(S), P.rows); M.relink(S.all); }
   // (what its cards showed, given as its tab woke or the page was reloaded: showNext)
   if (S.cardsNext){ const v = S.cardsNext; S.cardsNext = null; each(S, (c, a)=>{ if (isObj(v[a.id])) c.showNext(v[a.id]); }); }
 }

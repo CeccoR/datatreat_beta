@@ -422,49 +422,40 @@ test('files as a project holds them, the replicates\' links, the pairs', ()=>{
   // The samples: named after the head, labelled by it, or by the first included where it is left out.
   all[0].included = false; all[1].sample = 'a';
   assert.deepEqual(M.samplesOf(all, all.slice(1)), [{ name: 'a', label: 'B', ks: [0] }, { name: 'c', label: 'C', ks: [1, 2] }]);
-  // Pairs: the rows given anew, the table first, a second's entries held; the warnings.
+  // Pairs: the rows given anew, the table first, a second's entries held; FILE's files (v621: none marked).
   const files = all.slice(1), S = [{ key: 'm', arr: [1, 2, 3], make: v => v ?? 9 }];
   const tcd = { name: 'b_TCD.csv', tcd: { n: 1 } };
   M.regroup(all, files, S, [[tcd, all[1]], [all[2], all[3]], [all[0]]]);
   assert.deepEqual([all.map(r=> [r.name, r.mate && r.mate.name]), all[1].mate.held, files.map(f=> f.name), S[0].arr], [[['b', 'b_TCD.csv'], ['c', 'd'], ['a', undefined]], { m: 3 }, ['b', 'c'], [1, 2]]);
-  assert.deepEqual(M.partsOf(all[1]).map(x=> x.warn), ['', 'a second table: ignored (the first is the sample)']);
-  assert.deepEqual(M.partsOf({ ...tcd, mate: tcd }).map(x=> x.warn), Array(2).fill('raw chromatograms paired with raw chromatograms: no injection times'));
+  assert.deepEqual(M.partsOf(all[0]), [{ name: 'b' }, { name: 'b_TCD.csv' }]);
   assert.deepEqual(M.rowFiles(all[0]).map(f=> f.name), ['b', 'b_TCD.csv']);
   assert.ok(M.hasTcd(all[0]) && !M.isTable(tcd) && M.isTcd(tcd));
 });
 
-/* A pair's note, marked for its issue (v573, alerts.js markOf): the file paired with the row's,
-   or none. Its × marks that pair alone, in the list and in the states: the file paired
-   wrongly again with another, or raw chromatograms left alone again, said again; the same
-   pair made again, seen. A mark for the box (a table's rows left out, v572's) hides no pair.
-   To v572 the row's file was marked for the box, whatever it was paired with later. A
-   pair's files read from a project, their marks those that are one (alerts.js seenIn). */
-test('a pair\'s note marked for its issue: paired wrongly again with another file, said again; the marks read clean', ()=>{
+/* Raw chromatograms with no table: their note marked for its issue (v573, alerts.js markOf:
+   `alone`). Its × marks that issue, in the list and in the states: paired with a table, nothing
+   said; alone again, seen. A mark for the box (a table's rows left out, v572's) hides them not.
+   A pair's files read from a project, their marks those that are one (alerts.js seenIn). To v620
+   two tables, and two files of raw chromatograms, paired (a project's) were said too, marked by
+   the file paired with the row's: v621 a state restored unpairs them (gc-model.js unpairRows). */
+test('raw chromatograms alone: their note marked for its issue, paired nothing said, alone again seen; the marks read clean', ()=>{
   const d = new Date(2026, 0, 1), tb = n => ({ name: n, label: n.slice(0, 1).toUpperCase(), injDates: [d], gas: { h2: [1] } }), tc = n => ({ name: n, label: n.slice(0, 1).toUpperCase(), tcd: { n: 1 } });
-  const all = [tb('a.csv'), tb('b.csv'), tb('c.csv'), tc('t_TCD.csv'), tc('u_TCD.csv')], files = all.slice(0, 3);
+  const all = [tb('a.csv'), tc('t_TCD.csv'), tc('u_TCD.csv')], files = all.slice(0, 1);
   const hist = { states: [{ files: all.map(f=> ({ ...f })) }], patch(fn){ this.states = this.states.map(fn); } };
   const pair = (...rows)=> M.regroup(all, files, [], rows.map(r=> r.map(n=> all.flatMap(M.rowFiles).find(f=> f.name === n))));
-  const said = ()=> H.fileNotes(all, HU, noTcd).filter(n=> n.what === 'check' && PAGE.notesFor([n], n.what).length).map(n=> n.line.replace(/ Drag.*$/, ''));
+  const said = ()=> H.fileNotes(all, HU, noTcd).filter(n=> n.what === 'check' && PAGE.notesFor([n], n.what).length).map(n=> n.line);
   const dismiss = ()=> markSeen(hist, H.fileNotes(all, HU, noTcd), 'check');
-  pair(['a.csv', 'b.csv'], ['c.csv'], ['t_TCD.csv'], ['u_TCD.csv']);
-  const AB = 'A: two tables paired (a.csv, b.csv): the first is used, as it is alone; b.csv is ignored.', T = 't_TCD.csv: raw chromatograms with no table: shown in Integration, left out of Analysis, with no injection times.';
-  assert.deepEqual(said(), [AB, T, 'u_TCD.csv: raw chromatograms with no table: shown in Integration, left out of Analysis, with no injection times.']);
+  const alone = n => `${n}: raw chromatograms with no table: shown in Integration, left out of Analysis, with no injection times.`;
+  assert.deepEqual(said(), [alone('t_TCD.csv'), alone('u_TCD.csv')]);
   dismiss();
-  assert.deepEqual([said(), all[0].seen, all[2].seen, hist.states[0].files.map(f=> f.seen)], [[], ['check:pair:b.csv'], ['check:alone'], [['check:pair:b.csv'], undefined, undefined, ['check:alone'], ['check:alone']]], 'each marked for its issue, in the list and the state');
-  // Unpaired: nothing to say; paired with c.csv: said; with b.csv again: seen.
-  pair(['a.csv'], ['b.csv'], ['c.csv'], ['t_TCD.csv'], ['u_TCD.csv']);
+  assert.deepEqual([said(), all[1].seen, hist.states[0].files.map(f=> f.seen)], [[], ['check:alone'], [undefined, ['check:alone'], ['check:alone']]], 'each marked for its issue, in the list and the state');
+  // Paired with the table: nothing to say; alone again: seen.
+  pair(['a.csv', 't_TCD.csv'], ['u_TCD.csv']);
   assert.deepEqual(said(), []);
-  pair(['a.csv', 'c.csv'], ['b.csv'], ['t_TCD.csv'], ['u_TCD.csv']);
-  assert.deepEqual(said(), ['A: two tables paired (a.csv, c.csv): the first is used, as it is alone; c.csv is ignored.'], 'paired wrongly again, with another file: said');
-  pair(['a.csv', 'b.csv'], ['c.csv'], ['t_TCD.csv'], ['u_TCD.csv']);
-  assert.deepEqual(said(), [], 'the pair seen, made again: seen');
-  // Raw chromatograms seen alone, paired with raw chromatograms: said; alone again: seen.
-  pair(['a.csv', 'b.csv'], ['c.csv'], ['t_TCD.csv', 'u_TCD.csv']);
-  assert.deepEqual(said(), ['T: two files of raw chromatograms paired (t_TCD.csv, u_TCD.csv): shown in Integration, left out of Analysis, with no injection times.']);
-  pair(['a.csv', 'b.csv'], ['c.csv'], ['t_TCD.csv'], ['u_TCD.csv']);
-  assert.deepEqual(said(), []);
-  // A mark for the box (a table's rows left out, as v572 marked it) hides its rows, not a pair.
-  assert.deepEqual(PAGE.notesHtml(H.fileNotes([{ ...tb('x.csv'), badDates: 2, seen: ['check'], mate: tb('y.csv') }], HU, noTcd), w=> w).match(/two tables paired|left out/g), ['two tables paired']);
+  pair(['a.csv'], ['t_TCD.csv'], ['u_TCD.csv']);
+  assert.deepEqual(said(), [], 'alone again: seen');
+  // A mark for the box (a table's rows left out, as v572 marked it) hides those, not raw chromatograms alone.
+  assert.deepEqual(PAGE.notesHtml(H.fileNotes([{ ...tb('x.csv'), badDates: 2, seen: ['check'] }, { ...tc('y_TCD.csv'), seen: ['check'] }], HU, noTcd), w=> w).match(/no table|rows left out/g), ['no table']);
   // As a project holds them: a pair's files' marks, those that are one, once each.
   const junk = ['check:pair:b.csv', 7, null, 'check:pair:b.csv', 'nope', 'check:', { read: 1 }, 'read'];
   const p = M.fileIn(U, { ...tc('t_TCD.csv'), seen: junk, mate: { ...tb('a.csv'), seen: [...junk, 'opened'] } });
@@ -539,6 +530,26 @@ test('pairRows and handPair (v618; v620): by name, else by counts; a name of two
   assert.deepEqual([H1.why, H1.rows.map(r=> r.map(f=> [f.name, f.hand === true])), rows[1][0].hand], ['', [[['t.csv', false]], [['w.csv', true], ['u.csv', true]]], undefined], 'paired, marked on copies');
   assert.deepEqual(M.handPair(rows, { i: 2, p: 0 }, { i: 0, p: 0 }), { rows, why: '“t.csv” + “w.csv”: two GC tables: not paired; a GC table pairs with raw chromatograms.' }, 'two tables refused (v620)');
   assert.equal(M.handPair([[tc('p.csv', 4)], [tc('q.csv', 4)]], { i: 1, p: 0 }, { i: 0, p: 0 }).why, '“p.csv” + “q.csv”: two raw-chromatogram files: not paired; a GC table pairs with raw chromatograms.');
+});
+
+/* v621 (the user's decision): a state restored takes its pairs by the rule (gc-model.js
+   unpairRows, gc-pair.js unpaired): one that cannot be one, two tables, two files of raw
+   chromatograms, a table and raw chromatograms of two counts, by name or by hand, unpaired, each
+   file a row of its own in its place, without the hand's mark, a row left out leaving both out,
+   said as a drop says it; one that can be, made by hand too, as it is. To v620 kept as saved. */
+test('unpairRows (v621): a state\'s pairs that cannot be one unpaired in their place, said; those that can, as they are', ()=>{
+  const d = new Date(2026, 0, 1), tb = (name, n, x = {})=> ({ name, label: name, injDates: Array(n).fill(d), gas: { h2: Array(n).fill(1) }, ...x }), tc = (name, n, x = {})=> ({ name, label: name, tcd: { n }, ...x });
+  const good = [tb('ok.csv', 3, { hand: true }), tc('ok_TCD.csv', 3, { hand: true })];
+  const rows = [[tb('a.csv', 4), tb('b.csv', 4, { hand: true })], good, [tc('p.csv', 4), tc('q.csv', 4)], [tb('s.csv', 5, { included: false }), tc('s_TCD.csv', 4)], [tb('lone.csv', 2)]];
+  const P = M.unpairRows(rows);
+  assert.deepEqual(P.rows.map(r=> r.map(f=> f.name)), [['a.csv'], ['b.csv'], ['ok.csv', 'ok_TCD.csv'], ['p.csv'], ['q.csv'], ['s.csv'], ['s_TCD.csv'], ['lone.csv']]);
+  assert.deepEqual(P.said, ['a.csv + b.csv: two GC tables: not paired; a GC table pairs with raw chromatograms.',
+    'p.csv + q.csv: two raw-chromatogram files: not paired; a GC table pairs with raw chromatograms.',
+    's.csv + s_TCD.csv: 5 injections in the table, 4 chromatograms: not paired; they must be as many.']);
+  assert.deepEqual([P.rows[1][0].hand, P.rows[2] === good, P.rows[6][0].included, rows[0][1].hand], [undefined, true, false, true], 'the hand\'s mark off, a pair by hand that can be one as it is, a row left out both out, the state\'s own untouched');
+  const fine = [good, [tb('lone.csv', 2)]];
+  assert.deepEqual(M.unpairRows(fine), { rows: fine, said: [] }, 'none: the same rows');
+  assert.equal(M.unpairRows(fine).rows, fine);
 });
 
 /* v620 (the user's request: "don't impose it, but if the table is not in chronological order,
@@ -616,7 +627,7 @@ test('the cards\' markup, the parameter table and the alerts, every label escape
   for (const seen of ['check read', [['check', 'read']], { check: true }, null]) assert.equal(boxes([{ ...f, seen }]), A, 'a project\'s .json: a mark that is none marks nothing');
   assert.ok(!boxes([{ ...f, gas: {}, dayMonth: 'yes', badDates: 2.5, emptyRows: 'x', altExport: 1, seen: ['opened'] }]), 'a project\'s .json: only true and a whole count');
   const tcd = { name: '<t>_TCD.csv', label: 'T', tcd: { n: 1 } };
-  assert.match(boxes([tcd, { ...f, mate: { ...f, name: 'y.csv' } }]), /&lt;t&gt;_TCD\.csv: raw chromatograms with no table: shown in Integration, left out of Analysis, with no injection times\.[\s\S]*&lt;b&gt;&amp;&quot;: two tables paired \(x\.csv, y\.csv\)/);
+  assert.match(boxes([tcd, f]), /&lt;t&gt;_TCD\.csv: raw chromatograms with no table: shown in Integration, left out of Analysis, with no injection times\./);
   const all = [f, { ...f, name: 'h.csv', label: 'H' }, { ...f, name: 'm.csv', label: 'M', sample: 'h.csv' }, tcd];
   assert.equal(H.sampleCell(all, all[2], 2, HU), '<select class="file-sample" data-i="2" aria-label="Sample" title="The sample this trace is: its own, or the one another trace heads (its replicates), by its label"><option value="x.csv" title="x.csv">&lt;b&gt;&amp;&quot;</option><option value="h.csv" title="h.csv" selected>H</option><option value="m.csv" title="m.csv">M</option></select>');
   assert.equal(H.sampleCell(all, tcd, 3, HU), '');
