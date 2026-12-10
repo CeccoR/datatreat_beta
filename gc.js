@@ -174,11 +174,13 @@ function kitHooks(S){
     cleared: ()=> each(S, c=> c.clear()),
     // (and the integrations' results its cards use, where there are any: gc-integ.js)
     snapshot: ()=> snapshotOf(S),
-    // A file as a restore takes it (gc-model.js fileIn: tables, raw chromatograms and pairs).
-    file: f => M.fileIn(U, f),
+    // A file as a restore takes it (gc-model.js fileIn: tables, raw chromatograms and pairs; raw
+    // chromatograms counted as the Integration cards read them, v622).
+    file: f => M.fileIn(U, f, rec => S.integ.read(rec)),
     // A file of the list without its bytes, loaded again: its bytes taken back, the results kept
-    // by them written in (v604).
-    back: (file, x)=> M.backOf(file, x, S.integ.keptFor), backState: s => S.integ.withUsed(s),
+    // by them written in (v604); a pair its raw chromatograms, read again, no longer fit unpaired
+    // in the list and in every state, said (v622: unpairLive, gc-model.js unpairedIn).
+    back: (file, x)=> M.backOf(file, x, S.integ.keptFor), backState: s => M.unpairedIn(S.integ.withUsed(s)), backList: ()=> unpairLive(S),
     restore: (s, gone)=> restoreState(S, s, gone),
     // (a project opened: the pairs it held that cannot be one, unpaired, v621; the Integration
     // cards' standards it held whose data are not in it, v591, and their pairs so)
@@ -209,16 +211,21 @@ function snapshotOf(S){
    be (relink): a project from before them, each file its own. Its pairs that cannot be one, a
    project's of before v620 (two of a kind, two counts), unpaired as a drop leaves them, the
    samples' values following (regroup: a table that heads its row now takes what it held, else
-   the defaults), and why said as the project opens (S.apart, v621: gc-model.js unpairRows). */
+   the defaults), and why said as the project opens (S.apart, v621: unpairLive). */
 function restoreState(S, s, gone){
   M.relink(S.all);
   S.integ.load(s.integ);
   S.deck.load(M.cardsOf(cardList(s.cards, M.KINDS)), src=> ({ init: M.initOf(U, src, gone) }), a=>{ S.live.get(a.id).restore(a.init); delete a.init; });
-  const P = M.unpairRows(S.all.map(M.rowFiles));
-  S.apart = P.said;
-  if (P.said.length){ M.regroup(S.all, S.files, slotsAll(S), P.rows); M.relink(S.all); }
+  S.apart = unpairLive(S);
   // (what its cards showed, given as its tab woke or the page was reloaded: showNext)
   if (S.cardsNext){ const v = S.cardsNext; S.cardsNext = null; each(S, (c, a)=>{ if (isObj(v[a.id])) c.showNext(v[a.id]); }); }
+}
+// The list's pairs that cannot be one unpaired (gc-model.js unpairRows), the samples' values
+// following (regroup): why, lines (a project opened, v621; raw chromatograms' bytes taken back, v622).
+function unpairLive(S){
+  const P = M.unpairRows(S.all.map(M.rowFiles));
+  if (P.said.length){ M.regroup(S.all, S.files, slotsAll(S), P.rows); M.relink(S.all); }
+  return P.said;
 }
 /* Re-fit at the current size, keeping the zoom. Nothing changed since it was all drawn
    (nothing left undrawn while hidden, the same width): nothing to draw, a tab shown

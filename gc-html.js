@@ -333,7 +333,7 @@ export function srcAlertsHtml(dataTables, name, u){
     const s = d.src;
     if (!s) return;
     if (s.failed){ failed.push(`${u.esc(d.label)}: ${u.esc(failedWhy(s.failed))}.`); return; }
-    if (!s.gas){ kept.push(`${u.esc(d.label)}: ${u.esc(s.why)}${s.integ ? ': see the Integration card' : ''}`); return; }
+    if (!s.gas){ kept.push(`${u.esc(d.label)}: ${u.esc(s.why)}`); return; }
     const re = Object.keys(s.how).filter(g=> s.how[g] !== 'table'), tb = Object.keys(s.how).filter(g=> s.how[g] === 'table');
     if (re.length) used.push(`${u.esc(d.label)}: ${re.map(g=> `${txt[g] || u.esc(g)} ${u.esc(how(s, g))}`).join('; ')}`);
     tb.forEach(g=> kept.push(`${u.esc(d.label)}, ${txt[g] || u.esc(g)}: ${u.esc(s.why[g] || 'the table')}`));

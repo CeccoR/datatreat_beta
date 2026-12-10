@@ -314,9 +314,9 @@ export const status = S => ({ job: S.job, failed: S.failed });
 
 /* ---- A card: the pairs and files of raw chromatograms it shows ----
    One entry each, in list order (the row's included). A table with its raw chromatograms:
-   the table's label, its dates when they are as many as the chromatograms; raw
-   chromatograms alone, with no time (v621: to v620 two files of them paired too, each by
-   itself, a project's). */
+   the table's label, its dates (as many as the chromatograms: a pair is no other, v622; to
+   v621 a project's of two counts, told by `rows`); raw chromatograms alone, with no time
+   (v621: to v620 two files of them paired too, each by itself, a project's). */
 export function entriesOf(S){
   const out = [], { ctx } = S;
   ctx.all.forEach(r=>{
@@ -324,11 +324,11 @@ export function entriesOf(S){
     if (ctx.isTcd(r)) out.push({ name: r.name, label: r.label, tcd: r, table: null });
     else if (ctx.isTcd(r.mate)) out.push({ name: r.mate.name, label: r.label, tcd: r.mate, table: r });
   });
-  return out.map(e=>{ const d = dataOf(S, e.tcd); return { ...e, d, n: d.error ? 0 : d.cols.length, rows: e.table ? e.table.injDates.length : null }; });
+  return out.map(e=>{ const d = dataOf(S, e.tcd); return { ...e, d, n: d.error ? 0 : d.cols.length }; });
 }
 export const tcdRecs = (S, C)=> [...entriesOf(S).map(e=> e.tcd), ...calUsed(C)];
 export const curOf = (S, C)=>{ const es = entriesOf(S); return es.find(e=> e.name === C.selName) || es[0] || null; };
-export const aligned = e => !!(e && e.table && !e.d.error && e.rows === e.n);
+export const aligned = e => !!(e && e.table && !e.d.error);
 // The results of a file: under the method they come from (to v577, the windows changed and
 // the file not integrated again, the method's before them, said: no more, v578).
 export const resOf = (U, S, C, rec)=> ({ res: resIn(S, C, keyOf(U, rec, C.method)), m: C.method });
@@ -407,9 +407,6 @@ export function valuesFor(U, S, C, f){
   if (!tcd) return null;
   const d = dataOf(S, tcd);
   if (d.error) return { why: `its raw chromatograms could not be read: ${d.error.replace(/\.$/, '')}` };
-  const n = d.cols.length, rows = f.injDates.length;
-  // (`integ`: the Integration card says it, which the card's alert names; gc-html.js srcAlertsHtml)
-  if (n !== rows) return { why: `${plural(rows, 'injection')} in the table, ${plural(n, 'chromatogram')}`, integ: true };
   const res = resIn(S, C, keyOf(U, tcd, C.method));
   if (!res || res.some(x=> !x)){
     if (progressOf(U, S, C).state === 'failed') return { why: 'its integration failed', failed: S.failed };
@@ -695,15 +692,14 @@ export function progressOf(U, S, C){
   return { st, left, pending, m: C.method, pct, state };
 }
 /* The facts the card's alerts say (gc-integ-html.js alertsHtml): the files that could not
-   be read (errs); what to check (warn: what the reading of a file said, v615, its note, a
-   count that differs, raw chromatograms alone, a gas's injections outside its standards'
-   range). */
+   be read (errs); what to check (warn: what the reading of a file said, v615, its note, raw
+   chromatograms alone, a gas's injections outside its standards' range; v622 no count that
+   differs: a pair is no other). */
 export function alertFacts(U, S, C){
   const es = entriesOf(S), warn = [];
   es.forEach(e=>{
     if (e.d.error) return;
     if (e.d.note) warn.push({ kind: 'read', e, note: e.d.note });
-    if (e.table && e.rows !== e.n) warn.push({ kind: 'rows', e });
     if (!e.table) warn.push({ kind: 'alone', e });
   });
   /* A gas calibrated by standards whose injections fall outside the standards' range:

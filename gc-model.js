@@ -338,27 +338,33 @@ export function tableIn(U, f0){
     return injDates.length && Object.keys(gas).length ? { ...f, injDates, gas, emptyRows } : null;
 }
 /* Raw chromatograms (v544) as a restore takes them: their bytes (none: not stored in this
-   browser, the Integration card says so) and how many chromatograms; a pair, its two files
-   each taken so (a mate with nothing to show dropped, the first file alone then), the table
-   first beside raw chromatograms. A mate's own mate, none; its marks of what was said seen
-   those that are one (alerts.js seenIn), as the row's (modkit.js keptFile): it heads a row
+   browser, the Integration card says so) and how many chromatograms, read again from their
+   bytes as they read now (`read(rec)`, gc-integ-model.js dataOf: one that cannot be read,
+   none; v622, the user's decision, CLAUDE.md: to v621 the count the project recorded), the
+   project's count where its bytes are not stored, until they are taken back (backOf); a pair,
+   its two files each taken so (a mate with nothing to show dropped, the first file alone then),
+   the table first beside raw chromatograms. A mate's own mate, none; its marks of what was said
+   seen those that are one (alerts.js seenIn), as the row's (modkit.js keptFile): it heads a row
    once it is unpaired. */
-export function oneIn(U, f){
+export function oneIn(U, f, read){
   if (!isObj(f)) return null;
   const name = typeof f.name === 'string' && f.name ? f.name : 'file', label = typeof f.label === 'string' ? f.label : name.replace(/\.[^.]+$/, '');
   const { mate: _m, ...g } = { ...f, name, label };
   keepSeen(g);
-  if (isTcd(g)) return { ...g, tcd: { n: U.num(g.tcd.n, 0, v=> Number.isInteger(v) && v >= 0) }, rawBytes: g.rawBytes instanceof Uint8Array ? g.rawBytes : null };
-  return tableIn(U, g);
+  if (!isTcd(g)) return tableIn(U, g);
+  const b = g.rawBytes instanceof Uint8Array ? g.rawBytes : null, d = b && read({ rawBytes: b });
+  return { ...g, tcd: { n: b ? (d.error ? 0 : d.cols.length) : U.num(g.tcd.n, 0, v=> Number.isInteger(v) && v >= 0) }, rawBytes: b };
 }
 /* A file loaded again (v604, alerts.js BYTES BACK; modkit.js back): x, the record of that file
    without its bytes (a pair's second too), given back with them where it is the same file: a
-   table whose bytes read as the injections and gases it holds; raw chromatograms as many as it
-   holds, the results kept by the key of these bytes (`kept`: a project holds no other data of
-   them; none kept, they cannot be told the same). Else null. */
+   table whose bytes read as the injections and gases it holds; raw chromatograms whose results
+   are kept by the key of these bytes (`kept`: a project holds no other data of them; none kept,
+   they cannot be told the same), their count as they read now (v622: to v621 as many as the
+   project recorded, else not taken back; a pair they no longer fit then unpaired, unpairedIn,
+   gc.js unpairLive). Else null. */
 export const backOf = (file, x, kept)=> x.name === file.name && !(x.rawBytes instanceof Uint8Array)
-  && (isTcd(x) ? isTcd(file.data) && x.tcd.n === file.data.tcd.n && kept(file.bytes) : isTable(x) && isTable(file.data) && sameKeys(x, file.data, ['injDates', 'gas']))
-  ? { ...x, rawBytes: file.bytes } : null;
+  && (isTcd(x) ? isTcd(file.data) && kept(file.bytes) : isTable(x) && isTable(file.data) && sameKeys(x, file.data, ['injDates', 'gas']))
+  ? { ...x, rawBytes: file.bytes, ...(isTcd(x) ? { tcd: { n: file.data.tcd.n } } : {}) } : null;
 /* What a project opened says of a table whose injections it holds, not read again from its
    bytes (tableIn: none stored, or what the reader says of them), or ''. */
 export function heldOf(f){
@@ -367,15 +373,15 @@ export function heldOf(f){
 }
 // (a file as a pair's second: its box is the row's, not its own)
 export const loose = r =>{ const { included: _i, mate: _m, ...x } = r; return x; };
-export function pairIn(U, f){
-  const a = oneIn(U, f), b = isObj(f.mate) ? oneIn(U, f.mate) : null;
+export function pairIn(U, f, read){
+  const a = oneIn(U, f, read), b = isObj(f.mate) ? oneIn(U, f.mate, read) : null;
   const out = f.included === false ? { included: false, held: isObj(f.held) ? f.held : {} } : {};
   if (!a || !b) return a || (b ? { ...loose(b), ...out } : null);
   if (isTcd(a) && isTable(b)) return { ...loose(b), ...out, mate: loose(a) };
   return { ...a, mate: loose(b) };
 }
 // A file as a restore takes it (tableIn), raw chromatograms and pairs too (pairIn, v544).
-export const fileIn = (U, f)=> isTcd(f) || 'mate' in f ? pairIn(U, f) : tableIn(U, f);
+export const fileIn = (U, f, read)=> isTcd(f) || 'mate' in f ? pairIn(U, f, read) : tableIn(U, f);
 /* A state's rows marked by a box's × under the drop zone (alerts.js markSeen's `put`,
    modkit.js markIn): each row's record and its pair's second, so that a file heading its row
    now is marked too where an older state holds it paired (v574: to v573 the rows' records
@@ -487,6 +493,19 @@ export function pairRows(rows, added){
 export const handPair = (rows, from, to)=> pairByHand(rows, from, to, kindOf, countOf);
 // The rows of a state restored (gc.js restoreState), its pairs that cannot be one unpaired (v621): gc-pair.js unpaired.
 export const unpairRows = rows => unpaired(rows, kindOf, countOf);
+/* A state whose raw chromatograms' bytes were taken back (modkit.js backState, v622): a pair of
+   a table and raw chromatograms that no longer read as many chromatograms as its injections
+   unpaired as unpairRows unpairs it, its raw chromatograms a row of their own after it; no
+   sample comes or goes (the per-sample arrays as they are: a state of this version holds no two
+   of a kind, a project's record is unpaired so as it opens). The state itself where none. */
+export const unpairedIn = s => inKeys(['files'])(s, v =>{
+  if (!Array.isArray(v)) return v;
+  const out = v.flatMap(f=>{
+    const r = isObj(f) ? rowFiles(f) : [f], P = r.length > 1 && isTable(r[0]) && isTcd(r[1]) ? unpairRows([r]) : null;
+    return P && P.said.length ? P.rows.map(x=> x[0]) : [f];
+  });
+  return out.length === v.length ? v : out;
+});
 /* The rows given anew (arrays of files): the list's records (`all`) made of them, the
    table first beside raw chromatograms, and the per-sample arrays (`slots`, every card's)
    following the samples by name: a sample still one keeps its entries, one that is a

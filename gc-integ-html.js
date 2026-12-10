@@ -190,7 +190,6 @@ export function calStatusHtml(u, gasOf, x, left, rows){
 function warnLine(u, gasOf, w){
   const e = w.e;
   if (w.kind === 'read') return `${u.esc(e.tcd.name)}: ${u.esc(w.note)}`;
-  if (w.kind === 'rows') return `${u.esc(e.label)}: ${plural(e.rows, 'injection')} in the table, ${plural(e.n, 'chromatogram')}: not aligned: integrated all the same; Analysis uses the table alone.`;
   return `${u.esc(e.label)}: ${w.out} of ${w.n} injections' ${gasOf(w.g).label} outside the standards' range (${sig(w.lo, 3)}–${sig(w.hi, 3)} %mol): extrapolated${w.below ? `, below the lowest standard, where the intercept (${sig(w.L.intercept, 4)}) weighs most` : ''}.`;
 }
 /* (f: gc-integ-model.js alertFacts's) What the reading of a file said (v615, gc-tcd-read.js:

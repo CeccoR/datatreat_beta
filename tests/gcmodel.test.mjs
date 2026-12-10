@@ -552,6 +552,34 @@ test('unpairRows (v621): a state\'s pairs that cannot be one unpaired in their p
   assert.equal(M.unpairRows(fine).rows, fine);
 });
 
+/* v622 (the user's decision, CLAUDE.md's backward compatibility): raw chromatograms as a restore
+   takes them counted as their bytes read now (`read`, the Integration cards' reading; one that
+   cannot be read, none), the project's count where their bytes are not stored; loaded again,
+   taken back by the key of their bytes whatever the count recorded, counted as they read, and a
+   state's pair of a table they no longer fit unpaired (unpairedIn: a table and raw chromatograms
+   alone, no sample comes or goes; the state itself where none). To v621 the count recorded, and
+   bytes of another count not taken back. */
+test('raw chromatograms counted as their bytes read now (v622): restored, taken back, a state\'s pair they no longer fit unpaired', ()=>{
+  const d = new Date(2026, 0, 1), b3 = new Uint8Array([3]), bx = new Uint8Array([9]), reads = [];
+  const read = rec =>{ reads.push(rec.rawBytes); return rec.rawBytes === b3 ? { cols: [[], [], []] } : { error: 'no' }; };
+  const tab = { name: 'r.csv', label: 'r', injDates: [d, d, d, d], gas: { h2: [1, 2, 3, 4] } }, raw = { name: 'r_TCD.csv', label: 'r_TCD', tcd: { n: 4 } };
+  assert.deepEqual([M.fileIn(U, { ...raw, rawBytes: b3 }, read).tcd.n, M.fileIn(U, { ...raw, rawBytes: bx }, read).tcd.n, M.fileIn(U, { ...raw, rawBytes: null }, read).tcd.n, reads], [3, 0, 4, [b3, bx]],
+    'read now; one that cannot be read, none; no bytes, the project\'s count, nothing read');
+  assert.equal(M.fileIn(U, { ...tab, mate: { ...raw, rawBytes: b3 } }, read).mate.tcd.n, 3, 'a pair\'s second too');
+  // taken back: by the key of its bytes alone, counted as it reads
+  const x = { ...raw, rawBytes: null }, file = { name: 'r_TCD.csv', data: { tcd: { n: 3 } }, bytes: b3 };
+  assert.deepEqual([M.backOf(file, x, ()=> true), M.backOf(file, x, ()=> false)], [{ ...raw, rawBytes: b3, tcd: { n: 3 } }, null]);
+  // a state's pair it no longer fits: its raw chromatograms a row of their own after it
+  const left = { ...tab, included: false, held: { m: 1 } }, two = { ...tab, name: 'two.csv' };
+  const st = { files: [{ ...left, mate: { ...raw, tcd: { n: 3 }, hand: true } }, { ...two, mate: { name: 'u.csv', tcd: { n: 4 } } }, { ...tab, name: 't.csv', mate: { ...two, name: 't2.csv' } }], cards: [] };
+  const out = M.unpairedIn(st);
+  assert.deepEqual(out.files.map(f=> [f.name, f.mate ? f.mate.name : null, f.included === false]), [['r.csv', null, true], ['r_TCD.csv', null, true], ['two.csv', 'u.csv', false], ['t.csv', 't2.csv', false]],
+    'a row left out both out; as many, as it is; two tables (no state of this version holds them) left to the restore');
+  assert.deepEqual([out.files[1].hand, out.files[2] === st.files[1], out.cards === st.cards, st.files.length], [undefined, true, true, 3]);
+  const same = { files: [st.files[1]] };
+  assert.equal(M.unpairedIn(same), same, 'none: the state itself');
+});
+
 /* v620 (the user's request: "don't impose it, but if the table is not in chronological order,
    take it as it is and warn"): a table whose injections go back in time read as it is, in the
    file's order (the order its raw chromatograms' columns pair in), and said to check: the first

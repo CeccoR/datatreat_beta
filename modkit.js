@@ -92,6 +92,9 @@ import { dropPart } from './filelist-model.js';
                        bytes }: x (any object of a state) the record of that file without its
                        bytes, and the same file (alerts.js BYTES BACK, v604), given back with
                        them, a copy; else null. None: such a file is said as loaded already
+     backList()        the list, its files' bytes taken back, as the module's rule takes it
+                       (GC: a pair its raw chromatograms, read again, no longer fit, unpaired,
+                       v622): lines the drop says to check, first; none, nothing
      backState(s)      a state whose files' bytes were taken back, with what the module keeps
                        by those bytes written in (GC's integrations' results the cards use);
                        none: as it is
@@ -218,23 +221,26 @@ export function moduleKit(mod, o){
       if (!data || data.error){ bad.push(fileLine(f.name, data ? data.error : more.none || 'not a file this module reads')); continue; }
       got.push({ name: f.name, label: f.name.replace(/\.[^.]+$/, ''), ...data, color: nextColor([...all, ...got]), rawBytes });
     }
-    // (the bytes taken back first: what the tab was saved as, with them, is its state then)
-    if (back.length) kit.takeBack(back);
-    let check = [];
-    if (more.collect) check = more.collect(got); else got.forEach(kit.add);
+    // (the bytes taken back first: what the tab was saved as, with them, is its state then; what
+    // the module says of its list so, first to check: o.backList)
+    let check = back.length ? kit.takeBack(back) : [];
+    if (more.collect) check = [...check, ...more.collect(got)]; else got.forEach(kit.add);
     kit.said(bad, dup, check);
     done(had);
   });
   /* ---- BYTES BACK (v604, alerts.js): a file of the list (a pair's second too) without its
      bytes, the module taking them back (o.back); and the files' bytes taken back, each by its
-     put(x) (o.back's for one file): in the list's records, then in every state of the history
-     and the project (utils.js takeBack), none of it a change of the user's. Its done() draws
-     the list again. ---- */
+     put(x) (o.back's for one file): in the list's records, the list then as the module's rule
+     takes it (o.backList, v622), then in every state of the history and the project (utils.js
+     takeBack, o.backState), none of it a change of the user's; what the module says of it,
+     lines. Its done() draws the list again. ---- */
   const lacking = name => !!o.back && all.some(r=> (o.pairs ? o.pairs.files(r) : [r]).some(x=> x.name === name && !(x.rawBytes instanceof Uint8Array)));
   kit.takeBack = puts =>{
     const fix = backFix(puts), state = o.backState || (s => s);
     all.splice(0, all.length, ...fix(all));
+    const said = o.backList ? o.backList() : [];
     takeBack(key, s => state(fix(s)));
+    return said;
   };
 
   /* ---- The undo history: every file's record (its data shared, not copied) and the

@@ -23,8 +23,8 @@
      edited on a card with no result applied as they are, the files loaded after integrated
      with them; the window's red rule and an edge in a neighbour name it H₂-O₂.
    - A count that differs: of a name loaded unpaired, a project's pair so opened unpaired (v621),
-     said; one the project recorded as many whose chromatograms read fewer now said in
-     Integration, the table's values in Analysis, gc_raw.csv's source column saying why.
+     said; raw chromatograms counted as their bytes read now, a pair the project recorded as many
+     opened unpaired, their bytes not stored paired until loaded again, then unpaired (v622).
    - The Integration card: its two selectors (the file's over the chromatogram, the plot's
      toolbar at the right of their line as a Tauc plot's; the chromatogram's over the run
      overview, the overview's toolbar at the right of theirs; no "Run overview" title) and
@@ -117,6 +117,8 @@ const S_H2 = 40000, S_O2 = 12000, N = 12;
 const truth = Array.from({ length: N }, (_, k)=> [0.05 + 0.01*k, 0.03 + 0.002*k]);
 const areas = (rows = truth)=> rows.map(([h, o])=> [h*S_H2, o*S_O2]);
 const tableRows = (sw = 1, rows = truth)=> rows.map(([h, o])=> [+(h*sw).toFixed(6), +(o*sw).toFixed(6)]);
+// A table of N injections and raw chromatograms of N − 1, of a name: why they are no pair (v620).
+const SHORT = `short.csv + short_TCD.csv: ${N} injections in the table, ${N - 1} chromatograms: not paired; they must be as many.`;
 // The standards: H₂ at 0.05, 0.1, 0.2 %mol (no O₂), O₂ at 0.02, 0.05, 0.1 %mol (no H₂).
 const STD = [[0.05, 0], [0.1, 0], [0.2, 0], [0, 0.02], [0, 0.05], [0, 0.1]];
 const stdTcd = name => tcd(name, STD.map(([h, o])=> [h*S_H2, o*S_O2]));
@@ -477,45 +479,64 @@ test('a note dismissed marks its file where a state holds it paired: undone to t
 
 /* Counts that differ (v620; v621): a table and raw chromatograms of a name, loaded unpaired, said;
    by hand refused; a project of before v620 that paired them opens with them unpaired, said in
-   "Opened, to check" (v621: to v620 paired). A pair as many by what the project recorded, whose
-   raw chromatograms read fewer now: kept, said in Integration, integrated all the same; Analysis
-   keeps the table, gc_raw.csv says why. */
-test('counts that differ (v620; v621): of a name, loaded unpaired, said; a project of before that paired them opens unpaired, said; a pair whose chromatograms read fewer now said in Integration, integrated all the same, Analysis keeps the table, gc_raw.csv says why', async ()=>{
+   "Opened, to check" (v621: to v620 paired). */
+test('counts that differ (v620; v621): of a name, loaded unpaired, said; by hand refused; a project of before that paired them opens unpaired, said', async ()=>{
   const { page, errors, csp, close } = await env.page();
   try {
     await openModule(page, 'gc');
     await load(page, [table('short.csv', tableRows()), tcd('short_TCD.csv', areas().slice(0, N - 1))], 2);
-    const why = `short.csv + short_TCD.csv: ${N} injections in the table, ${N - 1} chromatograms: not paired; they must be as many.`;
     assert.deepEqual((await rowsOf(page)).map(r=> r.files), [['short.csv'], ['short_TCD.csv']], 'not paired (v620: to v619 paired all the same)');
-    assert.ok((await alerts(page)).some(a=> a.startsWith('⚠ Loaded, to check: ' + why)), 'said with the two counts');
+    assert.ok((await alerts(page)).some(a=> a.startsWith('⚠ Loaded, to check: ' + SHORT)), 'said with the two counts');
     await dragFile(page, 'short_TCD.csv', 'short.csv');
-    assert.deepEqual([await flash(page), (await rowsOf(page)).length], [{ on: ['short.csv'], rule: why.replace('short.csv', '“short.csv”').replace('short_TCD.csv', '“short_TCD.csv”') }, 2], 'by hand refused');
+    assert.deepEqual([await flash(page), (await rowsOf(page)).length], [{ on: ['short.csv'], rule: SHORT.replace('short.csv', '“short.csv”').replace('short_TCD.csv', '“short_TCD.csv”') }, 2], 'by hand refused');
     await pairedOld(page, 'short', [['short.csv', 'short_TCD.csv']]);
     assert.deepEqual((await rowsOf(page)).map(r=> r.files), [['short.csv'], ['short_TCD.csv']], 'a project\'s pair of two counts opened unpaired (v621)');
-    assert.ok((await alerts(page)).includes('⚠ Opened, to check: ' + why), (await alerts(page)).join(' / '));
-    await pairedOld(page, 'short as many', [['short.csv', 'short_TCD.csv']], fs=>{ fs[0].mate.tcd.n = N; });
-    assert.deepEqual((await rowsOf(page)).map(r=> r.files), [['short.csv', 'short_TCD.csv']], 'as many as the project recorded: paired');
+    assert.ok((await alerts(page)).includes('⚠ Opened, to check: ' + SHORT), (await alerts(page)).join(' / '));
+    assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
+  } finally { await close(); }
+});
+
+/* v622 (the user's decision, CLAUDE.md's backward compatibility): raw chromatograms counted as
+   their bytes read now, not as the project recorded them. A project whose pair the count it
+   recorded fits, its bytes reading fewer: opened unpaired, said in "Opened, to check" (to v621
+   paired, "not aligned" in Integration, Analysis keeping the table). Fails on v621. */
+test('raw chromatograms counted as their bytes read now (v622): a project\'s pair as many by its recorded count opens unpaired, said', async ()=>{
+  const { page, errors, csp, close } = await env.page();
+  try {
+    await openModule(page, 'gc');
+    await load(page, [table('short.csv', tableRows()), tcd('short_TCD.csv', areas().slice(0, N - 1))], 2);
+    await pairedOld(page, 'recorded', [['short.csv', 'short_TCD.csv']], fs=>{ fs[0].mate.tcd.n = N; });
+    assert.deepEqual((await rowsOf(page)).map(r=> r.files), [['short.csv'], ['short_TCD.csv']], 'counted as they read: unpaired');
+    assert.ok((await alerts(page)).includes('⚠ Opened, to check: ' + SHORT), (await alerts(page)).join(' / '));
     await integrated(page);
-    const card = page.locator('#tab-gc .an-card').nth(0);
-    const ia = (await alerts(page, '#tab-gc .gci-alerts')).join(' ');
-    assert.ok(ia.includes(`short: ${N} injections in the table, ${N - 1} chromatograms: not aligned: integrated all the same`), ia);
-    // (a compact box with no ×: worked out again with the files, v571, G07; to v570 a × that held
-    // until the next drawing)
-    assert.equal(await card.locator('.gci-alerts .alert.warn.compact').count(), 1);
-    assert.equal(await card.locator('.gci-alerts .alert-dismiss').count(), 0);
-    const at = await firstTop(page, '#tab-gc .an-card:nth-child(1)', { frame: 'svg.gci-chrom', head: '.gci-win-head' });
-    assert.ok(Math.abs(at.top - at.frame) <= 1, `Windows' top on the frame's under the card's alert: ${JSON.stringify(at)}`);
-    assert.equal(await idxOf(card, 'Inj'), `1/${N - 1}`, 'every chromatogram integrated and shown');
-    // (all integrated: the status line says nothing and folds away, v545; Integrate quiet, v578)
-    assert.equal(await card.locator('.gci-status').textContent(), '');
-    assert.equal(await card.locator('.gci-status').isVisible(), false);
-    assert.deepEqual(await card.locator('.gci-integ').evaluate(b=> [b.textContent, b.disabled, b.classList.contains('primary')]), ['Integrate', true, false]);
-    const ra = (await alerts(page, '#tab-gc .gc-src')).join(' ');
-    assert.ok(ra.includes(`short: ${N} injections in the table, ${N - 1} chromatograms: see the Integration card`), ra);
-    const raw = (await zip(page))['gc_raw.csv'];
-    assert.deepEqual(column(raw, 'H2 (%mol) [short]').slice(1).map(num), tableRows().map(r=> r[0]), 'the table\'s values');
-    assert.ok(column(raw, 'H2 source [short]').slice(1).every(s=> s === `table (${N} injections in the table, ${N - 1} chromatograms)`));
-    assert.ok(column(raw, 'H2 reintegrated (%mol) [short]').every(s=> s === ''));
+    assert.equal((await alerts(page, '#tab-gc .gci-alerts')).filter(a=> a.includes('not aligned')).length, 0);
+    assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
+  } finally { await close(); }
+});
+
+/* v622: raw chromatograms whose bytes are not stored (v604) counted as the project recorded them
+   until they are loaded again; taken back (by the key of their bytes), counted as they read, the
+   pair they no longer fit unpaired in the list and in the history, said under the drop zone, no
+   step, nothing unsaved (to v621 not taken back, of another count than recorded: "Already
+   loaded", the pair kept). Fails on v621. */
+test('raw chromatograms whose bytes are not stored (v622): paired by the recorded count until loaded again; taken back, counted as they read, unpaired, said, no step', async ()=>{
+  const { page, errors, csp, close } = await env.page();
+  try {
+    await openModule(page, 'gc');
+    const raw = tcd('short_TCD.csv', areas().slice(0, N - 1));
+    await load(page, [table('short.csv', tableRows()), raw], 2);
+    await integrated(page);
+    await pairedOld(page, 'no bytes', [['short.csv', 'short_TCD.csv']], fs=>{ Object.assign(fs[0].mate, { tcd: { n: N }, rawBytes: null }); });
+    assert.deepEqual((await rowsOf(page)).map(r=> r.files), [['short.csv', 'short_TCD.csv']], 'its bytes not stored: the project\'s count');
+    const h = await history(page, 'gc');
+    await load(page, [raw], 2);
+    assert.deepEqual((await rowsOf(page)).map(r=> r.files), [['short.csv'], ['short_TCD.csv']], 'taken back, counted as they read: unpaired');
+    const al = await alerts(page);
+    assert.ok(al.some(a=> a.startsWith('⚠ Loaded, to check: ' + SHORT)) && !al.some(a=> a.includes('Already loaded')), al.join(' / '));
+    assert.deepEqual([await history(page, 'gc'), (await activeLabel(page)).endsWith('*')], [h, false], 'no step, nothing unsaved');
+    assert.ok((await moduleState(page, 'gc', true)).files[1].rawBytes, 'its bytes back');
+    const states = await page.evaluate(async ()=>{ const u = await import('./utils.js'); return u.getModuleHistory('gc').states.map(s=> s.files.map(f=> [f.name, f.mate ? f.mate.name : null])); });
+    assert.deepEqual(states, [[['short.csv', null], ['short_TCD.csv', null]]], 'the history\'s state unpaired too');
     assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
   } finally { await close(); }
 });
@@ -1109,14 +1130,15 @@ test('the calibration window, a project of before v620 (v621): its pairs of two 
     const { obj } = await exportProject(page), cal = obj.state.cards.find(c=> c.type === 'integ').cal, by = n => cal.files.find(f=> f.name === n);
     const pair = (tcd, tab)=> ({ ...by(tcd), table: { name: tab, rawBytes: by(tab).rawBytes } });
     cal.files = [{ ...cal.files[0], hand: true }, pair('P_TCD.csv', 'five.csv'), pair('R_TCD.csv', 'Q_TCD.csv')];
-    cal.files[1].levels[0] = { h2: 0.05, o2: null, on: true };
+    // (P's levels as many as the table's injections: a calibration's raw chromatograms counted as their bytes read, v621 already)
+    cal.files[1].levels = [{ h2: 0.05, o2: null, on: true }, ...cal.files[1].levels.slice(1, 5)];
     await importProject(page, projectFile(env, 'cal old.datatreat', { ...obj, title: 'cal old' }, { sign: true }));
     await openProject(page, 'gc', 'cal old'); await settle(page);
     const said = (await alerts(page)).find(a=> a.startsWith('⚠ Opened, to check:'));
     assert.match(said || '', /^⚠ Opened, to check: Calibration of (.+), five\.csv \+ P_TCD\.csv: 5 injections in the table, 6 chromatograms: not paired; they must be as many\. Calibration of \1, Q_TCD\.csv \+ R_TCD\.csv: two raw-chromatogram files: not paired; a GC table pairs with raw chromatograms\.$/);
     assert.equal((await activeLabel(page)).endsWith('*'), false, 'opened so: nothing unsaved');
     const st = (await moduleState(page, 'gc')).cards.find(c=> c.type === 'integ').cal.files;
-    assert.deepEqual(st.map(f=> [f.table ? `${f.table.name} + ${f.name}` : f.name, f.hand === true, (f.levels || []).length]), [['std.csv + std_TCD.csv', true, 6], ['five.csv', false, 0], ['P_TCD.csv', false, 6], ['Q_TCD.csv', false, 0], ['R_TCD.csv', false, 6]],
+    assert.deepEqual(st.map(f=> [f.table ? `${f.table.name} + ${f.name}` : f.name, f.hand === true, (f.levels || []).length]), [['std.csv + std_TCD.csv', true, 6], ['five.csv', false, 0], ['P_TCD.csv', false, 5], ['Q_TCD.csv', false, 0], ['R_TCD.csv', false, 6]],
       'unpaired in their place, the hand\'s mark off; the pair by hand as it was');
     assert.equal(st[2].levels[0].h2, 0.05, 'its levels kept');
     await open();
