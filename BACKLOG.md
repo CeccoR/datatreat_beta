@@ -223,6 +223,53 @@ was proposed; nothing here is in the code yet.
   others need windows of their own, as the Python's N₂ window (321–346 s, with the system
   peak at 340 s). With more windows, the chromatogram's initial view and its zoom reset
   (today the H₂/O₂ zone) may change.
+- **Any setup, not only the user's (research done, not implemented; research/gc-general/).**
+  The windows, positions and shape priors in DEFAULT_METHOD, and the gas list (h2, o2), are the
+  user's setup. The plan:
+  - a declared setup per tab: expected peaks, each a gas or a system peak, with fit windows
+    derived from them;
+  - presets, the user's setup reproducing today's areas bit for bit;
+  - peaks edited on the plot;
+  - "Suggest from the data": peaks matched to the GC table's columns by correlating their areas;
+  - dynamic gases in the later cards.
+
+  Six phases, each releasable alone; awaiting the user's go and the phase to start from.
+- **H₂ and O₂ areas never negative (decided, not implemented yet; research/gc-negpeaks/,
+  rounds 1–5).**
+  - **Value:** the free fit's area, as today.
+  - **Detected or not:** decided against the areas the chromatogram's own noise gives under
+    the same free fit.
+    - Noise stretches come from the clean parts of the series' own chromatograms, found
+      automatically.
+    - N = min(20·n − 1, 499) noise fits for a series of n chromatograms, and the threshold is
+      the k-th largest noise area, k = (N + 1)/20. This gives exactly 5 % false detections at
+      any n; n = 1 is 19 fits and their largest.
+    - A chromatogram whose noise level is outside 0.7–1.4 times the series' median uses its own
+      19.
+  - **What is reported:**
+    - not detected: 0, "not detected", with its upper limit U;
+    - negative beyond the noise: 0, the fit flagged as suspicious.
+  - **Only the gases:** S310 and the step stay free.
+  - **Cost:** a new ENGINE_ID (every GC project integrated again once), the Integration card's
+    and the CSVs' words.
+- **Parked, to be tested again (the user's decision).**
+  1. **O₂'s shape for H₂'s decision (round 3, R4b).** H₂ searched with the same chromatogram's
+     O₂ shape, height alone free, to decide "detected or not" (never for the value: O₂ has no
+     shoulder, −25 %).
+     - It halves the noise areas: threshold about 1.2 against 2 ppm H₂.
+     - It detects 87 % against 66 % of peaks at 15 area.
+     - Dropped for now.
+  2. **The Calibration standards' fixed shape** (round 4: a switch in the Calibration window,
+     "use the fixed shapes from these standards", with a drift check δ falling back to the free
+     fit above 1 %).
+     - It is 13× faster and exactly reproducible, with the same replicate CVs.
+     - On the user's November runs, H₂ carries a shoulder (26 % of its area) that the
+       standards lack, so it reads −6.4 %. The likely cause is the matrix: the standards are in
+       CO₂, the runs in Ar.
+     - To test again once the standard cylinder is diluted with Ar:
+       `node research/gc-negpeaks/scripts/r4-run.mjs DATA CALTCD CALTABLE OUT 4` (round4.md,
+       "Re-running on a new calibration"). Look at the November H₂ row of r4-drift.md: δ under
+       1 % and an area error under about 1 % mean the switch can be used.
 - **Negative rates: said, or hidden? (a question for the user, U5 of ALERTS-REVIEW.md).**
   A sample whose production falls over its interval (a reading lower at the end than at
   the start) has a negative mean rate, drawn as a negative bar with no word, where DRS warns
