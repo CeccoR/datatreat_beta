@@ -7,7 +7,8 @@
 - Token saving. During long work, update the user at most once an hour, then give a final
   explanation. On request, super-saving mode: no updates, only the final explanation. During
   the Italian night (02:00-07:00 Europe/Rome), unless told otherwise, switch to super-saving
-  mode on your own.
+  mode on your own. At every message, check the time in Europe/Rome (`TZ=Europe/Rome date`) to
+  know which mode applies; when in doubt, ask before proceeding.
 - Checkpoints. Every 30 minutes of work, save a checkpoint to the session's scratchpad
   directory: the uncommitted changes as a patch (tracked and untracked files), and where the
   work stands (what is done, what is next). A lost container or a rate limit then costs at most
