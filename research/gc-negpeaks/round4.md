@@ -263,6 +263,31 @@ nothing downstream moves.
   - the fallback said in the Integration card;
   - "not detected · < U" as in round 3.
 
+## Re-running on a new calibration
+
+Once the standards diluted in Ar exist (round 5's note), round 4 runs again on them in one
+command, from `scripts/`:
+
+```sh
+node r4-run.mjs DATA CALTCD CALTABLE OUT 4
+```
+
+- DATA: the folder of the runs' pairs.
+- CALTCD, CALTABLE: the new calibration's raw chromatograms (`…_TCD….csv`) and its GC table,
+  by their path or by their name in DATA.
+- OUT: a folder outside the repository.
+
+It writes OUT/r4-compare.md and OUT/r4-drift.md, aggregates only, in about two minutes on 4
+cores. What to read first:
+- `r4-drift.md`, the November runs' H₂ row: the shoulder against the template, "this gas fixed"
+  and how many peaks have δ > 1 %. If the matrix was the cause, δ falls under 1 % and the area's
+  error under about 1 %.
+- `r4-compare.md`: the χ²ᵣ of the fixed fit and the Production Rate's change.
+
+The templates take H₂ from the standards of at least 3000 area and O₂ from those of 1000–10 000
+area (0.2–1 % here). Standards of other levels need these bounds changed in `r4-compare.mjs` and `r4-drift.mjs`
+(`templatesFrom`).
+
 ## Reproduce
 
 From `scripts/`, with DATA the data folder and OUT3 round 3's output folder:

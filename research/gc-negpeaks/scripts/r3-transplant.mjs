@@ -10,8 +10,8 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import fs from 'node:fs';
 import path from 'node:path';
 import { integrateChromatogram, DEFAULT_METHOD } from '../../../gc-tcd.js';
-import { loadPairs, rng, save } from './lib.mjs';
-import { T, DELTA, draw, stretches, runTruth } from './model.mjs';
+import { loadPairs, save } from './lib.mjs';
+import { T, DELTA, stretches, transplantSpec, transplanted } from './model.mjs';
 import { background, cleanOf, placements, freeNull, scanner, grid, windowIdx, threshold } from './r3-lib.mjs';
 
 const LEVELS = [0, 2.5, 5, 10, 15, 20, 30, 50];
@@ -31,16 +31,11 @@ function calShape(pairs){
 }
 
 function one(p, fi, j, seg, cal){
-  const { t: t0, cols } = p.d, dt = t0[1] - t0[0], tr = runTruth(1000 + fi), r = rng(7919*(1000*fi + j + 1));
-  const muH2 = tr.mu + 0.1*r.n(), s310 = 8 + 22*r.u(), stepH = -11.7 + 2.5*r.n(), dMuO2 = 0.07*r.n();
-  const iw = Math.round((T[0] - t0[0])/dt);
+  const t0 = p.d.t, dt = t0[1] - t0[0], spec = transplantSpec(fi, j), tr = spec.truth;
   const out = { fi, j, levels: [] };
   let nullWins = null, bg0 = null;
   for (const L of LEVELS){
-    const yw = draw({ h2: L, o2: 200, s310, stepH, muH2, dMuO2, truth: tr, base: seg });
-    const y = Array.from(cols[j]);
-    for (let i = 0; i < T.length; i++) y[iw + i] = yw[i];
-    for (let i = 0; i < y.length; i++) if (t0[i] >= 340 && t0[i] <= 420) y[i] = NaN;       // the window's noise, hidden
+    const { y, yw } = transplanted(p, j, spec, seg, L);          // the window's noise (340–420 s) hidden
     const c = cleanOf(t0, y);
     const w = integrateChromatogram(T, yw).windows[0];
     const bg = background(T, w.p, w.tc, 0), rw = WI.map(i=> yw[i] - bg[i]);

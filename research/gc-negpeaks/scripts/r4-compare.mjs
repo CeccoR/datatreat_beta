@@ -3,7 +3,8 @@
    (r4-fixed.mjs); the drift check; a one-ulp reproducibility test; the calibration lines, k and
    the Production Rate from each. Prints aggregates only.
      node r4-compare.mjs DATA CALTCD CALTABLE [workers]
-   CALTCD, CALTABLE: the new calibration's files in DATA (e.g. CALS_TCD_filtrato.csv). */
+   CALTCD, CALTABLE: the new calibration's files, by their path or by their name in DATA (e.g.
+   CALS_TCD_filtrato.csv). r4-run.mjs runs this and r4-drift.mjs in one command. */
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,7 +16,7 @@ import { loadPairs, fin, med, quant, mean, sd, fmt } from './lib.mjs';
 import { fixedFit, driftQ, templatesFrom } from './r4-fixed.mjs';
 import { calLines, runEffects, change } from './downstream.mjs';
 
-const txt = (D, f)=> decodeText(new Uint8Array(fs.readFileSync(path.join(D, f))));
+const txt = (D, f)=> decodeText(new Uint8Array(fs.readFileSync(path.resolve(D, f))));
 // The files, each with its period: the new calibration, the old one, November's runs, March's.
 function sets(D, calTcd, calTab){
   const pairs = loadPairs(D);

@@ -7,6 +7,8 @@ as it stands at v621 (`ENGINE_ID` `tcd-3`).
 rule): [round3.md](round3.md).
 **Round 4** (noise areas pooled over a series; a fixed shape from the Calibration standards):
 [round4.md](round4.md).
+**Round 5** (the pooled threshold's budget; re-running round 4 on a new calibration):
+[round5.md](round5.md).
 
 ## Question
 

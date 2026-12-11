@@ -35,6 +35,23 @@ export function draw(spec){
   return T.map((t, i)=> (spec.base ? spec.base[i] : -4500 + 0.006*(t - 297)) + step(t, h, STEP.t0, STEP.w) + P[0][i] + P[1][i] + P[2][i] + (z ? spec.white*z.n() : 0));
 }
 
+/* Round 3's synthetic window in run file fi's chromatogram j (r3-transplant.mjs): its run's
+   shapes, then its own drift, S310, step and O2's offset (seeded by the chromatogram). */
+export function transplantSpec(fi, j){
+  const truth = runTruth(1000 + fi), r = rng(7919*(1000*fi + j + 1));
+  return { truth, muH2: truth.mu + 0.1*r.n(), s310: 8 + 22*r.u(), stepH: -11.7 + 2.5*r.n(), dMuO2: 0.07*r.n() };
+}
+/* The whole chromatogram j of pair p with that window, H2 at area L, on the noise `seg`, put in
+   at 262–332 s, and 340–420 s (where `seg` comes from) blanked: → { y, yw (the window on T) }. */
+export function transplanted(p, j, spec, seg, L){
+  const { t: t0, cols } = p.d, dt = t0[1] - t0[0], iw = Math.round((T[0] - t0[0])/dt);
+  const yw = draw({ h2: L, o2: 200, s310: spec.s310, stepH: spec.stepH, muH2: spec.muH2, dMuO2: spec.dMuO2, truth: spec.truth, base: seg });
+  const y = Array.from(cols[j]);
+  for (let i = 0; i < T.length; i++) y[iw + i] = yw[i];
+  for (let i = 0; i < y.length; i++) if (t0[i] >= 340 && t0[i] <= 420) y[i] = NaN;
+  return { y, yw };
+}
+
 /* Real noise: stretches of the runs' chromatograms with no peak (346–416 and 406–476 s), moved
    under the window, kept where a 1 s moving average stays within maxDev of the stretch's line.
    scale > 1 multiplies the noise about that line. */

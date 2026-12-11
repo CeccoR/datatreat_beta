@@ -2,7 +2,8 @@
    free fit's shape of H2 and O2, its distance from the calibration's template (the share of the
    unit area misplaced, ½∫|c − T|), each gas fixed alone (the other from the chromatogram's own
    free fit) against the free fit, and the drift check's delta. Aggregates only.
-     node r4-drift.mjs DATA CALTCD [workers] */
+     node r4-drift.mjs DATA CALTCD [workers]
+   CALTCD: the new calibration's raw chromatograms, by their path or by their name in DATA. */
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,7 +15,7 @@ import { fixedFit, driftQ, templatesFrom, curveOf, template } from './r4-fixed.m
 
 const sets = (D, calTcd)=>{
   const pairs = loadPairs(D).filter(p=> !p.cal);
-  return [...pairs.map(p=> ({ period: /^2026\.11/.test(p.name) ? 'November runs' : 'March runs', d: p.d })), { period: 'new calibration', d: readTcd(decodeText(new Uint8Array(fs.readFileSync(path.join(D, calTcd))))) }];
+  return [...pairs.map(p=> ({ period: /^2026\.11/.test(p.name) ? 'November runs' : 'March runs', d: p.d })), { period: 'new calibration', d: readTcd(decodeText(new Uint8Array(fs.readFileSync(path.resolve(D, calTcd))))) }];
 };
 function one(t, y, tpl){
   const w = integrateChromatogram(t, y).windows[0];
