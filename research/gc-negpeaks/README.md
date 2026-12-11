@@ -5,6 +5,8 @@ as it stands at v621 (`ENGINE_ID` `tcd-3`).
 
 **Round 3** (the shape free, the noise from each chromatogram itself, the user's detection
 rule): [round3.md](round3.md).
+**Round 4** (noise areas pooled over a series; a fixed shape from the Calibration standards):
+[round4.md](round4.md).
 
 ## Question
 
