@@ -22,7 +22,7 @@ export function loadPairs(dir, { calPrefix = 'CALS' } = {}){
 export const fin = Number.isFinite;
 export const mean = a =>{ const b = a.filter(fin); return b.reduce((s, v)=> s + v, 0)/b.length; };
 export const sd = a =>{ const b = a.filter(fin), m = mean(b); return Math.sqrt(b.reduce((s, v)=> s + (v - m)**2, 0)/(b.length - 1)); };
-const quant = (a, p)=>{
+export const quant = (a, p)=>{
   const s = a.filter(fin).sort((x, y)=> x - y);
   if (!s.length) return NaN;
   const h = (s.length - 1)*p, lo = Math.floor(h);

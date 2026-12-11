@@ -3,6 +3,9 @@
 Research, not part of the app: no app file is changed. The engine studied is `gc-tcd.js`
 as it stands at v621 (`ENGINE_ID` `tcd-3`).
 
+**Round 3** (the shape free, the noise from each chromatogram itself, the user's detection
+rule): [round3.md](round3.md).
+
 ## Question
 
 The user: *"I don't want negative peaks. Find a solution that doesn't produce them."*
