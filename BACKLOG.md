@@ -265,6 +265,17 @@ was proposed; nothing here is in the code yet.
     the free fit's. Every window is refitted so, as it is integrated, for each set of its gases
     that could be found not detected (an area under 10 times its noise areas' RMS), so that the
     decision can change without fitting again; the engine's id tcd-5.
+- **GC integration faster, the same results to the bit (research/gc-speed/; done in v625, the
+  engine's id tcd-6).**
+  - **Done:** the Jacobian takes the EMG terms the residuals were just worked out with at its
+    point and works out again only those each finite difference moves; an EMG's constants once
+    a term, its points where exp underflows to 0 without the calls; Cody's erfc and erfcx in
+    their branches; the SVD in place, past the augmented block's zero rows, its dot products
+    eight columns a pass. 1.6 times faster; on the user's 11 files all 476 results and every
+    decision the same to the bit. Every project is integrated again once as it opens.
+  - **Left for later:** a 4th worker (×1.19 here; the page's core shared during a run, the gain
+    the processor's), finer jobs (6–8 % on a file of standards run alone), identical
+    chromatograms integrated once.
 - **Parked, to be tested again (the user's decision).**
   1. **O₂'s shape for H₂'s decision (round 3, R4b).** H₂ searched with the same chromatogram's
      O₂ shape, height alone free, to decide "detected or not" (never for the value: O₂ has no

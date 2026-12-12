@@ -29,7 +29,14 @@
    spikes and the glitch zones the same. Some fits of large O₂ standards are fragile in v2.1 itself (the
    robust pass stops at its 100th evaluation and the minimum reached then depends on rounding:
    up to about 2 % in O₂); JS lands on outcomes v2.1 also gives under a one-ulp change. About
-   0.16 s a chromatogram in V8, 1.8 × faster than v2.1.
+   0.16 s a chromatogram in V8, 1.8 × faster than v2.1 (v544).
+   FASTER (v625, research/gc-speed): every double the same as v624's, in 1/1.6 of the time. The
+   Jacobian takes the EMG terms the residuals were just worked out with at its point, and each of
+   its differences works out again only the terms it moves (peakJacobian); an EMG's constants
+   once a term, its points where exp underflows to +0 without the calls (emgInto); CALERF's
+   branches apart, the model calling its two; the SVD in place, past the augmented block's
+   zeros, eight columns a pass (svdThin). Any change of rounding would move the fits far past
+   it: each of these keeps every operation and its order.
    From v623 (not v2.1's) a gas's area is never negative: decided against the areas the
    chromatogram's own noise gives under the same fit, a series at a time (THE GASES' AREAS NEVER
    NEGATIVE, below).
@@ -52,8 +59,8 @@ const deepFreeze = o =>{ if (o && typeof o === 'object' && !Object.isFrozen(o)){
    chromatogram is short read anew (v615 misread its time). tcd-4 (v623): the gases' areas never
    negative (noisePlan, decideSeries: H₂ and O₂ decided against their own noise). tcd-5 (v624):
    a window refitted with each set of its gases held at 0 (`held`), shown where they are not
-   detected. */
-export const ENGINE_ID = 'tcd-5';
+   detected. tcd-6 (v625): the same results to the bit, 1.6 times faster (FASTER, above). */
+export const ENGINE_ID = 'tcd-6';
 /* Frozen throughout: a variant is made from a copy, structuredClone(DEFAULT_METHOD). Its JSON
    is part of the key the app keeps the results under (gc-integ-model.js methodKey): any change
    to it, even of a setting no fit reads, fits every saved project again. */
@@ -141,7 +148,9 @@ function diffNoise(y){
    against scipy.special a relative error of 9e-16 at most on the branches the model takes
    (erfcx at x ≥ 0, erfc below 0; 17,000 points from −30 to 1e8), 6e-14 elsewhere, where
    exp(−x²) itself loses as much. The coefficients are Cody's, written in their shortest
-   round-trip form (the same doubles).
+   round-trip form (the same doubles). CALERF's branches are functions of their own (v625),
+   each with CALERF's arithmetic in its order (its loops written out: the same doubles), so
+   that the peak model calls the two it takes, erfcxPos and erfcNeg, and nothing else.
 --------------------------------------------------------- */
 const CA = [3.1611237438705655, 113.86415415105016, 377.485237685302, 3209.3775891384694, 0.18577770618460315];
 const CB = [23.601290952344122, 244.02463793444417, 1282.6165260773723, 2844.236833439171];
@@ -153,81 +162,102 @@ const CP = [0.30532663496123236, 0.36034489994980445, 0.12578172611122926, 0.016
 const CQ = [2.568520192289822, 1.8729528499234673, 0.5279051029514285, 0.06051834131244132, 0.0023352049762686918];
 const SQRPI = 0.5641895835477563;   // 1/sqrt(pi)
 const THRESH = 0.46875, XSMALL = 1.11e-16, XBIG = 26.543, XHUGE = 6.71e7, XMAX = 2.53e307, XNEG = -26.628;
-// jint 1: erfc, 2: erfcx = exp(x²) erfc(x) (CALERF's 0, erf, the model never needs)
-function calerf(x, jint){
-  if (Number.isNaN(x)) return NaN;
-  const y = Math.abs(x);
-  let result, ysq, xnum, xden, del;
-  if (y <= THRESH){
-    ysq = 0; if (y > XSMALL) ysq = y*y;
-    xnum = CA[4]*ysq; xden = ysq;
-    for (let i = 0; i < 3; i++){ xnum = (xnum + CA[i])*ysq; xden = (xden + CB[i])*ysq; }
-    result = 1 - x*(xnum + CA[3])/(xden + CB[3]);
-    if (jint === 2) result = Math.exp(ysq)*result;
-    return result;
-  }
-  if (y <= 4){
-    xnum = CC[8]*y; xden = y;
-    for (let i = 0; i < 7; i++){ xnum = (xnum + CC[i])*y; xden = (xden + CD[i])*y; }
-    result = (xnum + CC[7])/(xden + CD[7]);
-    if (jint !== 2){ ysq = Math.trunc(y*16)/16; del = (y - ysq)*(y + ysq); result = Math.exp(-ysq*ysq)*Math.exp(-del)*result; }
-  } else {
-    result = 0;
-    let done = false;
-    if (y >= XBIG){
-      if (jint !== 2 || y >= XMAX) done = true;
-      else if (y >= XHUGE){ result = SQRPI/y; done = true; }
-    }
-    if (!done){
-      ysq = 1/(y*y);
-      xnum = CP[5]*ysq; xden = ysq;
-      for (let i = 0; i < 4; i++){ xnum = (xnum + CP[i])*ysq; xden = (xden + CQ[i])*ysq; }
-      result = ysq*(xnum + CP[4])/(xden + CQ[4]);
-      result = (SQRPI - result)/y;
-      if (jint !== 2){ ysq = Math.trunc(y*16)/16; del = (y - ysq)*(y + ysq); result = Math.exp(-ysq*ysq)*Math.exp(-del)*result; }
-    }
-  }
-  if (jint === 1){ if (x < 0) result = 2 - result; }
-  else if (x < 0){
-    if (x < XNEG) result = Infinity;
-    else { ysq = Math.trunc(x*16)/16; del = (x - ysq)*(x + ysq); const e = Math.exp(ysq*ysq)*Math.exp(del); result = (e + e) - result; }
-  }
-  return result;
+// x² (0 where |x| ≤ XSMALL)
+const sqOf = x => Math.abs(x) > XSMALL ? x*x : 0;
+// erfc(x), |x| ≤ THRESH
+function erfcNear0(x){
+  const ysq = sqOf(x);
+  const xnum = (((CA[4]*ysq + CA[0])*ysq + CA[1])*ysq + CA[2])*ysq, xden = (((ysq + CB[0])*ysq + CB[1])*ysq + CB[2])*ysq;
+  return 1 - x*(xnum + CA[3])/(xden + CB[3]);
 }
-export const erfc = x => calerf(x, 1);
-export const erfcx = x => calerf(x, 2);
+// erfcx(x), |x| ≤ THRESH
+const erfcxNear0 = x => Math.exp(sqOf(x))*erfcNear0(x);
+// erfcx(y), THRESH < y ≤ 4
+function erfcxMid(y){
+  const xnum = (((((((CC[8]*y + CC[0])*y + CC[1])*y + CC[2])*y + CC[3])*y + CC[4])*y + CC[5])*y + CC[6])*y;
+  const xden = (((((((y + CD[0])*y + CD[1])*y + CD[2])*y + CD[3])*y + CD[4])*y + CD[5])*y + CD[6])*y;
+  return (xnum + CC[7])/(xden + CD[7]);
+}
+// erfcx(y), 4 < y < XHUGE
+function erfcxFar(y){
+  const ysq = 1/(y*y);
+  const xnum = ((((CP[5]*ysq + CP[0])*ysq + CP[1])*ysq + CP[2])*ysq + CP[3])*ysq, xden = ((((ysq + CQ[0])*ysq + CQ[1])*ysq + CQ[2])*ysq + CQ[3])*ysq;
+  return (SQRPI - ysq*(xnum + CP[4])/(xden + CQ[4]))/y;
+}
+// exp(−y²)·r, y² taken as y16² + (y − y16)(y + y16), y16 = y cut to a multiple of 1/16 (no digit lost)
+function expNegSq(y, r){
+  const ysq = Math.trunc(y*16)/16, del = (y - ysq)*(y + ysq);
+  return Math.exp(-ysq*ysq)*Math.exp(-del)*r;
+}
+// erfc(y), y > THRESH
+const erfcAbove = y => y <= 4 ? expNegSq(y, erfcxMid(y)) : y >= XBIG ? 0 : expNegSq(y, erfcxFar(y));
+// erfcx(y), y ≥ 0: the model's where z ≥ 0
+const erfcxPos = y => y <= THRESH ? erfcxNear0(y) : y <= 4 ? erfcxMid(y) : y >= XHUGE ? (y >= XMAX ? 0 : SQRPI/y) : erfcxFar(y);
+// erfc(x), x < 0: the model's where z < 0
+const erfcNeg = x => x >= -THRESH ? erfcNear0(x) : 2 - erfcAbove(-x);
+export const erfc = x => x < 0 ? erfcNeg(x) : x <= THRESH ? erfcNear0(x) : erfcAbove(x);
+// erfcx = exp(x²) erfc(x)
+export function erfcx(x){
+  if (x >= 0) return erfcxPos(x);
+  if (x >= -THRESH) return erfcxNear0(x);
+  if (x < XNEG) return Infinity;
+  const y = -x, ysq = Math.trunc(x*16)/16, del = (x - ysq)*(x + ysq), e = Math.exp(ysq*ysq)*Math.exp(del);
+  return (e + e) - (y <= 4 ? erfcxMid(y) : erfcxFar(y));
+}
 
 /* ---------------------------------------------------------
    The peak model
 --------------------------------------------------------- */
-// Gaussian (centre mu, width s) convolved with a right exponential tail (constant tau), area 1;
-// the stable form of forma_universale.emg: the erfcx branch where the exponential would blow up.
-function emg1(t, mu, s, tau){
-  const x = (t - mu)/s;
-  const z = (s/tau - x)/SQ2;
-  if (z >= 0) return 0.5/tau*Math.exp(-0.5*x*x)*erfcx(z);
-  if (z < 0){ const r = s/tau; return 0.5/tau*Math.exp(0.5*(r*r) - x*s/tau)*erfc(z); }
-  return NaN;
+/* An EMG on the points t (n of them), into out: a Gaussian (centre mu, width s) convolved with a
+   right exponential tail (constant tau), area 1; the stable form of forma_universale.emg: the
+   erfcx branch where the exponential would blow up. 0.5/tau, s/tau and ½(s/tau)² are worked out
+   once, not at each point (the same expressions: the same doubles). Where −x²/2 < −746,
+   exp(−x²/2) is +0 (Math.exp gives +0 below −745.13, fdlibm's threshold, as any faithfully
+   rounded exp does), and so is the point's c·0·erfcx(z) for c finite and positive: written
+   without the two calls (v625). */
+function emgInto(out, t, n, mu, s, tau){
+  const c = 0.5/tau, r = s/tau, rr = 0.5*(r*r), cut = c > 0 && c < Infinity ? -746 : -Infinity;
+  for (let i = 0; i < n; i++){
+    const x = (t[i] - mu)/s, z = (r - x)/SQ2;
+    if (z >= 0){ const a = -0.5*x*x; out[i] = a < cut ? 0 : c*Math.exp(a)*erfcxPos(z); }
+    else out[i] = z < 0 ? c*Math.exp(rr - x*s/tau)*erfcNeg(z) : NaN;
+  }
+  return out;
 }
 export function emg(t, mu, s, tau){
-  if (typeof t === 'number') return emg1(t, mu, s, tau);
-  const out = new Float64Array(t.length);
-  for (let i = 0; i < t.length; i++) out[i] = emg1(t[i], mu, s, tau);
-  return out;
+  const tt = typeof t === 'number' ? [t] : t, out = emgInto(new Float64Array(tt.length), tt, tt.length, mu, s, tau);
+  return typeof t === 'number' ? out[0] : out;
 }
 // Internal vector [A, mu, ls, dm, fc, lr1, lr2, w2] → physical parameters (parametri).
 export function physical(q, o = 0){
   const s = Math.exp(q[o + 2]), t1 = s*Math.exp(q[o + 5]);
   return { A: q[o], mu: q[o + 1], sigma: s, dmu: q[o + 3]*s, fc: q[o + 4], tau1: t1, tau2: t1 + s*Math.exp(q[o + 6]), w2: q[o + 7] };
 }
-// picco(): area A, two equal Gaussians (the second shifted by dmu, weight fc) × two tails.
-function peakInto(out, t, n, A, mu, sigma, dmu, fc, tau1, tau2, w2){
-  const a1 = 1.0 - fc, a2 = fc, m2 = mu + dmu, cw = 1.0 - w2;
+/* A peak's four EMG terms on n points: each Gaussian (at mu, at mu + dmu) with each tail (tau1,
+   tau2), each kept with the arguments it was worked out at (v625). */
+export const termsOf = n => Array.from({ length: 4 }, ()=> ({ mu: null, s: null, tau: null, v: new Float64Array(n) }));
+const holds = (e, mu, s, tau)=> Object.is(e.mu, mu) && Object.is(e.s, s) && Object.is(e.tau, tau);
+/* The EMG of arguments (mu, s, tau) on t: ref's where ref holds it, else e's, worked out again
+   unless e holds it already. An EMG is a pure function of its arguments: the same arguments, the
+   same doubles. */
+function term(e, ref, t, n, mu, s, tau){
+  if (ref && holds(ref, mu, s, tau)) return ref.v;
+  if (!holds(e, mu, s, tau)){ emgInto(e.v, t, n, mu, s, tau); e.mu = mu; e.s = s; e.tau = tau; }
+  return e.v;
+}
+/* picco(): the peak of physical parameters q, area A, on t (n points), into out: two equal
+   Gaussians (the second shifted by dmu, weight fc) × two tails. Its terms in e (termsOf(n), on
+   these t), or ref's (another peak's on these t) where ref holds them: only those whose
+   arguments have changed are worked out (v625). */
+function peakInto(out, t, n, A, q, e = termsOf(n), ref = null){
+  const a1 = 1.0 - q.fc, a2 = q.fc, mu = q.mu, m2 = mu + q.dmu, s = q.sigma, w2 = q.w2, cw = 1.0 - w2;
+  const e0 = term(e[0], ref && ref[0], t, n, mu, s, q.tau1), e1 = term(e[1], ref && ref[1], t, n, mu, s, q.tau2);
+  const e2 = term(e[2], ref && ref[2], t, n, m2, s, q.tau1), e3 = term(e[3], ref && ref[3], t, n, m2, s, q.tau2);
   let any = false;
-  if (a1 > 0){ any = true; for (let i = 0; i < n; i++){ const ti = t[i]; out[i] = a1*(cw*emg1(ti, mu, sigma, tau1) + w2*emg1(ti, mu, sigma, tau2)); } }
+  if (a1 > 0){ any = true; for (let i = 0; i < n; i++) out[i] = a1*(cw*e0[i] + w2*e1[i]); }
   if (a2 > 0){
-    if (any) for (let i = 0; i < n; i++){ const ti = t[i]; out[i] = out[i] + a2*(cw*emg1(ti, m2, sigma, tau1) + w2*emg1(ti, m2, sigma, tau2)); }
-    else { any = true; for (let i = 0; i < n; i++){ const ti = t[i]; out[i] = a2*(cw*emg1(ti, m2, sigma, tau1) + w2*emg1(ti, m2, sigma, tau2)); } }
+    if (any) for (let i = 0; i < n; i++) out[i] = out[i] + a2*(cw*e2[i] + w2*e3[i]);
+    else { any = true; for (let i = 0; i < n; i++) out[i] = a2*(cw*e2[i] + w2*e3[i]); }
   }
   if (!any) for (let i = 0; i < n; i++) out[i] = 0;
   if (A !== 1) for (let i = 0; i < n; i++) out[i] = A*out[i];
@@ -235,8 +265,8 @@ function peakInto(out, t, n, A, mu, sigma, dmu, fc, tau1, tau2, w2){
 }
 // The peak of physical parameters {A, mu, sigma, dmu, fc, tau1, tau2, w2} on t.
 export function peakShape(t, p){
-  const tt = typeof t === 'number' ? [t] : t, out = new Float64Array(tt.length);
-  peakInto(out, tt, tt.length, p.A, p.mu, p.sigma, p.dmu, p.fc, p.tau1, p.tau2, p.w2);
+  const tt = typeof t === 'number' ? [t] : t;
+  const out = peakInto(new Float64Array(tt.length), tt, tt.length, p.A, p);
   return typeof t === 'number' ? out[0] : out;
 }
 // A baseline step: h / (1 + exp(−(t − t0)/width)).
@@ -271,33 +301,64 @@ export function findSpikes(yIn, noise = null, { threshold = 10, fraction = 0.25,
 /* ---------------------------------------------------------
    Linear algebra for the solver
 --------------------------------------------------------- */
-/* Thin SVD of an M×n matrix (column-major, M ≥ n), and Uᵀb: Householder QR, then one-sided
-   Jacobi (Hestenes) on R. Returns { s (descending), V (n×n row-major: V[i*n + j] = V_ij,
-   column j the j-th right singular vector), ub = Uᵀb }. */
+/* Thin SVD of the solver's augmented system, and Uᵀb: A (M×n, column-major) the Jacobian's
+   m = M − n rows over a diagonal n×n block, b its M values; both overwritten (the solver builds
+   them anew at each iteration). Householder QR, then one-sided Jacobi (Hestenes) on R. Returns
+   { s (descending), V (n×n row-major: V[i*n + j] = V_ij, column j the j-th right singular
+   vector), ub = Uᵀb }.
+   v625, the same doubles, faster: column k's rows past m + k are still the block's zeros at its
+   Householder step (the steps before it reach row m + k − 1 at most), so they are left out of
+   its sums (an exact +0 added to a sum that starts at +0, which so never holds −0) and of its
+   updates (±0 taken from a value: at most a zero's sign in the block's rows, which no sum
+   sees). Its products with the columns to its right are taken eight columns a pass, then four,
+   then one: the sums side by side, each adding its terms in its own order, and a column's
+   update reads no other column. */
 function svdThin(A, M, n, b){
-  A = Float64Array.from(A); b = Float64Array.from(b);
-  const R = new Float64Array(n*n);           // column-major n×n
+  const m = M - n, R = new Float64Array(n*n);           // R column-major n×n
   for (let k = 0; k < n; k++){
-    const ck = k*M;
+    const ck = k*M, e = m + k + 1;
     let nrm = 0;
-    for (let i = k; i < M; i++) nrm += A[ck + i]*A[ck + i];
+    for (let i = k; i < e; i++) nrm += A[ck + i]*A[ck + i];
     nrm = Math.sqrt(nrm);
     if (nrm === 0){ for (let j = k; j < n; j++) R[j*n + k] = A[j*M + k]; continue; }
     const alpha = A[ck + k] > 0 ? -nrm : nrm;
     A[ck + k] -= alpha;                        // v = x − alpha e1 (stored in place)
     let vv = 0;
-    for (let i = k; i < M; i++) vv += A[ck + i]*A[ck + i];
+    for (let i = k; i < e; i++) vv += A[ck + i]*A[ck + i];
     if (vv > 0){
-      for (let j = k + 1; j < n; j++){
+      let j = k + 1;
+      for (; j + 7 < n; j += 8){
+        const c0 = j*M, c1 = c0 + M, c2 = c1 + M, c3 = c2 + M, c4 = c3 + M, c5 = c4 + M, c6 = c5 + M, c7 = c6 + M;
+        let d0 = 0, d1 = 0, d2 = 0, d3 = 0, d4 = 0, d5 = 0, d6 = 0, d7 = 0;
+        for (let i = k; i < e; i++){
+          const v = A[ck + i];
+          d0 += v*A[c0 + i]; d1 += v*A[c1 + i]; d2 += v*A[c2 + i]; d3 += v*A[c3 + i];
+          d4 += v*A[c4 + i]; d5 += v*A[c5 + i]; d6 += v*A[c6 + i]; d7 += v*A[c7 + i];
+        }
+        const f0 = 2*d0/vv, f1 = 2*d1/vv, f2 = 2*d2/vv, f3 = 2*d3/vv, f4 = 2*d4/vv, f5 = 2*d5/vv, f6 = 2*d6/vv, f7 = 2*d7/vv;
+        for (let i = k; i < e; i++){
+          const v = A[ck + i];
+          A[c0 + i] -= f0*v; A[c1 + i] -= f1*v; A[c2 + i] -= f2*v; A[c3 + i] -= f3*v;
+          A[c4 + i] -= f4*v; A[c5 + i] -= f5*v; A[c6 + i] -= f6*v; A[c7 + i] -= f7*v;
+        }
+      }
+      for (; j + 3 < n; j += 4){
+        const c0 = j*M, c1 = c0 + M, c2 = c1 + M, c3 = c2 + M;
+        let d0 = 0, d1 = 0, d2 = 0, d3 = 0;
+        for (let i = k; i < e; i++){ const v = A[ck + i]; d0 += v*A[c0 + i]; d1 += v*A[c1 + i]; d2 += v*A[c2 + i]; d3 += v*A[c3 + i]; }
+        const f0 = 2*d0/vv, f1 = 2*d1/vv, f2 = 2*d2/vv, f3 = 2*d3/vv;
+        for (let i = k; i < e; i++){ const v = A[ck + i]; A[c0 + i] -= f0*v; A[c1 + i] -= f1*v; A[c2 + i] -= f2*v; A[c3 + i] -= f3*v; }
+      }
+      for (; j < n; j++){
         const cj = j*M; let dt = 0;
-        for (let i = k; i < M; i++) dt += A[ck + i]*A[cj + i];
+        for (let i = k; i < e; i++) dt += A[ck + i]*A[cj + i];
         const f = 2*dt/vv;
-        for (let i = k; i < M; i++) A[cj + i] -= f*A[ck + i];
+        for (let i = k; i < e; i++) A[cj + i] -= f*A[ck + i];
       }
       let dt = 0;
-      for (let i = k; i < M; i++) dt += A[ck + i]*b[i];
+      for (let i = k; i < e; i++) dt += A[ck + i]*b[i];
       const f = 2*dt/vv;
-      for (let i = k; i < M; i++) b[i] -= f*A[ck + i];
+      for (let i = k; i < e; i++) b[i] -= f*A[ck + i];
     }
     R[k*n + k] = alpha;
     for (let j = k + 1; j < n; j++) R[j*n + k] = A[j*M + k];
@@ -687,8 +748,9 @@ const fitDefaults = fit => ({ ...DEFAULT_METHOD.fit, ...(fit || {}),
   spikes: { ...DEFAULT_METHOD.fit.spikes, ...((fit || {}).spikes || {}) }, step: { ...DEFAULT_METHOD.fit.step, ...((fit || {}).step || {}) } });
 
 /* The model of a window on the points tw (polynomial in tw − tc): returns { total, base,
-   comp: [peak curves] }. p: the full parameter vector (peaks, then steps, then baseline). */
-function windowModel(p, tw, tc, npk, ng, nb, comp = true){
+   comp: [peak curves] }. p: the full parameter vector (peaks, then steps, then baseline);
+   terms: each peak's EMG terms on tw (termsOf), kept from the last model worked out on them. */
+function windowModel(p, tw, tc, npk, ng, nb, comp = true, terms = Array.from({ length: npk }, ()=> termsOf(tw.length))){
   const N = tw.length, iG = NP*npk, iB = iG + 3*ng;
   const base = new Float64Array(N);
   for (let i = 0; i < N; i++){
@@ -703,13 +765,35 @@ function windowModel(p, tw, tc, npk, ng, nb, comp = true){
   const cs = [], sum = new Float64Array(N);
   for (let k = 0; k < npk; k++){
     const q = physical(p, NP*k), c = new Float64Array(N);
-    peakInto(c, tw, N, q.A, q.mu, q.sigma, q.dmu, q.fc, q.tau1, q.tau2, q.w2);
+    peakInto(c, tw, N, q.A, q, terms[k]);
     if (k === 0) sum.set(c); else for (let i = 0; i < N; i++) sum[i] = sum[i] + c[i];
     if (comp) cs.push(c);
   }
   const total = new Float64Array(N);
   for (let i = 0; i < N; i++) total[i] = base[i] + sum[i];
   return { total, base, comp: cs };
+}
+
+/* A peak's columns of its window's Jacobian at q (its internal vector, NP values; hi their upper
+   limits) on t (n points), into J (rows of nPar values) from column c0, the residuals' scale
+   noise: −shape/noise, then for each internal parameter after A its forward difference,
+   −A·(shape at q + h − shape)/h/noise, h = 1e-6·max(1, |q_i|), backwards where forward passes
+   hi. Its EMG terms in e (termsOf(n) on t), where those the residuals were last worked out with
+   are taken as they are (the solver asks for the Jacobian where it last asked for them); each
+   difference works out again only the terms it moves, in moved: A, fc and w2 none, dm and lr2
+   two of the four, mu, ls and lr1 all four (v625). */
+export function peakJacobian(J, nPar, c0, q, hi, noise, t, n, e = termsOf(n), moved = termsOf(n)){
+  const forma = peakInto(new Float64Array(n), t, n, 1.0, physical(q), e), f2 = new Float64Array(n);
+  for (let r = 0; r < n; r++) J[r*nPar + c0] = -forma[r]/noise;
+  const A = q[0];
+  for (let i = 1; i < NP; i++){
+    let h = 1e-6*Math.max(1.0, Math.abs(q[i]));
+    if (q[i] + h > hi[i]) h = -h;
+    const q2 = q.slice(); q2[i] += h;
+    peakInto(f2, t, n, 1.0, physical(q2), moved, e);
+    const c = c0 + i;
+    for (let r = 0; r < n; r++) J[r*nPar + c] = -A*(f2[r] - forma[r])/h/noise;
+  }
 }
 
 /* _fit: t, y the chromatogram (finite points), win a window of the method; opts:
@@ -762,8 +846,10 @@ function fitOnce(t, y, win, fitIn, { loss = 'linear', excluded = [], p0: pStart 
   const nPrior = npk*NPR + 3*stepPriors.length, m = N + nPrior;
   const logW0 = Math.log(fit.step.width), wSd = fit.step.widthLogSd;
 
+  // each peak's EMG terms where the residuals were last worked out, for the Jacobian there (peakJacobian)
+  const terms = Array.from({ length: npk }, ()=> termsOf(N)), moved = termsOf(N);
   const residuals = p =>{
-    const { total } = windowModel(p, tw, tc, npk, ng, nb, false);
+    const { total } = windowModel(p, tw, tc, npk, ng, nb, false, terms);
     const r = new Float64Array(m);
     for (let i = 0; i < N; i++) r[i] = (yw[i] - total[i])/noise;
     let o = N;
@@ -774,25 +860,10 @@ function fitOnce(t, y, win, fitIn, { loss = 'linear', excluded = [], p0: pStart 
     }
     return r;
   };
-  const forma = new Float64Array(N), f2 = new Float64Array(N);
   const jacobian = p =>{
     const J = new Float64Array(m*nPar);
     for (let k = 0; k < npk; k++){
-      const q = Array.from(p.subarray(NP*k, NP*k + NP));
-      const ph = physical(q);
-      peakInto(forma, tw, N, 1.0, ph.mu, ph.sigma, ph.dmu, ph.fc, ph.tau1, ph.tau2, ph.w2);
-      const c0 = NP*k;
-      for (let i = 0; i < N; i++) J[i*nPar + c0] = -forma[i]/noise;
-      const A = q[0];
-      for (let i = 1; i < NP; i++){
-        let h = 1e-6*Math.max(1.0, Math.abs(q[i]));
-        if (q[i] + h > hi[NP*k + i]) h = -h;
-        const q2 = q.slice(); q2[i] += h;
-        const p2 = physical(q2);
-        peakInto(f2, tw, N, 1.0, p2.mu, p2.sigma, p2.dmu, p2.fc, p2.tau1, p2.tau2, p2.w2);
-        const c = c0 + i;
-        for (let r = 0; r < N; r++) J[r*nPar + c] = -A*(f2[r] - forma[r])/h/noise;
-      }
+      peakJacobian(J, nPar, NP*k, Array.from(p.subarray(NP*k, NP*k + NP)), hi.subarray(NP*k, NP*k + NP), noise, tw, N, terms[k], moved);
       for (let i = 0; i < NPR; i++) J[(N + k*NPR + i)*nPar + NP*k + 2 + i] = w/PRIOR_SD[i];
     }
     for (let k = 0; k < ng; k++){
@@ -896,7 +967,7 @@ function apexTime(par, t0, t1, grid){
   const tf = npArange(t0, t1, grid);
   if (!tf.length) return NaN;
   const v = new Float64Array(tf.length);
-  peakInto(v, tf, tf.length, 1.0, par.mu, par.sigma, par.dmu, par.fc, par.tau1, par.tau2, par.w2);
+  peakInto(v, tf, tf.length, 1.0, par);
   let k = 0;
   for (let i = 1; i < v.length; i++) if (v[i] > v[k]) k = i;
   return tf[k];
@@ -918,7 +989,7 @@ function apexTime(par, t0, t1, grid){
    the same at every run, reload and number of workers. decideSeries reports each gas: above T,
    the free fit's area (detected); else 0, not detected, under its upper limit U = T + 1.645 s
    (s the noise areas' RMS); below −2T − 2s, 0 and suspicious (a fit to check). S310 and the
-   step stay free. A series of 25 chromatograms or more: about 1000 noise fits, 0.14 s each.
+   step stay free. A series of 25 chromatograms or more: about 1000 noise fits, 0.09 s each (v625).
    A gas not detected is then shown as the window refitted without its peak (v624, the user's
    choice): each window is fitted again with each set of its gases that could be found not
    detected held at 0 (heldFits), and decideSeries shows, for the gases it finds not detected,

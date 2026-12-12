@@ -24,7 +24,9 @@
    says, never a negative area. v624: each window fitted again with each set of its gases that
    could be found not detected held at 0 (`held`), the refit shown for the gases not detected
    (one or both): the other gas's area, the model without the gas, the free fit kept; the same
-   again and on 1 and 3 workers; a series with no noise at all, each chromatogram on its own. */
+   again and on 1 and 3 workers; a series with no noise at all, each chromatogram on its own.
+   v625 (tcd-6, the same doubles, faster): each fast path against the plain one, bit for bit (the
+   EMG a term at a time, erfc and erfcx by branch, the Jacobian's reused EMG terms). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -39,10 +41,13 @@ const ENGINE = new URL('./golden/tcdengine.json', import.meta.url);
 const near = (a, b, tol, what)=> assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} vs ${b} (tolerance ${tol})`);
 const rel = (a, b, tol, what)=> assert.ok(Math.abs(a - b) <= tol*Math.abs(b), `${what}: ${a} vs ${b} (relative tolerance ${tol})`);
 
-// A seeded generator (LCG) and its normal deviates (Box–Muller).
-function normal(seed){
+// A seeded generator (LCG) of uniform deviates in (0, 1), and its normal deviates (Box–Muller).
+function uniform(seed){
   let s = seed >>> 0;
-  const u = ()=>{ s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return (s + 0.5)/4294967296; };
+  return ()=>{ s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return (s + 0.5)/4294967296; };
+}
+function normal(seed){
+  const u = uniform(seed);
   return ()=> Math.sqrt(-2*Math.log(u()))*Math.cos(2*Math.PI*u());
 }
 // A synthetic chromatogram from the model: linear baseline, the step after O2, three peaks.
@@ -99,6 +104,69 @@ test('the peak model: each EMG and each peak of area 1 by A; the stable branch w
   const p = G.physical([10, 290, Math.log(0.5), 0.6, 0.2, Math.log(2), Math.log(3), 0.1]);
   assert.deepEqual(Object.keys(p), ['A', 'mu', 'sigma', 'dmu', 'fc', 'tau1', 'tau2', 'w2']);
   near(p.sigma, 0.5, 1e-15, 'sigma'); near(p.dmu, 0.3, 1e-15, 'dmu'); near(p.tau1, 1, 1e-15, 'tau1'); near(p.tau2, 2.5, 1e-15, 'tau2');
+});
+
+/* v625: the engine faster with the same doubles. Each fast path against the plain one it stands
+   for, bit for bit (Object.is): an EMG worked out a term at a time (its constants once, +0 without
+   the calls where exp(−x²/2) underflows) against v624's formula at each point, over both erf
+   branches; erfc and erfcx (CALERF's branches apart) against v624's CALERF on every branch; a
+   peak's Jacobian columns from EMG terms reused (those left at the point, a set left at another
+   point that moves some of their arguments, the differences' own) against the plain forward
+   differences of the peak's shape, worked out afresh. */
+test('v625: the fast paths give the plain paths\' doubles: the EMG a term at a time with its underflow and both erf branches, erfc and erfcx, the Jacobian\'s reused terms', ()=>{
+  const same = (a, b, what)=>{ for (let i = 0; i < b.length; i++) if (!Object.is(a[i], b[i])) assert.fail(`${what}, [${i}]: ${a[i]} vs ${b[i]}`); };
+  // v624's CALERF: [x, erfc(x), erfcx(x)]
+  const cody = [[0, 1, 1], [-0, 1, 1], [1e-17, 1, 1], [0.3, 0.6713732405408727, 0.7345993345676552], [-0.3, 1.3286267594591274, 1.4537492328427657],
+    [0.46875, 0.5073865267820621, 0.6320696892495562], [-0.46875, 1.492613473217938, 1.859402416871422], [0.5, 0.4795001221869535, 0.6156903441929259],
+    [-0.5, 1.5204998778130465, 1.9523604891825568], [2.5, 0.000406952017444959, 0.2108063640611436], [-2.5, 1.999593047982555, 1035.8148429726227],
+    [4, 1.541725790028002e-8, 0.1369994576250614], [-4, 1.999999984582742, 17772220.904016286], [4.5, 1.9661604415428873e-10, 0.12248480427384141],
+    [-4.5, 1.999999999803384, 1245928884.274406], [26, 5.663192408856143e-296, 0.021683584850562907], [-26, 2, 7.657724931490568e+293],
+    [26.6, 0, 0.021195178159166477], [-26.6, 2, 3.894337719605585e+307], [-26.7, 2, Infinity], [30, 0, 0.01879588886141675],
+    [1e8, 0, 5.641895835477563e-9], [3e307, 0, 0], [NaN, NaN, NaN], [Infinity, 0, 0], [-Infinity, 2, Infinity]];
+  for (const [x, c, cx] of cody){ same([G.erfc(x)], [c], `erfc(${x})`); same([G.erfcx(x)], [cx], `erfcx(${x})`); }
+  // v624's EMG, a point at a time
+  const emg1 = (t, mu, s, tau)=>{
+    const x = (t - mu)/s, z = (s/tau - x)/Math.SQRT2;
+    if (z >= 0) return 0.5/tau*Math.exp(-0.5*x*x)*G.erfcx(z);
+    if (z < 0){ const r = s/tau; return 0.5/tau*Math.exp(0.5*(r*r) - x*s/tau)*G.erfc(z); }
+    return NaN;
+  };
+  const u = uniform(625), t = Array.from({ length: 291 }, (_, i)=> 268 + i/5), n = t.length, lu = (a, b)=> Math.exp(Math.log(a) + (Math.log(b) - Math.log(a))*u());
+  const seen = { underflow: 0, erfcx: 0, erfc: 0 };
+  for (let k = 0; k < 400; k++){
+    const mu = 250 + 100*u(), s = lu(0.05, 3), tau = k % 50 === 7 ? -lu(0.1, 5) : k % 50 === 9 ? Infinity : lu(0.01, 30);
+    same(G.emg(t, mu, s, tau), t.map(ti=> emg1(ti, mu, s, tau)), `EMG (${mu}, ${s}, ${tau})`);
+    t.forEach(ti=>{ const x = (ti - mu)/s, z = (s/tau - x)/Math.SQRT2; if (z < 0) seen.erfc++; else if (-0.5*x*x < -746) seen.underflow++; else seen.erfcx++; });
+  }
+  assert.ok(seen.underflow > 1000 && seen.erfcx > 1000 && seen.erfc > 1000, JSON.stringify(seen));
+  // a peak's columns of the Jacobian (internal vector q: A, mu, ls, dm, fc, lr1, lr2, w2)
+  const NP = 8, moved = G.termsOf(n);
+  const plain = (q, hi, noise)=>{
+    const unit = v => G.peakShape(t, { ...G.physical(v), A: 1 }), forma = unit(q), J = new Float64Array(n*NP);
+    for (let r = 0; r < n; r++) J[r*NP] = -forma[r]/noise;
+    for (let i = 1; i < NP; i++){
+      let h = 1e-6*Math.max(1.0, Math.abs(q[i]));
+      if (q[i] + h > hi[i]) h = -h;
+      const q2 = q.slice(); q2[i] += h;
+      const f2 = unit(q2);
+      for (let r = 0; r < n; r++) J[r*NP + i] = -q[0]*(f2[r] - forma[r])/h/noise;
+    }
+    return J;
+  };
+  const fast = (q, hi, noise, e)=>{ const J = new Float64Array(n*NP); G.peakJacobian(J, NP, 0, q, hi, noise, t, n, e, moved); return J; };
+  for (let k = 0; k < 40; k++){
+    const q = [(u() - 0.3)*10**(4*u()), 268 + 58*u(), Math.log(lu(0.15, 1.2)), 6*u() - 3, 0.9*u(), Math.log(lu(0.05, 3)), Math.log(lu(0.5, 8)), 0.5*u()];
+    // the upper limits, some at q itself (a difference taken backwards)
+    const hi = [Infinity, q[1] + 1.5, Math.log(1.2), 3, 0.9, Math.log(3), Math.log(8), 0.5].map((v, i)=> i && (k + i) % 5 === 0 ? q[i] : v);
+    const noise = lu(0.1, 50), want = plain(q, hi, noise), e = G.termsOf(n);
+    same(fast(q, hi, noise, e), want, `peak ${k}, its terms worked out afresh`);
+    same(fast(q, hi, noise, e), want, `peak ${k}, its terms left at q`);
+    for (const i of [0, 1, 2, 3, 4, 5, 6, 7]){
+      const q1 = q.slice(); q1[i] += 0.01;
+      fast(q1, hi, noise, e);
+      same(fast(q, hi, noise, e), want, `peak ${k}, its terms left at q moved in ${i}`);
+    }
+  }
 });
 
 test('the solver: scipy least_squares(trf) answers on toy problems, with bounds, x_scale and soft_l1', ()=>{
