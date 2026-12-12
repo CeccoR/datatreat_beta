@@ -276,6 +276,20 @@ was proposed; nothing here is in the code yet.
   - **Left for later:** a 4th worker (×1.19 here; the page's core shared during a run, the gain
     the processor's), finer jobs (6–8 % on a file of standards run alone), identical
     chromatograms integrated once.
+- **GC fit's shape derivatives analytic (research/gc-analytic/; done in v626, the engine's id
+  tcd-7).**
+  - **Done:** the peak shape's 7 columns of the fit's Jacobian in closed form, from the EMG terms
+    the residuals were just worked out with (exact to 4e-11 of their scale; the forward
+    differences were off by up to 1e-3 in μ's): 1.36 times faster than v625 on the runs, 1.31 on
+    the standards (1.39 on the user's files with three workers). Statistically the same results,
+    not to the bit: on the user's 420 run chromatograms the areas move by 0.0017 sd at the 99th
+    percentile (3 reach another minimum 1.1–1.3 sd away), with the same decisions, thresholds,
+    k, lines and convergence. Every project is integrated again once as it opens.
+  - **Left for later:** the standards' fragile fits, which no Jacobian fixes: their large O₂
+    fits and their own thresholds (the largest of 19 noise areas) move far under the smallest
+    change (CALS_filtrato: 4 of 21 O₂ areas by 1.5–17 sd, thresholds by up to 7 sd, as a change of
+    rounding alone moves them). Worth a study: more noise fits a standard, a robust threshold, or
+    the standards' fixed shape (round 4, parked below).
 - **Parked, to be tested again (the user's decision).**
   1. **O₂'s shape for H₂'s decision (round 3, R4b).** H₂ searched with the same chromatogram's
      O₂ shape, height alone free, to decide "detected or not" (never for the value: O₂ has no

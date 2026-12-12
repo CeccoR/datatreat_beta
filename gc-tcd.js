@@ -1,19 +1,20 @@
 /* =========================================================
    GC-TCD PEAK INTEGRATION ENGINE (v544)
-   A port, as it is, of the H₂/O₂ part of the Python v2.1 integration of the TCD
-   chromatograms (forma_universale.py / reintegra_tcd.py v2.1): the 8-parameter peak shape (two
-   equal Gaussians, the second shifted, convolved with two exponential tails), the electrical
-   spike finder, the two-pass fit (robust soft-L1 pass to find narrow glitches, then ordinary
-   least squares without them, restarted from the generic start when the result looks
-   suspicious), scipy's least_squares(method='trf') with bounds, x_scale and the block
-   Jacobian. Output only for H2 and O2: the system peak at 310 s and the baseline step after
+   A port of the H₂/O₂ part of the Python v2.1 integration of the TCD chromatograms
+   (forma_universale.py / reintegra_tcd.py v2.1): the 8-parameter peak shape (two equal
+   Gaussians, the second shifted, convolved with two exponential tails), the electrical spike
+   finder, the two-pass fit (robust soft-L1 pass to find narrow glitches, then ordinary least
+   squares without them, restarted from the generic start when the result looks suspicious),
+   scipy's least_squares(method='trf') with bounds, x_scale and the block Jacobian, its peak
+   shapes' columns in closed form where v2.1 takes forward differences (from v626, ANALYTIC
+   below). Output only for H2 and O2: the system peak at 310 s and the baseline step after
    O2 are fitted because the fit needs them, and returned for display; they are not gases.
    v2.1's classical trapezoids, a check beside the fit, are left out (from v545), as are N₂,
    the column-order check (trova_ordine: the columns are taken in the table's order) and the
    standards' column alignment (the levels are typed).
    Pure ES module: no DOM, no import; runs in Node, in the page and in a worker.
 
-   Where it departs from scipy/numpy, at the rounding level only: the SVD of the augmented
+   Where else it departs from scipy/numpy, at the rounding level only: the SVD of the augmented
    Jacobian by Householder QR then one-sided Jacobi, pinv(JᵀJ) by a Jacobi eigen-
    decomposition, sequential dot products, W. J. Cody's erfc/erfcx (relative error ≤ 9e-16 on
    the model's branches), np.sum and np.mean in numpy's own pairwise
@@ -23,20 +24,34 @@
    give NaN). The noise is v2.1's (MAD of the differences over the window, peak flanks
    included: on strong synthetic peaks it reads 1.6 × the true noise, so χ²ᵣ reads low); kept,
    since the glitch thresholds and the restart rule are scaled to it.
-   Checked against v2.1 on 411 real chromatograms (377 of runs, 34 standards): on the runs the
-   areas agree to 5.5e-6 (H₂) and 2.5e-5 (O₂) relative at most, about what v2.1 differs from
-   itself by with its data moved by one ulp (1.3e-5, 2.4e-5), the apex times identical, the
-   spikes and the glitch zones the same. Some fits of large O₂ standards are fragile in v2.1 itself (the
+   Checked against v2.1 (v544, with v2.1's Jacobian) on 411 real chromatograms (377 of runs, 34
+   standards): on the runs the areas agree to 5.5e-6 (H₂) and 2.5e-5 (O₂) relative at most,
+   about what v2.1 differs from itself by with its data moved by one ulp (1.3e-5, 2.4e-5), the
+   apex times identical, the spikes and the glitch zones the same. Some fits of large O₂ standards are fragile in v2.1 itself (the
    robust pass stops at its 100th evaluation and the minimum reached then depends on rounding:
    up to about 2 % in O₂); JS lands on outcomes v2.1 also gives under a one-ulp change. About
-   0.16 s a chromatogram in V8, 1.8 × faster than v2.1 (v544).
+   0.16 s a chromatogram in V8, 1.8 × faster than v2.1 (v544). From v626 (ANALYTIC) that
+   agreement holds to about 0.002 of the areas' sd on the runs.
    FASTER (v625, research/gc-speed): every double the same as v624's, in 1/1.6 of the time. The
-   Jacobian takes the EMG terms the residuals were just worked out with at its point, and each of
-   its differences works out again only the terms it moves (peakJacobian); an EMG's constants
-   once a term, its points where exp underflows to +0 without the calls (emgInto); CALERF's
-   branches apart, the model calling its two; the SVD in place, past the augmented block's
-   zeros, eight columns a pass (svdThin). Any change of rounding would move the fits far past
-   it: each of these keeps every operation and its order.
+   Jacobian takes the EMG terms the residuals were just worked out with at its point (to v625
+   each of its forward differences working out again only the terms it moved); an EMG's
+   constants once a term, its points where exp underflows to +0 without the calls (emgInto);
+   CALERF's branches apart, the model calling its two; the SVD in place, past the augmented
+   block's zeros, eight columns a pass (svdThin). Any change of rounding would move the fits far
+   past it: each of these keeps every operation and its order.
+   ANALYTIC (v626, research/gc-analytic): the peak shape's 7 columns of the Jacobian (mu … w2)
+   in closed form (peakGrad), from the four EMG terms the residuals were just worked out with,
+   so that the Jacobian works out no EMG at all. To v625, as in v2.1, they were forward
+   differences (h = 1e-6·max(1, |q|), the peak worked out again for each), off by up to 1e-3 of
+   the column's scale in mu's and 3e-6 in the others; these are exact to 4e-11. 1.36 times
+   faster than v625 on the runs, 1.31 on the standards (2.2 times faster than v624).
+   Not the same doubles: statistically the same results. Against v625 on the user's 420 run
+   chromatograms the areas move by 0.0017 of their sd at the 99th percentile, 3 of them (O₂)
+   reaching another minimum 1.1–1.3 sd away; no decision changes; the noise thresholds move by
+   0.12 of their sd at most (their upper limits 0.54 in one series, 0.13 elsewhere), k and the
+   rates by 0.11 of theirs; none fails to converge, 32 restart against 33. The large O₂
+   standards' fragile fits move as far as any change of rounding moves them (research/gc-analytic
+   §2).
    From v623 (not v2.1's) a gas's area is never negative: decided against the areas the
    chromatogram's own noise gives under the same fit, a series at a time (THE GASES' AREAS NEVER
    NEGATIVE, below).
@@ -59,8 +74,10 @@ const deepFreeze = o =>{ if (o && typeof o === 'object' && !Object.isFrozen(o)){
    chromatogram is short read anew (v615 misread its time). tcd-4 (v623): the gases' areas never
    negative (noisePlan, decideSeries: H₂ and O₂ decided against their own noise). tcd-5 (v624):
    a window refitted with each set of its gases held at 0 (`held`), shown where they are not
-   detected. tcd-6 (v625): the same results to the bit, 1.6 times faster (FASTER, above). */
-export const ENGINE_ID = 'tcd-6';
+   detected. tcd-6 (v625): the same results to the bit, 1.6 times faster (FASTER, above). tcd-7
+   (v626): the peak shape's derivatives analytic, statistically the same results, 1.3 times
+   faster again (ANALYTIC, above). */
+export const ENGINE_ID = 'tcd-7';
 /* Frozen throughout: a variant is made from a copy, structuredClone(DEFAULT_METHOD). Its JSON
    is part of the key the app keeps the results under (gc-integ-model.js methodKey): any change
    to it, even of a setting no fit reads, fits every saved project again. */
@@ -235,24 +252,23 @@ export function physical(q, o = 0){
 }
 /* A peak's four EMG terms on n points: each Gaussian (at mu, at mu + dmu) with each tail (tau1,
    tau2), each kept with the arguments it was worked out at (v625). */
-export const termsOf = n => Array.from({ length: 4 }, ()=> ({ mu: null, s: null, tau: null, v: new Float64Array(n) }));
-const holds = (e, mu, s, tau)=> Object.is(e.mu, mu) && Object.is(e.s, s) && Object.is(e.tau, tau);
-/* The EMG of arguments (mu, s, tau) on t: ref's where ref holds it, else e's, worked out again
-   unless e holds it already. An EMG is a pure function of its arguments: the same arguments, the
-   same doubles. */
-function term(e, ref, t, n, mu, s, tau){
-  if (ref && holds(ref, mu, s, tau)) return ref.v;
-  if (!holds(e, mu, s, tau)){ emgInto(e.v, t, n, mu, s, tau); e.mu = mu; e.s = s; e.tau = tau; }
+const termsOf = n => Array.from({ length: 4 }, ()=> ({ mu: null, s: null, tau: null, v: new Float64Array(n) }));
+/* The EMG of arguments (mu, s, tau) on t, in e: worked out again unless e holds it already (an EMG
+   is a pure function of its arguments: the same arguments, the same doubles). */
+function term(e, t, n, mu, s, tau){
+  if (!(Object.is(e.mu, mu) && Object.is(e.s, s) && Object.is(e.tau, tau))){ emgInto(e.v, t, n, mu, s, tau); e.mu = mu; e.s = s; e.tau = tau; }
   return e.v;
+}
+// The four terms of the peak of physical parameters q on t, in e (termsOf(n), on these t): their values.
+function termsAt(e, t, n, q){
+  const m2 = q.mu + q.dmu;
+  return [term(e[0], t, n, q.mu, q.sigma, q.tau1), term(e[1], t, n, q.mu, q.sigma, q.tau2), term(e[2], t, n, m2, q.sigma, q.tau1), term(e[3], t, n, m2, q.sigma, q.tau2)];
 }
 /* picco(): the peak of physical parameters q, area A, on t (n points), into out: two equal
    Gaussians (the second shifted by dmu, weight fc) × two tails. Its terms in e (termsOf(n), on
-   these t), or ref's (another peak's on these t) where ref holds them: only those whose
-   arguments have changed are worked out (v625). */
-function peakInto(out, t, n, A, q, e = termsOf(n), ref = null){
-  const a1 = 1.0 - q.fc, a2 = q.fc, mu = q.mu, m2 = mu + q.dmu, s = q.sigma, w2 = q.w2, cw = 1.0 - w2;
-  const e0 = term(e[0], ref && ref[0], t, n, mu, s, q.tau1), e1 = term(e[1], ref && ref[1], t, n, mu, s, q.tau2);
-  const e2 = term(e[2], ref && ref[2], t, n, m2, s, q.tau1), e3 = term(e[3], ref && ref[3], t, n, m2, s, q.tau2);
+   these t): only those whose arguments have changed are worked out (v625). */
+function peakInto(out, t, n, A, q, e = termsOf(n)){
+  const a1 = 1.0 - q.fc, a2 = q.fc, w2 = q.w2, cw = 1.0 - w2, [e0, e1, e2, e3] = termsAt(e, t, n, q);
   let any = false;
   if (a1 > 0){ any = true; for (let i = 0; i < n; i++) out[i] = a1*(cw*e0[i] + w2*e1[i]); }
   if (a2 > 0){
@@ -262,6 +278,44 @@ function peakInto(out, t, n, A, q, e = termsOf(n), ref = null){
   if (!any) for (let i = 0; i < n; i++) out[i] = 0;
   if (A !== 1) for (let i = 0; i < n; i++) out[i] = A*out[i];
   return out;
+}
+/* The derivatives of the peak of physical parameters q by its internal vector (A, mu, ls, dm, fc,
+   lr1, lr2, w2: physical's) at A = 1, on t (n points), into D (8 arrays of n): D[0] the unit-area
+   shape F itself (its derivative by A), D[1..7] F's by mu … w2, in closed form (v626,
+   research/gc-analytic; to v625 forward differences). Its terms in e, as peakInto's.
+   F = Σ c_j E_j over the four terms E_j = E(t; mu_j, s, tau_j), (mu, tau1), (mu, tau2),
+   (m2, tau1), (m2, tau2), m2 = mu + dmu, with c = (1 − fc)(1 − w2), (1 − fc)w2, fc(1 − w2),
+   fc·w2. For one term, x = (t − mu_j)/s, r = s/tau and G = exp(−x²/2)/(s√(2π)) (the Gaussian's
+   density, the same for both tails on one Gaussian):
+     ∂E/∂mu = (E − G)/tau,   tau ∂E/∂tau = r²(G − E) + E(r·x − 1),
+   and s and tau scaled together stretch E about mu: s ∂E/∂s + tau ∂E/∂tau = −E + (t − mu)∂E/∂mu.
+   Through physical (s = e^ls, tau1 = s·e^lr1, tau2 = tau1 + s·e^lr2, m2 = mu + dm·s), with
+   Dmu = Σ c_j ∂E_j/∂mu:
+     ∂F/∂mu = Dmu,  ∂F/∂ls = (t − mu)·Dmu − F,  ∂F/∂dm = s(c2 ∂E2/∂mu + c3 ∂E3/∂mu),
+     ∂F/∂fc = (1 − w2)(E2 − E0) + w2(E3 − E1),  ∂F/∂w2 = (1 − fc)(E1 − E0) + fc(E3 − E2),
+     ∂F/∂lr1 = Σ c_j (tau1/tau_j)·tau_j ∂E_j/∂tau,  ∂F/∂lr2 = ((tau2 − tau1)/tau2)(c1 tau2 ∂E1/∂tau + c3 tau2 ∂E3/∂tau).
+   Two exponentials a point besides the terms. Where exp(−x²/2) underflows on both Gaussians, G
+   and the terms are 0 and so is every derivative. Against a 40-digit reference within 4e-11 of
+   each column's scale, on both erf branches, at every limit and in the underflow; F peakInto's to
+   the bit. */
+const SQ2PI = Math.sqrt(2*Math.PI);
+export function peakGrad(D, t, n, q, e = termsOf(n)){
+  const { mu, sigma: s, fc, tau1, tau2, w2 } = q, m2 = mu + q.dmu, [E0, E1, E2, E3] = termsAt(e, t, n, q);
+  const a1 = 1.0 - fc, cw = 1.0 - w2, c0 = a1*cw, c1 = a1*w2, c2 = fc*cw, c3 = fc*w2;
+  const kg = 1/(s*SQ2PI), r1 = s/tau1, r2 = s/tau2, q1 = r1*r1, q2 = r2*r2, t12 = tau1/tau2, d12 = (tau2 - tau1)/tau2;
+  const [F, Dmu, Dls, Ddm, Dfc, Dl1, Dl2, Dw2] = D;
+  for (let i = 0; i < n; i++){
+    const ti = t[i], x0 = (ti - mu)/s, x2 = (ti - m2)/s;
+    const g0 = kg*Math.exp(-0.5*x0*x0), g2 = kg*Math.exp(-0.5*x2*x2);
+    const e0 = E0[i], e1 = E1[i], e2 = E2[i], e3 = E3[i];
+    const u0 = (e0 - g0)/tau1, u1 = (e1 - g0)/tau2, u2 = (e2 - g2)/tau1, u3 = (e3 - g2)/tau2;
+    const v0 = q1*(g0 - e0) + e0*(r1*x0 - 1), v1 = q2*(g0 - e1) + e1*(r2*x0 - 1);
+    const v2 = q1*(g2 - e2) + e2*(r1*x2 - 1), v3 = q2*(g2 - e3) + e3*(r2*x2 - 1);
+    const f1 = cw*e0 + w2*e1, f2 = cw*e2 + w2*e3, f = a1*f1 + fc*f2, dm = c2*u2 + c3*u3, du = c0*u0 + c1*u1 + dm, l2 = c1*v1 + c3*v3;
+    F[i] = f; Dmu[i] = du; Dls[i] = (ti - mu)*du - f; Ddm[i] = s*dm; Dfc[i] = f2 - f1;
+    Dl1[i] = c0*v0 + c2*v2 + t12*l2; Dl2[i] = d12*l2; Dw2[i] = a1*(e1 - e0) + fc*(e3 - e2);
+  }
+  return D;
 }
 // The peak of physical parameters {A, mu, sigma, dmu, fc, tau1, tau2, w2} on t.
 export function peakShape(t, p){
@@ -774,34 +828,26 @@ function windowModel(p, tw, tc, npk, ng, nb, comp = true, terms = Array.from({ l
   return { total, base, comp: cs };
 }
 
-/* A peak's columns of its window's Jacobian at q (its internal vector, NP values; hi their upper
-   limits) on t (n points), into J (rows of nPar values) from column c0, the residuals' scale
-   noise: −shape/noise, then for each internal parameter after A its forward difference,
-   −A·(shape at q + h − shape)/h/noise, h = 1e-6·max(1, |q_i|), backwards where forward passes
-   hi. Its EMG terms in e (termsOf(n) on t), where those the residuals were last worked out with
-   are taken as they are (the solver asks for the Jacobian where it last asked for them); each
-   difference works out again only the terms it moves, in moved: A, fc and w2 none, dm and lr2
-   two of the four, mu, ls and lr1 all four (v625). */
-export function peakJacobian(J, nPar, c0, q, hi, noise, t, n, e = termsOf(n), moved = termsOf(n)){
-  const forma = peakInto(new Float64Array(n), t, n, 1.0, physical(q), e), f2 = new Float64Array(n);
-  for (let r = 0; r < n; r++) J[r*nPar + c0] = -forma[r]/noise;
-  const A = q[0];
-  for (let i = 1; i < NP; i++){
-    let h = 1e-6*Math.max(1.0, Math.abs(q[i]));
-    if (q[i] + h > hi[i]) h = -h;
-    const q2 = q.slice(); q2[i] += h;
-    peakInto(f2, t, n, 1.0, physical(q2), moved, e);
-    const c = c0 + i;
-    for (let r = 0; r < n; r++) J[r*nPar + c] = -A*(f2[r] - forma[r])/h/noise;
-  }
+/* A peak's columns of its window's Jacobian at p (the parameter vector: the peak's internal
+   vector from c0, as its columns in J) on t (n points), into J (rows of nPar values), the
+   residuals' scale noise: −∂(A·shape)/∂q/noise, the shape's derivatives analytic (peakGrad, v626:
+   to v625 forward differences, as v2.1's). Its EMG terms in e, those the residuals were last
+   worked out with taken as they are (the solver asks for the Jacobian where it last asked for
+   them); D the derivatives' arrays (8 of n). */
+function peakJacobian(J, nPar, p, c0, noise, t, n, e, D){
+  peakGrad(D, t, n, physical(p, c0), e);
+  for (let j = 0; j < NP; j++){ const d = D[j], a = j ? -p[c0] : -1; for (let r = 0; r < n; r++) J[r*nPar + c0 + j] = a*d[r]/noise; }
 }
 
-/* _fit: t, y the chromatogram (finite points), win a window of the method; opts:
-   { loss: 'linear' | 'soft_l1', excluded: [[a, b]], p0: a start vector }.
-   Returns the fit with its points, its model and residuals (fitPeaks reads them;
-   integrateChromatogram keeps a compact copy). */
-function fitOnce(t, y, win, fitIn, { loss = 'linear', excluded = [], p0: pStart = null } = {}){
-  const fit = fitDefaults(fitIn);
+/* _fit's least-squares problem: t, y the chromatogram (finite points), win a window of the
+   method, fit its settings (fitDefaults'), excluded [[a, b]] zones left out, pStart a start vector
+   (null: the generic one). Returns the points fitted (tw, yw: the window's, its spikes and the
+   zones left out; tc their mean time, noise their noise, spikeT the spikes' times), the parameter
+   vector's layout (npk peaks, ng steps, nb baseline coefficients: nPar; m residuals), its start
+   x0 within [lo, hi], its scale sc, and the residuals and their Jacobian as functions of it,
+   which share each peak's EMG terms (the Jacobian taken where the residuals were last worked
+   out). */
+export function windowProblem(t, y, win, fit, excluded = [], pStart = null){
   const idx = [];
   for (let i = 0; i < t.length; i++) if (t[i] >= win.from && t[i] <= win.to && Number.isFinite(y[i])) idx.push(i);
   const tAll = Float64Array.from(idx, i=> t[i]), yAll = Float64Array.from(idx, i=> y[i]);
@@ -846,8 +892,8 @@ function fitOnce(t, y, win, fitIn, { loss = 'linear', excluded = [], p0: pStart 
   const nPrior = npk*NPR + 3*stepPriors.length, m = N + nPrior;
   const logW0 = Math.log(fit.step.width), wSd = fit.step.widthLogSd;
 
-  // each peak's EMG terms where the residuals were last worked out, for the Jacobian there (peakJacobian)
-  const terms = Array.from({ length: npk }, ()=> termsOf(N)), moved = termsOf(N);
+  // each peak's EMG terms where the residuals were last worked out, for the Jacobian there, and its derivatives' arrays (peakJacobian)
+  const terms = Array.from({ length: npk }, ()=> termsOf(N)), grad = Array.from({ length: NP }, ()=> new Float64Array(N));
   const residuals = p =>{
     const { total } = windowModel(p, tw, tc, npk, ng, nb, false, terms);
     const r = new Float64Array(m);
@@ -863,7 +909,7 @@ function fitOnce(t, y, win, fitIn, { loss = 'linear', excluded = [], p0: pStart 
   const jacobian = p =>{
     const J = new Float64Array(m*nPar);
     for (let k = 0; k < npk; k++){
-      peakJacobian(J, nPar, NP*k, Array.from(p.subarray(NP*k, NP*k + NP)), hi.subarray(NP*k, NP*k + NP), noise, tw, N, terms[k], moved);
+      peakJacobian(J, nPar, p, NP*k, noise, tw, N, terms[k], grad);
       for (let i = 0; i < NPR; i++) J[(N + k*NPR + i)*nPar + NP*k + 2 + i] = w/PRIOR_SD[i];
     }
     for (let k = 0; k < ng; k++){
@@ -887,7 +933,17 @@ function fitOnce(t, y, win, fitIn, { loss = 'linear', excluded = [], p0: pStart 
   for (let k = 0; k < npk; k++) for (let i = 0; i < NP; i++) sc[NP*k + i] = SC[i];
   for (let k = 0; k < ng; k++){ sc[iG + 3*k] = 5*noise; sc[iG + 3*k + 1] = 0.3; sc[iG + 3*k + 2] = 0.3; }
   sc[iB] = 10*noise; for (let k = 1; k < nb; k++) sc[iB + k] = noise/10;
-  const robust = loss !== 'linear';
+  return { tw, yw, tc, noise, spikeT, npk, ng, nb, nPar, m, x0, lo, hi, sc, residuals, jacobian };
+}
+
+/* _fit: t, y the chromatogram (finite points), win a window of the method; opts:
+   { loss: 'linear' | 'soft_l1', excluded: [[a, b]], p0: a start vector }.
+   Returns the fit with its points, its model and residuals (fitPeaks reads them;
+   integrateChromatogram keeps a compact copy). */
+function fitOnce(t, y, win, fitIn, { loss = 'linear', excluded = [], p0 = null } = {}){
+  const fit = fitDefaults(fitIn), robust = loss !== 'linear', peaks = win.peaks, stepsC = win.steps || [];
+  const { tw, yw, tc, noise, spikeT, npk, ng, nb, nPar, m, x0, lo, hi, sc, residuals, jacobian } = windowProblem(t, y, win, fit, excluded, p0);
+  const N = tw.length, iG = NP*npk;
   const sol = leastSquaresTrf(residuals, jacobian, x0, lo, hi, { xScale: sc, maxNfev: robust ? fit.maxNfevRobust : fit.maxNfev,
     loss: robust ? loss : 'linear', fScale: robust ? fit.robustFScale : 1.0 });
   const p = sol.x;

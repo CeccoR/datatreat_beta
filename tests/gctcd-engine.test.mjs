@@ -26,7 +26,10 @@
    (one or both): the other gas's area, the model without the gas, the free fit kept; the same
    again and on 1 and 3 workers; a series with no noise at all, each chromatogram on its own.
    v625 (tcd-6, the same doubles, faster): each fast path against the plain one, bit for bit (the
-   EMG a term at a time, erfc and erfcx by branch, the Jacobian's reused EMG terms). */
+   EMG a term at a time, erfc and erfcx by branch). v626 (tcd-7): the peak shape's derivatives in
+   closed form (peakGrad) against Richardson-extrapolated central differences of the model, at the
+   limits, in the underflow and on both erf branches; a window's whole Jacobian (windowProblem)
+   against those of its residuals, at its start and at its solution. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -109,11 +112,8 @@ test('the peak model: each EMG and each peak of area 1 by A; the stable branch w
 /* v625: the engine faster with the same doubles. Each fast path against the plain one it stands
    for, bit for bit (Object.is): an EMG worked out a term at a time (its constants once, +0 without
    the calls where exp(−x²/2) underflows) against v624's formula at each point, over both erf
-   branches; erfc and erfcx (CALERF's branches apart) against v624's CALERF on every branch; a
-   peak's Jacobian columns from EMG terms reused (those left at the point, a set left at another
-   point that moves some of their arguments, the differences' own) against the plain forward
-   differences of the peak's shape, worked out afresh. */
-test('v625: the fast paths give the plain paths\' doubles: the EMG a term at a time with its underflow and both erf branches, erfc and erfcx, the Jacobian\'s reused terms', ()=>{
+   branches; erfc and erfcx (CALERF's branches apart) against v624's CALERF on every branch. */
+test('v625: the fast paths give the plain paths\' doubles: the EMG a term at a time with its underflow and both erf branches, erfc and erfcx', ()=>{
   const same = (a, b, what)=>{ for (let i = 0; i < b.length; i++) if (!Object.is(a[i], b[i])) assert.fail(`${what}, [${i}]: ${a[i]} vs ${b[i]}`); };
   // v624's CALERF: [x, erfc(x), erfcx(x)]
   const cody = [[0, 1, 1], [-0, 1, 1], [1e-17, 1, 1], [0.3, 0.6713732405408727, 0.7345993345676552], [-0.3, 1.3286267594591274, 1.4537492328427657],
@@ -131,7 +131,7 @@ test('v625: the fast paths give the plain paths\' doubles: the EMG a term at a t
     if (z < 0){ const r = s/tau; return 0.5/tau*Math.exp(0.5*(r*r) - x*s/tau)*G.erfc(z); }
     return NaN;
   };
-  const u = uniform(625), t = Array.from({ length: 291 }, (_, i)=> 268 + i/5), n = t.length, lu = (a, b)=> Math.exp(Math.log(a) + (Math.log(b) - Math.log(a))*u());
+  const u = uniform(625), t = Array.from({ length: 291 }, (_, i)=> 268 + i/5), lu = (a, b)=> Math.exp(Math.log(a) + (Math.log(b) - Math.log(a))*u());
   const seen = { underflow: 0, erfcx: 0, erfc: 0 };
   for (let k = 0; k < 400; k++){
     const mu = 250 + 100*u(), s = lu(0.05, 3), tau = k % 50 === 7 ? -lu(0.1, 5) : k % 50 === 9 ? Infinity : lu(0.01, 30);
@@ -139,33 +139,71 @@ test('v625: the fast paths give the plain paths\' doubles: the EMG a term at a t
     t.forEach(ti=>{ const x = (ti - mu)/s, z = (s/tau - x)/Math.SQRT2; if (z < 0) seen.erfc++; else if (-0.5*x*x < -746) seen.underflow++; else seen.erfcx++; });
   }
   assert.ok(seen.underflow > 1000 && seen.erfcx > 1000 && seen.erfc > 1000, JSON.stringify(seen));
-  // a peak's columns of the Jacobian (internal vector q: A, mu, ls, dm, fc, lr1, lr2, w2)
-  const NP = 8, moved = G.termsOf(n);
-  const plain = (q, hi, noise)=>{
-    const unit = v => G.peakShape(t, { ...G.physical(v), A: 1 }), forma = unit(q), J = new Float64Array(n*NP);
-    for (let r = 0; r < n; r++) J[r*NP] = -forma[r]/noise;
-    for (let i = 1; i < NP; i++){
-      let h = 1e-6*Math.max(1.0, Math.abs(q[i]));
-      if (q[i] + h > hi[i]) h = -h;
-      const q2 = q.slice(); q2[i] += h;
-      const f2 = unit(q2);
-      for (let r = 0; r < n; r++) J[r*NP + i] = -q[0]*(f2[r] - forma[r])/h/noise;
-    }
-    return J;
+});
+
+/* v626: the peak shape's 7 columns of the Jacobian in closed form (peakGrad, research/gc-analytic).
+   Against central differences of the model written out plainly (Σ c_j E_j over G.emg's terms),
+   Richardson-extrapolated (steps h and h/2, h = 1e-3, σ·1e-3 for mu: about 1e-10 of a column's
+   scale): at the fitted shapes of H₂, O₂ and S310, each shape parameter at its lower and upper
+   limit, and random shapes within them, every column within 1e-8 of its scale (its largest
+   value, at least 1e-6 of the peak's); F the peak's own (peakShape, A = 1) to the bit; where
+   exp(−x²/2) underflows left of both Gaussians, every derivative 0; the terms on both erf
+   branches. */
+test('v626: peakGrad, the peak shape\'s derivatives in closed form, against Richardson central differences: at the limits, in the underflow, on both erf branches', ()=>{
+  const t = Array.from({ length: 291 }, (_, i)=> 268 + i/5), n = t.length, L = Math.log, u = uniform(626);
+  const plain = q =>{
+    const p = G.physical(q), m2 = p.mu + p.dmu, E = [[p.mu, p.tau1], [p.mu, p.tau2], [m2, p.tau1], [m2, p.tau2]].map(([mu, tau])=> G.emg(t, mu, p.sigma, tau));
+    const c = [(1 - p.fc)*(1 - p.w2), (1 - p.fc)*p.w2, p.fc*(1 - p.w2), p.fc*p.w2];
+    return t.map((_, i)=> c[0]*E[0][i] + c[1]*E[1][i] + c[2]*E[2][i] + c[3]*E[3][i]);
   };
-  const fast = (q, hi, noise, e)=>{ const J = new Float64Array(n*NP); G.peakJacobian(J, NP, 0, q, hi, noise, t, n, e, moved); return J; };
-  for (let k = 0; k < 40; k++){
-    const q = [(u() - 0.3)*10**(4*u()), 268 + 58*u(), Math.log(lu(0.15, 1.2)), 6*u() - 3, 0.9*u(), Math.log(lu(0.05, 3)), Math.log(lu(0.5, 8)), 0.5*u()];
-    // the upper limits, some at q itself (a difference taken backwards)
-    const hi = [Infinity, q[1] + 1.5, Math.log(1.2), 3, 0.9, Math.log(3), Math.log(8), 0.5].map((v, i)=> i && (k + i) % 5 === 0 ? q[i] : v);
-    const noise = lu(0.1, 50), want = plain(q, hi, noise), e = G.termsOf(n);
-    same(fast(q, hi, noise, e), want, `peak ${k}, its terms worked out afresh`);
-    same(fast(q, hi, noise, e), want, `peak ${k}, its terms left at q`);
-    for (const i of [0, 1, 2, 3, 4, 5, 6, 7]){
-      const q1 = q.slice(); q1[i] += 0.01;
-      fast(q1, hi, noise, e);
-      same(fast(q, hi, noise, e), want, `peak ${k}, its terms left at q moved in ${i}`);
+  const central = (q, j, h)=>{ const a = q.slice(), b = q.slice(); a[j] += h; b[j] -= h; const fa = plain(a), fb = plain(b); return fa.map((v, i)=> (v - fb[i])/(2*h)); };
+  const richardson = (q, j, h)=>{ const d1 = central(q, j, h), d2 = central(q, j, h/2); return d2.map((v, i)=> (4*v - d1[i])/3); };
+  // [A, mu, ls, dm, fc, lr1, lr2, w2]: three fitted shapes, each of them with one of ls … w2 at a limit (LIM), random shapes within them
+  const LIM = [[L(0.15), L(1.2)], [-3, 3], [0, 0.9], [L(0.05), L(3)], [L(0.5), L(8)], [0, 0.5]];
+  const fitted = [[1, 287.2, L(0.5), 0.7, 0.25, L(1.4), L(6.6), 0.06], [1, 302.3, L(0.3), -0.4, 0.1, L(0.4), L(6), 0.2], [1, 310.2, L(0.2), 2, 0.6, L(1.5), L(2), 0.4]];
+  const sets = [...fitted];
+  for (const f of fitted) LIM.forEach((lims, j)=> lims.forEach(v=>{ const q = f.slice(); q[j + 2] = v; sets.push(q); }));
+  for (let k = 0; k < 12; k++) sets.push([1, 270 + 54*u(), ...LIM.map(([a, b])=> a + (b - a)*u())]);
+  const seen = { underflow: 0, erfcx: 0, erfc: 0 };
+  for (const q of sets){
+    const p = G.physical(q), D = G.peakGrad(Array.from({ length: 8 }, ()=> new Float64Array(n)), t, n, p);
+    const F = G.peakShape(t, { ...p, A: 1 }), Fmax = Math.max(...F);
+    for (let i = 0; i < n; i++) if (!Object.is(D[0][i], F[i])) assert.fail(`${q}: F[${i}] ${D[0][i]} vs peakShape's ${F[i]}`);
+    for (let j = 1; j < 8; j++){
+      const R = richardson(q, j, j === 1 ? 1e-3*p.sigma : 1e-3), scale = Math.max(...R.map(Math.abs), 1e-6*Fmax);
+      for (let i = 0; i < n; i++) assert.ok(Math.abs(D[j][i] - R[i]) <= 1e-8*scale, `${q}: column ${j}, [${i}]: ${D[j][i]} vs ${R[i]} (scale ${scale})`);
     }
+    for (let i = 0; i < n; i++){
+      const x0 = (t[i] - p.mu)/p.sigma, x2 = (t[i] - p.mu - p.dmu)/p.sigma;
+      if (x0 < 0 && x2 < 0 && -0.5*x0*x0 < -746 && -0.5*x2*x2 < -746){ seen.underflow++; for (let j = 0; j < 8; j++) assert.ok(D[j][i] === 0, `${q}: column ${j} at the underflowing [${i}]: ${D[j][i]}`); }
+      for (const [x, tau] of [[x0, p.tau1], [x0, p.tau2], [x2, p.tau1], [x2, p.tau2]]) seen[(p.sigma/tau - x)/Math.SQRT2 >= 0 ? 'erfcx' : 'erfc']++;
+    }
+  }
+  assert.ok(seen.underflow > 1000 && seen.erfcx > 10000 && seen.erfc > 10000, JSON.stringify(seen));
+});
+
+/* v626: a window's whole Jacobian (windowProblem's, as the solver takes it: the peaks' analytic
+   columns, the step's, the baseline's and the priors') against central differences of its
+   residuals, Richardson-extrapolated (h = 1e-3 of each parameter's scale), at the start vector
+   and at the solution, within 1e-7 of each column's scale; the same doubles whether the residuals
+   were last worked out at its point or elsewhere (the peaks' EMG terms worked out again). */
+test('v626: a window\'s whole Jacobian against Richardson central differences of its residuals, at its start and at its solution', ()=>{
+  const { t, y } = synth(), P = G.windowProblem(t, y, G.DEFAULT_METHOD.windows[0], G.DEFAULT_METHOD.fit), { nPar, m } = P;
+  assert.deepEqual([P.npk, P.ng, P.nb, nPar, m], [3, 1, 2, 29, P.tw.length + 21]);
+  const sol = G.leastSquaresTrf(P.residuals, P.jacobian, P.x0, P.lo, P.hi, { xScale: P.sc });
+  assert.ok(sol.success, 'the fit converges');
+  for (const [where, x] of [['the start', Float64Array.from(P.x0)], ['the solution', Float64Array.from(sol.x)]]){
+    P.residuals(x);
+    const J = P.jacobian(x);
+    for (let j = 0; j < nPar; j++){
+      const central = h =>{ const a = Float64Array.from(x), b = Float64Array.from(x); a[j] += h; b[j] -= h; const ra = P.residuals(a), rb = P.residuals(b); return ra.map((v, i)=> (v - rb[i])/(2*h)); };
+      const h = 1e-3*P.sc[j], d1 = central(h), d2 = central(h/2), R = d2.map((v, i)=> (4*v - d1[i])/3), scale = Math.max(...R.map(Math.abs));
+      for (let i = 0; i < m; i++) assert.ok(Math.abs(J[i*nPar + j] - R[i]) <= 1e-7*scale, `${where}: column ${j}, row ${i}: ${J[i*nPar + j]} vs ${R[i]} (scale ${scale})`);
+    }
+    const away = Float64Array.from(x); away[1] += 0.1; away[2] += 0.01; away[17] -= 0.1;
+    P.residuals(away);
+    const J2 = P.jacobian(x);
+    for (let i = 0; i < J.length; i++) if (!Object.is(J2[i], J[i])) assert.fail(`${where}: [${i}] ${J2[i]} vs ${J[i]}, the terms left elsewhere`);
   }
 });
 

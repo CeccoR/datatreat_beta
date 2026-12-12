@@ -1,5 +1,13 @@
 # GC fit: analytic derivatives of the peak's shape
 
+**Implemented in v626** (`gc-tcd.js` `peakGrad`, `ENGINE_ID` `tcd-7`): the same doubles as
+`analytic625` here (§4's 48 chromatograms, their noise fits capped at 4 a gas). Against v625 on the
+user's 9 run files and `CALS_filtrato` (the unfiltered `CALS` no longer used), §2's numbers on the
+runs hold as they are (C4's rates by k, their sd drawn at random: 0.057 and 0.050 sd against 0.050
+and 0.049). On `CALS_filtrato` no decision changes, its lines move by 3e-5 SE at most and the
+rates through them by 0.11 sd (H₂) and 0.05 (O₂). Interleaved on one thread: ×1.36 on the runs,
+×1.31 on the standards (×1.39 on the whole data with three workers).
+
 Research, not part of the app: no app file is changed. The engine studied is `gc-tcd.js` at
 v624 (`ENGINE_ID` `tcd-5`, revision afb5390). v625 (8a0beea, `tcd-6`), made at the same time,
 changes no result. The analytic Jacobian on v625 gives the same doubles as on v624 (§4), so
