@@ -21,7 +21,10 @@
    fits' budget over a series (N = min(20n − 1, 499) at n = 1, 10, 25, 26, 60) and a chromatogram
    of other noise on its own 19, on whole synthetic chromatograms; and a series integrated with
    its noise fits on the pool, the same on 1 and 3 workers, its weak and strong peaks as the rule
-   says, never a negative area. */
+   says, never a negative area. v624: each window fitted again with each set of its gases that
+   could be found not detected held at 0 (`held`), the refit shown for the gases not detected
+   (one or both): the other gas's area, the model without the gas, the free fit kept; the same
+   again and on 1 and 3 workers; a series with no noise at all, each chromatogram on its own. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -333,6 +336,8 @@ test('noisePlan: N = min(20n − 1, 499) noise fits spread over a series (n = 1,
   const short = whole({ seed: 9 }).map((v, i)=> TW[i] > 320 ? NaN : v), busy = whole({ seed: 10 }).map((v, i)=> v + 400*Math.sin(TW[i]/9)*(Math.floor(TW[i]/45) % 2));
   const plan = G.noisePlan(TW, [cols[0], short, busy, cols[1]]);
   assert.deepEqual(plan.map(p=> p.fits), [20, 0, 0, 19]);
+  // (v624: a series where none has any noise window, each on its own: the same verdict, none)
+  assert.deepEqual([plan[1].own, G.noisePlan(TW, [short, busy]).map(p=> p.own)], [false, [true, true]]);
 });
 
 test('a series integrated with its noise fits on the pool: the same on 1 and 3 workers; a strong and a weak peak detected, as fitted; none not detected, 0; never negative (v623)', async ()=>{
@@ -360,4 +365,31 @@ test('a series integrated with its noise fits on the pool: the same on 1 and 3 w
   near(h2[0].U, T + 1.645*s, 1e-12, 'its upper limit');
   near(h2[1].area, 40, 4, 'weak H2'); rel(h2[2].area, 2000, 0.02, 'strong H2');
   assert.ok(out.every(r=> r.gases.o2.det && Math.abs(r.gases.o2.area - 800) < 10), 'O2');
+  /* v624: each window fitted again with each set of its gases that could be found not detected
+     (an area under 10 times its noise areas' RMS) held at 0, on the workers (the same on 1 and 3,
+     above): no H₂ alone; H₂ not detected shown as that refit: O₂'s area, sd, apex and χ²ᵣ its,
+     the model without H₂, the free fit kept; those detected as fitted */
+  assert.deepEqual(a.results.map(r=> Object.keys(r.held[0])), [['h2'], [], []]);
+  const v = a.results[0].held[0].h2, w = out[0].windows[0];
+  assert.deepEqual([w, w.held, out[0].free.windows[0], out[0].free.gases], [v, ['h2'], a.results[0].windows[0], a.results[0].gases]);
+  assert.deepEqual([v.peaks[0].area, v.p[0], v.peaks[1].area], [0, 0, out[0].gases.o2.area]);
+  assert.notEqual(out[0].gases.o2.area, a.results[0].gases.o2.area, 'O2 from the refit');
+  assert.deepEqual([out[0].gases.o2.sd, out[0].gases.o2.tApex, out[0].gases.o2.chi2r, out[0].gases.h2.chi2r, out[0].gases.o2.free], [v.peaks[1].sd, v.peaks[1].tApex, v.chi2r, v.chi2r, a.results[0].gases.o2.area]);
+  const c = G.windowCurves(TW, cols[0], G.DEFAULT_METHOD, w);
+  assert.ok(c.peaks.H2.every(x=> x === 0), 'no H2 in the model');
+  c.t.forEach((_, i)=> near(c.model[i], c.base[i] + c.peaks.O2[i] + c.peaks.S310[i], 1e-9, 'model = base + O2 + S310'));
+  assert.ok(out.slice(1).every((r, i)=> r.windows[0] === a.results[i + 1].windows[0] && !('free' in r)), 'detected: the free fit as it is');
+  assert.equal(JSON.stringify(G.decideSeries(JSON.parse(JSON.stringify(out)))), JSON.stringify(out), 'decided again through JSON: the same');
+});
+
+test('both gases not detected: the window shown refitted with both held at 0, S310, the step and the baseline its (v624)', ()=>{
+  const y = whole({ h2: 0, o2: 0, seed: 22 }), plan = G.noisePlan(TW, [y])[0];
+  assert.deepEqual(plan, { fits: 19, own: false });
+  const raw = G.integrateChromatogram(TW, y, G.DEFAULT_METHOD, plan), [r] = G.decideSeries([raw]);
+  assert.deepEqual([r.gases.h2.det, r.gases.o2.det, r.gases.h2.area, r.gases.o2.area], [false, false, 0, 0]);
+  const v = raw.held[0]['h2 o2'];
+  assert.deepEqual([r.windows[0], v.held, v.peaks.map(pk=> pk.area).slice(0, 2), r.gases.h2.chi2r], [v, ['h2', 'o2'], [0, 0], v.chi2r]);
+  assert.notEqual(v.peaks[2].area, raw.windows[0].peaks[2].area, 'S310 refitted');
+  near(v.peaks[2].area, 300, 15, 'S310'); near(v.steps[0].h, -12, 4, 'the step, within its prior');
+  assert.deepEqual(G.integrateChromatogram(TW, y, G.DEFAULT_METHOD, plan), raw, 'the same again, to the bit');
 });

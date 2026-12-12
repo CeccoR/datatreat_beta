@@ -50,8 +50,10 @@ const deepFreeze = o =>{ if (o && typeof o === 'object' && !Object.isFrozen(o)){
    already accepted reads as. tcd-2 (v615): the reader taken out to gc-tcd-read.js, the engine's
    numbers the same. tcd-3 (v616): the reader's restart told by its signature, a file whose first
    chromatogram is short read anew (v615 misread its time). tcd-4 (v623): the gases' areas never
-   negative (noisePlan, decideSeries: H₂ and O₂ decided against their own noise). */
-export const ENGINE_ID = 'tcd-4';
+   negative (noisePlan, decideSeries: H₂ and O₂ decided against their own noise). tcd-5 (v624):
+   a window refitted with each set of its gases held at 0 (`held`), shown where they are not
+   detected. */
+export const ENGINE_ID = 'tcd-5';
 /* Frozen throughout: a variant is made from a copy, structuredClone(DEFAULT_METHOD). Its JSON
    is part of the key the app keeps the results under (gc-integ-model.js methodKey): any change
    to it, even of a setting no fit reads, fits every saved project again. */
@@ -917,10 +919,19 @@ function apexTime(par, t0, t1, grid){
    the free fit's area (detected); else 0, not detected, under its upper limit U = T + 1.645 s
    (s the noise areas' RMS); below −2T − 2s, 0 and suspicious (a fit to check). S310 and the
    step stay free. A series of 25 chromatograms or more: about 1000 noise fits, 0.14 s each.
+   A gas not detected is then shown as the window refitted without its peak (v624, the user's
+   choice): each window is fitted again with each set of its gases that could be found not
+   detected held at 0 (heldFits), and decideSeries shows, for the gases it finds not detected,
+   that fit: the other gas's area, the baseline, the step, S310, the model, the residuals and
+   χ²ᵣ, so that the plot draws what is reported. The decision itself stays the free fit's. Could
+   be: an area under 10 times the RMS of its own noise areas (their largest, an own threshold, is
+   at most √19 = 4.4 times it; a series' threshold about 2 times), under 0 with no noise areas on
+   its own, any with none in a series (no clean stretch of its own). Refitting a gas that is
+   there would cost ten times the free fit, to no use.
 --------------------------------------------------------- */
 const NOISE = deepFreeze({
   detector: { block: 10, k: 4, lo: 0.6, hi: 1.5, slopeK: 4, minLen: 20, trim: 2 },
-  per: 20, cap: 499, own: 19, band: [0.7, 1.4], z: 1.645,
+  per: 20, cap: 499, own: 19, band: [0.7, 1.4], z: 1.645, refit: 10,
 });
 // A chromatogram's finite points, in order.
 function finitePoints(tIn, yIn){
@@ -990,7 +1001,8 @@ function cleanStretches(t, y){
    chromatogram { fits (a gas), own }. Its own 19 where its noise level is outside 0.7–1.4 times
    the series' median; the series' N = min(20·n − 1, 499) spread over the other n, one more each
    for the first N mod n. One that ends before a window does, or has no clean stretch as long as
-   a window, has none: the series' threshold is its own (one on its own, none). */
+   a window, has none: the series' threshold is its own (one on its own, none; v624: in a series
+   where none has any, each on its own). */
 export function noisePlan(t, cols, method = DEFAULT_METHOD){
   const info = cols.map(y0 =>{
     const { t: tf, y } = finitePoints(t, y0), c = cleanStretches(tf, y);
@@ -1007,7 +1019,8 @@ export function noisePlan(t, cols, method = DEFAULT_METHOD){
   let r = 0;
   return info.map((x, j)=>{
     if (own[j]) return { fits: x.hosts ? NOISE.own : 0, own: true };
-    if (!x.hosts) return { fits: 0, own: false };
+    // (none at all in the series: each on its own, the same verdict, none, and nothing to refit for it)
+    if (!x.hosts) return { fits: 0, own: !n };
     return { fits: Math.floor(N/n) + (r++ < N % n ? 1 : 0), own: false };
   });
 }
@@ -1056,10 +1069,18 @@ function noiseAreas(t, y, idx, win, fit, r, starts){
    not detected), det, sus } beside the fit's sd, apex, χ²ᵣ and noise areas. Pooled: the noise
    areas of the chromatograms not on their own; one on its own, its own. With no noise areas (no
    clean stretch as long as the window), no threshold: the area kept above 0, else 0, not
-   detected, with no limit. A gas the fit has no area for (NaN), as it is. Taken from `free`
-   where a result has it: results decided as they come, then again with those come since. */
+   detected, with no limit. A gas the fit has no area for (NaN), as it is. A window with gases not
+   detected shown as refitted with them held at 0 (its `held` fit of those gases, v624): its
+   windows' entry, and its other gases' area, sd, apex and χ²ᵣ, the free fit's kept in `free`.
+   Taken from the free fit (`free`, else the result as it is): results decided as they come, then
+   again with those come since. */
 export function decideSeries(results){
-  const out = results.map(r=> r && r.gases ? { ...r, gases: { ...r.gases } } : r);
+  const base = results.map(r=> r && r.gases ? r.free || { gases: r.gases, windows: r.windows } : null);
+  const out = results.map((r, j)=>{
+    if (!base[j]) return r;
+    const { free: _free, ...rest } = r;
+    return { ...rest, gases: { ...base[j].gases }, windows: base[j].windows };
+  });
   const keys = [...new Set(out.flatMap(r=> r && r.gases ? Object.keys(r.gases) : []))];
   for (const g of keys){
     const at = r => r && r.gases && r.gases[g], noiseOf = x => Array.isArray(x.noise) ? x.noise : [];
@@ -1071,7 +1092,20 @@ export function decideSeries(results){
       r.gases[g] = { ...x, area: det ? A : 0, free: A, T, U: det || !Number.isFinite(T) ? NaN : T + NOISE.z*s, det, sus: !det && A < -2*T - 2*s };
     });
   }
-  return out;
+  return out.map((r, j)=> base[j] && Array.isArray(r.held) ? shownHeld(r, base[j]) : r);
+}
+// A result decided, each window with gases not detected shown as its fit with them held at 0.
+function shownHeld(r, free){
+  const gases = { ...r.gases };
+  let any = false;
+  const windows = r.windows.map((w, wi)=>{
+    const v = r.held[wi] && r.held[wi][w.peaks.filter(pk=> pk.gas && gases[pk.gas] && gases[pk.gas].det === false).map(pk=> pk.gas).join(' ')];
+    if (!v) return w;
+    any = true;
+    v.peaks.forEach(pk=>{ if (pk.gas && gases[pk.gas]) gases[pk.gas] = { ...gases[pk.gas], area: pk.area, sd: pk.sd, tApex: pk.tApex, chi2r: v.chi2r }; });
+    return v;
+  });
+  return any ? { ...r, gases, windows, free } : r;
 }
 // Noise areas' threshold (their finite ones): T the k-th largest, k = ⌊(N + 1)/20⌋ (under 19 of
 // them, the largest), never below 0, and their RMS s; none: NaN.
@@ -1085,34 +1119,65 @@ function verdict(areas){
    One chromatogram: every window fitted, the gases' areas.
    Compact and JSON-serialisable (no long arrays). A window past the data's end gives NaN.
    (JSON writes NaN as null: read null back as NaN.) With plan (noisePlan's, v623), each gas's
-   noise areas too (`noise`), and whether the chromatogram is on its own (`own`).
+   noise areas too (`noise`), whether the chromatogram is on its own (`own`), and each window
+   fitted again with each set of its gases that could be found not detected held at 0 (`held`,
+   v624: by the gases' keys, a space between; null for a window not fitted).
 --------------------------------------------------------- */
+// A window's entry from its fit r (fitPeaks's); the peaks of the gases `held` left out of that fit
+// put back at area 0, with the shape of p0's (the free fit's vector: drawn flat).
+function windowEntry(win, fit, r, held = [], p0 = null){
+  const t0 = r.t[0], t1 = r.t[r.t.length - 1], p = [], peaks = [];
+  let q = 0;
+  win.peaks.forEach((pk, k)=>{
+    if (held.includes(pk.gas)){ p.push(0, ...p0.slice(NP*k + 1, NP*k + NP)); peaks.push({ name: pk.name, gas: pk.gas, area: 0, sd: NaN, tApex: NaN }); return; }
+    p.push(...r.p.slice(NP*q, NP*q + NP));
+    peaks.push({ name: pk.name, gas: pk.gas, area: r.areas[q], sd: r.sd[q], tApex: apexTime(r.params[q], t0, t1, fit.apexGrid), params: r.params[q] });
+    q++;
+  });
+  p.push(...r.p.slice(NP*q));
+  return { key: win.key, p, noise: r.noise, chi2r: r.chi2r, rms: r.rms, cost: r.cost, nfev: r.nfev, nfevTotal: r.nfevTotal, ok: r.ok,
+    spikes: r.spikes, excluded: r.excluded, restarted: r.restarted, restartWon: r.restartWon, tc: r.tc, peaks, steps: r.steps, ...(held.length ? { held } : {}) };
+}
+/* A window fitted again (as the chromatogram was: fitPeaks) with each set of its gases `gs`
+   taken out, their areas held at 0 (r: its free fit): by the gases' keys, a space between. */
+function heldFits(t, y, win, fit, r, gs){
+  const out = {};
+  for (let m = 1; m < 1 << gs.length; m++){
+    const held = gs.filter((_, i)=> m & (1 << i));
+    try { out[held.join(' ')] = windowEntry(win, fit, fitPeaks(t, y, { ...win, peaks: win.peaks.filter(pk=> !held.includes(pk.gas)) }, fit), held, r.p); }
+    catch(e){ /* none: the free fit shown */ }
+  }
+  return out;
+}
 export function integrateChromatogram(tIn, yIn, method = DEFAULT_METHOD, plan = null){
   const { t, y } = finitePoints(tIn, yIn);
   const fit = fitDefaults(method.fit);
   const K = plan && plan.fits > 0 ? plan.fits : 0, clean = K ? cleanStretches(t, y) : null, u = K ? seededBy(y) : null;
-  const windows = [], gases = {}, noise = {};
+  const windows = [], gases = {}, noise = {}, held = [];
   for (const win of method.windows){
     const nan = { key: win.key, p: null, noise: NaN, chi2r: NaN, rms: NaN, cost: NaN, nfev: 0, nfevTotal: 0, ok: false, spikes: [], excluded: [], restarted: false, restartWon: false, tc: NaN,
       peaks: win.peaks.map(pk=> ({ name: pk.name, gas: pk.gas, area: NaN, sd: NaN, tApex: NaN, params: null })),
       steps: (win.steps || []).map(()=> ({ h: NaN, t0: NaN, width: NaN })), beyondData: true };
+    held.push(null);
     if (!t.length || t[t.length - 1] < win.to){ windows.push(nan); continue; }
     let r;
     try { r = fitPeaks(t, y, win, fit); }
     catch(e){ windows.push({ ...nan, beyondData: false, error: String(e && e.message || e) }); continue; }
-    const t0 = r.t[0], t1 = r.t[r.t.length - 1];
-    const peaks = win.peaks.map((pk, k)=> ({ name: pk.name, gas: pk.gas, area: r.areas[k], sd: r.sd[k], tApex: apexTime(r.params[k], t0, t1, fit.apexGrid), params: r.params[k] }));
-    windows.push({ key: win.key, p: r.p, noise: r.noise, chi2r: r.chi2r, rms: r.rms, cost: r.cost, nfev: r.nfev, nfevTotal: r.nfevTotal, ok: r.ok,
-      spikes: r.spikes, excluded: r.excluded, restarted: r.restarted, restartWon: r.restartWon, tc: r.tc, peaks, steps: r.steps });
+    windows.push(windowEntry(win, fit, r));
     if (K){
       const idx = windowIdx(t, win), starts = noiseStarts(clean.stretches, idx.length, K, u);
       if (starts.length) noiseAreas(t, y, idx, win, fit, r, starts).forEach((a, k)=>{ if (a) noise[win.peaks[k].gas] = a; });
+    }
+    if (plan){
+      // (the gases that could be found not detected: an area under 10 × its noise areas' RMS)
+      const bound = g => noise[g] ? NOISE.refit*Math.sqrt(noise[g].reduce((q, v)=> q + v*v, 0)/noise[g].length) : plan.own ? 0 : Infinity;
+      held[held.length - 1] = heldFits(t, y, win, fit, r, win.peaks.filter((pk, k)=> pk.gas && !(r.areas[k] > bound(pk.gas))).map(pk=> pk.gas));
     }
   }
   windows.forEach((w, wi)=> w.peaks.forEach(pk=>{
     if (pk.gas) gases[pk.gas] = { area: pk.area, sd: pk.sd, tApex: pk.tApex, chi2r: w.chi2r, window: method.windows[wi].key, ...(noise[pk.gas] ? { noise: noise[pk.gas] } : {}) };
   }));
-  return plan ? { gases, windows, own: !!plan.own } : { gases, windows };
+  return plan ? { gases, windows, held, own: !!plan.own } : { gases, windows };
 }
 
 /* The curves of a fitted window, recomputed from its stored parameters, on the points the fit

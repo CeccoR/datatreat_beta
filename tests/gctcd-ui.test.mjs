@@ -1358,7 +1358,8 @@ function oneSwap(all, was, now, what){
 const edge = async (card, k, v)=>{ const f = card.locator(`.gci-method input[data-k="${k}"]`); await f.fill(String(v)); await f.press('Enter'); };
 const AB = ()=> [table('a.csv', tableRows()), tcd('a_TCD.csv', areas()), table('bb.csv', tableRows(1.05)), tcd('bb_TCD.csv', areas())];
 const integCard = async page => (await moduleState(page, 'gc')).cards.find(c=> c.type === 'integ');
-const applied = (keys, to)=> keys.every(k=> k.includes(`[["H2O2",268,${to}],`));
+// (a calibration's key with "standards" before the method's parts: v624)
+const applied = (keys, to)=> keys.every(k=> k.includes(`["H2O2",268,${to}],`));
 
 /* v591: the tab's record written as the page goes, in that task (db.js putRecNow): a reload
    within the autosave's 5 s of the last result keeps every result, nothing integrated again (to

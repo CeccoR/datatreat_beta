@@ -252,13 +252,19 @@ was proposed; nothing here is in the code yet.
   - **Only the gases:** S310 and the step stay free.
   - **Cost:** a new ENGINE_ID (every GC project integrated again once), the Integration card's
     and the CSVs' words; about 1000 noise fits a file of 25 chromatograms or more (H₂ and O₂),
-    about a minute a file on three workers (a file of standards 2–2.5 min).
-  - **Seen on the user's data (v623), a question for the user:** in a file of standards the
-    pooled O₂ threshold is set by its largest O₂ standards (their noise fits spread more): T
-    186 and 343 area against 12–18 in the runs. The small O₂ in two or three H₂ standards a file
-    (54–204 area) is then not detected; no O₂ standard is (the smallest 1412 area), the O₂ line is
-    unchanged. A file of standards may want its chromatograms pooled by kind, or its O₂ judged
-    by each standard's own 19.
+    about a minute a file on three workers; a file of standards 38 a standard (v624).
+  - **Seen on the user's data (v623), answered (the user's decision: each standard alone; done
+    in v624):** in a file of standards the pooled O₂ threshold was set by its largest O₂
+    standards (T 186 and 343 area against 12–18 in the runs), so the small O₂ in two or three H₂
+    standards a file (54–204 area) went undetected. From v624 each standard of the Calibration
+    window is judged by its own 19 noise fits (R1, T their largest), never pooled; the runs keep
+    their file's series.
+  - **A gas not detected drawn as reported (the user's choice, done in v624):** its window fitted
+    again with its peak held at 0 (both, where both are not detected); that refit gives the other
+    gas's area, the baseline, the step, S310, the model, the residuals and χ²ᵣ. The decision stays
+    the free fit's. Every window is refitted so, as it is integrated, for each set of its gases
+    that could be found not detected (an area under 10 times its noise areas' RMS), so that the
+    decision can change without fitting again; the engine's id tcd-5.
 - **Parked, to be tested again (the user's decision).**
   1. **O₂'s shape for H₂'s decision (round 3, R4b).** H₂ searched with the same chromatogram's
      O₂ shape, height alone free, to decide "detected or not" (never for the value: O₂ has no

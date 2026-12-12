@@ -342,7 +342,8 @@ test('GC Integration: results of no engine\'s id and of another\'s integrated ag
     assert.notDeepEqual(await csvs(page), csv, 'the standards\' line taken');
     await winTo(card, 330); await settle(page);
     const n0 = await fitted(page), { obj } = await exportProject(page), st = obj.state, stamp = `|${TCD.ENGINE_ID}|`, keys = Object.keys(st.integ);
-    assert.ok(keys.length === 3 && keys.every(k=> k.includes(stamp + '[["H2O2",268,328],')), keys.join(' '));
+    // (v624: the calibration's file under its standards' key)
+    assert.ok(keys.length === 3 && keys.every(k=> k.includes(stamp + '[["H2O2",268,328],') || k.includes(stamp + '["standards",["H2O2",268,328],')), keys.join(' '));
     const twice = rs => rs.map(r=> r && { ...r, gases: Object.fromEntries(Object.entries(r.gases).map(([g, x])=> [g, { ...x, area: 2*x.area }])) });
     st.integ = Object.fromEntries(keys.map((k, i)=> [k.replace(stamp, i ? '|tcd-0|' : '|'), twice(st.integ[k])]));
     const c0 = st.cards.find(c=> c.type === 'integ');

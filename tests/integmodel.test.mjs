@@ -197,7 +197,8 @@ function madeUp(R, rows, o = {}){
   });
 }
 function resultsFor(R, whole = false){
-  const out = {}, key = (name, m = DEF)=> M.keyOf(U, { rawBytes: BYTES[name], name }, m);
+  // (a calibration's files under their standards' key, v624)
+  const out = {}, key = (name, m = DEF)=> M.keyOf(U, { rawBytes: BYTES[name], name }, m, /^(standards|stds2|old \(1\))_TCD/.test(name));
   out[key('mini_TCD.csv')] = MINI_RES.map(r=> R.u() < 0.1 ? null : r);
   out[key('run_TCD.csv')] = madeUp(R, areas(RUN).map(([a, b], k)=> k === 4 ? [a*1.4, b] : [a, b]), { err: R.u() < 0.3 ? 7 : -1 });
   if (whole || R.u() < 0.5) out[key('run_TCD.csv', ALT_M)] = madeUp(R, areas(RUN));
@@ -220,7 +221,7 @@ function instance(all, cards){
     ...M.gasTable(U, GASES), read: new WeakMap(), tabs: new WeakMap(), store: new Map(), job: null, failed: '', dead: false };
   const card = (a, view = ()=> [])=>{
     const C = { a, method: M.methodIn(U, null), edit: M.methodIn(U, null), run: null, stopped: false, halted: false, cal: M.calIn(U, null), ovGas: 'h2', ovY: 'conc', selName: null, selK: 0, valuesKept: new Map(), calSel: 0, drawn: null, calDrawn: null };
-    apis.set(a.id, { tcdRecs: ()=> M.tcdRecs(S, C), method: ()=> C.method, runMethod: ()=> C.run ? C.run.m : null, inView: view, halted: ()=> C.halted });
+    apis.set(a.id, { tcdRecs: ()=> M.tcdRecs(S, C), isStd: r => M.isStd(C, r), method: ()=> C.method, runMethod: ()=> C.run ? C.run.m : null, inView: view, halted: ()=> C.halted });
     return C;
   };
   return { S, card };
@@ -277,10 +278,10 @@ test('the method, its key and the results\' with the engine\'s id (v588); a resu
   assert.equal(M.takeEdit(U, S, C, DEF), true);
   assert.deepEqual([M.isPending(U, C), M.isDefault(U, C.method), C.method !== C.edit], [false, true, true], 'applied, each its own copy');
   C.method = M.clone(ALT_M); C.edit = M.clone(ALT_M);
-  S.store.set(M.keyOf(U, C.cal.files[0], ALT_M), [null, null]);
+  S.store.set(M.keyOf(U, C.cal.files[0], ALT_M, true), [null, null]);
   assert.equal(M.takeEdit(U, S, C, ALT_M), true, 'no chromatogram integrated: none yet');
   C.method = M.clone(ALT_M); C.edit = M.clone(ALT_M);
-  S.store.set(M.keyOf(U, C.cal.files[0], ALT_M), [null, { gases: {}, windows: [] }]);
+  S.store.set(M.keyOf(U, C.cal.files[0], ALT_M, true), [null, { gases: {}, windows: [] }]);
   assert.equal(M.takeEdit(U, S, C, { ...M.clone(DEF), extra: 1 }), false);
   assert.deepEqual([M.isPending(U, C), M.methodKey(U, C.edit) === M.methodKey(U, DEF), 'extra' in C.edit, C.method.windows[0].from], [true, true, false, 270]);
   assert.equal(canon(M.snapshotOf(U, C)), canon({ method: ALT_M, edit: DEF, cal: M.calCopy(C.cal), ovGas: ['o2'], ovY: 'area' }));
@@ -358,7 +359,7 @@ test('the results taken in, saved and written into the states that hold their fi
      under a method (the store's, a file used twice once). */
   const view = [], two = instance(all, cards), C2 = two.card(cards[0], ()=> view), S2 = two.S;
   C2.cal = C.cal;
-  const kStd = M.keyOf(U, C2.cal.files[0], DEF), ks = [kRun, kLone, kStd], alt = r => M.keyOf(U, r, ALT_M), recs = [all[0].mate, all[1], C2.cal.files[0]];
+  const kStd = M.keyOf(U, C2.cal.files[0], DEF, true), ks = [kRun, kLone, kStd], alt = r => M.keyOf(U, r, ALT_M, M.isStd(C2, r)), recs = [all[0].mate, all[1], C2.cal.files[0]];
   const W2 = ()=> M.wanted(U, S2).map(g=> [ks.indexOf(g.key) >= 0 ? ks.indexOf(g.key) : 'alt' + recs.findIndex(r=> alt(r) === g.key), g.miss.join()]);
   const all12 = '0,1,2,3,4,5,6,7,8,9,10,11';
   assert.deepEqual(W2(), [[0, all12], [1, '0,1,2'], [2, '0,1,2,3,4,5']]);
@@ -590,7 +591,7 @@ test('the entries, their results and names; the concentrations; what Analysis ta
   C.cal.zero.h2 = true; assert.equal(M.calFit(U, S, C, 'h2').intercept, 0);
   C.cal.unit = '%mol'; C.cal.zero.h2 = false;
   assert.equal(M.calPoints(U, S, C, 'o2').length, 2);
-  assert.equal(M.stdsLeft(U, S, C), res[M.keyOf(U, { rawBytes: BYTES['old (1)_TCD.csv'] }, DEF)] ? 0 : 4);
+  assert.equal(M.stdsLeft(U, S, C), res[M.keyOf(U, { rawBytes: BYTES['old (1)_TCD.csv'] }, DEF, true)] ? 0 : 4);
   // what Analysis takes: the standards' line for H₂ (O₂ none: the GC software's scale); none for a table alone; waiting; stopped; kept (v622: no count that differs)
   const v = M.valuesFor(U, S, C, all[0]);
   assert.deepEqual([v.how.h2, v.how.o2, Object.isFrozen(v.gas.h2) || Array.isArray(v.gas.h2)], ['cal', 'transfer', true]);
@@ -741,7 +742,7 @@ test('the status, the alerts\' facts, the CSVs; the calibration window\'s files 
   assert.equal(M.thumbPoints(d, 0, 258, 341.6, 72, 22).split(' ').length, 206, 'every other point, 258 s to 340 s');
   assert.equal(M.thumbPoints({ t: [1, 2], cols: [[1, NaN]] }, 0, 0, 3, 72, 22), '');
   C.cal = M.calCopy(R2.cal); C.cal.files[0].levels =[{ h2: 0.05, o2: null, on: true }, { h2: 0.1, o2: null, on: true }, { h2: 0.1, o2: null, on: true }, { h2: null, o2: 0.02, on: true }, { h2: null, o2: null, on: true }, { h2: null, o2: 0.1, on: true }];
-  M.loadResults(U, S.store, { [M.keyOf(U, { rawBytes: BYTES['standards_TCD.csv'] }, DEF)]: madeUp(rng(9), STD.map(([h, o])=> [h*S_H2, o*S_O2])) });
+  M.loadResults(U, S.store, { [M.keyOf(U, { rawBytes: BYTES['standards_TCD.csv'] }, DEF, true)]: madeUp(rng(9), STD.map(([h, o])=> [h*S_H2, o*S_O2])) });
   const Gh = M.calGasOf(U, S, C, 'h2'), lv = M.levelsOf(Gh.L);
   assert.deepEqual([Gh.xs, lv.map(([c, rs])=> [c, rs.length])], [[0.05, 0.1, 0.1], [['0.05', 1], ['0.1', 2]]]);
   assert.deepEqual(M.calGasOf(U, S, C, 'co2'), { L: null, pts: [] });
@@ -844,7 +845,7 @@ test('a gas not detected: 0 · not detected · < U in Peaks, a ring at 0 in the 
   const all = [ROWS[0]()], cards = [{ id: 1, type: 'integ' }];
   const { S, card } = instance(all, cards), C = card(cards[0]), R = rng(9), z = ()=> 2*R.n();
   const noisy = rows => madeUp(R, rows).map(r=> ({ ...r, own: false, gases: Object.fromEntries(Object.entries(r.gases).map(([g, x])=> [g, { ...x, noise: Array.from({ length: 20 }, z) }])) }));
-  const kRun = M.keyOf(U, all[0].mate, DEF), kStd = M.keyOf(U, { rawBytes: BYTES['standards_TCD.csv'] }, DEF);
+  const kRun = M.keyOf(U, all[0].mate, DEF), kStd = M.keyOf(U, { rawBytes: BYTES['standards_TCD.csv'] }, DEF, true);
   M.loadResults(U, S.store, { [kRun]: noisy(areas(RUN).map(([a, b], k)=> [k === 2 ? 3 : k === 5 ? -40 : a, b])), [kStd]: noisy(STD.map(([h, o])=> [h ? h*S_H2 - 30 : 1, o*S_O2])) });
   const res = S.store.get(kRun), h2 = res.map(r=> r.gases.h2), { T } = h2[0], noise = h2.flatMap(x=> x.noise);
   const s = Math.sqrt(noise.slice().sort((a, b)=> b - a).reduce((q, v)=> q + v*v, 0)/240);
@@ -895,6 +896,44 @@ test('a gas not detected: 0 · not detected · < U in Peaks, a ring at 0 in the 
   C.cal.files[0].levels[2].on = false;
   const out = M.alertFacts(U, S, C).warn.find(w=> w.kind === 'out' && w.g === 'h2');
   assert.deepEqual([out.n, out.out > 0], [10, true], 'ten detected of twelve');
+});
+
+/* v624: a calibration's file judges each standard alone (the user's decision; to v623 its file a
+   series, whose large O₂ standards set the threshold of the H₂ standards' trace of O₂): its
+   results under a key of their own (a run's of the same bytes apart), its plan 19 noise fits a
+   gas for each standard on its own; a standards' file with a large O₂ standard (its noise areas
+   wide) beside an H₂ standard with a trace of O₂: the trace detected on its own threshold, where
+   pooled it would not be; a run's file as in v623 (its key and its series' plan). */
+test('a calibration\'s file: each standard judged alone by its own 19 noise fits, under a key of its own; a run\'s file as before (v624)', ()=>{
+  const all = [ROWS[0]()], cards = [{ id: 1, type: 'integ' }], { S, card } = instance(all, cards), C = card(cards[0]);
+  C.cal = M.calIn(U, { files: [{ name: 'standards_TCD.csv', rawBytes: BYTES['standards_TCD.csv'], table: { name: 'standards.csv', rawBytes: BYTES['standards.csv'] },
+    levels: [{ h2: 0.05 }, { h2: 0.1 }, { h2: 0.2 }, { o2: 0.02 }, { o2: 0.05 }, { o2: 0.1 }] }] });
+  const f = C.cal.files[0], run = all[0].mate, kStd = M.keyOf(U, f, DEF, true), kRun = M.keyOf(U, run, DEF);
+  // the keys: a run's as before, a calibration's its own, the same bytes apart
+  assert.equal(kRun, `${PAGE.bytesKey(BYTES['run_TCD.csv'])}|${G.ENGINE_ID}|${M.methodKey(U, DEF)}`);
+  assert.equal(kStd, `${PAGE.bytesKey(BYTES['standards_TCD.csv'])}|${G.ENGINE_ID}|${PAGE.exactKey(['standards', ...JSON.parse(M.methodKey(U, DEF))])}`);
+  assert.notEqual(M.keyOf(U, { rawBytes: BYTES['run_TCD.csv'] }, DEF, true), kRun);
+  assert.deepEqual([M.isStd(C, f), M.isStd(C, run)], [true, false]);
+  assert.deepEqual(M.wanted(U, S).map(g=> [g.rec.name, g.std, g.key === (g.std ? kStd : kRun)]), [['run_TCD.csv', false, true], ['standards_TCD.csv', true, true]]);
+  assert.deepEqual([...M.usedKeys(U, S)].sort(), [kRun, kStd].sort());
+  // the plans, on whole chromatograms (0–600 s, quiet either side of the window): each standard its own 19; a run's file the series'
+  const t = Array.from({ length: 3001 }, (_, i)=> i/5), z = normal(77), P = [[400, 265], [3000, 334], [300, 310.1]].map(([A, mu])=> G.peakShape(t, shape(A, mu)));
+  const col = (h2, o2)=>{ const H = G.peakShape(t, shape(h2, 287)), O = G.peakShape(t, shape(o2, 302)); return t.map((x, i)=> -5000 + 0.3*(x - 300) + G.step(x, -12, 305.6, 0.8) + H[i] + O[i] + P.reduce((q, p)=> q + p[i], 0) + z()); };
+  const d = { t, cols: [col(2000, 40), col(0, 9000), col(1000, 0), col(0, 4000)] };
+  assert.deepEqual(M.planOf({ key: 'std', d, method: DEF, std: true }), d.cols.map(()=> ({ fits: 19, own: true })), 'each standard: 19 of its own');
+  assert.deepEqual(M.planOf({ key: 'run', d, method: DEF, std: false }), G.noisePlan(t, d.cols, DEF), 'a run\'s file: the series\' (v623)');
+  assert.deepEqual(M.planOf({ key: 'run', d, method: DEF, std: false }).map(p=> p.fits), [20, 20, 20, 19]);
+  // a standards' file as the engine gives it for that plan: an H₂ standard with a trace of O₂ (55 area, its noise ±5) beside large O₂ standards (their noise ±300)
+  const R = rng(13), noise = sd => Array.from({ length: 19 }, ()=> sd*R.n());
+  const res = madeUp(R, STD.map(([h, o])=> [h*S_H2, o*S_O2])).map((r, j)=> ({ ...r, own: true, gases: { h2: { ...r.gases.h2, noise: noise(5) }, o2: { ...r.gases.o2, area: j === 0 ? 55 : 20*r.gases.o2.area, noise: noise(j < 3 ? 5 : 300) } } }));
+  M.loadResults(U, S.store, { [kStd]: res });
+  const rows = M.calRows(U, S, C), o2 = rows[0].r.gases.o2;
+  assert.deepEqual([o2.det, o2.area, o2.T], [true, 55, Math.max(...res[0].gases.o2.noise)], 'the trace of O₂ detected on its own threshold');
+  assert.ok(rows.every((x, j)=> x.r.gases.o2.T === Math.max(0, ...res[j].gases.o2.noise)), 'each standard its own largest');
+  assert.ok(rows.slice(3).every(x=> x.r.gases.o2.det) && rows.slice(3).every(x=> x.r.gases.h2.det === false), 'the O₂ standards\' O₂ detected, their H₂ not');
+  // pooled, as a file of v623: the trace buried under the large standards' noise
+  const pooled = G.decideSeries(res.map(r=> ({ ...r, own: false })));
+  assert.ok(pooled[0].gases.o2.det === false && pooled[0].gases.o2.T > 100, `pooled: T ${pooled[0].gases.o2.T}`);
 });
 
 test('the markup: the instructions, the card\'s and the window\'s bodies, Windows, Peaks, the status, the alerts, the legends, the window\'s rows and lines, every name escaped', ()=>{
@@ -1227,7 +1266,7 @@ function calOutputs(E){
   o.status = H.calStatusHtml(HU, S.gasOf, M.progressOf(U, S, C), M.stdsLeft(U, S, C), rows.length);
   const [lo, hi] = M.range(C.method);
   o.rows = H.levelRowsHtml(HU, S.gasOf, rows, C.calSel, lo, hi);
-  const x = rows[C.calSel] || null, pc = { d: x ? x.d : null, k: x ? x.j : 0, R: x ? M.resOf(U, S, C, x.f) : null, file: x ? x.f.name : '', what: x ? x.name : '' };
+  const x = rows[C.calSel] || null, pc = { d: x ? x.d : null, k: x ? x.j : 0, R: x ? M.resOf(U, S, C, x.f, true) : null, file: x ? x.f.name : '', what: x ? x.name : '' };
   const D = M.chromOf(U, pc, C.method);
   C.calDrawn = x && !D.fail ? { x, ...M.drawnOf(D) } : null;
   o.notice = H.pairNotice(HU, pc, D);

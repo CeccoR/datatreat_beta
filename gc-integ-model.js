@@ -116,7 +116,8 @@ export const peakName = (gasOf, pk)=> pk.gas ? gasOf(pk.gas).txt : pk.name;
 export const curveName = (gasOf, m, wr, as)=> windowName(gasOf, m.windows.find(w=> w.key === wr.key) || wr, as);
 // (a stored result's null, JSON's NaN, read back as NaN, never as 0)
 export const deNull = (U, v)=> v === null ? NaN : Array.isArray(v) ? v.map(x=> deNull(U, x)) : U.isObj(v) ? Object.fromEntries(Object.entries(v).map(([k, x])=> [k, deNull(U, x)])) : v;
-export const methodKey = (U, m)=> U.exactKey(m.windows.map(w=> [w.key, w.from, w.to]).concat([JSON.stringify(m)]));
+const methodParts = m => m.windows.map(w=> [w.key, w.from, w.to]).concat([JSON.stringify(m)]);
+export const methodKey = (U, m)=> U.exactKey(methodParts(m));
 export const isDefault = (U, m)=> methodKey(U, m) === methodKey(U, methodIn(U, null));
 // (windows edited and not integrated yet: Integrate's to apply, v578)
 export const isPending = (U, C)=> methodKey(U, C.edit) !== methodKey(U, C.method);
@@ -192,8 +193,12 @@ export function tableOf(S, b){
 
 /* ---- The results ----
    A file's under a method kept by its bytes, the engine's id (gc-tcd.js ENGINE_ID, v588) and
-   the method, a `|` between each. */
-export const keyOf = (U, rec, m)=> `${fileKey(U, rec)}|${ENGINE_ID}|${methodKey(U, m)}`;
+   the method, a `|` between each; a calibration's file (std, its standards) apart from a run's,
+   the method's parts after "standards" (v624: a standard judged by its own noise alone,
+   planOf). */
+export const keyOf = (U, rec, m, std = false)=> `${fileKey(U, rec)}|${ENGINE_ID}|${std ? U.exactKey(['standards', ...methodParts(m)]) : methodKey(U, m)}`;
+// Whether a card's file is a calibration's (its standards), not a run's (v624).
+export const isStd = (C, rec)=> C.cal.files.includes(rec);
 // (the job's own, as they come, over the store's)
 export const resultsAt = (S, key)=> (S.job && S.job.works.get(key)) || S.store.get(key) || null;
 /* A Stop holding a card's files (v582): every result there is then (the store's, the job's so
@@ -218,7 +223,7 @@ function resIn(S, C, key, stored){
 export const integCards = S => S.ctx.cards().filter(a=> a.type === 'integ').map(a=> S.ctx.inst(a.id)).filter(Boolean);
 export function usedKeys(U, S){
   const out = new Set();
-  integCards(S).forEach(c=> c.tcdRecs().forEach(r=> out.add(keyOf(U, r, c.method()))));
+  integCards(S).forEach(c=> c.tcdRecs().forEach(r=> out.add(keyOf(U, r, c.method(), c.isStd(r)))));
   return out;
 }
 // The module state's `integ`: the results the cards use, none where there are none.
@@ -277,7 +282,7 @@ export function wanted(U, S){
   const add = (c, m)=>{
     const view = c.inView(), recs = c.tcdRecs(), at = r => view.find(v=> v.rec === r);
     [...new Set([...view.map(v=> v.rec).filter(r=> recs.includes(r)), ...recs])].forEach(r=>{
-      const key = keyOf(U, r, m);
+      const std = c.isStd(r), key = keyOf(U, r, m, std);
       if (seen.has(key)) return;
       seen.add(key);
       const d = dataOf(S, r);
@@ -285,7 +290,7 @@ export function wanted(U, S){
       const have = S.store.get(key) || [], v = at(r);
       const miss = d.cols.map((_, j)=> j).filter(j=> !have[j]), first = v ? miss.indexOf(v.k) : -1;
       if (first > 0) miss.unshift(...miss.splice(first, 1));
-      if (miss.length) out.push({ key, rec: r, method: m, miss, d });
+      if (miss.length) out.push({ key, rec: r, method: m, std, miss, d });
     });
   };
   cards.forEach(c=>{ if (!c.halted()) add(c, c.method()); });
@@ -297,7 +302,7 @@ export function wanted(U, S){
 export function leftUnder(U, S, C, m){
   const seen = new Set();
   return tcdRecs(S, C).reduce((s, r)=>{
-    const key = keyOf(U, r, m), d = dataOf(S, r);
+    const key = keyOf(U, r, m, isStd(C, r)), d = dataOf(S, r);
     if (seen.has(key) || d.error) return s;
     seen.add(key);
     const have = resIn(S, C, key, true) || [];
@@ -322,14 +327,17 @@ export function resultsWith(work, c, r){
   out[c] = r;
   return decideSeries(out);
 }
-/* The noise fits of a file wanted (wanted's g), its series (gc-tcd.js noisePlan): worked out once
-   for its read and method, when its first chromatogram goes to a worker (about 1.5 ms a
-   chromatogram, on the page's thread). */
+/* The noise fits of a file wanted (wanted's g), worked out once for its read, method and role,
+   when its first chromatogram goes to a worker (about 1.5 ms a chromatogram, on the page's
+   thread): a run's file a series (gc-tcd.js noisePlan); a calibration's (g.std), each standard
+   alone (v624, the user's decision: to v623 its file a series, whose largest O₂ standards set the
+   threshold of the H₂ standards' small O₂), its own 19 as a series of one, on its own (`own`:
+   decideSeries judges it by them, out of any pool). */
 const plans = new WeakMap();
 export function planOf(g){
   let m = plans.get(g.d);
   if (!m) plans.set(g.d, m = new Map());
-  if (!m.has(g.key)) m.set(g.key, noisePlan(g.d.t, g.d.cols, g.method));
+  if (!m.has(g.key)) m.set(g.key, g.std ? g.d.cols.map(y=> ({ ...noisePlan(g.d.t, [y], g.method)[0], own: true })) : noisePlan(g.d.t, g.d.cols, g.method));
   return m.get(g.key);
 }
 export const status = S => ({ job: S.job, failed: S.failed });
@@ -353,7 +361,8 @@ export const curOf = (S, C)=>{ const es = entriesOf(S); return es.find(e=> e.nam
 export const aligned = e => !!(e && e.table && !e.d.error);
 // The results of a file: under the method they come from (to v577, the windows changed and
 // the file not integrated again, the method's before them, said: no more, v578).
-export const resOf = (U, S, C, rec)=> ({ res: resIn(S, C, keyOf(U, rec, C.method)), m: C.method });
+// (std: a calibration's file, its standards' results: v624)
+export const resOf = (U, S, C, rec, std = false)=> ({ res: resIn(S, C, keyOf(U, rec, C.method, std)), m: C.method });
 // (the file's and the chromatogram's on show, its selectors' choice: a step of d, around)
 export function stepFile(S, C, d){
   const es = entriesOf(S), c = curOf(S, C), i = c ? es.findIndex(x=> x.name === c.name) : -1;
@@ -379,7 +388,7 @@ export function calRows(U, S, C){
   const rows = [];
   C.cal.files.forEach((f, fi)=>{
     if (!isUsed(f)) return;
-    const d = dataOf(S, f), res = d.error ? null : resIn(S, C, keyOf(U, f, C.method));
+    const d = dataOf(S, f), res = d.error ? null : resIn(S, C, keyOf(U, f, C.method, true));
     const n = d.error ? 0 : d.cols.length;
     for (let j = 0; j < n; j++) rows.push({ f, fi, j, d, lv: f.levels[j] || blankLevel(), r: res && res[j], name: stdName(S, f, j) });
   });
@@ -588,10 +597,11 @@ export function shownChrom(U, S, C){
 /* A window's peaks as drawn, each on the baseline (`name`, the engine's, `label` as shown
    (peakName), `y`, its colour `col`: a gas's, another's the next of PEAK_COLORS, `pc.ci`
    counting them, dotted), the legend's entries ([colour, label, mark]) taken into `items` as
-   they come. */
+   they come. A gas not detected, its window refitted without it (wr.held, v624), none. */
 export function peakLines(S, wr, c, items, pc){
-  return Object.entries(c.peaks || {}).map(([name, cv])=>{
-    const pk = (wr.peaks || []).find(x=> x.name === name) || { name }, g = pk.gas, col = g ? S.gasOf(g).color : PEAK_COLORS[pc.ci++ % PEAK_COLORS.length];
+  const held = wr.held || [], pkOf = name => (wr.peaks || []).find(x=> x.name === name) || { name };
+  return Object.entries(c.peaks || {}).filter(([name])=> !held.includes(pkOf(name).gas)).map(([name, cv])=>{
+    const pk = pkOf(name), g = pk.gas, col = g ? S.gasOf(g).color : PEAK_COLORS[pc.ci++ % PEAK_COLORS.length];
     const label = peakName(S.gasOf, pk);
     if (!items.some(x=> x[1] === label)) items.push([col, label, g ? '' : 'mk-dots']);
     return { name, label, y: c.base ? cv.map((v, i)=> v + c.base[i]) : cv, col, dash: g ? undefined : '2,3' };
@@ -914,7 +924,7 @@ export function calDrop(S, cal, got){
   return { cal: fresh.some(x=> placed.has(x)) ? { ...cal, files: out.map(calRow) } : cal, dup, check, made };
 }
 // How many of the standards' chromatograms are not integrated with the card's method.
-export const stdsLeft = (U, S, C)=> calUsed(C).reduce((s, f)=>{ const r = resIn(S, C, keyOf(U, f, C.method)); return s + (r ? r.filter(x=> !x).length : dataOf(S, f).error ? 0 : dataOf(S, f).cols.length); }, 0);
+export const stdsLeft = (U, S, C)=> calUsed(C).reduce((s, f)=>{ const r = resIn(S, C, keyOf(U, f, C.method, true)); return s + (r ? r.filter(x=> !x).length : dataOf(S, f).error ? 0 : dataOf(S, f).cols.length); }, 0);
 // A thumbnail's polyline of a standard's chromatogram over the windows (range lo–hi), or ''.
 export function thumbPoints(d, j, lo, hi, W, H){
   const t = d.t, y = d.cols[j], xs = [], ys = [];
@@ -965,7 +975,7 @@ export function restoreCard(U, S, C, s0){
    applied as they are (v581; to v580 pending all the same, the files loaded after them
    integrated with the windows before). → whether applied. */
 export function takeEdit(U, S, C, m){
-  const none = !tcdRecs(S, C).some(r=> (resIn(S, C, keyOf(U, r, C.method)) || []).some(Boolean));
+  const none = !tcdRecs(S, C).some(r=> (resIn(S, C, keyOf(U, r, C.method, isStd(C, r))) || []).some(Boolean));
   C.edit = methodIn(U, m);
   if (none) C.method = clone(C.edit);
   return none;

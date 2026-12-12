@@ -306,6 +306,8 @@ function cardApi(S, C){
     settle(){ if (C.run && !M.leftUnder(U, S, C, C.run.m)) swap(S, C); },
     endRun(){ if (C.run) endRun(S, C); },
     tcdRecs: ()=> M.tcdRecs(S, C),
+    // (a file of its calibration's, its standards: their results' key and noise fits their own, v624)
+    isStd: r => M.isStd(C, r),
     valuesFor: f => M.valuesFor(U, S, C, f),
     // (a change of its that the cards below read: their sources' key)
     sig: ()=> exactKey([M.methodKey(U, C.method), M.calKey(U, C)]),
@@ -877,7 +879,7 @@ function drawStd(S, C, W, keep){
   W.q('.gci-cal-pside').classList.toggle('is-empty', !x);
   if (!W.isOpen) return;
   const o = drawPair(S, C, { svg: W.q('svg.gci-chrom'), rs: W.q('svg.gci-resid'), leg: W.q('.gci-cal-legend'), wrap: W.q('.gci-cal-pair'), keep, was: C.calPlots,
-    d: x ? x.d : null, k: x ? x.j : 0, R: x ? M.resOf(U, S, C, x.f) : null, key: x ? M.fileKey(U, x.f) + '#' + x.j : '', file: x ? x.f.name : '', what: x ? x.name : '', overlay: P => overlayOn(S, C, P, C.method, false) });
+    d: x ? x.d : null, k: x ? x.j : 0, R: x ? M.resOf(U, S, C, x.f, true) : null, key: x ? M.fileKey(U, x.f) + '#' + x.j : '', file: x ? x.f.name : '', what: x ? x.name : '', overlay: P => overlayOn(S, C, P, C.method, false) });
   C.calPlots = { chrom: o.chrom, resid: o.resid };
   C.calDrawn = x && o.drawn ? { x, ...o.drawn } : null;
   W.q('.gci-cal-notice').innerHTML = o.notice;
