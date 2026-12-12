@@ -30,6 +30,9 @@
    robust pass stops at its 100th evaluation and the minimum reached then depends on rounding:
    up to about 2 % in O₂); JS lands on outcomes v2.1 also gives under a one-ulp change. About
    0.16 s a chromatogram in V8, 1.8 × faster than v2.1.
+   From v623 (not v2.1's) a gas's area is never negative: decided against the areas the
+   chromatogram's own noise gives under the same fit, a series at a time (THE GASES' AREAS NEVER
+   NEGATIVE, below).
 ========================================================= */
 const SQ2 = Math.SQRT2;                 // np.sqrt(2.0)
 const EPS = 2.220446049250313e-16;      // np.finfo(float).eps
@@ -46,8 +49,9 @@ const deepFreeze = o =>{ if (o && typeof o === 'object' && !Object.isFrozen(o)){
    change to the reader of the raw chromatograms (gc-tcd-read.js) that changes the data a file it
    already accepted reads as. tcd-2 (v615): the reader taken out to gc-tcd-read.js, the engine's
    numbers the same. tcd-3 (v616): the reader's restart told by its signature, a file whose first
-   chromatogram is short read anew (v615 misread its time). */
-export const ENGINE_ID = 'tcd-3';
+   chromatogram is short read anew (v615 misread its time). tcd-4 (v623): the gases' areas never
+   negative (noisePlan, decideSeries: H₂ and O₂ decided against their own noise). */
+export const ENGINE_ID = 'tcd-4';
 /* Frozen throughout: a variant is made from a copy, structuredClone(DEFAULT_METHOD). Its JSON
    is part of the key the app keeps the results under (gc-integ-model.js methodKey): any change
    to it, even of a setting no fit reads, fits every saved project again. */
@@ -897,16 +901,197 @@ function apexTime(par, t0, t1, grid){
 }
 
 /* ---------------------------------------------------------
-   One chromatogram: every window fitted, the gases' areas.
-   Compact and JSON-serialisable (no long arrays). A window past the data's end gives NaN.
-   (JSON writes NaN as null: read null back as NaN.)
+   THE GASES' AREAS NEVER NEGATIVE (v623, the user's rule: research/gc-negpeaks, rounds 3–5)
+   The value stays the free fit's area; whether the gas is there at all is decided against
+   the areas the chromatogram's own noise gives under the same fit. Its clean stretches
+   (cleanStretches: found over the whole chromatogram, with no knowledge of where its peaks
+   are) give window-long pieces of noise, each less its mean, put under the window as it was
+   fitted less that gas's peak, and fitted again exactly as the chromatogram was: noise areas.
+   A series, a file (a run, or a file of standards), pools them (noisePlan): N = min(20·n − 1,
+   499) noise fits a gas for its n chromatograms, spread over them, and the threshold T is the
+   k-th largest, k = (N + 1)/20, which a noise area of the series exceeds 5 % of the time
+   exactly (a conformal quantile); one chromatogram alone, 19 and their largest. A chromatogram
+   whose noise level is outside 0.7–1.4 times its series' median stays out of the pool, with
+   its own 19. The pieces are drawn by a generator seeded from the chromatogram's own values:
+   the same at every run, reload and number of workers. decideSeries reports each gas: above T,
+   the free fit's area (detected); else 0, not detected, under its upper limit U = T + 1.645 s
+   (s the noise areas' RMS); below −2T − 2s, 0 and suspicious (a fit to check). S310 and the
+   step stay free. A series of 25 chromatograms or more: about 1000 noise fits, 0.14 s each.
 --------------------------------------------------------- */
-export function integrateChromatogram(tIn, yIn, method = DEFAULT_METHOD){
+const NOISE = deepFreeze({
+  detector: { block: 10, k: 4, lo: 0.6, hi: 1.5, slopeK: 4, minLen: 20, trim: 2 },
+  per: 20, cap: 499, own: 19, band: [0.7, 1.4], z: 1.645,
+});
+// A chromatogram's finite points, in order.
+function finitePoints(tIn, yIn){
   const tt = [], yy = [];
   for (let i = 0; i < tIn.length; i++) if (Number.isFinite(tIn[i]) && Number.isFinite(yIn[i])){ tt.push(tIn[i]); yy.push(yIn[i]); }
-  const t = Float64Array.from(tt), y = Float64Array.from(yy);
+  return { t: Float64Array.from(tt), y: Float64Array.from(yy) };
+}
+// The points of a window (as fitOnce takes them: from ≤ t ≤ to).
+function windowIdx(t, win){
+  const idx = [];
+  for (let i = 0; i < t.length; i++) if (t[i] >= win.from && t[i] <= win.to) idx.push(i);
+  return idx;
+}
+const mad = a =>{ const m = median(a); return 1.4826*median(a.map(v=> Math.abs(v - m))); };
+// The straight line y = a + b·t through points i0 … i1 − 1, by least squares.
+function lineOf(t, y, i0, i1){
+  let n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+  for (let i = i0; i < i1; i++){ n++; sx += t[i]; sy += y[i]; sxx += t[i]*t[i]; sxy += t[i]*y[i]; }
+  const b = (n*sxy - sx*sy)/(n*sxx - sx*sx || 1);
+  return { a: (sy - b*sx)/n, b };
+}
+/* The clean stretches of a chromatogram (t, y: its finite points), round 3's detector. Cut into
+   blocks of 10 s, a block is clean when 1. its point-to-point noise (MAD of the first
+   differences) is within 0.6–1.5 times the typical block's (no peak flank, no burst); 2. less
+   its straight line, its 1 s moving average stays within 4 times that average's typical noise
+   (no bump: a peak, a shoulder); 3. its slope is within 4 MADs of the blocks' median slope (no
+   peak's tail, where a wandering baseline's slopes are all alike). The typical scales are the
+   blocks' medians, then the clean blocks'. Runs of clean blocks less 2 s at each end, of 20 s
+   or more, are the stretches. → { stretches: [[i0, i1]] (i1 excluded), level: the noise's, the
+   median over the clean blocks of their moving average's RMS (NaN: no clean block) }. */
+function cleanStretches(t, y){
+  const D = NOISE.detector, n = t.length;
+  if (n < 2) return { stretches: [], level: NaN };
+  const dt = (t[n - 1] - t[0])/(n - 1), nb = Math.max(5, Math.round(D.block/dt)), w = Math.max(1, Math.round(1/dt));
+  const blocks = [];
+  for (let i0 = 0; i0 + nb <= n; i0 += nb){
+    const i1 = i0 + nb, L = lineOf(t, y, i0, i1), d = new Float64Array(nb - 1), r = new Float64Array(nb);
+    for (let i = i0; i < i1; i++){ r[i - i0] = y[i] - L.a - L.b*t[i]; if (i > i0) d[i - i0 - 1] = y[i] - y[i - 1]; }
+    let dev = 0, ss = 0, m = 0;
+    for (let i = 0; i + w <= nb; i++){
+      let s = 0;
+      for (let q = 0; q < w; q++) s += r[i + q];
+      s /= w; dev = Math.max(dev, Math.abs(s)); ss += s*s; m++;
+    }
+    blocks.push({ i0, i1, dn: mad(d), dev, maSd: Math.sqrt(ss/m), slope: L.b });
+  }
+  const judge = B =>{
+    const dn0 = median(B.map(b=> b.dn)), ma0 = median(B.map(b=> b.maSd)), s0 = median(B.map(b=> b.slope)), sm = mad(B.map(b=> b.slope));
+    return blocks.map(b=> b.dn >= D.lo*dn0 && b.dn <= D.hi*dn0 && b.dev <= D.k*ma0 && Math.abs(b.slope - s0) <= D.slopeK*sm);
+  };
+  let ok = judge(blocks);
+  const good = blocks.filter((_, i)=> ok[i]);
+  if (good.length >= 3) ok = judge(good);
+  const tr = Math.round(D.trim/dt), minN = Math.round(D.minLen/dt), stretches = [];
+  for (let b = 0; b < blocks.length; b++){
+    if (!ok[b]) continue;
+    let e = b;
+    while (e + 1 < blocks.length && ok[e + 1]) e++;
+    const i0 = blocks[b].i0 + tr, i1 = blocks[e].i1 - tr;
+    if (i1 - i0 >= minN) stretches.push([i0, i1]);
+    b = e;
+  }
+  const lv = blocks.filter((_, i)=> ok[i]).map(b=> b.maSd);
+  return { stretches, level: lv.length ? median(lv) : NaN };
+}
+/* A series' noise fits (a file's chromatograms: cols on the time t, under method m): for each
+   chromatogram { fits (a gas), own }. Its own 19 where its noise level is outside 0.7–1.4 times
+   the series' median; the series' N = min(20·n − 1, 499) spread over the other n, one more each
+   for the first N mod n. One that ends before a window does, or has no clean stretch as long as
+   a window, has none: the series' threshold is its own (one on its own, none). */
+export function noisePlan(t, cols, method = DEFAULT_METHOD){
+  const info = cols.map(y0 =>{
+    const { t: tf, y } = finitePoints(t, y0), c = cleanStretches(tf, y);
+    const hosts = method.windows.every(w=>{
+      if (!tf.length || tf[tf.length - 1] < w.to) return false;
+      const len = windowIdx(tf, w).length;
+      return len > 0 && c.stretches.some(([a, b])=> b - a >= len);
+    });
+    return { level: c.level, hosts };
+  });
+  const mid = median(info.map(x=> x.level).filter(Number.isFinite));
+  const own = info.map(x=> Number.isFinite(x.level) && !(x.level >= NOISE.band[0]*mid && x.level <= NOISE.band[1]*mid));
+  const n = info.filter((x, j)=> x.hosts && !own[j]).length, N = Math.min(NOISE.per*n - 1, NOISE.cap);
+  let r = 0;
+  return info.map((x, j)=>{
+    if (own[j]) return { fits: x.hosts ? NOISE.own : 0, own: true };
+    if (!x.hosts) return { fits: 0, own: false };
+    return { fits: Math.floor(N/n) + (r++ < N % n ? 1 : 0), own: false };
+  });
+}
+// A generator of uniform deviates in (0, 1) (an LCG), seeded from a chromatogram's values
+// (FNV-1a over their 32-bit words).
+function seededBy(y){
+  let s = 2166136261;
+  for (const v of new Uint32Array(Float64Array.from(y).buffer)){ s ^= v; s = Math.imul(s, 16777619); }
+  s >>>= 0;
+  return ()=>{ s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return (s + 0.5)/4294967296; };
+}
+// K starts of pieces `len` points long inside the stretches, drawn by u: distinct while there
+// are as many places, then again among them.
+function noiseStarts(stretches, len, K, u){
+  const at = [];
+  for (const [a, b] of stretches) for (let i = a; i + len <= b; i++) at.push(i);
+  const M = at.length, out = [];
+  for (let i = 0; i < K && M; i++){
+    if (i >= M){ out.push(at[Math.floor(u()*M)]); continue; }
+    const j = i + Math.floor(u()*(M - i));
+    [at[i], at[j]] = [at[j], at[i]];
+    out.push(at[i]);
+  }
+  return out;
+}
+/* The noise areas of a window's gases (r: its fit, fitPeaks's; idx: its points of t, y), a list
+   for each gas's peak (null for another's): the window as fitted less that peak, plus each piece
+   of y from a start (less its mean), fitted again as the chromatogram was. */
+function noiseAreas(t, y, idx, win, fit, r, starts){
+  const tw = Float64Array.from(idx, i=> t[i]), N = tw.length;
+  const { base, comp } = windowModel(r.p, tw, r.tc, win.peaks.length, (win.steps || []).length, (win.baseDegree == null ? 1 : win.baseDegree) + 1, true);
+  return win.peaks.map((pk, k)=>{
+    if (!pk.gas) return null;
+    const bg = Float64Array.from(base, (v, i)=> comp.reduce((s, c, q)=> q === k ? s : s + c[i], v));
+    return starts.map(a =>{
+      let m = 0;
+      for (let i = 0; i < N; i++) m += y[a + i];
+      m /= N;
+      const yn = Float64Array.from(bg, (v, i)=> v + y[a + i] - m);
+      try { return fitPeaks(tw, yn, win, fit).areas[k]; } catch(e){ return NaN; }
+    });
+  });
+}
+/* A series' results (a file's, null where none yet) with each gas reported by the rule: its
+   { area (the value: the free fit's where detected, else 0), free (the free fit's), T, U (where
+   not detected), det, sus } beside the fit's sd, apex, χ²ᵣ and noise areas. Pooled: the noise
+   areas of the chromatograms not on their own; one on its own, its own. With no noise areas (no
+   clean stretch as long as the window), no threshold: the area kept above 0, else 0, not
+   detected, with no limit. A gas the fit has no area for (NaN), as it is. Taken from `free`
+   where a result has it: results decided as they come, then again with those come since. */
+export function decideSeries(results){
+  const out = results.map(r=> r && r.gases ? { ...r, gases: { ...r.gases } } : r);
+  const keys = [...new Set(out.flatMap(r=> r && r.gases ? Object.keys(r.gases) : []))];
+  for (const g of keys){
+    const at = r => r && r.gases && r.gases[g], noiseOf = x => Array.isArray(x.noise) ? x.noise : [];
+    const pool = verdict(out.flatMap(r=> at(r) && !r.own ? noiseOf(at(r)) : []));
+    out.forEach(r=>{
+      const x = at(r), A = x && ('free' in x ? x.free : x.area);
+      if (!Number.isFinite(A)) return;
+      const { T, s } = r.own ? verdict(noiseOf(x)) : pool, det = Number.isFinite(T) ? A > T : A > 0;
+      r.gases[g] = { ...x, area: det ? A : 0, free: A, T, U: det || !Number.isFinite(T) ? NaN : T + NOISE.z*s, det, sus: !det && A < -2*T - 2*s };
+    });
+  }
+  return out;
+}
+// Noise areas' threshold (their finite ones): T the k-th largest, k = ⌊(N + 1)/20⌋ (under 19 of
+// them, the largest), never below 0, and their RMS s; none: NaN.
+function verdict(areas){
+  const a = areas.filter(Number.isFinite).sort((p, q)=> q - p), N = a.length;
+  if (!N) return { T: NaN, s: NaN };
+  return { T: Math.max(0, a[Math.max(1, Math.floor((N + 1)/NOISE.per)) - 1]), s: Math.sqrt(a.reduce((s, v)=> s + v*v, 0)/N) };
+}
+
+/* ---------------------------------------------------------
+   One chromatogram: every window fitted, the gases' areas.
+   Compact and JSON-serialisable (no long arrays). A window past the data's end gives NaN.
+   (JSON writes NaN as null: read null back as NaN.) With plan (noisePlan's, v623), each gas's
+   noise areas too (`noise`), and whether the chromatogram is on its own (`own`).
+--------------------------------------------------------- */
+export function integrateChromatogram(tIn, yIn, method = DEFAULT_METHOD, plan = null){
+  const { t, y } = finitePoints(tIn, yIn);
   const fit = fitDefaults(method.fit);
-  const windows = [], gases = {};
+  const K = plan && plan.fits > 0 ? plan.fits : 0, clean = K ? cleanStretches(t, y) : null, u = K ? seededBy(y) : null;
+  const windows = [], gases = {}, noise = {};
   for (const win of method.windows){
     const nan = { key: win.key, p: null, noise: NaN, chi2r: NaN, rms: NaN, cost: NaN, nfev: 0, nfevTotal: 0, ok: false, spikes: [], excluded: [], restarted: false, restartWon: false, tc: NaN,
       peaks: win.peaks.map(pk=> ({ name: pk.name, gas: pk.gas, area: NaN, sd: NaN, tApex: NaN, params: null })),
@@ -919,11 +1104,15 @@ export function integrateChromatogram(tIn, yIn, method = DEFAULT_METHOD){
     const peaks = win.peaks.map((pk, k)=> ({ name: pk.name, gas: pk.gas, area: r.areas[k], sd: r.sd[k], tApex: apexTime(r.params[k], t0, t1, fit.apexGrid), params: r.params[k] }));
     windows.push({ key: win.key, p: r.p, noise: r.noise, chi2r: r.chi2r, rms: r.rms, cost: r.cost, nfev: r.nfev, nfevTotal: r.nfevTotal, ok: r.ok,
       spikes: r.spikes, excluded: r.excluded, restarted: r.restarted, restartWon: r.restartWon, tc: r.tc, peaks, steps: r.steps });
+    if (K){
+      const idx = windowIdx(t, win), starts = noiseStarts(clean.stretches, idx.length, K, u);
+      if (starts.length) noiseAreas(t, y, idx, win, fit, r, starts).forEach((a, k)=>{ if (a) noise[win.peaks[k].gas] = a; });
+    }
   }
   windows.forEach((w, wi)=> w.peaks.forEach(pk=>{
-    if (pk.gas) gases[pk.gas] = { area: pk.area, sd: pk.sd, tApex: pk.tApex, chi2r: w.chi2r, window: method.windows[wi].key };
+    if (pk.gas) gases[pk.gas] = { area: pk.area, sd: pk.sd, tApex: pk.tApex, chi2r: w.chi2r, window: method.windows[wi].key, ...(noise[pk.gas] ? { noise: noise[pk.gas] } : {}) };
   }));
-  return { gases, windows };
+  return plan ? { gases, windows, own: !!plan.own } : { gases, windows };
 }
 
 /* The curves of a fitted window, recomputed from its stored parameters, on the points the fit

@@ -234,8 +234,8 @@ was proposed; nothing here is in the code yet.
   - dynamic gases in the later cards.
 
   Six phases, each releasable alone; awaiting the user's go and the phase to start from.
-- **H₂ and O₂ areas never negative (decided, not implemented yet; research/gc-negpeaks/,
-  rounds 1–5).**
+- **H₂ and O₂ areas never negative (decided; research/gc-negpeaks/, rounds 1–5; done in
+  v623: gc-tcd.js noisePlan and decideSeries, the engine's id tcd-4).**
   - **Value:** the free fit's area, as today.
   - **Detected or not:** decided against the areas the chromatogram's own noise gives under
     the same free fit.
@@ -251,7 +251,14 @@ was proposed; nothing here is in the code yet.
     - negative beyond the noise: 0, the fit flagged as suspicious.
   - **Only the gases:** S310 and the step stay free.
   - **Cost:** a new ENGINE_ID (every GC project integrated again once), the Integration card's
-    and the CSVs' words.
+    and the CSVs' words; about 1000 noise fits a file of 25 chromatograms or more (H₂ and O₂),
+    about a minute a file on three workers (a file of standards 2–2.5 min).
+  - **Seen on the user's data (v623), a question for the user:** in a file of standards the
+    pooled O₂ threshold is set by its largest O₂ standards (their noise fits spread more): T
+    186 and 343 area against 12–18 in the runs. The small O₂ in two or three H₂ standards a file
+    (54–204 area) is then not detected; no O₂ standard is (the smallest 1412 area), the O₂ line is
+    unchanged. A file of standards may want its chromatograms pooled by kind, or its O₂ judged
+    by each standard's own 19.
 - **Parked, to be tested again (the user's decision).**
   1. **O₂'s shape for H₂'s decision (round 3, R4b).** H₂ searched with the same chromatogram's
      O₂ shape, height alone free, to decide "detected or not" (never for the value: O₂ has no

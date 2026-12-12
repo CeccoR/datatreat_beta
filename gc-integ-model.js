@@ -8,8 +8,9 @@
    into, what the job integrates (the files in view first), what a card's run has left; the
    pairs and files a card shows, their results under the method they come from, the
    standards' names, rows and lines, a gas's areas turned
-   into concentrations (the standards' line, else the GC software's scale), what Analysis
-   takes of a sample; the suspicious rule (judge); the chromatogram over its residuals (its
+   into concentrations (the standards' line, else the GC software's scale; a gas not detected
+   0, v623), what Analysis takes of a sample; a file's noise fits and its gases decided by the
+   rule of their noise (v623: gc-tcd.js noisePlan, decideSeries); the suspicious rule (judge); the chromatogram over its residuals (its
    ranges, curves, legend, the points left out), the run overview (its points, ranges and
    what a point says), the status line, the alerts' facts, the CSVs; the calibration
    window's files dropped and paired, a level typed, a standard's line and its levels; the
@@ -31,7 +32,7 @@
    calibration (cal), the overview's gas and y (ovGas, ovY), what it shows (selName, selK)
    and Analysis's values kept (valuesKept).
 ========================================================= */
-import { DEFAULT_METHOD, ENGINE_ID, windowCurves, fitCalibration, transferK } from './gc-tcd.js';
+import { DEFAULT_METHOD, ENGINE_ID, windowCurves, fitCalibration, transferK, noisePlan, decideSeries } from './gc-tcd.js';
 import { readTcd } from './gc-tcd-read.js';
 import { decodeText } from './textdata.js';
 import { looksTcd, pairUp, pairByHand, pairedLines, unpaired, NEITHER } from './gc-pair.js';
@@ -65,7 +66,9 @@ export const NEIGHBOURS = [{ name: 'S264', from: 262, to: 267.5 }, { name: 'N2',
       export). No comparison where the table has no value. Areas, not concentrations: with
       O₂'s free intercept every calibrated O₂ would differ from the table by one factor.
       (10 % from v546: at 3 % nearly every O₂ of a real run was marked, the GC software
-      ignoring H₂'s tail under O₂, which the fit models.)
+      ignoring H₂'s tail under O₂, which the fit models.) The free fit's areas (v623).
+   4. its free fit's area negative beyond its noise, below −2T − 2s (v623, gc-tcd.js
+      decideSeries: reported as 0; a fit to check).
    A glitch zone left out of the fit is not one (v544 marked it). */
 export const PROP_TOL = 0.10, PROP_FLOOR = { '%mol': 0.0015, ppm: 15 };
 export const CHI2_HIGH = 4;
@@ -228,15 +231,16 @@ export function savedResults(U, S){
    with those held (a result held is never taken away). Those of another engine, or of none (a
    key of no engine's id: saved to v587), are not taken: their chromatograms are integrated
    again, with the windows their card's results come from (v588; to v587 every result as it
-   was saved, v544's keys read as v545's). */
+   was saved, v544's keys read as v545's). A file's gases decided again over what it then holds
+   (v623, decideSeries: the results merged may come from two series' parts). */
 export function loadResults(U, store, obj){
   if (!U.isObj(obj)) return;
   for (const k of Object.keys(obj)){
     const v = obj[k];
     if (!Array.isArray(v) || k.split('|')[1] !== ENGINE_ID) continue;
     const had = store.get(k), arr = v.map(x=> U.isObj(x) && U.isObj(x.gases) && Array.isArray(x.windows) ? deNull(U, x) : null);
-    if (had && had.length === arr.length) store.set(k, had.map((x, i)=> x || arr[i]));
-    else if (!had || !had.some(Boolean)) store.set(k, arr);
+    if (had && had.length === arr.length) store.set(k, decideSeries(had.map((x, i)=> x || arr[i])));
+    else if (!had || !had.some(Boolean)) store.set(k, decideSeries(arr));
   }
 }
 // Whether a state holds the file of this bytes' key (its rows, a pair's mate, a card's
@@ -310,6 +314,24 @@ export function workOf(S, g){
 // (a chromatogram the engine could not fit is a result too, its error said: else it
 // would be wanted again at once, and fail again)
 export const resultIn = (U, r)=> r && !r.error ? compact(U, r) : { error: String(r && r.error || 'the integration failed'), gases: {}, windows: [] };
+/* A file's results with chromatogram c's come in (r: resultIn's), its gases decided again over
+   them all (v623: a series' threshold pools its chromatograms' noise; while some are still to
+   come, from those there). */
+export function resultsWith(work, c, r){
+  const out = work.slice();
+  out[c] = r;
+  return decideSeries(out);
+}
+/* The noise fits of a file wanted (wanted's g), its series (gc-tcd.js noisePlan): worked out once
+   for its read and method, when its first chromatogram goes to a worker (about 1.5 ms a
+   chromatogram, on the page's thread). */
+const plans = new WeakMap();
+export function planOf(g){
+  let m = plans.get(g.d);
+  if (!m) plans.set(g.d, m = new Map());
+  if (!m.has(g.key)) m.set(g.key, noisePlan(g.d.t, g.d.cols, g.method));
+  return m.get(g.key);
+}
 export const status = S => ({ job: S.job, failed: S.failed });
 
 /* ---- A card: the pairs and files of raw chromatograms it shows ----
@@ -374,6 +396,11 @@ export function calFit(U, S, C, g){
   return fit && fin(fit.slope) && fit.slope ? { ...fit, pts } : null;
 }
 export const calKey = (U, C)=> U.exactKey([C.cal.unit, C.cal.zero, calUsed(C).map(f=> [fileKey(U, f), f.levels])]);
+/* A gas's concentration (c: convOf's with f; x: the gas's result): a gas not detected is 0 (v623),
+   whatever the line's intercept would make of an area of 0; else its area through f. */
+export const concOf = (c, x)=> x.det === false ? 0 : c.f(x.area);
+// The free fit's area of a gas's result (v623: the area reported is 0 where not detected).
+export const freeArea = x => 'free' in x ? x.free : x.area;
 /* How a gas's areas become %mol for an entry: { how: 'cal', f } with the standards, else
    { how: 'transfer', k, n, f } from the table (`tableVals`, %mol, the injections'), else
    { why }. */
@@ -422,9 +449,9 @@ export function valuesFor(U, S, C, f){
 function sampleValues(U, S, C, f, res){
   const gas = {}, how = {}, why = {}, k = {};
   Object.keys(S.GAS).forEach(g=>{
-    const areas = res.map(x=> x.gases && x.gases[g] && fin(x.gases[g].area) ? x.gases[g].area : NaN);
-    const c = convOf(U, S, C, g, areas, f.gas[g]);
-    if (c.f){ gas[g] = fixed(areas.map(A=> fin(A) ? c.f(A) : NaN)); how[g] = c.how; if (c.how === 'transfer') k[g] = { k: c.k, n: c.n }; }
+    const xs = res.map(x=> x.gases && x.gases[g] && fin(x.gases[g].area) ? x.gases[g] : null);
+    const c = convOf(U, S, C, g, xs.map(x=> x ? x.area : NaN), f.gas[g]);
+    if (c.f){ gas[g] = fixed(xs.map(x=> x ? concOf(c, x) : NaN)); how[g] = c.how; if (c.how === 'transfer') k[g] = { k: c.k, n: c.n }; }
     else if (f.gas[g]){ gas[g] = f.gas[g]; how[g] = 'table'; why[g] = c.why; }
   });
   return { gas, how, why, k, areas: Object.fromEntries(Object.keys(S.GAS).map(g=> [g, res.map(x=> x.gases && x.gases[g] ? x.gases[g].area : NaN)])) };
@@ -456,14 +483,19 @@ export function fitMarks(r, g){
   if (ws.some(x=> x.beyondData === true)) out.push('the chromatogram ends before its window does: not fitted');
   return out;
 }
+// A result's gases (gs: those, else all) negative beyond their noise, said (v623, gc-tcd.js
+// decideSeries: reported as 0).
+export const susMarks = (gasOf, r, gs = Object.keys(r.gases || {}))=> gs.filter(g=> r.gases && r.gases[g] && r.gases[g].sus === true)
+  .map(g=>{ const x = r.gases[g]; return `${gasOf(g).txt}: area ${sig(x.free, 4)}, negative beyond its noise (threshold ${sig(x.T, 3)}): reported as 0`; });
 // The run's proportion with the table for each gas (judge's J.prop): { k, n, areas, tv } or null.
+// The free fit's areas (v623): a check of the fit, a gas not detected as much as another.
 function propOf(S, tab, res){
   const prop = {};
   Object.keys(S.GAS).forEach(g=>{
     const tv = tab && tab.gas[g];
     prop[g] = null;
     if (!tv) return;
-    const areas = res.map(x=> x && x.gases && x.gases[g] && fin(x.gases[g].area) ? x.gases[g].area : NaN);
+    const areas = res.map(x=> x && x.gases && x.gases[g] && fin(freeArea(x.gases[g])) ? freeArea(x.gases[g]) : NaN);
     let T;
     try { T = transferK(areas, Array.from(tv, v=> fin(v) ? v : NaN), { minValue: 0, minCount: 1 }); } catch(err){ T = null; }
     if (T && fin(T.k) && T.k > 0) prop[g] = { k: T.k, n: T.n, areas, tv };
@@ -493,14 +525,14 @@ export function judge(S, e, res){
     const r = res[k];
     if (!r) return [];
     const out = fitMarks(r);
-    if (typeof r.error !== 'string') gases.forEach(g=>{ const t = offText(k, g); if (t) out.push(t); });
+    if (typeof r.error !== 'string') gases.forEach(g=>{ out.push(...susMarks(S.gasOf, r, [g])); const t = offText(k, g); if (t) out.push(t); });
     return out;
   };
   J.bad = (k, g)=>{
     const r = res[k];
     if (!r) return false;
     if (g == null) return J(k).length > 0;
-    return fitMarks(r, g).length > 0 || (typeof r.error !== 'string' && off(k, g) != null);
+    return fitMarks(r, g).length > 0 || (typeof r.error !== 'string' && (off(k, g) != null || susMarks(S.gasOf, r, [g]).length > 0));
   };
   J.off = off; J.prop = prop;
   return J;
@@ -599,7 +631,8 @@ export const edgeAt = v => round2(snap(v));
 
 /* ---- Peaks: the values of the chromatogram on show (gc-integ-html.js valuesHtml) ----
    null (nothing to show), { wait } (not integrated yet), { error }, else the result r,
-   each gas's conversion and the judge, the gases it has, their units, and a row per gas. */
+   each gas's conversion and the judge, the gases it has, their units, and a row per gas (a gas
+   not detected, its upper limit as a concentration too: uShown, v623). */
 export function peaksOf(U, S, C, e){
   if (!e || e.d.error) return null;
   const R = resOf(U, S, C, e.tcd), r = R.res && R.res[C.selK];
@@ -611,9 +644,10 @@ export function peaksOf(U, S, C, e){
   const units = [...new Set(gs.filter(g=> conv[g] && conv[g].f).map(unitOf))], tUnit = e.table && e.table.altExport === true ? 'ppm' : '%mol';
   const rows = gs.map(g=>{
     const x = r.gases[g], c = conv[g];
-    const conc = c && c.f && fin(x.area) ? c.f(x.area) : NaN, shown = c && c.how === 'cal' && C.cal.unit === 'ppm' ? conc*1e4 : conc;
+    const mul = c && c.how === 'cal' && C.cal.unit === 'ppm' ? 1e4 : 1;
+    const shown = c && c.f && fin(x.area) ? concOf(c, x)*mul : NaN, uShown = c && c.f && fin(x.U) ? c.f(x.U)*mul : NaN;
     const tv = aligned(e) && e.table.gas[g] ? e.table.gas[g][C.selK] : NaN, tShown = tUnit === 'ppm' ? tv*1e4 : tv;
-    return { g, x, shown, tShown, off: J.off(C.selK, g) != null };
+    return { g, x, shown, uShown, tShown, off: J.off(C.selK, g) != null };
   });
   return { R, conv, gs, unitOf, units, tUnit, rows, fl: J(C.selK), aligned: aligned(e), keys: Object.keys(S.GAS) };
 }
@@ -622,8 +656,8 @@ export function peaksOf(U, S, C, e){
    For entry e (with chromatograms): the gas shown (g), its conversion (c) and its words (G),
    area or concentration (mode), the x of each injection (xs: hours from the first, or its
    number), the fits (fit) and the table's values (table: its concentration, or the area it
-   stands for at the run's k), the suspicious (bad), the axes, the points (pts) and what a
-   point says (look). */
+   stands for at the run's k), the suspicious (bad), those not detected (nd: drawn hollow,
+   v623), the axes, the points (pts) and what a point says (look). */
 export function overviewOf(U, S, C, e){
   const R = resOf(U, S, C, e.tcd), res = R.res || [];
   const conv = convAll(U, S, C, e, res), J = judge(S, e, res);
@@ -633,13 +667,15 @@ export function overviewOf(U, S, C, e){
   const xOf = k => aligned(e) ? (e.table.injDates[k] - t0)/3600e3 : k + 1;
   const xs = Array.from({ length: e.n }, (_, k)=> xOf(k));
   const unit = c && c.how === 'cal' ? C.cal.unit : '%mol', mul = unit === 'ppm' ? 1e4 : 1;
+  // (an area as shown; a gas's result as shown, 0 where not detected)
   const val = A => mode === 'conc' ? (fin(A) ? c.f(A)*mul : NaN) : A;
-  const fit = res.map(x=> x && x.gases && x.gases[g] ? val(x.gases[g].area) : NaN);
+  const valOf = x => mode === 'conc' && fin(x.area) ? concOf(c, x)*mul : val(x.area);
+  const fit = res.map(x=> x && x.gases && x.gases[g] ? valOf(x.gases[g]) : NaN);
   while (fit.length < e.n) fit.push(NaN);
   const tv = aligned(e) && e.table.gas[g] ? Array.from(e.table.gas[g]) : null, P = J.prop[g];
   const table = !tv ? null : mode === 'conc' ? tv.map(v=> fin(v) ? v*mul : NaN) : P ? tv.map(v=> fin(v) ? v*P.k : NaN) : null;
-  const bad = xs.map((_, k)=> J.bad(k, g));
-  const O = { res, g, c, G, mode, xs, unit, fit, tv, table, bad, ...overviewAxes(fit, table, xs) };
+  const bad = xs.map((_, k)=> J.bad(k, g)), nd = xs.map((_, k)=> !!(res[k] && res[k].gases && res[k].gases[g] && res[k].gases[g].det === false));
+  const O = { res, g, c, G, mode, xs, unit, fit, tv, table, bad, nd, val, ...overviewAxes(fit, table, xs) };
   O.ylabel = mode === 'conc' ? `${G.txt} (${unit})` : `${G.txt} area`;
   O.pts = [];
   fit.forEach((v, k)=>{ if (fin(v)) O.pts.push({ k, x: xs[k], y: v, color: bad[k] ? C_BAD : S.C_FIT }); });
@@ -652,13 +688,16 @@ function overviewAxes(fit, table, xs){
   const ylo = all.length ? Math.min(0, ...all) : 0, yhi = all.length ? Math.max(...all) : 1;
   return { xr: [xmin - dx, xmax + dx], yr: [ylo, yhi*1.08 || 1] };
 }
-// What a point hovered says: its injection and time, the fit, the table's value, χ²ᵣ.
+// What a point hovered says: its injection and time, the fit (not detected: 0, v623), the
+// threshold T and the upper limit U, the table's value, χ²ᵣ.
 function overviewLook(e, O){
   const tUnit = e.table && e.table.altExport === true ? 'ppm' : '%mol';
   const fmtV = v => !fin(v) ? '—' : O.mode === 'conc' ? `${sig(v, 4)} ${O.unit}` : sig(v, 5);
   return k =>{
     const r = O.res[k], x = r && r.gases && r.gases[O.g], tvk = O.tv ? O.tv[k] : NaN;
-    const lines = [injName(e, k), `fit: ${fmtV(O.fit[k])}`];
+    const lines = [injName(e, k), `fit: ${fmtV(O.fit[k])}${O.nd[k] ? ', not detected' : ''}`];
+    if (x && fin(x.T)) lines.push(`threshold T: ${fmtV(O.val(x.T))}`);
+    if (x && fin(x.U)) lines.push(`upper limit U: ${fmtV(O.val(x.U))}`);
     if (O.tv) lines.push(`GC table: ${fin(tvk) ? sig(tUnit === 'ppm' ? tvk*1e4 : tvk, 4) + ' ' + tUnit : 'n.a.'}`);
     lines.push(`χ²ᵣ: ${x && fin(x.chi2r) ? x.chi2r.toFixed(2) : '—'}`);
     if (O.bad[k]) lines.push('suspicious');
@@ -712,7 +751,8 @@ export function alertFacts(U, S, C){
     es.forEach(e=>{
       const R = resOf(U, S, C, e.tcd);
       if (e.d.error || !R.res) return;
-      const v = R.res.map(x=> x && x.gases && x.gases[g] && fin(x.gases[g].area) ? toPct((x.gases[g].area - L.intercept)/L.slope, C.cal.unit) : NaN).filter(fin);
+      // (a gas not detected is below the range of no standard: v623)
+      const v = R.res.map(x=> x && x.gases && x.gases[g] && fin(x.gases[g].area) && x.gases[g].det !== false ? toPct((x.gases[g].area - L.intercept)/L.slope, C.cal.unit) : NaN).filter(fin);
       const out = v.filter(c=> c < lo || c > hi).length;
       if (out) warn.push({ kind: 'out', e, g, out, n: v.length, lo, hi, below: v.some(c=> c < lo), L });
     });
@@ -726,10 +766,13 @@ export function alertFacts(U, S, C){
    gave the previous method's model with no word of it, integration.csv no values). */
 const winHeads = (gasOf, m)=> m.windows.flatMap(w=>{ const n = windowName(gasOf, w, 'csv'); return [`${n} window from (s)`, `${n} window to (s)`]; });
 const winCells = (U, m)=> m.windows.flatMap(w=> [U.fmtNum(w.from, 2), U.fmtNum(w.to, 2)]);
-// integration.csv: every chromatogram's values (the run overview's).
+/* integration.csv: every chromatogram's values (the run overview's); each gas detected or not,
+   its threshold and, not detected, its upper limit, as area and %mol (v623: its area and %mol
+   then 0). */
 export function integrationCsv(U, S, C, es){
   const gs = Object.keys(S.GAS), gasOf = S.gasOf, win = winCells(U, C.method);
-  let t = U.csvLine(['File', 'Table', 'Injection', 'Injection date', ...gs.flatMap(g=> [`${gasOf(g).csv} area`, `${gasOf(g).csv} area sd`, `${gasOf(g).csv} apex (s)`, `${gasOf(g).csv} chi2r`, `${gasOf(g).csv} (%mol)`, `${gasOf(g).csv} source`, `${gasOf(g).csv} table (%mol)`, `${gasOf(g).csv} suspicious`]), 'Flags', ...winHeads(gasOf, C.method)]);
+  let t = U.csvLine(['File', 'Table', 'Injection', 'Injection date', ...gs.flatMap(g=>{ const n = gasOf(g).csv; return [`${n} area`, `${n} detected`, `${n} threshold (area)`, `${n} upper limit (area)`, `${n} area sd`, `${n} apex (s)`, `${n} chi2r`,
+    `${n} (%mol)`, `${n} upper limit (%mol)`, `${n} source`, `${n} table (%mol)`, `${n} suspicious`]; }), 'Flags', ...winHeads(gasOf, C.method)]);
   es.forEach(e=>{
     if (e.d.error) return;
     const res = resOf(U, S, C, e.tcd).res || [], conv = convAll(U, S, C, e, res), J = judge(S, e, res);
@@ -737,8 +780,9 @@ export function integrationCsv(U, S, C, es){
       const r = res[k], times = aligned(e) ? e.table.injDates : null;
       t += U.csvLine([e.tcd.name, e.table ? e.table.name : '', String(k + 1), times ? isoLocal(times[k]) : '', ...gs.flatMap(g=>{
         const x = r && r.gases && r.gases[g], c = conv[g];
-        return [U.fmtNum(x ? x.area : NaN, 6), U.fmtNum(x ? x.sd : NaN, 6), U.fmtNum(x ? x.tApex : NaN, 3), U.fmtNum(x ? x.chi2r : NaN, 4),
-          x && c && c.f ? U.fmtNum(c.f(x.area), 6) : '', c && c.f ? (c.how === 'cal' ? 'calibration' : `transfer (k = ${sig(c.k, 6)})`) : '', aligned(e) && e.table.gas[g] ? U.fmtNum(e.table.gas[g][k], 6) : '',
+        return [U.fmtNum(x ? x.area : NaN, 6), x && typeof x.det === 'boolean' ? (x.det ? 'yes' : 'no') : '', U.fmtNum(x ? x.T : NaN, 6), U.fmtNum(x ? x.U : NaN, 6),
+          U.fmtNum(x ? x.sd : NaN, 6), U.fmtNum(x ? x.tApex : NaN, 3), U.fmtNum(x ? x.chi2r : NaN, 4),
+          x && c && c.f ? U.fmtNum(concOf(c, x), 6) : '', x && c && c.f && fin(x.U) ? U.fmtNum(c.f(x.U), 6) : '', c && c.f ? (c.how === 'cal' ? 'calibration' : `transfer (k = ${sig(c.k, 6)})`) : '', aligned(e) && e.table.gas[g] ? U.fmtNum(e.table.gas[g][k], 6) : '',
           r ? (J.bad(k, g) ? 'yes' : 'no') : ''];
       }), J(k).join('; '), ...win]);
     }

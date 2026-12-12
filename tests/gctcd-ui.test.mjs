@@ -1026,7 +1026,8 @@ test('the calibration window (v549; v618 its files the module\'s list): tables a
       assert.ok(v.model && v.resid, `${what}: its model and residuals`);
       assert.deepEqual([v.idx, v.name, v.sel], [`${k + 1}/6`, STD_NAMES[k], [k]], what);
       assert.ok(v.grips === 0 && v.edges === 2, `${what}: the window's two edges, fixed`);
-      assert.match(v.fit, /^H2: area -?[\d.]+ ± [\d.]+, χ²r [\d.]+ · O2: area -?[\d.]+/, what);
+      // (v623: never negative; a gas not detected 0)
+      assert.match(v.fit, /^H2: area ([\d.]+ ± [\d.]+|0 · not detected( · < [\d.]+)?), χ²r [\d.]+ · O2: area ([\d.]+ ± |0 · not detected)/, what);
     };
     await showing(0, 'loaded: the first standard');
     await m.locator('.gci-cal-levels tbody tr').nth(2).locator('td').first().click(); await settle(page);

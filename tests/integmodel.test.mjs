@@ -180,10 +180,14 @@ export const ROWS = [
 ];
 
 /* ---- Results: the engine's for mini_TCD.csv (its three chromatograms, the default method:
-   a clean one, a spike, a glitch zone), made up for the others (their areas, sd, apex, χ²ᵣ
+   a clean one, a spike, a glitch zone; as the job keeps them, with their file's noise fits,
+   none in 90 s, and decided, v623), made up for the others (their areas, sd, apex, χ²ᵣ
    and windows' marks, some not integrated, some the engine could not fit) ---- */
 const DEF = M.methodIn(U, null), ALT_M = M.methodIn(U, { windows: [{ key: 'H2O2', from: 270, to: 326 }] });
-const MINI_RES = (()=>{ const d = readTcd(new TextDecoder().decode(BYTES['mini_TCD.csv'])); return d.cols.map(y=> M.compact(U, G.integrateChromatogram(d.t, y, DEF))); })();
+const MINI_RES = (()=>{
+  const d = readTcd(new TextDecoder().decode(BYTES['mini_TCD.csv'])), plan = G.noisePlan(d.t, d.cols, DEF);
+  return d.cols.reduce((res, y, c)=> M.resultsWith(res, c, M.resultIn(U, G.integrateChromatogram(d.t, y, DEF, plan[c]))), [null, null, null]);
+})();
 function madeUp(R, rows, o = {}){
   return rows.map(([A, B], k)=>{
     if (o.err && k === o.err) return { error: 'the integration failed <x>', gases: {}, windows: [] };
@@ -393,7 +397,8 @@ test('an old project: results of no engine\'s id or of another\'s integrated aga
     cal: { unit: '%mol', files: [{ name: 'old (1)_TCD.csv', rawBytes: BYTES['old (1)_TCD.csv'], levels: [{ h2: 0.05 }, { h2: 0.1 }, { o2: 0.02 }, { o2: 0.05 }] }] } };
   const stamp = `|${G.ENGINE_ID}|`, kMini = M.keyOf(U, mini, DEF), kLone = M.keyOf(U, lone, DEF), kOld = M.keyOf(U, { rawBytes: BYTES['old (1)_TCD.csv'] }, DEF);
   const lones = madeUp(rng(3), areas(truth(3, 0.2, 0.1)));
-  const old = { [kMini.replace(stamp, '|')]: MINI_RES, [kLone.replace(stamp, '|tcd-0|')]: lones, [kOld.replace(stamp, '|')]: madeUp(rng(4), STD.slice(0, 4).map(([h, o])=> [h*S_H2, o*S_O2])) };
+  // (v623: the engine before the gases' areas were decided by their noise, tcd-3, too)
+  const old = { [kMini.replace(stamp, '|')]: MINI_RES, [kMini.replace(stamp, '|tcd-3|')]: MINI_RES, [kLone.replace(stamp, '|tcd-0|')]: lones, [kOld.replace(stamp, '|')]: madeUp(rng(4), STD.slice(0, 4).map(([h, o])=> [h*S_H2, o*S_O2])) };
   assert.ok(Object.keys(old).every(k=> !k.includes(stamp)), 'no key of this engine\'s');
   const open = saved =>{
     const { S, card } = instance(all, cards), C = card(cards[0]);
@@ -578,16 +583,17 @@ test('the entries, their results and names; the concentrations; what Analysis ta
   const mx = pts.reduce((s, p)=> s + p.conc, 0)/3, my = pts.reduce((s, p)=> s + p.area, 0)/3;
   const slope = pts.reduce((s, p)=> s + (p.conc - mx)*(p.area - my), 0)/pts.reduce((s, p)=> s + (p.conc - mx)**2, 0);
   near(L.slope, slope, 1e-9, 'slope'); near(L.intercept, my - slope*mx, 1e-9, 'intercept');
-  assert.equal(M.calFit(U, S, C, 'o2').n, 2);
+  // (v623: its two O₂ standards ticked, made up at −360 and 0 area, are not detected: 0, no line)
+  assert.deepEqual([M.calFit(U, S, C, 'o2'), M.calPoints(U, S, C, 'o2').map(x=> [x.r.gases.o2.area, x.r.gases.o2.det])], [null, [[0, false], [0, false]]]);
   const cv = M.convOf(U, S, C, 'h2', [], null); near(cv.f(5000), (5000 - L.intercept)/L.slope, 1e-12, 'a concentration');
   C.cal.unit = 'ppm'; near(M.convOf(U, S, C, 'h2', [], null).f(5000), (5000 - L.intercept)/L.slope/1e4, 1e-12, 'ppm → %mol');
   C.cal.zero.h2 = true; assert.equal(M.calFit(U, S, C, 'h2').intercept, 0);
   C.cal.unit = '%mol'; C.cal.zero.h2 = false;
   assert.equal(M.calPoints(U, S, C, 'o2').length, 2);
   assert.equal(M.stdsLeft(U, S, C), res[M.keyOf(U, { rawBytes: BYTES['old (1)_TCD.csv'] }, DEF)] ? 0 : 4);
-  // what Analysis takes: the standards' line for H₂ and O₂; none for a table alone; waiting; stopped; kept (v622: no count that differs)
+  // what Analysis takes: the standards' line for H₂ (O₂ none: the GC software's scale); none for a table alone; waiting; stopped; kept (v622: no count that differs)
   const v = M.valuesFor(U, S, C, all[0]);
-  assert.deepEqual([v.how.h2, v.how.o2, Object.isFrozen(v.gas.h2) || Array.isArray(v.gas.h2)], ['cal', 'cal', true]);
+  assert.deepEqual([v.how.h2, v.how.o2, Object.isFrozen(v.gas.h2) || Array.isArray(v.gas.h2)], ['cal', 'transfer', true]);
   assert.equal(M.valuesFor(U, S, C, all[0]), v, 'kept while nothing changes');
   near(v.gas.h2[1], M.convOf(U, S, C, 'h2', [], null).f(v.areas.h2[1]), 1e-12, 'a sample\'s H₂');
   assert.equal(M.valuesFor(U, S, C, all[8]), null);
@@ -690,9 +696,11 @@ test('the status, the alerts\' facts, the CSVs; the calibration window\'s files 
   // integration.csv: every chromatogram's values; chromatogram.csv: the whole chromatogram, the model blank outside its window
   // (each row ending with the windows applied, v578: never those edited)
   const es = M.entriesOf(S), csv = M.integrationCsv(U, S, C, es).split('\n');
-  assert.equal(csv[0], 'File;Table;Injection;Injection date;H2 area;H2 area sd;H2 apex (s);H2 chi2r;H2 (%mol);H2 source;H2 table (%mol);H2 suspicious;O2 area;O2 area sd;O2 apex (s);O2 chi2r;O2 (%mol);O2 source;O2 table (%mol);O2 suspicious;Flags;H2-O2 window from (s);H2-O2 window to (s)');
+  // (v623: each gas detected, its threshold and upper limit)
+  assert.equal(csv[0], 'File;Table;Injection;Injection date;H2 area;H2 detected;H2 threshold (area);H2 upper limit (area);H2 area sd;H2 apex (s);H2 chi2r;H2 (%mol);H2 upper limit (%mol);H2 source;H2 table (%mol);H2 suspicious;'
+    + 'O2 area;O2 detected;O2 threshold (area);O2 upper limit (area);O2 area sd;O2 apex (s);O2 chi2r;O2 (%mol);O2 upper limit (%mol);O2 source;O2 table (%mol);O2 suspicious;Flags;H2-O2 window from (s);H2-O2 window to (s)');
   assert.equal(csv.length, 1 + 12 + 11 + 2 + 2 + 3 + 1);
-  assert.match(csv[1], /^run_TCD\.csv;run\.csv;1;2026-11-13 10:00:00;\d+\.\d{6};\d+\.\d{6};287\.\d{3};.*;268\.00;326\.00$/);
+  assert.match(csv[1], /^run_TCD\.csv;run\.csv;1;2026-11-13 10:00:00;\d+\.\d{6};yes;;;\d+\.\d{6};287\.\d{3};.*;268\.00;326\.00$/);
   assert.ok(csv.some(l=> /transfer \(k = /.test(l)));
   M.takeEdit(U, S, C, ALT_M);
   assert.equal(M.integrationCsv(U, S, C, es), csv.join('\n'), 'windows edited: the same, the windows applied');
@@ -825,6 +833,70 @@ test('the chromatogram on show for its CSV, drawn or not: the one chosen, the fi
   assert.equal(M.shownChrom(U, instance([], cards).S, C), null, 'no file');
 });
 
+/* v623: the gases' areas never negative, as the card says them. A run's results with their
+   noise areas, decided as the store keeps them (loadResults: gc-tcd.js decideSeries), a weak H₂
+   (3 area) and one negative beyond its noise (−40); the standards', their O₂ standards' H₂ a
+   blank (1 area) typed 0: Peaks "0 · not detected · < U" (area and concentration, the threshold
+   in its tooltip), the run overview's ring at 0 and what a point says, the suspicious mark,
+   integration.csv's columns, 0 %mol for Analysis whatever the line's intercept, the blanks at 0
+   in the line, the standards' "0 · n.d." and fit line, the range check leaving them out. */
+test('a gas not detected: 0 · not detected · < U in Peaks, a ring at 0 in the overview, 0 · n.d. among the standards, its CSV columns, 0 %mol whatever the intercept; negative beyond its noise suspicious (v623)', ()=>{
+  const all = [ROWS[0]()], cards = [{ id: 1, type: 'integ' }];
+  const { S, card } = instance(all, cards), C = card(cards[0]), R = rng(9), z = ()=> 2*R.n();
+  const noisy = rows => madeUp(R, rows).map(r=> ({ ...r, own: false, gases: Object.fromEntries(Object.entries(r.gases).map(([g, x])=> [g, { ...x, noise: Array.from({ length: 20 }, z) }])) }));
+  const kRun = M.keyOf(U, all[0].mate, DEF), kStd = M.keyOf(U, { rawBytes: BYTES['standards_TCD.csv'] }, DEF);
+  M.loadResults(U, S.store, { [kRun]: noisy(areas(RUN).map(([a, b], k)=> [k === 2 ? 3 : k === 5 ? -40 : a, b])), [kStd]: noisy(STD.map(([h, o])=> [h ? h*S_H2 - 30 : 1, o*S_O2])) });
+  const res = S.store.get(kRun), h2 = res.map(r=> r.gases.h2), { T } = h2[0], noise = h2.flatMap(x=> x.noise);
+  const s = Math.sqrt(noise.slice().sort((a, b)=> b - a).reduce((q, v)=> q + v*v, 0)/240);
+  assert.deepEqual([T, h2.every(x=> x.T === T), T > 0], [Math.max(0, noise.slice().sort((a, b)=> b - a)[11]), true, true], 'the 12th largest of 240');
+  assert.deepEqual([h2[2].area, h2[2].free, h2[2].det, h2[2].U, h2[2].sus], [0, h2[2].free, false, T + 1.645*s, false]);
+  assert.deepEqual([h2[5].area, h2[5].det, h2[5].sus, h2[0].det, Number.isNaN(h2[0].U)], [0, false, true, true, true]);
+  assert.ok(res.every(r=> r.gases.h2.area >= 0 && r.gases.o2.area >= 0), 'never negative');
+  // Peaks: 0 · not detected · < U, as area and concentration (the GC software's scale), the threshold in its tooltip
+  const e = M.entriesOf(S)[0], conv = M.convAll(U, S, C, e, res), k = conv.h2.k;
+  C.selName = e.name; C.selK = 2;
+  const pv = M.peaksOf(U, S, C, e), row = pv.rows[0], html = H.valuesHtml(HU, S.gasOf, pv);
+  assert.deepEqual([row.shown, row.uShown], [0, h2[2].U/k]);
+  assert.ok(html.includes(`<td class="gci-bad gci-nd" title="Out of proportion with the GC table. Not detected: the fit&#39;s area ${M.sig(h2[2].free, 3)}, not above the threshold T = ${M.sig(T, 3)} that its noise gives; upper limit U = ${M.sig(h2[2].U, 3)}">0 · not detected · &lt; ${M.sig(h2[2].U, 3)}</td>`), html);
+  assert.ok(html.includes(`<td class="gci-nd">0 · &lt; ${(h2[2].U/k).toPrecision(3)}</td>`), html);
+  C.selK = 0;
+  assert.match(H.valuesHtml(HU, S.gasOf, M.peaksOf(U, S, C, e)), new RegExp(`title="Detected: above the threshold T = ${M.sig(T, 3)} that its noise gives">${M.sig(h2[0].area, 5).replace('.', '\\.')} ± `));
+  C.selK = 5;
+  assert.match(H.valuesHtml(HU, S.gasOf, M.peaksOf(U, S, C, e)), new RegExp(`class="gci-bad gci-nd"[^>]*>0 · not detected · &lt; .*Suspicious: H₂: area ${M.sig(h2[5].free, 4)}, negative beyond its noise \\(threshold `));
+  // the run overview: a ring at 0 where not detected (red where suspicious), what a point says, its legend
+  C.ovGas = 'h2'; C.ovY = 'area';
+  const O = M.overviewOf(U, S, C, e);
+  // (the 3rd out of proportion with its table, the 6th negative beyond its noise too: both red)
+  assert.deepEqual([O.fit[2], O.fit[5], O.nd.map((d, i)=> d ? i : -1).filter(i=> i >= 0), O.bad[5], O.bad[2], O.bad[0]], [0, 0, [2, 5], true, true, false]);
+  assert.deepEqual(O.look(2).slice(1, 4), ['fit: 0, not detected', `threshold T: ${M.sig(T, 5)}`, `upper limit U: ${M.sig(h2[2].U, 5)}`]);
+  assert.deepEqual(O.look(0).slice(1, 3), [`fit: ${M.sig(h2[0].area, 5)}`, `threshold T: ${M.sig(T, 5)}`]);
+  assert.ok(H.overLegendHtml(O, S.C_FIT, M.C_BAD).includes('<i class="gci-mk gci-mk-ring" style="color:' + S.C_FIT + '"></i>not detected (0)</span>'));
+  C.ovY = 'conc';
+  assert.deepEqual([M.overviewOf(U, S, C, e).fit[2], M.overviewOf(U, S, C, e).look(2)[3]], [0, `upper limit U: ${M.sig(h2[2].U/k, 4)} %mol`]);
+  assert.deepEqual(M.judge(S, e, res)(5).filter(t=> /noise/.test(t)), [`H₂: area ${M.sig(h2[5].free, 4)}, negative beyond its noise (threshold ${M.sig(T, 3)}): reported as 0`]);
+  // integration.csv: detected, threshold, upper limit (area, %mol); the area and %mol 0
+  const csv = M.integrationCsv(U, S, C, M.entriesOf(S)).trim().split(/\r?\n/).map(l=> l.split(';')), head = csv[0], at = (r, h)=> csv[r][head.indexOf(h)];
+  assert.deepEqual(head.slice(4, 16), ['H2 area', 'H2 detected', 'H2 threshold (area)', 'H2 upper limit (area)', 'H2 area sd', 'H2 apex (s)', 'H2 chi2r', 'H2 (%mol)', 'H2 upper limit (%mol)', 'H2 source', 'H2 table (%mol)', 'H2 suspicious']);
+  assert.deepEqual(['H2 area', 'H2 detected', 'H2 (%mol)', 'H2 upper limit (area)', 'H2 upper limit (%mol)'].map(h=> at(3, h)), [PAGE.fmtNum(0, 6), 'no', PAGE.fmtNum(0, 6), PAGE.fmtNum(h2[2].U, 6), PAGE.fmtNum(h2[2].U/k, 6)]);
+  assert.deepEqual(['H2 detected', 'H2 upper limit (area)', 'H2 upper limit (%mol)', 'O2 detected'].map(h=> at(1, h)), ['yes', '', '', 'yes']);
+  assert.equal(at(6, 'H2 suspicious'), 'yes');
+  // the standards: the O₂ standards' H₂ blanks (1 area) not detected, at 0 in the line; 0 %mol for Analysis whatever the intercept
+  C.cal = M.calIn(U, { files: [{ name: 'standards_TCD.csv', rawBytes: BYTES['standards_TCD.csv'], table: { name: 'standards.csv', rawBytes: BYTES['standards.csv'] },
+    levels: [{ h2: 0.05 }, { h2: 0.1 }, { h2: 0.2 }, { h2: 0, o2: 0.02 }, { h2: 0, o2: 0.05 }, { h2: 0, o2: 0.1 }] }] });
+  const rows = M.calRows(U, S, C), L = M.calFit(U, S, C, 'h2');
+  assert.deepEqual([rows.map(x=> x.r.gases.h2.det), L.pts.map(p=> p.area).slice(3)], [[true, true, true, false, false, false], [0, 0, 0]]);
+  assert.ok(L.intercept < 0 && M.convOf(U, S, C, 'h2', [], null).f(0) > 0, 'an area of 0 through the line: above 0');
+  const v = M.valuesFor(U, S, C, all[0]);
+  assert.deepEqual([v.how.h2, v.gas.h2[2], v.gas.h2[5], v.gas.h2[0] > 0], ['cal', 0, 0, true]);
+  assert.ok(H.levelRowsHtml(HU, S.gasOf, rows, 0, 258, 341.6).includes(`<td class="gci-cal-a"><span title="Not detected: the fit&#39;s area 1, not above the threshold T = ${M.sig(rows[3].r.gases.h2.T, 3)}`));
+  assert.match(H.levelRowsHtml(HU, S.gasOf, rows, 0, 258, 341.6), />0 · n\.d\.<\/span><\/td>/);
+  assert.match(H.calFitHtml(HU, S.gasOf, ['h2', 'o2'], rows[3]), /^H<sub>2<\/sub>: area 0 · not detected · &lt; [\d.]+, χ²<sub>r<\/sub> [\d.]+ · O<sub>2<\/sub>: area [\d.]+ ± /);
+  // the range check leaves out what is not detected (the standards to 0.1 %mol: the run's later injections above)
+  C.cal.files[0].levels[2].on = false;
+  const out = M.alertFacts(U, S, C).warn.find(w=> w.kind === 'out' && w.g === 'h2');
+  assert.deepEqual([out.n, out.out > 0], [10, true], 'ten detected of twelve');
+});
+
 test('the markup: the instructions, the card\'s and the window\'s bodies, Windows, Peaks, the status, the alerts, the legends, the window\'s rows and lines, every name escaped', ()=>{
   const info = H.integInfo(PAGE.cardInfo(false, false));
   assert.ok(info.startsWith('The <b>Integration</b> card integrates again') && info.includes('<h4 class="instr-math-head">From the area to the concentration</h4>') && info.endsWith(PAGE.cardInfo(false, false)));
@@ -908,7 +980,9 @@ test('the markup: the instructions, the card\'s and the window\'s bodies, Window
   assert.equal(H.chromLegendHtml(HU, [['#1', 'a<', ''], ['#2', 'b', 'mk-dots']]), '<span><i style="background:#1"></i>a&lt;</span><span><i class="mk-dots" style="color:#2"></i>b</span><span><i class="mk-box gci-mk-nb"></i>peaks the model leaves out</span>');
   assert.equal(H.ovGasHtml(gasOf, ['h2', 'o2'], 'o2'), '<button type="button" class="mode-chip plot-chip gci-ov-chip" data-g="h2" aria-pressed="false" title="Show H₂ (one gas at a time)">H<sub>2</sub></button><button type="button" class="mode-chip plot-chip gci-ov-chip is-on" data-g="o2" aria-pressed="true" title="Show O₂ (one gas at a time)">O<sub>2</sub></button>');
   assert.ok(H.ovYHtml(HU, { mode: 'area', c: null, G: gasOf('h2') }).includes('title="No calibration of H₂ and no table to take a scale from" disabled>Conc.</button>'));
-  assert.equal(H.overLegendHtml({ G: gasOf('h2'), bad: [false, true], table: [1], mode: 'area' }, '#f', '#b'), '<span><i class="gci-mk gci-mk-dot" style="color:#f"></i>H₂ fit</span><span><i class="gci-mk gci-mk-dot" style="color:#b"></i>suspicious</span><span><i class="gci-mk gci-mk-x"></i>GC table × k</span>');
+  assert.equal(H.overLegendHtml({ G: gasOf('h2'), bad: [false, true], nd: [false, false], table: [1], mode: 'area' }, '#f', '#b'), '<span><i class="gci-mk gci-mk-dot" style="color:#f"></i>H₂ fit</span><span><i class="gci-mk gci-mk-dot" style="color:#b"></i>suspicious</span><span><i class="gci-mk gci-mk-x"></i>GC table × k</span>');
+  // (v623: a ring for those not detected)
+  assert.equal(H.overLegendHtml({ G: gasOf('h2'), bad: [false, false], nd: [true, false], table: null, mode: 'area' }, '#f', '#b'), '<span><i class="gci-mk gci-mk-dot" style="color:#f"></i>H₂ fit</span><span><i class="gci-mk gci-mk-ring" style="color:#f"></i>not detected (0)</span>');
   // the window's files, status, rows, fit, lines (v588: no box of a calibration of no table, none being kept)
   assert.equal(H.dropAlertHtml(HU, []), '');
   assert.equal(H.dropAlertHtml(HU, ['a<b: why.'], ['c<']), PAGE.alertHtml('bad', 'Not loaded:', ['a&lt;b: why.']) + PAGE.alertHtml('info', 'Already loaded, not loaded again:', ['c&lt;.']));

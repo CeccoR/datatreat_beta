@@ -513,3 +513,19 @@ GC, decisione dell'utente sul dubbio di v621 (CLAUDE.md, compatibilità: si rica
 |---|---|---|---|
 | Progetto con tabella e cromatogrammi tanti quanti per il conteggio registrato, i cui byte oggi leggono un altro numero | aperto accoppiato; card Integration `{label}: {n} injections in the table, {m} chromatograms: not aligned: integrated all the same; Analysis uses the table alone.`; Production Rate `{label}: {n} injections in the table, {m} chromatograms: see the Integration card` | aperto separato: `Opened, to check:` `{tabella} + {cromatogrammi}: {n} injections in the table, {m} chromatograms: not paired; they must be as many.`; le due frasi di prima non ci sono più | warn |
 | Cromatogrammi senza byte (v604) ricaricati, i cui byte leggono un altro numero di quello registrato | non ripresi: `Already loaded, not loaded again:` `{file}.`, la coppia tenuta | ripresi (per la chiave dei loro byte), contati come leggono; la coppia che non torna separata: `Loaded, to check:` `{tabella} + {cromatogrammi}: …: not paired; they must be as many.`, nessun passo nella cronologia, niente da salvare | warn |
+
+## Dopo (v623)
+
+GC, regola dell'utente (research/gc-negpeaks, round 1–5): le aree di H₂ e O₂ non sono mai negative. Il valore resta l'area del fit libero; il gas è "rilevato" solo sopra la soglia T che il rumore del cromatogramma stesso dà con lo stesso fit (per file, 499 fit di rumore al più per gas); altrimenti 0, "not detected", col limite superiore U; sotto −2T − 2s, 0 e sospetto. Nessun box nuovo: le parole nuove sono stato (grigio, nei valori e nei tooltip) e una riga in più nel warn "Suspicious:" che c'era già.
+
+| Cosa | Prima (v622) | Dopo (v623) | Tipo |
+|---|---|---|---|
+| Peaks, area di un gas non rilevato | `{area} ± {sd}` (anche negativa) | `0 · not detected · < {U}`; tooltip `Not detected: the fit's area {A}, not above the threshold T = {T} that its noise gives; upper limit U = {U}` | grigio |
+| Peaks, concentrazione di un gas non rilevato | `{c}` (anche negativa) | `0 · < {c(U)}` | grigio |
+| Peaks, area di un gas rilevato | niente tooltip | tooltip `Detected: above the threshold T = {T} that its noise gives` | grigio |
+| Peaks, file senza tratti puliti abbastanza lunghi | — | tooltip `Detected: above 0 (no clean noise to set a threshold by)` / `Not detected: not above 0 (no clean noise to set a threshold by)` | grigio |
+| Area negativa oltre il rumore (Peaks, finestra Calibration, colonna Flags del CSV) | niente detto | nel warn `Suspicious:` `{gas}: area {A}, negative beyond its noise (threshold {T}): reported as 0`; il punto rosso nella panoramica, il nome rosso nel selettore e nella tabella degli standard | warn |
+| Panoramica della corsa, punto non rilevato | punto pieno al valore del fit | anello a 0; legenda `not detected (0)`; al passaggio del puntatore `fit: 0, not detected`, `threshold T: {T}`, `upper limit U: {U}` (anche per i rilevati `threshold T`) | grigio |
+| Finestra Calibration, tabella degli standard | `{area}` | `0 · n.d.` col tooltip di Peaks | grigio |
+| Finestra Calibration, riga del fit sotto il grafico | `{gas}: area {A} ± {sd}, χ²r {x}` | per un gas non rilevato `{gas}: area 0 · not detected · < {U}, χ²r {x}` | grigio |
+| integration.csv | `H2 area`, … | `H2 area` (0 se non rilevato), `H2 detected` (yes/no), `H2 threshold (area)`, `H2 upper limit (area)`, …, `H2 (%mol)` (0 se non rilevato), `H2 upper limit (%mol)`; lo stesso per O2 | — |

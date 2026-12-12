@@ -149,12 +149,13 @@ function run(S, w, carry){
   // (what is shown comes in every half second; a run's alone, its progress)
   const shown = M.usedKeys(U, S);
   let last = performance.now();
-  integrateMany(items.map(({ g, c })=> ({ t: g.d.t, y: g.d.cols[c], method: g.method })), {
+  // (a file's noise fits worked out as its first chromatogram goes to a worker: v623, M.planOf)
+  integrateMany(items.map(({ g, c })=> ({ t: g.d.t, y: g.d.cols[c], method: g.method, get plan(){ return M.planOf(g)[c]; } })), {
     signal: ac.signal,
     onProgress: (_done, _n, i, r)=>{
       if (S.job !== j) return;
-      const { g, c } = items[i], work = j.works.get(g.key), left = j.left.get(g.key) - 1;
-      work[c] = M.resultIn(U, r);
+      const { g, c } = items[i], work = M.resultsWith(j.works.get(g.key), c, M.resultIn(U, r)), left = j.left.get(g.key) - 1;
+      j.works.set(g.key, work);
       j.done++; j.name = g.rec.name; j.left.set(g.key, left);
       // (counted for the tests, as utils.js kept counts what is worked out: a project reopened fits none)
       kept.made['gc-tcd'] = (kept.made['gc-tcd'] || 0) + 1;
@@ -593,7 +594,8 @@ function wireEdge(S, C, inp){
 function paintValues(S, C, e){ C.$('Values').innerHTML = H.valuesHtml(HU, S.gasOf, M.peaksOf(U, S, C, e)); }
 
 /* ---- The run overview: one gas at a time, every injection's fit (blue
-   whatever the gas, red where it is suspicious for that gas) and the GC table's value
+   whatever the gas, red where it is suspicious for that gas; a ring where not detected,
+   v623) and the GC table's value
    (a small grey cross; as area, times the run's k); a point hovered drawn lighter and
    half again as large, and says what it is, the chromatogram on show's as well; a click
    shows its chromatogram ---- */
@@ -612,11 +614,13 @@ function drawOverview(S, C, e){
   over.setRange(O.xr[0], O.xr[1], O.yr[0], O.yr[1]);
   over.drawAxes(); over.clearData();
   // (the crosses under the fits' dots, which cover them where the two agree; the fits one
-  // colour whatever the gas, the suspicious red)
-  const { G, xs, fit, bad, g } = O;
+  // colour whatever the gas, the suspicious red; not detected, a ring at 0)
+  const { G, xs, fit, bad, nd, g } = O, only = (b, d)=> fit.map((v, k)=> bad[k] === b && nd[k] === d ? v : NaN);
   if (O.table) over.points(xs, O.table, M.C_TABLE, M.OV_CROSS, { shape: 'cross', width: 1.4, label: O.mode === 'conc' ? `${G.txt} GC table` : `${G.txt} GC table × k`, key: g + ' table' });
-  over.points(xs, fit.map((v, k)=> bad[k] ? NaN : v), S.C_FIT, M.OV_R, { fill: true, label: `${G.txt} fit`, key: g + ' fit' });
-  if (bad.some(Boolean)) over.points(xs, fit.map((v, k)=> bad[k] ? v : NaN), M.C_BAD, M.OV_R, { fill: true, label: `${G.txt} fit, suspicious`, key: g + ' suspicious' });
+  over.points(xs, only(false, false), S.C_FIT, M.OV_R, { fill: true, label: `${G.txt} fit`, key: g + ' fit' });
+  if (nd.some((d, k)=> d && !bad[k])) over.points(xs, only(false, true), S.C_FIT, M.OV_R, { label: `${G.txt} not detected`, key: g + ' not detected' });
+  if (bad.some((b, k)=> b && !nd[k])) over.points(xs, only(true, false), M.C_BAD, M.OV_R, { fill: true, label: `${G.txt} fit, suspicious`, key: g + ' suspicious' });
+  if (bad.some((b, k)=> b && nd[k])) over.points(xs, only(true, true), M.C_BAD, M.OV_R, { label: `${G.txt} not detected, suspicious`, key: g + ' not detected, suspicious' });
   C.ovPts = O.pts; C.ovLook = O.look;
   leg.innerHTML = H.overLegendHtml(O, S.C_FIT, M.C_BAD);
   over._onView = ()=> paintHl(C);

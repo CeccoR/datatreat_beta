@@ -14,7 +14,14 @@
    methods of their own in one call (v578). The engine's id (v588: ENGINE_ID, in the key of
    every result a project saves) changed with the engine: gc-tcd.js and gc-tcd.worker.js
    hashed beside the id in tests/golden/tcdengine.json, either file changed under the same id a
-   failure (npm run test:update writes the golden anew only with a new id). */
+   failure (npm run test:update writes the golden anew only with a new id). v623, the gases'
+   areas never negative: the threshold of a series' pooled noise areas (the k-th largest, k =
+   (N + 1)/20, 5 % false detections over noise-only series), the value reported (the area, else
+   0 not detected under U, suspicious below −2T − 2s), a chromatogram on its own; the noise
+   fits' budget over a series (N = min(20n − 1, 499) at n = 1, 10, 25, 26, 60) and a chromatogram
+   of other noise on its own 19, on whole synthetic chromatograms; and a series integrated with
+   its noise fits on the pool, the same on 1 and 3 workers, its weak and strong peaks as the rule
+   says, never a negative area. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -244,4 +251,113 @@ test('the pool: chromatograms over workers, the results of one call each in orde
   const pre = new AbortController(); pre.abort();
   await assert.rejects(integrateMany(many, { makeWorker, signal: pre.signal }), e=> e.name === 'AbortError');
   assert.deepEqual(await integrateMany([], { makeWorker }), { results: [], ms: [], wall: 0 });
+});
+
+/* ---- v623: the gases' areas never negative ---- */
+// A series' results as the engine gives them (each gas's free area and noise areas), fabricated.
+const fake = (rows, own = [])=> rows.map(([A, noise], j)=> ({ gases: { h2: { area: A, sd: 1, tApex: 287, chi2r: 1, window: 'H2O2', noise } }, windows: [], own: !!own[j] }));
+const draws = (z, n)=> Array.from({ length: n }, ()=> z());
+
+test('decideSeries: T the k-th largest of the pooled noise areas, k = (N + 1)/20; the area above it, else 0 not detected under U = T + 1.645 s; suspicious below −2T − 2s; on its own, its own 19 (v623)', ()=>{
+  const z = normal(5);
+  for (const sizes of [[19], [10, 9], [20, 20, 19], [20, 20, 20, 20, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19], [5, 4]]){
+    const noise = sizes.map(n=> draws(z, n)), all = noise.flat(), N = all.length;
+    const k = Math.max(1, Math.floor((N + 1)/20)), T = Math.max(0, all.slice().sort((a, b)=> b - a)[k - 1]), s = Math.sqrt(all.reduce((q, v)=> q + v*v, 0)/N);
+    const out = G.decideSeries(fake(sizes.map((_, j)=> [j === 0 ? T : T + 1e-9, noise[j]])));
+    out.forEach((r, j)=>{
+      const x = r.gases.h2;
+      assert.equal(x.T, T, `N = ${N}: T the ${k}-th largest`);
+      assert.equal(x.det, j !== 0, 'detected above T, not at it');
+      assert.equal(x.area, j === 0 ? 0 : T + 1e-9);
+      assert.equal(x.free, j === 0 ? T : T + 1e-9);
+      if (j === 0) near(x.U, T + 1.645*s, 1e-12, 'U'); else assert.ok(Number.isNaN(x.U), 'no limit where detected');
+    });
+  }
+  assert.equal(Math.floor(500/20), 25, '499: the 25th largest');
+  // negative: 0, not detected; beyond −2T − 2s suspicious; never a negative area; decided again the same
+  const noise = draws(z, 19), T = Math.max(...noise), s = Math.sqrt(noise.reduce((q, v)=> q + v*v, 0)/19);
+  const out = G.decideSeries(fake([[-2*T - 2*s + 1e-6, noise], [-2*T - 2*s - 1e-6, []], [NaN, []]]));
+  assert.deepEqual(out.map(r=> [r.gases.h2.area, r.gases.h2.det, r.gases.h2.sus]).slice(0, 2), [[0, false, false], [0, false, true]]);
+  assert.ok(Number.isNaN(out[2].gases.h2.area) && !('det' in out[2].gases.h2), 'no fit: as it is');
+  assert.deepEqual(G.decideSeries(JSON.parse(JSON.stringify(out))).slice(0, 2), JSON.parse(JSON.stringify(out.slice(0, 2))), 'decided again from free: the same');
+  // a chromatogram on its own: its own noise, out of the pool; none at all: above 0 kept, else 0 with no limit
+  const quiet = draws(z, 39).map(v=> v/10), loud = draws(z, 19).map(v=> 10*v), Tl = Math.max(0, Math.max(...loud));
+  const mix = G.decideSeries(fake([[1, quiet.slice(0, 20)], [1, quiet.slice(20)], [Tl - 1e-9, loud]], [false, false, true]));
+  assert.equal(mix[2].gases.h2.T, Tl); assert.equal(mix[0].gases.h2.T, quiet.slice().sort((a, b)=> b - a)[1], 'the pool without it: 39, the 2nd largest');
+  assert.deepEqual(mix.map(r=> r.gases.h2.det), [true, true, false]);
+  const bare = G.decideSeries(fake([[3, undefined], [-3, undefined]]));
+  assert.deepEqual(bare.map(r=> [r.gases.h2.area, r.gases.h2.det, Number.isNaN(r.gases.h2.T), Number.isNaN(r.gases.h2.U), r.gases.h2.sus]), [[3, true, true, true, false], [0, false, true, true, false]]);
+});
+
+test('decideSeries: noise-only series give 5 % false detections (4000 series of 25 at the budget 499, 4000 of one at 19) (v623)', ()=>{
+  const z = normal(11);
+  for (const [n, per] of [[25, [...Array(24).fill(20), 19]], [1, [19]]]){
+    let det = 0, all = 0;
+    for (let rep = 0; rep < 4000; rep++){
+      const out = G.decideSeries(fake(per.map(K=> [z(), draws(z, K)])));
+      out.forEach(r=>{ all++; if (r.gases.h2.det) det++; assert.ok(r.gases.h2.area >= 0); });
+    }
+    const rate = det/all;
+    assert.ok(Math.abs(rate - 0.05) < (n === 1 ? 0.01 : 0.004), `series of ${n}: ${(100*rate).toFixed(2)} % false detections`);
+  }
+});
+
+// Whole chromatograms (v623): 0–600 s at 0.2 s, the window's peaks and step, the system peak at
+// 265 s, N2 at 334 s and another gas at 150 s, a sloping baseline, white noise of a seeded
+// generator: clean stretches long enough for noise windows either side.
+const TW = Array.from({ length: 3001 }, (_, i)=> i/5);
+const OTHERS = [[300, 310.1], [400, 265], [3000, 334], [1500, 150]].map(([A, mu])=> G.peakShape(TW, shape(A, mu)));
+function whole({ h2 = 0, o2 = 800, noise = 1, seed = 1 } = {}){
+  const z = normal(seed), H = G.peakShape(TW, shape(h2, 287.0)), O = G.peakShape(TW, shape(o2, 302.0));
+  return TW.map((t, i)=> -5000 + 0.3*(t - 300) + G.step(t, -12, 305.6, 0.8) + H[i] + O[i] + OTHERS.reduce((q, p)=> q + p[i], 0) + noise*z());
+}
+
+test('noisePlan: N = min(20n − 1, 499) noise fits spread over a series (n = 1, 10, 25, 26, 60); a chromatogram of other noise on its own 19; one too short none (v623)', ()=>{
+  const cols = Array.from({ length: 60 }, (_, k)=> whole({ h2: 50*k, seed: 100 + k }));
+  for (const n of [1, 10, 25, 26, 60]){
+    const plan = G.noisePlan(TW, cols.slice(0, n)), N = Math.min(20*n - 1, 499), base = Math.floor(N/n);
+    assert.equal(plan.reduce((q, p)=> q + p.fits, 0), N, `n = ${n}: N`);
+    assert.deepEqual(plan.map(p=> p.fits), plan.map((_, j)=> base + (j < N % n ? 1 : 0)), `n = ${n}: spread`);
+    assert.ok(plan.every(p=> p.own === false));
+  }
+  assert.deepEqual(G.noisePlan(TW, cols.slice(0, 1)), [{ fits: 19, own: false }], 'alone: 19');
+  // twice the noise (or a tenth of it): on its own, 19; the pool's N over the other nine
+  for (const f of [2, 0.1]){
+    const odd = [...cols.slice(0, 4), whole({ h2: 100, noise: f, seed: 7 }), ...cols.slice(4, 9)], plan = G.noisePlan(TW, odd);
+    assert.deepEqual(plan[4], { fits: 19, own: true }, `noise × ${f}`);
+    assert.equal(plan.filter(p=> !p.own).reduce((q, p)=> q + p.fits, 0), 179);
+  }
+  // within 0.7–1.4 times the median: in the pool
+  assert.ok(G.noisePlan(TW, [...cols.slice(0, 9), whole({ noise: 1.2, seed: 8 })]).every(p=> !p.own));
+  // a chromatogram ending before the window does, or whose quiet stretches are all shorter than it: no fit, the pool's
+  const short = whole({ seed: 9 }).map((v, i)=> TW[i] > 320 ? NaN : v), busy = whole({ seed: 10 }).map((v, i)=> v + 400*Math.sin(TW[i]/9)*(Math.floor(TW[i]/45) % 2));
+  const plan = G.noisePlan(TW, [cols[0], short, busy, cols[1]]);
+  assert.deepEqual(plan.map(p=> p.fits), [20, 0, 0, 19]);
+});
+
+test('a series integrated with its noise fits on the pool: the same on 1 and 3 workers; a strong and a weak peak detected, as fitted; none not detected, 0; never negative (v623)', async ()=>{
+  const cols = [whole({ h2: 0, seed: 1 }), whole({ h2: 40, seed: 2 }), whole({ h2: 2000, seed: 3 })], plan = G.noisePlan(TW, cols);
+  assert.deepEqual(plan.map(p=> p.fits), [20, 20, 19]);
+  const jobs = cols.map((y, c)=> ({ t: TW, y, plan: plan[c] }));
+  const [a, b] = [await integrateMany(jobs, { workers: 3, makeWorker }), await integrateMany(jobs, { workers: 1, makeWorker })];
+  assert.deepEqual(a.results, b.results, 'the same on 1 and 3 workers, to the bit');
+  const out = G.decideSeries(a.results);
+  out.forEach((r, c)=>{
+    assert.equal(r.own, false);
+    for (const g of ['h2', 'o2']){
+      const x = r.gases[g];
+      assert.equal(x.noise.length, plan[c].fits, `${g}: its noise fits`);
+      assert.ok(x.noise.every(Number.isFinite) && x.area >= 0 && x.T > 0, `${g}: areas ${x.area}, T ${x.T}`);
+    }
+    // the value: the free fit's, to the bit (the noise fits change nothing of it)
+    assert.equal(r.gases.h2.free, G.integrateChromatogram(TW, cols[c]).gases.h2.area);
+  });
+  const h2 = out.map(r=> r.gases.h2), T = h2[0].T, s = Math.sqrt(h2.flatMap(x=> x.noise).reduce((q, v)=> q + v*v, 0)/59);
+  assert.ok(h2.every(x=> x.T === T), 'one threshold for the series');
+  assert.ok(T > 0.5 && T < 10, `T ${T}`);
+  assert.deepEqual(h2.map(x=> x.det), [false, true, true]);
+  assert.ok(h2[0].free < 0 && h2[0].area === 0 && !h2[0].sus, `no H2: ${h2[0].free} → 0`);
+  near(h2[0].U, T + 1.645*s, 1e-12, 'its upper limit');
+  near(h2[1].area, 40, 4, 'weak H2'); rel(h2[2].area, 2000, 0.02, 'strong H2');
+  assert.ok(out.every(r=> r.gases.o2.det && Math.abs(r.gases.o2.area - 800) < 10), 'O2');
 });
