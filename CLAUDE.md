@@ -7,7 +7,8 @@
 - Token saving. During long work, update the user at most once an hour, then give a final
   explanation. On request, super-saving mode: no updates, only the final explanation. During
   the Italian night (02:00-07:00 Europe/Rome), unless told otherwise, switch to super-saving
-  mode on your own.
+  mode on your own. At every message, check the time in Europe/Rome (`TZ=Europe/Rome date`) to
+  know which mode applies; when in doubt, ask before proceeding.
 - Checkpoints. Every 30 minutes of work, save a checkpoint to the session's scratchpad
   directory: the uncommitted changes as a patch (tracked and untracked files), and where the
   work stands (what is done, what is next). A lost container or a rate limit then costs at most
@@ -32,10 +33,11 @@
   exist are ignored (they are no longer useful); new parameters take their defaults. Results saved
   by an old version are never kept or shown as they were, and no code is kept for old algorithms
   or old formats: no per-version cases for old projects.
-- None of the user's data may be in the repository: not their files (uploads, screenshots of
-  them), not their file or sample names, not the results read from them, in any file, test,
-  comment or doc. The user's data live only in the container (the scratchpad). Tests, docs and
-  examples use synthetic data only.
+- None of the user's data may be in the repository, in any commit: no file of theirs
+  (measurements, uploads, images, exports, screenshots of them), and nothing from which their
+  data could be downloaded or rebuilt (a pattern's points, an image's pixels). The user's files
+  live only in the container (the scratchpad). File and sample names, and results quoted in the
+  docs, are allowed. Tests use synthetic fixtures only.
 - Never commit symlinks, nested git repositories or `.claude/worktrees`.
 
 ## UI layout rules
@@ -47,3 +49,8 @@
 - **Sample selectors** (`snav.js`): the `‹ n/N ›` part has one fixed width everywhere, enough
   for `‹ 000/000 ›`; the name after it takes the room up to the toolbar and is cut with "…"
   only where it would reach it.
+- **Numeric fields**, everywhere in the app, behave alike, through one shared helper:
+  - either '.' or ',' is read as the decimal mark, and no thousands separator is accepted;
+  - on Enter or on leaving the field, the field shows the value taken, rewritten in the app's
+    one format ('.2' becomes '0.2', '1,5' becomes '1.5');
+  - no field parses numbers on its own.

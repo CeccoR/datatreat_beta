@@ -80,7 +80,7 @@ const MODS = {
   tauc: { name: 'DRS', files: k => [csv(`d${k}.csv`, drsCsv({ Eg: 2.8 + 0.1*k, seed: 3 + k }))], junk: csv('junk.csv', 'hello\n'),
     why: 'no header naming its columns: the wavelength in nm, and F(R) or %R', names: st => st.files.map(f=> f.name) },
   gc: { name: 'GC', files: k => [csv(`g${k}.csv`, gcCsv({ seed: 7 + k }))], junk: csv('junk.csv', 'hello\n'),
-    why: 'not a GC table: no injection date and H₂ or O₂ column under a header', names: st => st.files.map(f=> f.name) },
+    why: 'neither a GC table (no injection date and H₂ or O₂ column under a header) nor raw chromatograms (its first lines not all numbers)', names: st => st.files.map(f=> f.name) },
   fig: { name: 'Custom', files: k => [csv(`c${k}.csv`, `x,y\n1,${k}\n2,${k + 2}\n3,${k + 1}\n`)], junk: csv('junk.csv', 'hello\n'),
     why: 'no column of numbers found', names: st => st.files.map(f=> f.name) },
   sem: { name: 'SEM', files: k => [tifs[k]], junk: csv('junk.txt', 'hello'), why: 'not a TIFF', names: st => st.files.map(f=> f.name) },
@@ -145,13 +145,50 @@ test('GC\'s Calibration window: a file gone from the disk refused with why, the 
     await drop(page, '.gci-cal-modal .gci-cal-in', [gcTable('std.csv', 2), tcdFile('std_TCD.csv', 2)]);
     assert.deepEqual(await said(), [], 'a pair loaded');
     await drop(page, '.gci-cal-modal .gci-cal-in', [gcTable('std.csv', 2), csv('junk.csv', 'hello\n')]);
-    assert.deepEqual(await said(), [['bad', '✕ Not loaded:', 'junk.csv: neither raw chromatograms nor a GC table: no injection date and H₂ or O₂ column under a header.'],
+    assert.deepEqual(await said(), [['bad', '✕ Not loaded:', 'junk.csv: neither a GC table (no injection date and H₂ or O₂ column under a header) nor raw chromatograms (its first lines not all numbers).'],
       ['info', 'Already loaded, not loaded again:', 'std.csv.']]);
     await drop(page, '.gci-cal-modal .gci-cal-in', [gcTable('two.csv', 2), csv('gone.csv', 'x'), tcdFile('two_TCD.csv', 2)], ['gone.csv']);
     assert.deepEqual(await said(), [['bad', '✕ Not loaded:', `gone.csv: ${GONE}`]]);
-    assert.deepEqual(await m.locator('.gci-cal-files .xrd-std-name').allTextContents(), ['std.csv + std_TCD.csv', 'two.csv + two_TCD.csv'], 'the pair around it loaded');
+    assert.deepEqual(await m.locator('.gci-cal-files tr.file-row').evaluateAll(trs=> trs.map(tr=> [...tr.querySelectorAll('.fname-text')].map(e=> e.textContent).join(' + '))), ['std.csv + std_TCD.csv', 'two.csv + two_TCD.csv'], 'the pair around it loaded');
     await drop(page, '.gci-cal-modal .gci-cal-in', [csv('gone2.csv', 'x')], ['gone2.csv']);
     assert.deepEqual(await said(), [['bad', '✕ Not loaded:', `gone2.csv: ${GONE}`]]);
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+/* v615: what the reading of raw chromatograms said (gc-tcd-read.js), to check, wherever they are
+   read: under GC's drop zone (its × marking the file), in the Integration card's alerts (compact,
+   no ×), under the Calibration window's drop that loads them, in one line a file (v616). A file
+   whose first chromatogram ends first, its time from 0 again past its end (Soprane's export),
+   loaded, nothing said: v616, a first chromatogram of 2 points (to v615 its 2 lines left out). */
+// (lines 31–32 timed out of step, the second chromatogram's line 101 no number)
+function oddTcd(name, n){
+  const l = tcdFile(name, n).buffer.toString().split('\r\n'), x = l[100].split(';');
+  l[30] = l[30].replace(/^[^;]*/, '1'); l[31] = l[31].replace(/^[^;]*/, '2');
+  x[2] = 'n/a'; l[100] = x.join(';');
+  return csv(name, l.join('\r\n'));
+}
+// (the first chromatogram ending at line 2, the time from 0 again after it)
+function restartTcd(name, n){
+  const l = tcdFile(name, n).buffer.toString().split('\r\n').map((s, i)=>{ if (i < 2 || !s) return s; const x = s.split(';'); x[0] = String(0.5*(i - 2)); x[1] = ''; return x.join(';'); });
+  return csv(name, l.join('\r\n'));
+}
+test('GC\'s raw chromatograms: what their reading said, under the drop zone, in the Integration card, under the Calibration window\'s drop; the time from 0 again past the first\'s end, nothing (v615; v616)', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    await openModule(page, 'gc');
+    const said = ['run_TCD.csv: 2 lines left out (31–32), 1 point left out (chromatogram 2 (column 3): line 101).'];
+    await loadFiles(page, 'gc', [gcTable('run.csv', 3), oddTcd('run_TCD.csv', 3), gcTable('again.csv', 3), restartTcd('again_TCD.csv', 3)], 2);
+    assert.deepEqual(await boxes(page, '#gcAlerts'), [['warn', '⚠ Loaded, to check:', ...said]], 'under the drop zone; the restart unsaid');
+    const card = '#tab-gc .an-card .gci-alerts';
+    await page.waitForFunction(sel=> document.querySelector(sel) && document.querySelector(sel).textContent.includes('Raw chromatograms to check'), card);
+    assert.deepEqual(await boxes(page, card), [['warn', '⚠ Raw chromatograms to check:', ...said]], 'in the Integration card');
+    await page.click('#gcAlerts [data-action="gc-dismiss-check"]'); await settle(page);
+    assert.deepEqual([await boxes(page, '#gcAlerts'), (await boxes(page, card)).length], [[], 1], 'the drop zone\'s box dismissed, the card\'s worked out again');
+    const m = page.locator('.gci-cal-modal');
+    await page.locator('#tab-gc .an-card .gci-cal').first().click(); await m.waitFor({ state: 'visible' });
+    await drop(page, '.gci-cal-modal .gci-cal-in', [gcTable('std.csv', 3), oddTcd('std_TCD.csv', 3)]);
+    assert.deepEqual(await boxes(page, '.gci-cal-modal .gci-cal-alerts'), [['warn', '⚠ Loaded, to check:', ...said.map(l=> l.replace('run', 'std'))]], 'under the Calibration window\'s drop');
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });

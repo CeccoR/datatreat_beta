@@ -1,13 +1,13 @@
-import { settings, fmtNum, csvLine, cumtrapz, maxArr, minArr, meanArr, stdArr, createDateTimeField, flashFieldInvalid, guardNumericInput, fitCsvIcons, esc, registerModule, keeper, objId, exactKey } from './utils.js';
+import { settings, fmtNum, csvLine, cumtrapz, maxArr, minArr, meanArr, stdArr, createDateTimeField, flashFieldInvalid, numField, fitCsvIcons, esc, registerModule, keeper, objId, exactKey } from './utils.js';
 import { Plot, svgEl } from './plot.js';
 import { cardInfo, fileSafe, nameDownloads } from './cards.js';
 import { moduleKit, wideCsv, isObj, num, oneOf, dateOf, arrOf, without, cardList } from './modkit.js';
 import { CSV_ICON, plotWrap, viewOf, setView, viewKey, chipRow, toggleChip, valueBars } from './modcharts.js';
-import { autoPair } from './filelist-model.js';
-import { sideOf } from './gc-pair.js';
+import { NEITHER } from './gc-pair.js';
 import { createInteg, INTEG_INFO } from './gc-integ.js';
 import * as M from './gc-model.js';
 import * as H from './gc-html.js';
+import { numText } from './textdata.js';
 
 /* =========================================================
    GC MODULE
@@ -65,7 +65,8 @@ const tablesKept = keeper('gc-tables', 8);
                           `files`, with which the per-sample arrays each card keeps are
                           aligned; the alerts under the drop zone (gc-html.js fileNotes), the
                           dates read day first or left out, the empty cells skipped, the files
-                          read as the alternative export and the pairs to check among them,
+                          read as the alternative export, the pairs to check among them and
+                          what the reading of raw chromatograms said (v615),
                           each box's × marking its files seen (modkit.js notes, v572: `seen`
                           in the record; to v571 marks in memory, S.seen); each card's
                           settings in the history. A gas's values, which nothing
@@ -84,6 +85,8 @@ const tablesKept = keeper('gc-tables', 8);
      integ                the Integration cards' common part (gc-integ.js createInteg)
      resList              the Results' list of the cards' sections
      cardsNext            what the cards of a tab woken or reloaded showed (showNext), by id
+     apart                why the pairs the state last put back held that cannot be one were
+                          unpaired (restoreState, v621): said as a project opens
 ========================================================= */
 const drawable = S => S.shown() || !(S.stale = true);
 const cards = S => S.deck.records;
@@ -96,15 +99,16 @@ function createGc({ key, root, layer, shown }){
   const S = {
     root, key, layer, shown, $: id => root.querySelector('#' + id), stale: false, drawnAt: '',
     kit: null, all: null, files: null,
-    walk: null, deck: null, live: new Map(), integ: null, resList: null, cardsNext: null,
+    walk: null, deck: null, live: new Map(), integ: null, resList: null, cardsNext: null, apart: [],
   };
   S.kit = moduleKit('gc', kitHooks(S));
   S.all = S.kit.all; S.files = S.kit.files;
-  /* Files dropped: tables and raw chromatograms read, paired by their names, placed. The
+  /* Files dropped: tables and raw chromatograms read, paired (by their names, else by what
+     they hold: v618), placed, what the pairing left said. The
      first raw chromatograms of a project bring an Integration card, above the first
      Production Rate card; the integration starts (a Stop before it does not hold it). */
   S.kit.dropText((text, bytes)=> M.readGcAny(text, bytes, (b, d)=> S.integ.prime(b, d)), ()=>{ afterFilesChange(S); S.integ.ensure(true); }, {
-    names: ()=> S.all.filter(r=> r.mate).map(r=> r.mate.name), none: M.NOT_GC,
+    names: ()=> S.all.filter(r=> r.mate).map(r=> r.mate.name), none: NEITHER,
     collect: recs => collect(S, recs),
   });
   S.resList = S.$('gcResList');
@@ -145,11 +149,12 @@ function kitHooks(S){
     // (the plots' gas chips, H₂ / O₂: the view alone, a step but no change unsaved; utils.js VIEW_KEYS)
     // (and the Integration cards' run overview: its gases and its y, v544)
     view: ['gasSel', 'ovGas', 'ovY'],
-    // (what the reading of the files said, gc-html.js fileNotes; a box's × marking a file in
-    // the states that hold it as a pair's second too, gc-model.js inRows)
-    notes: ()=> H.fileNotes(S.all, HU), markIn: M.inRows,
-    // Only a table heading its row is a sample (raw chromatograms alone, or paired with raw
-    // chromatograms, have no injection times: Analysis leaves them out, v544).
+    // (what the reading of the files said, gc-html.js fileNotes, the raw chromatograms' as the
+    // Integration cards read them; a box's × marking a file in the states that hold it as a
+    // pair's second too, gc-model.js inRows)
+    notes: ()=> H.fileNotes(S.all, HU, f => S.integ.read(f)), markIn: M.inRows,
+    // Only a table heading its row is a sample (raw chromatograms alone have no injection
+    // times: Analysis leaves them out, v544).
     sample: M.isTable,
     // (a record as a state holds it, before the restore takes it: a place among the per-sample
     // arrays unless it is raw chromatograms, so that one left out takes its entries with it)
@@ -169,14 +174,17 @@ function kitHooks(S){
     cleared: ()=> each(S, c=> c.clear()),
     // (and the integrations' results its cards use, where there are any: gc-integ.js)
     snapshot: ()=> snapshotOf(S),
-    // A file as a restore takes it (gc-model.js fileIn: tables, raw chromatograms and pairs).
-    file: f => M.fileIn(U, f),
+    // A file as a restore takes it (gc-model.js fileIn: tables, raw chromatograms and pairs; raw
+    // chromatograms counted as the Integration cards read them, v622).
+    file: f => M.fileIn(U, f, rec => S.integ.read(rec)),
     // A file of the list without its bytes, loaded again: its bytes taken back, the results kept
-    // by them written in (v604).
-    back: (file, x)=> M.backOf(file, x, S.integ.keptFor), backState: s => S.integ.withUsed(s),
+    // by them written in (v604); a pair its raw chromatograms, read again, no longer fit unpaired
+    // in the list and in every state, said (v622: unpairLive, gc-model.js unpairedIn).
+    back: (file, x)=> M.backOf(file, x, S.integ.keptFor), backState: s => M.unpairedIn(S.integ.withUsed(s)), backList: ()=> unpairLive(S),
     restore: (s, gone)=> restoreState(S, s, gone),
-    // (a project opened: the Integration cards' standards it held whose data are not in it, v591)
-    opened: ()=> S.integ.opened(),
+    // (a project opened: the pairs it held that cannot be one, unpaired, v621; the Integration
+    // cards' standards it held whose data are not in it, v591, and their pairs so)
+    opened: ()=> [...S.apart.map(esc), ...S.integ.opened()],
     redrawTab: ()=> redrawTab(S),
     csv: ()=> cards(S).flatMap(a=> S.live.get(a.id).exportEntries(fileSafe(a.name))),
   };
@@ -200,13 +208,24 @@ function snapshotOf(S){
 /* The cards (none, one of the defaults, as a new project starts). A card built afresh takes its
    settings when its analysis is made (init), its per-sample arrays without the entries of the
    files the restore left out (gc-model.js cardsOf, initOf). The files' samples as they should
-   be (relink): a project from before them, each file its own. */
+   be (relink): a project from before them, each file its own. Its pairs that cannot be one, a
+   project's of before v620 (two of a kind, two counts), unpaired as a drop leaves them, the
+   samples' values following (regroup: a table that heads its row now takes what it held, else
+   the defaults), and why said as the project opens (S.apart, v621: unpairLive). */
 function restoreState(S, s, gone){
   M.relink(S.all);
   S.integ.load(s.integ);
   S.deck.load(M.cardsOf(cardList(s.cards, M.KINDS)), src=> ({ init: M.initOf(U, src, gone) }), a=>{ S.live.get(a.id).restore(a.init); delete a.init; });
+  S.apart = unpairLive(S);
   // (what its cards showed, given as its tab woke or the page was reloaded: showNext)
   if (S.cardsNext){ const v = S.cardsNext; S.cardsNext = null; each(S, (c, a)=>{ if (isObj(v[a.id])) c.showNext(v[a.id]); }); }
+}
+// The list's pairs that cannot be one unpaired (gc-model.js unpairRows), the samples' values
+// following (regroup): why, lines (a project opened, v621; raw chromatograms' bytes taken back, v622).
+function unpairLive(S){
+  const P = M.unpairRows(S.all.map(M.rowFiles));
+  if (P.said.length){ M.regroup(S.all, S.files, slotsAll(S), P.rows); M.relink(S.all); }
+  return P.said;
 }
 /* Re-fit at the current size, keeping the zoom. Nothing changed since it was all drawn
    (nothing left undrawn while hidden, the same width): nothing to draw, a tab shown
@@ -234,20 +253,22 @@ function sampleNames(S){
    dropPart): paired, swapped or alone, the samples' values following (regroup; the cards'
    samples picked let go, listed). */
 const pairsOf = S => ({
-  files: M.rowFiles, parts: M.partsOf,
+  files: M.rowFiles, parts: M.partsOf, drop: M.handPair,
   row: r => r.mate ? { ...r, rawFiles: [{ name: r.name, bytes: r.rawBytes }, { name: r.mate.name, bytes: r.mate.rawBytes }] } : r,
   regroup(rows){ M.regroup(S.all, S.files, slotsAll(S), rows); M.relink(S.all); },
 });
-// The records a drop read, paired by their names and placed (modkit dropText's collect).
+// The records a drop read, paired and placed (modkit dropText's collect): what the pairing left
+// to check, its lines (gc-pair.js pairedLines).
 function collect(S, recs){
-  if (!recs.length) return;
-  const rows = autoPair(S.all.map(M.rowFiles), recs, sideOf);
-  M.regroup(S.all, S.files, slotsAll(S), rows);
+  if (!recs.length) return [];
+  const P = M.pairRows(S.all.map(M.rowFiles), recs);
+  M.regroup(S.all, S.files, slotsAll(S), P.rows);
   M.relink(S.all);
   if (S.all.some(M.hasTcd) && !cards(S).some(a=> a.type === 'integ')){
     const at = cards(S).findIndex(a=> a.type === 'rate');
     S.deck.add('integ', { at: at < 0 ? 0 : at, quiet: true });
   }
+  return P.said;
 }
 
 // (The alerts are drawn with the list, kit.showFiles: the empty-cell alert follows the files.)
@@ -365,9 +386,8 @@ function refreshLightOnWarnings(S, C){
 // The injection delay: its value, and Auto.
 function wireDelay(S, C, wrap){
   const P = C.P, delayIn = wrap.querySelector('.gcDelay'), delayBox = wrap.querySelector('.gcDelayAuto');
-  guardNumericInput(delayIn, { min:0 });
-  delayIn.addEventListener('change', ()=>{
-    P.delayMan = +delayIn.value;
+  numField(delayIn, { min: 0 }, v=>{
+    P.delayMan = v;
     refreshLightOnWarnings(S, C); compute(S, C); S.kit.commit();
   });
   // Off, the field opens on the value that was in force, ready to be changed.
@@ -384,7 +404,7 @@ function wireUnit(S, C, wrap){
   const P = C.P, unitIn = wrap.querySelector('.gc-unit');
   unitIn.addEventListener('change', ()=>{
     P.pUnit = oneOf(unitIn.value, Object.keys(M.P_UNITS));
-    wrap.querySelectorAll('input[data-f="p"]').forEach(inp=>{ inp.value = M.inUnit(inp.classList.contains('gcShared') ? P.pShared : M.pOf(P, +inp.dataset.i), P.pUnit); });
+    wrap.querySelectorAll('input[data-f="p"]').forEach(inp=>{ inp.value = numText(M.inUnit(inp.classList.contains('gcShared') ? P.pShared : M.pOf(P, +inp.dataset.i), P.pUnit)); });
     S.kit.commit();
   });
 }
@@ -416,12 +436,12 @@ function modeToggled(S, C, btn){
   if (pair === 'start' || pair === 'end') C.sel = C.hov = null;
   renderTable(S, C); compute(S, C); S.kit.commit();
 }
-// m/A/Q/T/p inputs (shared + per-sample) — recompute the whole series on a valid change.
+// m/A/Q/T/p inputs (shared + per-sample), numeric fields (utils.js numField) — recompute the
+// whole series on a valid change.
 function wireNum(S, C, inp, apply, min = 0.001, max = null){
-  guardNumericInput(inp, { min, max });
   const shared = inp.classList.contains('gcShared');
-  inp.addEventListener('change', ()=>{
-    apply(+inp.value);
+  numField(inp, { min, max }, v=>{
+    apply(v);
     if (shared) mirrorShared(C, inp.dataset.f, inp.value);
     compute(S, C); S.kit.commit();
   });
@@ -463,27 +483,23 @@ function wireBounds(S, C, wrap){
     if (P.endMode==='one')   wireBound(S, C, wrap.querySelector(`.gcCell[data-i="${i}"][data-f="end"]`),   'end',   false, i);
   });
 }
-// Wire a single interval-bound input (start or end; shared or per-sample i). Since the
-// two bounds can be in different all/one modes, each input validates against the
-// effective counterpart so that end>start holds for every affected sample. Invalid
-// input shakes the field and reverts.
+// Wire a single interval-bound input (start or end; shared or per-sample i), a numeric field
+// (utils.js numField: no number, refused). Since the two bounds can be in different all/one
+// modes, each input validates against the effective counterpart so that end>start holds for
+// every affected sample. Invalid input shakes the field and reverts.
 function wireBound(S, C, inp, which, isShared, i){
   if (!inp) return;
-  guardNumericInput(inp, {});
   const P = C.P, echo = ()=>{ if (isShared) mirrorShared(C, which, inp.value); };
-  inp.addEventListener('change', ()=>{
+  numField(inp, {}, v=>{
     const cur = isShared ? (which==='start'?P.startShared:P.endShared) : (which==='start'?P.startArr[i]:P.endArr[i]);
-    const v = M.parseIntervalField(inp.value);
-    if (v===null){ inp.value = cur; echo(); return; }
     // A shared start must stay below every sample's end; a per-sample start below its own end.
     const why = M.intervalWhy(P, S.files, which, v, isShared, i);
-    if (why){ inp.value = cur; echo(); refuseParam(C, inp, why); return; }
+    if (why){ inp.value = numText(cur); echo(); refuseParam(C, inp, why); return; }
     if (isShared){ if (which==='start') P.startShared=v; else P.endShared=v; }
     else { if (which==='start') P.startArr[i]=v; else P.endArr[i]=v; }
     echo();
     updateRegression(S, C); S.kit.commit();
   });
-  inp.addEventListener('keydown', e=>{ if (e.key==='Enter') inp.blur(); });
 }
 // Each sample's light-on date and time (utils.js createDateTimeField).
 function wireDates(S, C, wrap){

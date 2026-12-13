@@ -98,8 +98,9 @@ test('DRS: the windows in points, as v514: whole numbers in v514\'s fields, at i
     const labels = await page.$$eval('#tab-tauc .an-card .param-grid > label.txt-label', ls=> ls.map(l=> l.textContent.trim()));
     assert.deepEqual(labels, ['Tauc exponent', '[F(R)hν]0.5 smoothing window', 'Derivative smoothing window', 'Tauc linear region regression window', 'Baseline regression window',
       'Tauc reference', 'ln[F(R)] smoothing window', 'Derivative smoothing window', 'Urbach linear region regression window']);
-    for (const [id, min] of [['an1N', '1'], ['an1N2', '1'], ['an1M', '2'], ['an1M2', '2'], ['an2N', '1'], ['an2N2', '1'], ['an2M', '2']])
-      assert.deepEqual(await page.$eval('#' + id, e=> [e.type, e.min, e.step]), ['number', min, ''], id);
+    // (numeric fields of whole numbers, v619: text boxes, their least their rule; to v618 number inputs, min 1 or 2)
+    for (const id of ['an1N', 'an1N2', 'an1M', 'an1M2', 'an2N', 'an2N2', 'an2M'])
+      assert.deepEqual(await page.$eval('#' + id, e=> [e.type, e.inputMode]), ['text', 'numeric'], id);
     assert.equal(await page.locator('#tab-tauc .an-card .wf-pts, #an1Pts1, #an1Pts2, #an2Pts1, #an2Pts1s').count(), 0, 'no points beside a field, no n beside a fit');
     assert.deepEqual(await shared(page), { a: 0.5, N: 1, N2: 20, M: 25, M2: 100 });
     assert.deepEqual(await shared(page, 1), { N: 1, N2: 20, M: 25 });

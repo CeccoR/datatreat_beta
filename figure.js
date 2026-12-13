@@ -1,5 +1,5 @@
 import { svgEl, niceRun, fmtTick, SUB_DROP, TILT_DY } from './plot.js';
-import { colorPickerUI, palettePickerUI, CP_PALETTES, X_SVG, tiltFits, flashFieldInvalid, numRule, dropGap, esc, saveBlob, boxHtml, viewport, wireRowMenu, ctlMenu } from './utils.js';
+import { colorPickerUI, palettePickerUI, CP_PALETTES, X_SVG, tiltFits, flashFieldInvalid, takeNum, dropGap, esc, saveBlob, boxHtml, viewport, wireRowMenu, ctlMenu } from './utils.js';
 import { tabOf, TABS } from './tabs.js';
 import { own, setOwn } from './db.js';
 import * as FL from './figure-layout.js';
@@ -902,33 +902,30 @@ async function copyPNG(btn){
 
 /* ---- Controls -------------------------------------------------------------- */
 
-/* Numeric fields are plain text boxes, not <input type="number">: Chrome renders a
-   number input's value with the BROWSER's decimal separator whatever lang says, and
-   a figure has to read with a point. Typing a comma is still accepted — it is
-   translated on commit — and `data-num` marks the field as commit-on-change, so a
-   value only takes effect once confirmed instead of on every keystroke.
+/* Numeric fields are the app's (utils.js takeNum: CLAUDE.md), plain text boxes, not
+   <input type="number">: Chrome renders a number input's value with the BROWSER's
+   decimal separator whatever lang says, and a figure has to read with a point. Either
+   decimal mark is read, and the value taken shown as the app writes a number; `data-num`
+   marks the field as commit-on-change, so a value only takes effect once confirmed
+   instead of on every keystroke; `data-whole`, a whole number (WHOLE's keys, a panel's
+   place and span, the labels' decimals).
    The field kit serves both kinds. A control names its setting by a data attribute,
    `at`: k by default (the plots' F[key]; g, dl, f their grid, data labels and font; p a
    dotted path into the SEM figure's settings), and shows the value the open kind gives
    for it (K.val). `off`: disabled, kept in place. */
+const WHOLE = new Set(['rows', 'cols', 'bRows', 'bCols', 'legendCols', 'minorX', 'minorY']);
 const valOf = (at, key)=> K.val(at || 'k', key);
-const numField = (attrs, value, min, max, off)=>
-  `<input type="text" inputmode="decimal" data-num="1" data-min="${esc(min)}" data-max="${esc(max)}" ${attrs} value="${esc(value)}"${off ? ' disabled' : ''}>`;
+const numInput = (attrs, value, min, max, off, whole)=>
+  `<input type="text" inputmode="${whole ? 'numeric' : 'decimal'}" data-num="1"${whole ? ' data-whole="1"' : ''} data-min="${esc(min)}" data-max="${esc(max)}" ${attrs} value="${esc(value)}"${off ? ' disabled' : ''}>`;
 const num = (label, key, min, max, at, off)=>
-  `<label class="fig-row"><span>${label}</span>${numField(`data-${at || 'k'}="${key}"`, valOf(at, key), min, max, off)}</label>`;
-/* A field's number, inside its range. Outside it, or not a number, the field shakes
-   red and goes back to the last value it took (flashFieldInvalid), as everywhere in
-   the app: a value is refused, never quietly changed; its range said under it (v571:
-   utils.js numRule). A range may follow another setting (data-max-k: a key of F). */
+  `<label class="fig-row"><span>${label}</span>${numInput(`data-${at || 'k'}="${key}"`, valOf(at, key), min, max, off, WHOLE.has(key))}</label>`;
+/* A field's number, inside its range (utils.js takeNum). Outside it, or not a number, the
+   field shakes red and goes back to the last value it took, as everywhere in the app: a
+   value is refused, never quietly changed; its range said under it (v571: utils.js
+   numRule). A range may follow another setting (data-max-k: a key of F). → null: refused. */
 const readNum = t=>{
-  const v = parseFloat(String(t.value).replace(',', '.'));
   const lo = parseFloat(t.dataset.min), hi = t.dataset.maxK ? F[t.dataset.maxK] : parseFloat(t.dataset.max);
-  if (!isFinite(v) || (isFinite(lo) && v < lo) || (isFinite(hi) && v > hi)){
-    flashFieldInvalid(t, numRule({ min: isFinite(lo) ? lo : null, max: isFinite(hi) ? hi : null }));
-    t.value = t.defaultValue;
-    return null;
-  }
-  return v;
+  return takeNum(t, { min: isFinite(lo) ? lo : null, max: isFinite(hi) ? hi : null, whole: !!t.dataset.whole, back: t.defaultValue }) ?? null;
 };
 
 // Panel whose axes the "Panel axes" section edits. The sentinel 'all' edits every
@@ -1249,7 +1246,7 @@ const sel = (label, key, opts, cur, at, off)=>
 const autoNum = (label, key, autoKey, min, max, autoVal, at)=>
   `<label class="fig-row"><span>${label}</span>${valOf(at, autoKey)
     ? `<input type="text" data-auto="${key}"${autoVal == null ? '' : ` value="${autoVal}"`} disabled title="Chosen automatically">`
-    : numField(`data-${at||'k'}="${key}"`, valOf(at, key), min, max)}</label>`;
+    : numInput(`data-${at||'k'}="${key}"`, valOf(at, key), min, max, false, WHOLE.has(key))}</label>`;
 
 // What the plots' automatic fields show (autoNum's data-auto), worked out at each drawing.
 const AUTO_SHOWN = { xStep: ()=> autoStepOf('x'), yStep: ()=> autoStepOf('y'), minorX: ()=> autoMinorsOf('x'), minorY: ()=> autoMinorsOf('y') };
@@ -1303,8 +1300,8 @@ function rangeColHtml(axis){
   const field = end => auto
     ? `<input type="text" value="${shown(live[end])}" disabled title="Chosen automatically">`
     : (shared
-        ? numField(`data-k="${X ? (end ? 'xmax' : 'xmin') : (end ? 'ymax' : 'ymin')}"`, shown(bound(end)), -1e12, 1e12)
-        : numField(`data-man="${X ? 'xMan' : 'yMan'}" data-end="${end}"`, shown(bound(end)), -1e12, 1e12));
+        ? numInput(`data-k="${X ? (end ? 'xmax' : 'xmin') : (end ? 'ymax' : 'ymin')}"`, shown(bound(end)), -1e12, 1e12)
+        : numInput(`data-man="${X ? 'xMan' : 'yMan'}" data-end="${end}"`, shown(bound(end)), -1e12, 1e12));
   return `<div class="fig-rangecol">
     <div class="fig-rangehead">${A} axes</div>
     <label class="fig-check"><input type="checkbox" data-k="${X ? 'shareX' : 'shareY'}"${shared ? ' checked' : ''}> Share across all panels</label>
@@ -1824,8 +1821,8 @@ function serieRowHtml(s, i){
         : `<button class="color-swatch" data-sw="${i}" data-color="${esc(s.color)}" style="background:${esc(s.color)}" title="Pick color"></button>`}
       <input type="text" data-sk="label" data-s="${i}" value="${esc(s.label)}" class="fig-slabel">
       ${s.kind === 'bar'
-        ? `${numField(`data-sk="width" data-s="${i}" title="Bar width (fraction of the category slot)"`, s.width, ...FM.widthRange(s))}`
-        : `${numField(`data-sk="width" data-s="${i}" title="Line width"`, s.width, ...FM.widthRange(s))}
+        ? `${numInput(`data-sk="width" data-s="${i}" title="Bar width (fraction of the category slot)"`, s.width, ...FM.widthRange(s))}`
+        : `${numInput(`data-sk="width" data-s="${i}" title="Line width"`, s.width, ...FM.widthRange(s))}
            <select data-sk="dash" data-s="${i}" title="Line style">
              ${Object.entries(DASHES).map(([v,n])=>`<option value="${v}"${s.dash===v?' selected':''}>${n}</option>`).join('')}
            </select>
@@ -1866,10 +1863,10 @@ function controlsHtml(){
       ${F.panels.map((p,i)=>`
         <div class="fig-panel" data-p="${i}" tabindex="-1" aria-haspopup="menu">
           <b>P${i+1}</b>
-          <label>row${numField(`data-pk="r" data-p="${i}"`, p.r+1, 1, F.rows)}</label>
-          <label>col${numField(`data-pk="c" data-p="${i}"`, p.c+1, 1, F.cols)}</label>
-          <label>&#8597;${numField(`data-pk="rs" data-p="${i}"`, p.rs, 1, F.rows)}</label>
-          <label>&#8596;${numField(`data-pk="cs" data-p="${i}"`, p.cs, 1, F.cols)}</label>
+          <label>row${numInput(`data-pk="r" data-p="${i}"`, p.r+1, 1, F.rows, false, true)}</label>
+          <label>col${numInput(`data-pk="c" data-p="${i}"`, p.c+1, 1, F.cols, false, true)}</label>
+          <label>&#8597;${numInput(`data-pk="rs" data-p="${i}"`, p.rs, 1, F.rows, false, true)}</label>
+          <label>&#8596;${numInput(`data-pk="cs" data-p="${i}"`, p.cs, 1, F.cols, false, true)}</label>
           <input type="text" class="fig-ptitle" data-pk="title" data-p="${i}" value="${esc(p.title)}" placeholder="panel title">${p.ylabel != null ? `
           <input type="text" class="fig-ptitle" data-pk="ylabel" data-p="${i}" value="${esc(p.ylabel)}" placeholder="Y title" title="This panel's Y title">` : ''}
           <button class="btn is-danger btn-sm" data-del-panel="${i}" title="Remove panel">&#10005;</button>
@@ -1941,10 +1938,10 @@ function controlsHtml(){
     ${chk('Show a value on every data point','on','dl')}
     ${dep(!DL.on, `
       ${sel('Position','pos',[['above','above the mark'],['inside','inside, at the top'],['center','centred'],['below','below the mark']],DL.pos,'dl')}
-      <label class="fig-row"><span>Rotation (&deg;)</span>${numField('data-dl="rot"', DL.rot, 0, 90)}</label>
-      <label class="fig-row"><span>Distance (px)</span>${numField('data-dl="off"', DL.off, -100, 100)}</label>
-      <label class="fig-row"><span>Decimals</span>${numField('data-dl="dec"', DL.dec, 0, 6)}</label>
-      <label class="fig-row"><span>Size (pt)</span>${numField('data-dl="size"', DL.size, 3, 24)}</label>
+      <label class="fig-row"><span>Rotation (&deg;)</span>${numInput('data-dl="rot"', DL.rot, 0, 90)}</label>
+      <label class="fig-row"><span>Distance (px)</span>${numInput('data-dl="off"', DL.off, -100, 100)}</label>
+      <label class="fig-row"><span>Decimals</span>${numInput('data-dl="dec"', DL.dec, 0, 6, false, true)}</label>
+      <label class="fig-row"><span>Size (pt)</span>${numInput('data-dl="size"', DL.size, 3, 24)}</label>
       ${chk('Colour each label for contrast with what is behind it','autoInk','dl')}
       <p class="txt-meta">Bars keep the text the source plot formatted (value &plusmn; error); everything else shows its Y value.</p>`)}
   </section>
@@ -1966,13 +1963,13 @@ function controlsHtml(){
       <button class="color-swatch" data-inksw data-color="${esc(F.inkColor)}" style="background:${esc(F.inkColor)}" title="Frame, ticks, numbers, titles, legend: everything but the data"></button></div>
     <div class="fig-row"><span>X tick labels tilt (&deg;)</span>${F.catRotAuto
       ? `<input type="text" value="${lastCatRot}" data-autorot disabled title="Chosen automatically: the least that keeps the names inside their panel and apart">`
-      : numField('data-k="catRot"', F.catRot, 0, 90)}
+      : numInput('data-k="catRot"', F.catRot, 0, 90)}
       <label class="fig-check fig-rowcheck" title="Tilt chosen automatically: the least that keeps the names inside their panel and apart"><input type="checkbox" data-k="catRotAuto"${F.catRotAuto ? ' checked' : ''}> Auto</label></div>
     <div class="fig-subhead">Font sizes (pt)</div>
-    <label class="fig-row"><span>Tick numbers</span>${numField('data-f="tick"', F.font.tick, 4, 24)}</label>
-    <label class="fig-row"><span>Axis titles</span>${numField('data-f="axis"', F.font.axis, 4, 24)}</label>
-    <label class="fig-row"><span>Legend</span>${numField('data-f="legend"', F.font.legend, 4, 24)}</label>
-    <label class="fig-row"><span>Panel titles</span>${numField('data-f="title"', F.font.title, 4, 24)}</label>
+    <label class="fig-row"><span>Tick numbers</span>${numInput('data-f="tick"', F.font.tick, 4, 24)}</label>
+    <label class="fig-row"><span>Axis titles</span>${numInput('data-f="axis"', F.font.axis, 4, 24)}</label>
+    <label class="fig-row"><span>Legend</span>${numInput('data-f="legend"', F.font.legend, 4, 24)}</label>
+    <label class="fig-row"><span>Panel titles</span>${numInput('data-f="title"', F.font.title, 4, 24)}</label>
   </section>`;
 }
 
@@ -2555,14 +2552,11 @@ function wireControls(){
 function runControl(t){
   if (rebuilding || !F || !t.isConnected) return;
   const was = beforeEdit();
+  typed = shownIn(t);
   const rebuild = applyControl(t);
   if (rebuild === null || refuseControl(was, t, rebuild)) return;
-  // Echo the committed value back with a decimal point, so a comma typed by hand
-  // is accepted but never left standing in the field.
-  if (t.dataset.num && !rebuild){
-    const v = parseFloat(String(t.value).replace(',', '.'));
-    if (isFinite(v)){ t.value = String(v); t.defaultValue = t.value; }   // the value to go back to
-  }
+  // The value taken (readNum showed it as the app writes a number), the one to go back to.
+  if (t.dataset.num && !rebuild) t.defaultValue = t.value;
   pushUndo();
   refresh(rebuild);
 }
@@ -2587,6 +2581,9 @@ const newFaults = was => faultsNow().filter(f=> !was.keys.has(f.key));
 const newFault = was => newFaults(was)[0];
 // What became of a number refused: what was typed and what is kept.
 const notTaken = (typed, kept)=> `${typed} not taken; ${kept} kept.`;
+// What the control being applied showed (runControl), as a refusal quotes it: a field's text as
+// typed, before it shows the value it takes (readNum).
+let typed = '';
 // The control of the sidebar rebuilt that stands where `el` stood: the same data attributes.
 const twinOf = el => controlsEl.querySelector(el.tagName + [...el.attributes].filter(a=> a.name.startsWith('data-'))
   .map(a=> `[${a.name}="${CSS.escape(a.value)}"]`).join(''));
@@ -2601,7 +2598,6 @@ function backTo(was){ applySnapshot(was.snap); rebuildControls(); markMixedToggl
 function refuseControl(was, t, rebuild){
   const f = newFault(was);
   if (!f) return false;
-  const typed = shownIn(t);
   let at = t;
   if (t.dataset.num && !rebuild){ applySnapshot(was.snap); t.value = t.defaultValue; }
   else { backTo(was); at = twinOf(t) || t; }
@@ -2650,7 +2646,7 @@ function applyK(t){
   let rebuild = beforeK(k, t);
   if (FM.NUM_KEYS.has(k)){ const v = numberK(k, t); if (v === null) return null; F[k] = v; }
   else F[k] = t.type === 'checkbox' ? t.checked : t.value;
-  if (k === 'rows' || k === 'cols'){ F[k] = Math.max(1, Math.round(F[k] || 1)); rebuild = true; }
+  if (k === 'rows' || k === 'cols') rebuild = true;
   // Keys that decide which controls are on show have to redraw the sidebar, not
   // just the figure — the fields they reveal or lock are part of their effect.
   if (FM.SHOWS_MORE.has(k)) rebuild = true;
@@ -2700,7 +2696,7 @@ function numberK(k, t){
 }
 // A bound refused for its order (FM.boundOrder): why under it, the field back to the bound in force.
 function refuseBound(t, why){
-  flashFieldInvalid(t, `${why}: ${notTaken(String(t.value).trim(), t.defaultValue)}`);
+  flashFieldInvalid(t, `${why}: ${notTaken(typed, t.defaultValue)}`);
   t.value = t.defaultValue;
 }
 // The range column's automatic switch: the figure's while sharing, else that of the group
@@ -2757,7 +2753,8 @@ function applyPanel(t){
   const i = +t.dataset.p, p = F.panels[i]; if (!p) return null;
   const k = t.dataset.pk;
   if (k === 'title' || k === 'ylabel'){ p[k] = t.value; return false; }
-  return !FM.movePanel(F, i, k, t.value);
+  const v = readNum(t); if (v === null) return null;
+  return !FM.movePanel(F, i, k, v);
 }
 // Held by the category, so every series standing on that sample reads it.
 function applyCatName(t){
@@ -2950,7 +2947,7 @@ function delPanel(i){
 // For the SEM figure (sem-figure.js), the composer's other kind: the page, the fonts,
 // the composer itself and its parts.
 export { FONTS, PX_MM, PT_PX, contrastInk, alignPicker, ALIGN_ICON, GRIP, controlsEl, rebuilding, renderPreview, rebuildControls,
-  numField, num, chk, sel, autoNum, readNum, wireRowDrag };
+  numInput, num, chk, sel, autoNum, readNum, wireRowDrag };
 
 /* The composer, on one kind of figure. A kind is a plain object of hooks:
      open()                takes its model and state (called once the composer is its own)

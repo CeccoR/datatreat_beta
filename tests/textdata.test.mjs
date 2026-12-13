@@ -8,7 +8,7 @@
    last cell empty in some rows an empty cell, not a column missing (v582). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { textEncoding, decodeText, textLines, splitFields, parseNum, isNum, readXY, readTable, readColumns, nameUnit } from '../textdata.js';
+import { textEncoding, decodeText, textLines, splitFields, parseNum, isNum, fieldNum, numText, readXY, readTable, readColumns, nameUnit } from '../textdata.js';
 import { drsCsv, gcCsv } from './fixtures.mjs';
 
 const utf16 = (s, be, bom)=>{
@@ -66,6 +66,25 @@ test('numbers: either decimal mark, "." only ever one, what follows a number not
   for (const v of ['', 'F(R)', undefined, null]) assert.ok(Number.isNaN(parseNum(v)), String(v));
   assert.ok(isNum('0,523') && isNum('-.5') && isNum('1e3') && isNum('1,234.5'));
   assert.ok(!isNum('250 37') && !isNum('350 nm') && !isNum('') && !isNum(undefined));
+});
+
+/* A numeric field of the page (v619, CLAUDE.md): either decimal mark, no grouping, a whole
+   number with no mark; shown back as String gives it. Fails on v617 (no fieldNum, numText). */
+test('numeric fields: either decimal mark, no thousands separator, the value taken shown in one format', ()=>{
+  const ok = [['1,5', 1.5], ['1.5', 1.5], ['.2', 0.2], [',2', 0.2], ['-.5', -0.5], ['+3', 3], ['007', 7], ['1.', 1], ['1,', 1],
+    [' 2.50 ', 2.5], ['1e3', 1000], ['1,5e-3', 0.0015], ['-0', 0], ['0.0000001', 1e-7]];
+  for (const [t, v] of ok) assert.equal(fieldNum(t), v, t);
+  assert.ok(Object.is(fieldNum('-0'), 0), '−0 is 0');
+  for (const t of ['1.234,5', '1,234.5', '1 234', '1.234.5', '1,2,3', '1e', 'e3', '.', ',', '-', '0x10', 'Infinity', '1e999', 'abc', '12abc', '350 nm', '1_000'])
+    assert.equal(fieldNum(t), undefined, t);
+  for (const t of ['', '   ', null, undefined]) assert.equal(fieldNum(t), null, String(t));
+  // A whole number: no mark at all ('1.000' may be a thousand), whole, an exponent allowed.
+  for (const [t, v] of [['25', 25], ['-3', -3], ['1e2', 100], [' 7 ', 7]]) assert.equal(fieldNum(t, true), v, t);
+  for (const t of ['2.5', '1.000', '1,000', '25.0', '25,', '1e-1', '1.5e1']) assert.equal(fieldNum(t, true), undefined, t);
+  // Shown: what reads back as the number, '.' its mark, nothing added.
+  assert.deepEqual([1.5, 0.2, 1000, 7, -0.5, 0.0015, 1e-7, 1e21, 0, -0].map(numText), ['1.5', '0.2', '1000', '7', '-0.5', '0.0015', '1e-7', '1e+21', '0', '0']);
+  for (const v of [null, undefined, NaN, Infinity]) assert.equal(numText(v), '', String(v));
+  for (const [t] of ok) assert.equal(fieldNum(numText(fieldNum(t))), fieldNum(t), t + ' read back');
 });
 
 test('DRS: two columns of numbers read the same in every dialect', ()=>{

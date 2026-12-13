@@ -278,10 +278,6 @@ export const readCard = (U, s)=> ({ norm: U.normOf(s.norm), smoothW: U.num(s.smo
 export const stateOf = (recs, saved)=> ({ cards: recs.map(a=> ({ ...saved(a), norm: a.norm, smoothW: a.smoothW })) });
 
 /* ---- The smoothing width ---- */
-// A width typed (its field's change), a number from 0 (either decimal mark), else 0.
-export const widthIn = v => Math.max(0, parseFloat(String(v).replace(',', '.')) || 0);
-// The width the field holds: the record's, exact, while the field shows it unchanged.
-export const widthOf = (value, shown, w)=> value === shown && Number.isFinite(w) ? w : parseFloat(String(value).trim().replace(',', '.'));
 /* What a width spans in points of the spectra, at each one's step: one number, or the
    range when the steps differ (off at 0, nothing with no spectrum or no value), and its
    tooltip. → { t, tip } */

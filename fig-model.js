@@ -294,11 +294,6 @@ export function plotted(a, map){
     return { ...e, name, color: e.s.color };
   });
 }
-// An operation as it is typed: a number, else null (the field shakes and shows the record's again).
-export function opIn(raw){
-  const v = parseNum(raw);
-  return /^[+-]?(\d+([.,]\d*)?|[.,]\d+)([eE][+-]?\d+)?$/.test(raw) && Number.isFinite(v) ? v : null;
-}
 // The Add series window's files: the series included by file, in the trace list's order, a
 // file where its first series is.
 export function pickGroups(map){

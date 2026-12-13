@@ -1204,8 +1204,9 @@ test('a save, a rename from the list and an import waiting on a file\'s hash, th
 
     // S3 changed and saved, then renamed in the list, both waiting: written as the page went, the
     // save then the rename (v599: its own write, to v598 merged into the save's); its state the
-    // save's, its name the rename's; its tab S4, saved.
-    await hold(page); await loadFiles(page, 'xrd', [y]);
+    // save's, its name the rename's; its tab S4, saved. (the page reloaded on the Projects list
+    // shows it again, v614: the XRPD tab shown from it)
+    await switchTab(page, 2); await hold(page); await loadFiles(page, 'xrd', [y]);
     await switchTab(page, 0); await relabel(page, 'gc', 'L2');
     await pressRead();
     await renameReload('S3', 'S4');

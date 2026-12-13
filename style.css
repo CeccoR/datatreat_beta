@@ -674,7 +674,6 @@ main {
   margin: 8px 0 4px;
 }
 input[type="text"],
-input[type="number"],
 select {
   width: 100%;
   padding: 7px 9px;
@@ -1483,7 +1482,7 @@ span.color-swatch.swatch-gap { margin-right: 5px; }
   border: 2px solid rgba(0,0,0,0.22);
   cursor: pointer;
 }
-.cp-popup input[type="number"].cp-num {
+.cp-popup input.cp-num {
   width: 56px;
   text-align: center;
   font-size: 11px;
@@ -2201,6 +2200,8 @@ button.btn.plot-dl-btn.is-on:active:not(:disabled) {
 .rv-cif .rv-key { flex: none; width: 10px; height: 10px; border-radius: 3px; }
 .rv-cif .rv-cif-f { flex: 1 1 auto; min-width: 0; color: var(--text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rv-cif .rv-cif-sg { flex: none; color: var(--muted); font-size: 12px; white-space: nowrap; }
+/* (the Scherrer card's None row, v617: no phase, its word in the muted grey) */
+.rv-cif-none .rv-cif-f { color: var(--muted); font-weight: 400; }
 .rv-cif .rv-del { flex: none; background: none; border: none; color: var(--muted); padding: 2px 3px; cursor: pointer; line-height: 1; display: inline-flex; }
 .rv-cif .rv-del:hover:not(:disabled) { color: var(--bad); }
 .rv-cif .rv-del:disabled { opacity: .3; cursor: default; }
@@ -3677,6 +3678,7 @@ svg.plot.gci-over { aspect-ratio: 3.236; }
 .gci-legend { margin-top: 6px; }
 .gci-legend i.gci-mk { width: 9px; height: 9px; border-radius: 0; background: none; border: 1.5px solid currentColor; color: var(--muted); }
 .gci-legend i.gci-mk-dot { border-radius: 50%; background: currentColor; }
+.gci-legend i.gci-mk-ring { border-radius: 50%; }
 /* (the GC table's cross, as small on the key as on the plot) */
 .gci-legend i.gci-mk-x { width: 6px; height: 6px; border: none; color: #9aa3ad; background: linear-gradient(45deg, transparent 38%, currentColor 38% 62%, transparent 62%), linear-gradient(-45deg, transparent 38%, currentColor 38% 62%, transparent 62%); }
 .plot-chips.gci-ov-sel { gap: 10px; }
@@ -3692,6 +3694,7 @@ svg.plot.gci-over { aspect-ratio: 3.236; }
 .gci-win input { width: 58px; padding: 2px 5px; margin-left: 3px; }
 .gci-win-peaks { font-size: 11px; flex-basis: 100%; }
 table.gci-values th, table.gci-values td { white-space: nowrap; padding: 4px 6px; }
+table.gci-values td.gci-nd { white-space: normal; }
 .gci-bad { color: var(--bad); font-weight: 600; }
 /* A warning in the Windows and Peaks boxes, and under a standard's fit: compact (v571: to v570
    an amber line, .gci-flag's own). */

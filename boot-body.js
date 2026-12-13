@@ -18,6 +18,33 @@
   } catch(e){}
 })();
 
+/* Tabs to restore (tabs.js keeps RESTORE_KEY as its bar changes): the page starts under the
+   module loader, the header on show, Home not on show nor marked (v614: to v613 Home was revealed
+   as the page loaded, seconds before the tab on show where the version check or the records took
+   them). The restore takes it over (tabs.js restored): the tab on show comes under it, or the
+   section of the address (Home, Projects, Settings) at once. Never more than 6 s: Home then, as
+   to v613. With none (a first visit, every tab closed), Home as ever, no loader. */
+(function(){
+  var on = false;
+  try { on = localStorage.getItem('datatreat-restore') === '1'; } catch(e){}
+  if (!on) return;
+  var el = document.createElement('div'), bar = document.getElementById('topbar');
+  var home = document.querySelector('#nav button[data-tab="home"]');
+  var mark = function(v){ home.classList.toggle('is-on', v); home.setAttribute('aria-selected', v ? 'true' : 'false'); };
+  el.className = 'module-loader show';
+  el.setAttribute('data-boot', '');
+  el.innerHTML = '<div class="module-loader-spin"></div>';
+  document.body.appendChild(el);
+  el.style.top = (bar ? Math.max(0, Math.round(bar.getBoundingClientRect().bottom)) : 0) + 'px';
+  if (home && ['home','projects','settings'].indexOf(location.hash.slice(1)) < 0) mark(false);
+  document.documentElement.classList.remove('app-booting');
+  setTimeout(function(){
+    if (!el.hasAttribute('data-boot')) return;
+    el.removeAttribute('data-boot'); el.classList.remove('show');
+    if (home && !document.querySelector('#nav button.is-on')) mark(true);
+  }, 6000);
+})();
+
 /* The service worker, for offline / installable use (secure contexts only), and the
    prompt shown when a new version of it is ready. */
 function showPwaUpdate(worker){

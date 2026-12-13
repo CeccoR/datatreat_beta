@@ -6,15 +6,30 @@
    and one electrical spike) integrated back to its areas within their sd, the step and the
    system peak too, the spike found; a window past the data's end NaN; no trapezoid any more
    (v545: neither in the method nor in a result); the curves of a window redrawn from its
-   stored parameters; the raw-text reader (decimal comma, a trailing ';', a short column,
-   CRLF; '.' decimals and ',' separators); the calibration line with and without intercept;
+   stored parameters (the raw-text reader, gc-tcd-read.js, outside the engine from v615:
+   gctcd-read.test.mjs); the calibration line with and without intercept;
    the software's factor carried over (median of area/%mol); and the workers' pool
    (gc-tcd-pool.js) on worker_threads made to look like Web Workers: the results of one call
    each, in order, progress said, cancelled by an AbortSignal; files of their own times and
    methods of their own in one call (v578). The engine's id (v588: ENGINE_ID, in the key of
    every result a project saves) changed with the engine: gc-tcd.js and gc-tcd.worker.js
    hashed beside the id in tests/golden/tcdengine.json, either file changed under the same id a
-   failure (npm run test:update writes the golden anew only with a new id). */
+   failure (npm run test:update writes the golden anew only with a new id). v623, the gases'
+   areas never negative: the threshold of a series' pooled noise areas (the k-th largest, k =
+   (N + 1)/20, 5 % false detections over noise-only series), the value reported (the area, else
+   0 not detected under U, suspicious below −2T − 2s), a chromatogram on its own; the noise
+   fits' budget over a series (N = min(20n − 1, 499) at n = 1, 10, 25, 26, 60) and a chromatogram
+   of other noise on its own 19, on whole synthetic chromatograms; and a series integrated with
+   its noise fits on the pool, the same on 1 and 3 workers, its weak and strong peaks as the rule
+   says, never a negative area. v624: each window fitted again with each set of its gases that
+   could be found not detected held at 0 (`held`), the refit shown for the gases not detected
+   (one or both): the other gas's area, the model without the gas, the free fit kept; the same
+   again and on 1 and 3 workers; a series with no noise at all, each chromatogram on its own.
+   v625 (tcd-6, the same doubles, faster): each fast path against the plain one, bit for bit (the
+   EMG a term at a time, erfc and erfcx by branch). v626 (tcd-7): the peak shape's derivatives in
+   closed form (peakGrad) against Richardson-extrapolated central differences of the model, at the
+   limits, in the underflow and on both erf branches; a window's whole Jacobian (windowProblem)
+   against those of its residuals, at its start and at its solution. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -29,10 +44,13 @@ const ENGINE = new URL('./golden/tcdengine.json', import.meta.url);
 const near = (a, b, tol, what)=> assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} vs ${b} (tolerance ${tol})`);
 const rel = (a, b, tol, what)=> assert.ok(Math.abs(a - b) <= tol*Math.abs(b), `${what}: ${a} vs ${b} (relative tolerance ${tol})`);
 
-// A seeded generator (LCG) and its normal deviates (Box–Muller).
-function normal(seed){
+// A seeded generator (LCG) of uniform deviates in (0, 1), and its normal deviates (Box–Muller).
+function uniform(seed){
   let s = seed >>> 0;
-  const u = ()=>{ s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return (s + 0.5)/4294967296; };
+  return ()=>{ s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return (s + 0.5)/4294967296; };
+}
+function normal(seed){
+  const u = uniform(seed);
   return ()=> Math.sqrt(-2*Math.log(u()))*Math.cos(2*Math.PI*u());
 }
 // A synthetic chromatogram from the model: linear baseline, the step after O2, three peaks.
@@ -89,6 +107,104 @@ test('the peak model: each EMG and each peak of area 1 by A; the stable branch w
   const p = G.physical([10, 290, Math.log(0.5), 0.6, 0.2, Math.log(2), Math.log(3), 0.1]);
   assert.deepEqual(Object.keys(p), ['A', 'mu', 'sigma', 'dmu', 'fc', 'tau1', 'tau2', 'w2']);
   near(p.sigma, 0.5, 1e-15, 'sigma'); near(p.dmu, 0.3, 1e-15, 'dmu'); near(p.tau1, 1, 1e-15, 'tau1'); near(p.tau2, 2.5, 1e-15, 'tau2');
+});
+
+/* v625: the engine faster with the same doubles. Each fast path against the plain one it stands
+   for, bit for bit (Object.is): an EMG worked out a term at a time (its constants once, +0 without
+   the calls where exp(−x²/2) underflows) against v624's formula at each point, over both erf
+   branches; erfc and erfcx (CALERF's branches apart) against v624's CALERF on every branch. */
+test('v625: the fast paths give the plain paths\' doubles: the EMG a term at a time with its underflow and both erf branches, erfc and erfcx', ()=>{
+  const same = (a, b, what)=>{ for (let i = 0; i < b.length; i++) if (!Object.is(a[i], b[i])) assert.fail(`${what}, [${i}]: ${a[i]} vs ${b[i]}`); };
+  // v624's CALERF: [x, erfc(x), erfcx(x)]
+  const cody = [[0, 1, 1], [-0, 1, 1], [1e-17, 1, 1], [0.3, 0.6713732405408727, 0.7345993345676552], [-0.3, 1.3286267594591274, 1.4537492328427657],
+    [0.46875, 0.5073865267820621, 0.6320696892495562], [-0.46875, 1.492613473217938, 1.859402416871422], [0.5, 0.4795001221869535, 0.6156903441929259],
+    [-0.5, 1.5204998778130465, 1.9523604891825568], [2.5, 0.000406952017444959, 0.2108063640611436], [-2.5, 1.999593047982555, 1035.8148429726227],
+    [4, 1.541725790028002e-8, 0.1369994576250614], [-4, 1.999999984582742, 17772220.904016286], [4.5, 1.9661604415428873e-10, 0.12248480427384141],
+    [-4.5, 1.999999999803384, 1245928884.274406], [26, 5.663192408856143e-296, 0.021683584850562907], [-26, 2, 7.657724931490568e+293],
+    [26.6, 0, 0.021195178159166477], [-26.6, 2, 3.894337719605585e+307], [-26.7, 2, Infinity], [30, 0, 0.01879588886141675],
+    [1e8, 0, 5.641895835477563e-9], [3e307, 0, 0], [NaN, NaN, NaN], [Infinity, 0, 0], [-Infinity, 2, Infinity]];
+  for (const [x, c, cx] of cody){ same([G.erfc(x)], [c], `erfc(${x})`); same([G.erfcx(x)], [cx], `erfcx(${x})`); }
+  // v624's EMG, a point at a time
+  const emg1 = (t, mu, s, tau)=>{
+    const x = (t - mu)/s, z = (s/tau - x)/Math.SQRT2;
+    if (z >= 0) return 0.5/tau*Math.exp(-0.5*x*x)*G.erfcx(z);
+    if (z < 0){ const r = s/tau; return 0.5/tau*Math.exp(0.5*(r*r) - x*s/tau)*G.erfc(z); }
+    return NaN;
+  };
+  const u = uniform(625), t = Array.from({ length: 291 }, (_, i)=> 268 + i/5), lu = (a, b)=> Math.exp(Math.log(a) + (Math.log(b) - Math.log(a))*u());
+  const seen = { underflow: 0, erfcx: 0, erfc: 0 };
+  for (let k = 0; k < 400; k++){
+    const mu = 250 + 100*u(), s = lu(0.05, 3), tau = k % 50 === 7 ? -lu(0.1, 5) : k % 50 === 9 ? Infinity : lu(0.01, 30);
+    same(G.emg(t, mu, s, tau), t.map(ti=> emg1(ti, mu, s, tau)), `EMG (${mu}, ${s}, ${tau})`);
+    t.forEach(ti=>{ const x = (ti - mu)/s, z = (s/tau - x)/Math.SQRT2; if (z < 0) seen.erfc++; else if (-0.5*x*x < -746) seen.underflow++; else seen.erfcx++; });
+  }
+  assert.ok(seen.underflow > 1000 && seen.erfcx > 1000 && seen.erfc > 1000, JSON.stringify(seen));
+});
+
+/* v626: the peak shape's 7 columns of the Jacobian in closed form (peakGrad, research/gc-analytic).
+   Against central differences of the model written out plainly (Σ c_j E_j over G.emg's terms),
+   Richardson-extrapolated (steps h and h/2, h = 1e-3, σ·1e-3 for mu: about 1e-10 of a column's
+   scale): at the fitted shapes of H₂, O₂ and S310, each shape parameter at its lower and upper
+   limit, and random shapes within them, every column within 1e-8 of its scale (its largest
+   value, at least 1e-6 of the peak's); F the peak's own (peakShape, A = 1) to the bit; where
+   exp(−x²/2) underflows left of both Gaussians, every derivative 0; the terms on both erf
+   branches. */
+test('v626: peakGrad, the peak shape\'s derivatives in closed form, against Richardson central differences: at the limits, in the underflow, on both erf branches', ()=>{
+  const t = Array.from({ length: 291 }, (_, i)=> 268 + i/5), n = t.length, L = Math.log, u = uniform(626);
+  const plain = q =>{
+    const p = G.physical(q), m2 = p.mu + p.dmu, E = [[p.mu, p.tau1], [p.mu, p.tau2], [m2, p.tau1], [m2, p.tau2]].map(([mu, tau])=> G.emg(t, mu, p.sigma, tau));
+    const c = [(1 - p.fc)*(1 - p.w2), (1 - p.fc)*p.w2, p.fc*(1 - p.w2), p.fc*p.w2];
+    return t.map((_, i)=> c[0]*E[0][i] + c[1]*E[1][i] + c[2]*E[2][i] + c[3]*E[3][i]);
+  };
+  const central = (q, j, h)=>{ const a = q.slice(), b = q.slice(); a[j] += h; b[j] -= h; const fa = plain(a), fb = plain(b); return fa.map((v, i)=> (v - fb[i])/(2*h)); };
+  const richardson = (q, j, h)=>{ const d1 = central(q, j, h), d2 = central(q, j, h/2); return d2.map((v, i)=> (4*v - d1[i])/3); };
+  // [A, mu, ls, dm, fc, lr1, lr2, w2]: three fitted shapes, each of them with one of ls … w2 at a limit (LIM), random shapes within them
+  const LIM = [[L(0.15), L(1.2)], [-3, 3], [0, 0.9], [L(0.05), L(3)], [L(0.5), L(8)], [0, 0.5]];
+  const fitted = [[1, 287.2, L(0.5), 0.7, 0.25, L(1.4), L(6.6), 0.06], [1, 302.3, L(0.3), -0.4, 0.1, L(0.4), L(6), 0.2], [1, 310.2, L(0.2), 2, 0.6, L(1.5), L(2), 0.4]];
+  const sets = [...fitted];
+  for (const f of fitted) LIM.forEach((lims, j)=> lims.forEach(v=>{ const q = f.slice(); q[j + 2] = v; sets.push(q); }));
+  for (let k = 0; k < 12; k++) sets.push([1, 270 + 54*u(), ...LIM.map(([a, b])=> a + (b - a)*u())]);
+  const seen = { underflow: 0, erfcx: 0, erfc: 0 };
+  for (const q of sets){
+    const p = G.physical(q), D = G.peakGrad(Array.from({ length: 8 }, ()=> new Float64Array(n)), t, n, p);
+    const F = G.peakShape(t, { ...p, A: 1 }), Fmax = Math.max(...F);
+    for (let i = 0; i < n; i++) if (!Object.is(D[0][i], F[i])) assert.fail(`${q}: F[${i}] ${D[0][i]} vs peakShape's ${F[i]}`);
+    for (let j = 1; j < 8; j++){
+      const R = richardson(q, j, j === 1 ? 1e-3*p.sigma : 1e-3), scale = Math.max(...R.map(Math.abs), 1e-6*Fmax);
+      for (let i = 0; i < n; i++) assert.ok(Math.abs(D[j][i] - R[i]) <= 1e-8*scale, `${q}: column ${j}, [${i}]: ${D[j][i]} vs ${R[i]} (scale ${scale})`);
+    }
+    for (let i = 0; i < n; i++){
+      const x0 = (t[i] - p.mu)/p.sigma, x2 = (t[i] - p.mu - p.dmu)/p.sigma;
+      if (x0 < 0 && x2 < 0 && -0.5*x0*x0 < -746 && -0.5*x2*x2 < -746){ seen.underflow++; for (let j = 0; j < 8; j++) assert.ok(D[j][i] === 0, `${q}: column ${j} at the underflowing [${i}]: ${D[j][i]}`); }
+      for (const [x, tau] of [[x0, p.tau1], [x0, p.tau2], [x2, p.tau1], [x2, p.tau2]]) seen[(p.sigma/tau - x)/Math.SQRT2 >= 0 ? 'erfcx' : 'erfc']++;
+    }
+  }
+  assert.ok(seen.underflow > 1000 && seen.erfcx > 10000 && seen.erfc > 10000, JSON.stringify(seen));
+});
+
+/* v626: a window's whole Jacobian (windowProblem's, as the solver takes it: the peaks' analytic
+   columns, the step's, the baseline's and the priors') against central differences of its
+   residuals, Richardson-extrapolated (h = 1e-3 of each parameter's scale), at the start vector
+   and at the solution, within 1e-7 of each column's scale; the same doubles whether the residuals
+   were last worked out at its point or elsewhere (the peaks' EMG terms worked out again). */
+test('v626: a window\'s whole Jacobian against Richardson central differences of its residuals, at its start and at its solution', ()=>{
+  const { t, y } = synth(), P = G.windowProblem(t, y, G.DEFAULT_METHOD.windows[0], G.DEFAULT_METHOD.fit), { nPar, m } = P;
+  assert.deepEqual([P.npk, P.ng, P.nb, nPar, m], [3, 1, 2, 29, P.tw.length + 21]);
+  const sol = G.leastSquaresTrf(P.residuals, P.jacobian, P.x0, P.lo, P.hi, { xScale: P.sc });
+  assert.ok(sol.success, 'the fit converges');
+  for (const [where, x] of [['the start', Float64Array.from(P.x0)], ['the solution', Float64Array.from(sol.x)]]){
+    P.residuals(x);
+    const J = P.jacobian(x);
+    for (let j = 0; j < nPar; j++){
+      const central = h =>{ const a = Float64Array.from(x), b = Float64Array.from(x); a[j] += h; b[j] -= h; const ra = P.residuals(a), rb = P.residuals(b); return ra.map((v, i)=> (v - rb[i])/(2*h)); };
+      const h = 1e-3*P.sc[j], d1 = central(h), d2 = central(h/2), R = d2.map((v, i)=> (4*v - d1[i])/3), scale = Math.max(...R.map(Math.abs));
+      for (let i = 0; i < m; i++) assert.ok(Math.abs(J[i*nPar + j] - R[i]) <= 1e-7*scale, `${where}: column ${j}, row ${i}: ${J[i*nPar + j]} vs ${R[i]} (scale ${scale})`);
+    }
+    const away = Float64Array.from(x); away[1] += 0.1; away[2] += 0.01; away[17] -= 0.1;
+    P.residuals(away);
+    const J2 = P.jacobian(x);
+    for (let i = 0; i < J.length; i++) if (!Object.is(J2[i], J[i])) assert.fail(`${where}: [${i}] ${J2[i]} vs ${J[i]}, the terms left elsewhere`);
+  }
 });
 
 test('the solver: scipy least_squares(trf) answers on toy problems, with bounds, x_scale and soft_l1', ()=>{
@@ -178,23 +294,6 @@ test('spikes: one point far from its neighbours is found, a peak’s apex is not
   assert.deepEqual([...sp.keys()].filter(i=> sp[i]), [60]);
 });
 
-test('readTcd: decimal comma, a trailing ";", a short column, CRLF; "." decimals with "," or tab separators', ()=>{
-  const text = '0;-7,5;12,25;;\r\n0,2;-7,25;12,5;3;\r\n0,4;-7;12,75;;\r\n0,6;-6,75;;;\r\n';
-  const d = G.readTcd(text);
-  assert.deepEqual(d.t, [0, 0.2, 0.4, 0.6]);
-  assert.equal(d.cols.length, 3, 'the column blank throughout but one value kept; the trailing one dropped');
-  assert.deepEqual(d.cols[0], [-7.5, -7.25, -7, -6.75]);
-  assert.deepEqual(d.cols[1].slice(0, 3), [12.25, 12.5, 12.75]);
-  assert.ok(Number.isNaN(d.cols[1][3]), 'a column ending early: NaN after its end');
-  assert.deepEqual(d.cols[2].map(v=> Number.isNaN(v) ? null : v), [null, 3, null, null]);
-  const e = G.readTcd('0,-7.5,12.25\n0.2,-7.25,12.5\n');
-  assert.deepEqual(e, { t: [0, 0.2], cols: [[-7.5, -7.25], [12.25, 12.5]] });
-  assert.deepEqual(G.readTcd('﻿time\tA\n0\t1.5\n0.2\t2.5\n'), { t: [0, 0.2], cols: [[1.5, 2.5]] });
-  assert.ok(G.readTcd('').error);
-  assert.ok(G.readTcd('a;b\nc;d\n').error);
-  assert.match(G.readTcd('0;1\n0,2;2\n0;3\n').error, /does not increase/);
-});
-
 test('fitCalibration: least squares with and without intercept, R², the residuals', ()=>{
   const pts = [{ conc: 0.5, area: 5100 }, { conc: 1, area: 10050 }, { conc: 2, area: 20200 }, { conc: 5, area: 49800 }, { conc: 10, area: 100300 }];
   const a = G.fitCalibration(pts);
@@ -261,4 +360,142 @@ test('the pool: chromatograms over workers, the results of one call each in orde
   const pre = new AbortController(); pre.abort();
   await assert.rejects(integrateMany(many, { makeWorker, signal: pre.signal }), e=> e.name === 'AbortError');
   assert.deepEqual(await integrateMany([], { makeWorker }), { results: [], ms: [], wall: 0 });
+});
+
+/* ---- v623: the gases' areas never negative ---- */
+// A series' results as the engine gives them (each gas's free area and noise areas), fabricated.
+const fake = (rows, own = [])=> rows.map(([A, noise], j)=> ({ gases: { h2: { area: A, sd: 1, tApex: 287, chi2r: 1, window: 'H2O2', noise } }, windows: [], own: !!own[j] }));
+const draws = (z, n)=> Array.from({ length: n }, ()=> z());
+
+test('decideSeries: T the k-th largest of the pooled noise areas, k = (N + 1)/20; the area above it, else 0 not detected under U = T + 1.645 s; suspicious below −2T − 2s; on its own, its own 19 (v623)', ()=>{
+  const z = normal(5);
+  for (const sizes of [[19], [10, 9], [20, 20, 19], [20, 20, 20, 20, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19], [5, 4]]){
+    const noise = sizes.map(n=> draws(z, n)), all = noise.flat(), N = all.length;
+    const k = Math.max(1, Math.floor((N + 1)/20)), T = Math.max(0, all.slice().sort((a, b)=> b - a)[k - 1]), s = Math.sqrt(all.reduce((q, v)=> q + v*v, 0)/N);
+    const out = G.decideSeries(fake(sizes.map((_, j)=> [j === 0 ? T : T + 1e-9, noise[j]])));
+    out.forEach((r, j)=>{
+      const x = r.gases.h2;
+      assert.equal(x.T, T, `N = ${N}: T the ${k}-th largest`);
+      assert.equal(x.det, j !== 0, 'detected above T, not at it');
+      assert.equal(x.area, j === 0 ? 0 : T + 1e-9);
+      assert.equal(x.free, j === 0 ? T : T + 1e-9);
+      if (j === 0) near(x.U, T + 1.645*s, 1e-12, 'U'); else assert.ok(Number.isNaN(x.U), 'no limit where detected');
+    });
+  }
+  assert.equal(Math.floor(500/20), 25, '499: the 25th largest');
+  // negative: 0, not detected; beyond −2T − 2s suspicious; never a negative area; decided again the same
+  const noise = draws(z, 19), T = Math.max(...noise), s = Math.sqrt(noise.reduce((q, v)=> q + v*v, 0)/19);
+  const out = G.decideSeries(fake([[-2*T - 2*s + 1e-6, noise], [-2*T - 2*s - 1e-6, []], [NaN, []]]));
+  assert.deepEqual(out.map(r=> [r.gases.h2.area, r.gases.h2.det, r.gases.h2.sus]).slice(0, 2), [[0, false, false], [0, false, true]]);
+  assert.ok(Number.isNaN(out[2].gases.h2.area) && !('det' in out[2].gases.h2), 'no fit: as it is');
+  assert.deepEqual(G.decideSeries(JSON.parse(JSON.stringify(out))).slice(0, 2), JSON.parse(JSON.stringify(out.slice(0, 2))), 'decided again from free: the same');
+  // a chromatogram on its own: its own noise, out of the pool; none at all: above 0 kept, else 0 with no limit
+  const quiet = draws(z, 39).map(v=> v/10), loud = draws(z, 19).map(v=> 10*v), Tl = Math.max(0, Math.max(...loud));
+  const mix = G.decideSeries(fake([[1, quiet.slice(0, 20)], [1, quiet.slice(20)], [Tl - 1e-9, loud]], [false, false, true]));
+  assert.equal(mix[2].gases.h2.T, Tl); assert.equal(mix[0].gases.h2.T, quiet.slice().sort((a, b)=> b - a)[1], 'the pool without it: 39, the 2nd largest');
+  assert.deepEqual(mix.map(r=> r.gases.h2.det), [true, true, false]);
+  const bare = G.decideSeries(fake([[3, undefined], [-3, undefined]]));
+  assert.deepEqual(bare.map(r=> [r.gases.h2.area, r.gases.h2.det, Number.isNaN(r.gases.h2.T), Number.isNaN(r.gases.h2.U), r.gases.h2.sus]), [[3, true, true, true, false], [0, false, true, true, false]]);
+});
+
+test('decideSeries: noise-only series give 5 % false detections (4000 series of 25 at the budget 499, 4000 of one at 19) (v623)', ()=>{
+  const z = normal(11);
+  for (const [n, per] of [[25, [...Array(24).fill(20), 19]], [1, [19]]]){
+    let det = 0, all = 0;
+    for (let rep = 0; rep < 4000; rep++){
+      const out = G.decideSeries(fake(per.map(K=> [z(), draws(z, K)])));
+      out.forEach(r=>{ all++; if (r.gases.h2.det) det++; assert.ok(r.gases.h2.area >= 0); });
+    }
+    const rate = det/all;
+    assert.ok(Math.abs(rate - 0.05) < (n === 1 ? 0.01 : 0.004), `series of ${n}: ${(100*rate).toFixed(2)} % false detections`);
+  }
+});
+
+// Whole chromatograms (v623): 0–600 s at 0.2 s, the window's peaks and step, the system peak at
+// 265 s, N2 at 334 s and another gas at 150 s, a sloping baseline, white noise of a seeded
+// generator: clean stretches long enough for noise windows either side.
+const TW = Array.from({ length: 3001 }, (_, i)=> i/5);
+const OTHERS = [[300, 310.1], [400, 265], [3000, 334], [1500, 150]].map(([A, mu])=> G.peakShape(TW, shape(A, mu)));
+function whole({ h2 = 0, o2 = 800, noise = 1, seed = 1 } = {}){
+  const z = normal(seed), H = G.peakShape(TW, shape(h2, 287.0)), O = G.peakShape(TW, shape(o2, 302.0));
+  return TW.map((t, i)=> -5000 + 0.3*(t - 300) + G.step(t, -12, 305.6, 0.8) + H[i] + O[i] + OTHERS.reduce((q, p)=> q + p[i], 0) + noise*z());
+}
+
+test('noisePlan: N = min(20n − 1, 499) noise fits spread over a series (n = 1, 10, 25, 26, 60); a chromatogram of other noise on its own 19; one too short none (v623)', ()=>{
+  const cols = Array.from({ length: 60 }, (_, k)=> whole({ h2: 50*k, seed: 100 + k }));
+  for (const n of [1, 10, 25, 26, 60]){
+    const plan = G.noisePlan(TW, cols.slice(0, n)), N = Math.min(20*n - 1, 499), base = Math.floor(N/n);
+    assert.equal(plan.reduce((q, p)=> q + p.fits, 0), N, `n = ${n}: N`);
+    assert.deepEqual(plan.map(p=> p.fits), plan.map((_, j)=> base + (j < N % n ? 1 : 0)), `n = ${n}: spread`);
+    assert.ok(plan.every(p=> p.own === false));
+  }
+  assert.deepEqual(G.noisePlan(TW, cols.slice(0, 1)), [{ fits: 19, own: false }], 'alone: 19');
+  // twice the noise (or a tenth of it): on its own, 19; the pool's N over the other nine
+  for (const f of [2, 0.1]){
+    const odd = [...cols.slice(0, 4), whole({ h2: 100, noise: f, seed: 7 }), ...cols.slice(4, 9)], plan = G.noisePlan(TW, odd);
+    assert.deepEqual(plan[4], { fits: 19, own: true }, `noise × ${f}`);
+    assert.equal(plan.filter(p=> !p.own).reduce((q, p)=> q + p.fits, 0), 179);
+  }
+  // within 0.7–1.4 times the median: in the pool
+  assert.ok(G.noisePlan(TW, [...cols.slice(0, 9), whole({ noise: 1.2, seed: 8 })]).every(p=> !p.own));
+  // a chromatogram ending before the window does, or whose quiet stretches are all shorter than it: no fit, the pool's
+  const short = whole({ seed: 9 }).map((v, i)=> TW[i] > 320 ? NaN : v), busy = whole({ seed: 10 }).map((v, i)=> v + 400*Math.sin(TW[i]/9)*(Math.floor(TW[i]/45) % 2));
+  const plan = G.noisePlan(TW, [cols[0], short, busy, cols[1]]);
+  assert.deepEqual(plan.map(p=> p.fits), [20, 0, 0, 19]);
+  // (v624: a series where none has any noise window, each on its own: the same verdict, none)
+  assert.deepEqual([plan[1].own, G.noisePlan(TW, [short, busy]).map(p=> p.own)], [false, [true, true]]);
+});
+
+test('a series integrated with its noise fits on the pool: the same on 1 and 3 workers; a strong and a weak peak detected, as fitted; none not detected, 0; never negative (v623)', async ()=>{
+  const cols = [whole({ h2: 0, seed: 1 }), whole({ h2: 40, seed: 2 }), whole({ h2: 2000, seed: 3 })], plan = G.noisePlan(TW, cols);
+  assert.deepEqual(plan.map(p=> p.fits), [20, 20, 19]);
+  const jobs = cols.map((y, c)=> ({ t: TW, y, plan: plan[c] }));
+  const [a, b] = [await integrateMany(jobs, { workers: 3, makeWorker }), await integrateMany(jobs, { workers: 1, makeWorker })];
+  assert.deepEqual(a.results, b.results, 'the same on 1 and 3 workers, to the bit');
+  const out = G.decideSeries(a.results);
+  out.forEach((r, c)=>{
+    assert.equal(r.own, false);
+    for (const g of ['h2', 'o2']){
+      const x = r.gases[g];
+      assert.equal(x.noise.length, plan[c].fits, `${g}: its noise fits`);
+      assert.ok(x.noise.every(Number.isFinite) && x.area >= 0 && x.T > 0, `${g}: areas ${x.area}, T ${x.T}`);
+    }
+    // the value: the free fit's, to the bit (the noise fits change nothing of it)
+    assert.equal(r.gases.h2.free, G.integrateChromatogram(TW, cols[c]).gases.h2.area);
+  });
+  const h2 = out.map(r=> r.gases.h2), T = h2[0].T, s = Math.sqrt(h2.flatMap(x=> x.noise).reduce((q, v)=> q + v*v, 0)/59);
+  assert.ok(h2.every(x=> x.T === T), 'one threshold for the series');
+  assert.ok(T > 0.5 && T < 10, `T ${T}`);
+  assert.deepEqual(h2.map(x=> x.det), [false, true, true]);
+  assert.ok(h2[0].free < 0 && h2[0].area === 0 && !h2[0].sus, `no H2: ${h2[0].free} → 0`);
+  near(h2[0].U, T + 1.645*s, 1e-12, 'its upper limit');
+  near(h2[1].area, 40, 4, 'weak H2'); rel(h2[2].area, 2000, 0.02, 'strong H2');
+  assert.ok(out.every(r=> r.gases.o2.det && Math.abs(r.gases.o2.area - 800) < 10), 'O2');
+  /* v624: each window fitted again with each set of its gases that could be found not detected
+     (an area under 10 times its noise areas' RMS) held at 0, on the workers (the same on 1 and 3,
+     above): no H₂ alone; H₂ not detected shown as that refit: O₂'s area, sd, apex and χ²ᵣ its,
+     the model without H₂, the free fit kept; those detected as fitted */
+  assert.deepEqual(a.results.map(r=> Object.keys(r.held[0])), [['h2'], [], []]);
+  const v = a.results[0].held[0].h2, w = out[0].windows[0];
+  assert.deepEqual([w, w.held, out[0].free.windows[0], out[0].free.gases], [v, ['h2'], a.results[0].windows[0], a.results[0].gases]);
+  assert.deepEqual([v.peaks[0].area, v.p[0], v.peaks[1].area], [0, 0, out[0].gases.o2.area]);
+  assert.notEqual(out[0].gases.o2.area, a.results[0].gases.o2.area, 'O2 from the refit');
+  assert.deepEqual([out[0].gases.o2.sd, out[0].gases.o2.tApex, out[0].gases.o2.chi2r, out[0].gases.h2.chi2r, out[0].gases.o2.free], [v.peaks[1].sd, v.peaks[1].tApex, v.chi2r, v.chi2r, a.results[0].gases.o2.area]);
+  const c = G.windowCurves(TW, cols[0], G.DEFAULT_METHOD, w);
+  assert.ok(c.peaks.H2.every(x=> x === 0), 'no H2 in the model');
+  c.t.forEach((_, i)=> near(c.model[i], c.base[i] + c.peaks.O2[i] + c.peaks.S310[i], 1e-9, 'model = base + O2 + S310'));
+  assert.ok(out.slice(1).every((r, i)=> r.windows[0] === a.results[i + 1].windows[0] && !('free' in r)), 'detected: the free fit as it is');
+  assert.equal(JSON.stringify(G.decideSeries(JSON.parse(JSON.stringify(out)))), JSON.stringify(out), 'decided again through JSON: the same');
+});
+
+test('both gases not detected: the window shown refitted with both held at 0, S310, the step and the baseline its (v624)', ()=>{
+  const y = whole({ h2: 0, o2: 0, seed: 22 }), plan = G.noisePlan(TW, [y])[0];
+  assert.deepEqual(plan, { fits: 19, own: false });
+  const raw = G.integrateChromatogram(TW, y, G.DEFAULT_METHOD, plan), [r] = G.decideSeries([raw]);
+  assert.deepEqual([r.gases.h2.det, r.gases.o2.det, r.gases.h2.area, r.gases.o2.area], [false, false, 0, 0]);
+  const v = raw.held[0]['h2 o2'];
+  assert.deepEqual([r.windows[0], v.held, v.peaks.map(pk=> pk.area).slice(0, 2), r.gases.h2.chi2r], [v, ['h2', 'o2'], [0, 0], v.chi2r]);
+  assert.notEqual(v.peaks[2].area, raw.windows[0].peaks[2].area, 'S310 refitted');
+  near(v.peaks[2].area, 300, 15, 'S310'); near(v.steps[0].h, -12, 4, 'the step, within its prior');
+  assert.deepEqual(G.integrateChromatogram(TW, y, G.DEFAULT_METHOD, plan), raw, 'the same again, to the bit');
 });

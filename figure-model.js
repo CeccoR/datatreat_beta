@@ -25,14 +25,12 @@ export function overlaps(F, i, r, c, rs, cs){
   return F.panels.some((q, k)=> k !== i &&
     r < q.r + q.rs && q.r < r + rs && c < q.c + q.cs && q.c < c + cs);
 }
-/* A panel's place or span typed (k: r or c, from 1, or rs or cs; raw the field's text):
-   taken if it lands inside the grid and on no other panel (true), else the panel kept as
-   it was (false: the field is to snap back). A span is cut at the grid's edge. */
-export function movePanel(F, i, k, raw){
+/* A panel's place or span typed (k: r or c, from 1, or rs or cs; v: its field's whole number,
+   from 1): taken if it lands inside the grid and on no other panel (true), else the panel
+   kept as it was (false: the field is to snap back). A span is cut at the grid's edge. */
+export function movePanel(F, i, k, v){
   const p = F.panels[i];
-  const want = (k === 'r' || k === 'c') ? Math.max(0, (parseInt(raw, 10) || 1) - 1)
-                                        : Math.max(1, parseInt(raw, 10) || 1);
-  const cand = { r:p.r, c:p.c, rs:p.rs, cs:p.cs, [k]: want };
+  const cand = { r:p.r, c:p.c, rs:p.rs, cs:p.cs, [k]: k === 'r' || k === 'c' ? v - 1 : v };
   cand.rs = Math.min(cand.rs, F.rows - cand.r);
   cand.cs = Math.min(cand.cs, F.cols - cand.c);
   if (!(cand.r < F.rows && cand.c < F.cols && !overlaps(F, i, cand.r, cand.c, cand.rs, cand.cs))) return false;

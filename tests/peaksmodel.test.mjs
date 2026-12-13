@@ -45,7 +45,10 @@
    against v605's: nothing else changed. And (v608) the widths in points, at each pattern's mean
    step: the fixture's analysis at v607's widths (0.25° and 5°, in points at its step) v551's but
    the diffractograms' and the standard's headers; their hints in °2θ; the window, K and λ in the
-   settings window's markup, + Add peak over Settings… and Instrumental standard….
+   settings window's markup, + Add peak over Settings… and Instrumental standard…. And (v617) a
+   CIF added: into an empty list the first every sample's, the others none's; into a list holding
+   some, none's; the None row at the list's top, its round button the choice of a sample with no
+   CIF, no download, no ×.
    utils.js's, snav.js's and modcharts.js's helpers, which need a page to load, are taken
    from their source as they stand there. */
 import { test } from 'node:test';
@@ -55,6 +58,7 @@ import { createHash } from 'node:crypto';
 import { xrdml, rng, CIF, TETRA_CIF, PEROV_HI } from './fixtures.mjs';
 import { readXrdmlScanText } from '../xrd-instr.js';
 import { boxSmooth, meanStep } from '../smooth.js';
+import { fieldNum, numText } from '../textdata.js';
 import * as M from '../xrd-peaks-model.js';
 import * as H from '../xrd-peaks-html.js';
 import * as XM from '../xrd-model.js';
@@ -941,14 +945,21 @@ test('the words: the warnings under the table, the chips, the note under the cha
   assert.ok(tb.includes('<td title="Calculated 2θ: 50.000°">(1<span class="hkl-bar"><span class="hkl-sign">-</span>1</span>0)</td>'));
   assert.ok(/at least\.<\/p>$/.test(tb), 'every peak assigned: no count');
   // The card's CIFs in its phases' list (v606; to v605 a selector's options): the sample's
-  // chosen by its round button, named and titled; the ×'s title; no key, no row selected; with
-  // no sample, none to choose (each round button disabled).
+  // chosen by its round button, named and titled; the ×'s title; no key, no row selected; (v617)
+  // None first, its own round button, on for a sample with no CIF, no download, no ×, none with no
+  // CIF; with no sample, none to choose (each round button disabled).
   const TET = { file: 'BaTiO3_tetra.cif', cif: TETRA_CIF }, rows = M.cifPhases([STO], [{ ...TET }, null]);
   const html = phaseRowsHtml(rows, { p: 'xrdA4', ...H.cifRows({ ...TET }, 2), dlIcon: U.DL_SVG, xIcon: U.X_SVG });
-  assert.deepEqual([...html.matchAll(/<input type="radio" name="xrdA4Pick" data-pick="(\d)"( checked)? title="([^"]+)" aria-label="([^"]+)">/g)].map(m=> [m[1], !!m[2], m[3].slice(-35), m[4]]),
-    [['0', false, 'The one chosen, clicked again: none', 'This sample\'s CIF: SrTiO3'], ['1', true, 'The one chosen, clicked again: none', 'This sample\'s CIF: BaTiO3']]);
-  assert.ok(!/rv-key|is-sel| disabled/.test(html) && html.includes('<button class="peak-del is-danger idle-dim rv-del" data-del="0" title="Remove the CIF: the samples that have it are left with none" aria-label="Remove SrTiO3">'));
-  assert.equal(phaseRowsHtml(rows, { p: 'xrdA4', ...H.cifRows(null, 0), dlIcon: U.DL_SVG, xIcon: U.X_SVG }).split(' disabled title=').length, 3, 'no sample: none to choose');
+  const PICK = 'The sample\'s CIF: its species, whose reflections name its peaks and by which the Results chart its sizes; None, no species';
+  const radios = h => [...h.matchAll(/<input type="radio" name="xrdA4Pick" data-pick="(-?\d)"( checked)?( disabled)? title="([^"]+)" aria-label="([^"]+)">/g)].map(m=> [m[1], !!m[2], !!m[3], m[4] === PICK, m[5]]);
+  assert.deepEqual(radios(html), [['-1', false, false, true, 'This sample\'s CIF: None'], ['0', false, false, true, 'This sample\'s CIF: SrTiO3'], ['1', true, false, true, 'This sample\'s CIF: BaTiO3']]);
+  assert.ok(!/rv-key|is-sel| disabled/.test(html) && html.includes('<button class="peak-del is-danger idle-dim rv-del" data-del="0" title="Remove the CIF: the samples that have it are left with None" aria-label="Remove SrTiO3">'));
+  const noneRow = html.slice(0, html.indexOf('</div>') + 6);
+  assert.ok(noneRow.startsWith('<div class="rv-cif rv-cif-none" data-sel="-1" tabindex="-1" aria-haspopup="menu" title="None: the sample has no species; its peaks are listed, not named, and the Results do not chart it">')
+    && noneRow.endsWith('<span class="rv-cif-f">None</span></div>') && !/data-dl|data-del/.test(noneRow), noneRow);
+  assert.deepEqual(radios(phaseRowsHtml(rows, { p: 'xrdA4', ...H.cifRows(null, 2), dlIcon: U.DL_SVG, xIcon: U.X_SVG })).map(r=> r[1]), [true, false, false], 'no CIF: None');
+  assert.deepEqual(radios(phaseRowsHtml(rows, { p: 'xrdA4', ...H.cifRows(null, 0), dlIcon: U.DL_SVG, xIcon: U.X_SVG })).map(r=> r[2]), [true, true, true], 'no sample: none to choose');
+  assert.equal(phaseRowsHtml([], { p: 'xrdA4', ...H.cifRows(null, 2), dlIcon: U.DL_SVG, xIcon: U.X_SVG }), '', 'no CIF in the list: no None row either');
   // The Caglioti box with no standard, no peaks, too few peaks, peaks at too few angles, an exact fit, a curve dropping to zero.
   assert.match(H.cagliotiHtml(null, 0).box, /No standard loaded: no instrumental correction/);
   assert.match(H.cagliotiHtml({ pts: [], fit: null }, 1).box, /No peaks: no instrumental correction/);
@@ -982,13 +993,12 @@ const normOf = v => v === 'local' || v === 'none' ? v : 'global';
 test('the fields: a value typed, the store, a width\'s hint, the λ preset', ()=>{
   assert.deepEqual(Object.values(M.fieldInputs(true)), ['Smooth', 'BlWin', 'PkHeight', 'PkProm', 'PkDist']);
   assert.deepEqual(Object.keys(M.fieldInputs(false)), ['smoothPts', 'snipPts', 'pkHeight', 'pkProm', 'pkDist', 'K', 'lambda']);
-  assert.deepEqual(M.guardsOf(true), [['Smooth', 0, 0], ['BlWin', 1, 400], ['PkHeight', 0, 5], ['PkProm', 0, 3], ['PkDist', 0, 0.3]]);
-  assert.deepEqual(M.guardsOf(false).slice(-3), [['PkDist', 0, 0.3], ['K', 1e-6, 0.9], ['Lambda', 1e-6, 1.540598]]);
-  assert.deepEqual([M.numIn(' 0,5 ', 9), M.numIn('', 9), M.numIn('x', 9), M.numIn('2abc', 9), M.numIn(-1, 9)], [0.5, 9, 9, 2, -1]);
+  // Each field's least (its numeric field's rule, utils.js numField).
+  assert.deepEqual(M.FIELD_MIN, { smoothPts: 0, snipPts: 1, pkHeight: 0, pkProm: 0, pkDist: 0, K: 1e-6, lambda: 1e-6 });
   // A value typed, at its least (the widths' points, v608: to v607 a width in °2θ kept exact as
-  // its field showed it); a field emptied: the default.
+  // its field showed it); a field emptied, or holding no number (v619: '2abc' too), the default.
   assert.deepEqual([M.fieldIn('snipPts', '6'), M.fieldIn('snipPts', '0'), M.fieldIn('snipPts', ''), M.fieldIn('smoothPts', '12,5')], [6, 1, 400, 12.5]);
-  assert.deepEqual([M.fieldIn('pkHeight', '-3'), M.fieldIn('K', 'x')], [0, 0.9]);
+  assert.deepEqual([M.fieldIn('pkHeight', '-3'), M.fieldIn('K', 'x'), M.fieldIn('pkDist', '2abc'), M.fieldIn('pkDist', '1.234,5')], [0, 0.9, 0.3, 0.3]);
   // Into the store: the shared value under all, the sample's own under one; with no file,
   // every value shared (those a file loaded takes); the box with its width.
   const S = { paramMode: M.modeDef(false), shared: { ...M.FIELD_DEF }, perParams: [] };
@@ -1111,15 +1121,25 @@ test('the state changed: a chip switched, peaks removed and placed, the per-samp
   assert.deepEqual([Y.perParams, Y.manualPeaks, Y.removedPeaks, Y.cifs, Y.panel], [[M.FIELD_DEF, M.FIELD_DEF], [[], []], [[], []], [null, null], { sel: null, hov: null }]);
   M.clearEntries(Y);
   assert.deepEqual([Y.processed, Y.perParams, Y.manualPeaks, Y.removedPeaks, Y.cifs, Y.panel], [[], [], [], [], [], { sel: null, hov: null }]);
-  // (v606) The card's list: CIFs taken in at its end, the first chosen for the sample (none:
-  // -1), one there already not twice; one removed, gone from the samples that had it; every
-  // file gone, the list stays, the samples' CIFs in it.
-  const R = { file: 'r.cif', cif: 'data_r' }, Lc = mk();
-  M.takeCifs(Lc, 1, [R, { ...Q }]);
-  assert.deepEqual([Lc.list, Lc.cifs], [[Q, R], [Q, R, null]]);
-  M.takeCifs(Lc, -1, [{ file: 's.cif', cif: 'data_s' }, R]);
-  assert.deepEqual([Lc.list.map(q=> q.file), Lc.cifs], [['a.cif', 'r.cif', 's.cif'], [Q, R, null]]);
-  M.dropCif(Lc, 1); M.dropCif(Lc, 7);
+  // (v606, v617) The card's list: CIFs taken in at its end, one there already not twice; into an
+  // empty list the first every sample's, the others none's (v617; to v616 the first the sample
+  // on show's); into a list holding some, none's; with no sample, into the list alone. One
+  // removed, gone from the samples that had it (None); every file gone, the list stays, the
+  // samples' CIFs in it.
+  const R = { file: 'r.cif', cif: 'data_r' }, S2 = { file: 's.cif', cif: 'data_s' }, Le = { ...mk(), cifs: [null, null, null] };
+  M.takeCifs(Le, [R, { ...Q }]);
+  assert.deepEqual([Le.list, Le.cifs], [[R, Q], [R, R, R]]);
+  M.takeCifs(Le, [S2, R]);
+  assert.deepEqual([Le.list.map(q=> q.file), Le.cifs], [['r.cif', 'a.cif', 's.cif'], [R, R, R]]);
+  const Ln = { ...mk(), cifs: [] };
+  M.takeCifs(Ln, [R]);
+  assert.deepEqual([Ln.list, Ln.cifs], [[R], []]);
+  const Lc = mk();
+  M.takeCifs(Lc, [R]);
+  assert.deepEqual([Lc.list, Lc.cifs], [[Q, R], [Q, null, null]], 'into a list holding one (s00\'s): none\'s');
+  M.listCifs(Lc, [S2, { ...R }]);
+  assert.deepEqual([Lc.list.map(q=> q.file), Lc.cifs], [['a.cif', 'r.cif', 's.cif'], [Q, null, null]]);
+  M.setCif(Lc, 1, R); M.dropCif(Lc, 1); M.dropCif(Lc, 7);
   assert.deepEqual([Lc.list.map(q=> q.file), Lc.cifs], [['a.cif', 's.cif'], [Q, null, null]]);
   Lc.list = []; M.clearEntries(Lc);
   assert.deepEqual([Lc.list, Lc.cifs], [[Q], []]);
@@ -1228,7 +1248,11 @@ test('the card\'s markup: the samples\' and the standard\'s, the Results\' secti
    (the plot, the table, the Caglioti box, the Results, the CSVs; a peak picked or removed by its
    place in the table, 36 and 68 steps); nothing else (the chips, the CIFs' rows, the add-peak
    mode) changed. Two states written with the new widths (in points), one with v607's (°2θ, not
-   read). */
+   read). v617 wrote 10 of the 60 anew (the None row at the top of the CIFs' list), checked field
+   by field against v616's over their 540 steps: in the 67 whose list holds a CIF, its rows, None
+   first and the round buttons' and the ×'s titles' words; nothing else (the states, the tables,
+   plots, charts, CSVs, fields) changed. A step that chooses a CIF has it in the list (listCifs,
+   as one added to a list holding some) and chooses it by its round button, or None by its own. */
 // The patterns: the fixture's, shorter (one at another step, one labelled with markup), and a standard.
 const casePat = (k, n, label, color)=>{ const sc = readXrdmlScanText(new Uint8Array(xrdml(k, { n }))); return { name: 's' + k + '.xrdml', label, color, x: sc.x, y: sc.y, ...(sc.varMul ? { varMul: sc.varMul } : {}) }; };
 export const CASE_PATS = [casePat(0, 900, 's0', '#3aa0ff'), casePat(1, 900, 's1', '#ff7a59'), casePat(2, 700, 'S<2> & "b"', 'red<"'), casePat(5, 900, 's5', '#5fcf6a'), casePat(11, 900, 's11', '#d4a72c')];
@@ -1272,8 +1296,8 @@ export function caseOf(n){
 }
 export const allCases = ()=> Array.from({ length: 60 }, (_, n)=> caseOf(n));
 
-/* xrd-peaks.js's wiring of a case, in short: the instance's S, the fields' texts (T, and each
-   guard's last value; v608: the widths' points, to v607 a width's °2θ as written and kept exact),
+/* xrd-peaks.js's wiring of a case, in short: the instance's S, the fields' texts (T; v608: the
+   widths' points, to v607 a width's °2θ as written and kept exact),
    the box, the selects, the add-peak mode, the sample on show; the standard's model. */
 const LAMBDA_OPTS = ['1.540598', '1.541838', '1.544426', '0.709317', '1.789010', '2.289760', 'custom'];
 let caseIds = new WeakMap(), caseN = 0;
@@ -1288,7 +1312,7 @@ export function caseEnv(c){
   const S = { std, fields: M.fieldInputs(std), processed: [], manualPeaks: [], removedPeaks: [], perParams: [], cifs: [], list: [], paramMode: { ...M.modeDef(std) }, shared: { ...M.sharedDef(std) },
     sizeBy: 'sample', norm: 'global', panel: { sel: null, hov: null } };
   const T = { Smooth: std ? '0' : '20', BlWin: '400', PkHeight: '5', PkProm: '3', PkDist: '0.3', ...(std ? {} : { K: '0.9', Lambda: '1.540598' }) };
-  const E = { std, fs, S, idx: 0, T, last: Object.fromEntries(Object.entries(T).map(([k, v])=> [k, parseFloat(v)])),
+  const E = { std, fs, S, idx: 0, T,
     blOn: true, blWinOff: false, norm: 'global', preset: '1.540598', ro: true, on: false, at: null, instr: c.instr ? stdModel() : null };
   if (!std) lambdaSync(E);
   return E;
@@ -1298,7 +1322,7 @@ const fpOf = (E, i)=> M.fileParams(E.S.perParams[i] || {}, E.S.paramMode, E.S.sh
 function lambdaSync(E){ E.preset = M.presetOf(E.T.Lambda, LAMBDA_OPTS); E.ro = E.preset !== 'custom'; }
 function writeStore(E){
   const pr = fpOf(E, cur(E));
-  for (const key in E.S.fields) E.T[E.S.fields[key]] = String(pr[key]);
+  for (const key in E.S.fields) E.T[E.S.fields[key]] = numText(pr[key]);
   E.blOn = pr.blOn; E.blWinOff = !pr.blOn;
   if (!E.std){ E.norm = E.S.norm; lambdaSync(E); }
 }
@@ -1327,14 +1351,13 @@ function restore(E, s){
 // The kept peaks of the table on show (none: no table).
 function rowsOf(E){ const n = E.fs.length, i = Math.min(cur(E), n - 1), pr = E.S.processed[i]; return n && pr ? pr.peaks.filter(pk=> !pk.removed) : []; }
 const GUARD = { Smooth: 0, BlWin: 1, PkHeight: 0, PkProm: 0, PkDist: 0, K: 1e-6, Lambda: 1e-6 };
-// A field focused (its guard takes its value), typed and applied: refused by the guard (set
-// back), or stored (its text the number), then processed as the field's change does.
+// A field typed and applied (a numeric field, utils.js numField): refused (the field showing
+// what it had), or stored (its text the number as the app writes it), then processed as the
+// field's change does.
 function typeIn(E, id, text){
-  const v0 = parseFloat(String(E.T[id]).trim().replace(',', '.'));
-  if (isFinite(v0)) E.last[id] = v0;
-  const raw = String(text).trim().replace(',', '.'), v = parseFloat(raw);
-  if (raw === '' || !isFinite(v) || v < GUARD[id]){ E.T[id] = String(E.last[id]); return; }
-  E.last[id] = v; E.T[id] = String(v);
+  const v = fieldNum(text);
+  if (v == null || v < GUARD[id]) return;
+  E.T[id] = numText(v);
   const key = Object.keys(E.S.fields).find(k=> E.S.fields[k] === id);
   readInputs(E); writeStore(E);
   if (!E.fs.length || M.SIZE_ONLY.has(key)) return;
@@ -1379,7 +1402,9 @@ export function step(E, [op, a, b]){
   }
   // (v606: a CIF chosen in the card's list, taken into it first, as + CIF takes one; none, the
   // one chosen clicked again)
-  else if (op === 'cif' && !E.std && n){ if (a) M.takeCifs(S, cur(E), [CASE_CIFS[a]]); else M.setCif(S, cur(E), null); }
+  // (v617: the CIF in the list, as one added to a list holding some, then chosen by its round
+  // button; none, None's)
+  else if (op === 'cif' && !E.std && n){ if (a) M.listCifs(S, [CASE_CIFS[a]]); M.setCif(S, cur(E), a ? CASE_CIFS[a] : null); }
   else if (op === 'restore'){ restore(E, a && typeof a === 'object' ? JSON.parse(JSON.stringify(a)) : a); refresh(E); }
   else if (op === 'showNext'){ M.showNext(S.panel, a); refresh(E); }
 }

@@ -1,7 +1,8 @@
-import { fmtNum, fmtData, setupDropzone, maxArr, minArr, NORM_OPTIONS, normOf, fileLine, NOT_READ, bytesOf, nextColor, guardNumericInput, esc, registerModule, keeper, objId, exactKey, takeBack } from './utils.js';
+import { fmtNum, fmtData, setupDropzone, maxArr, minArr, NORM_OPTIONS, normOf, fileLine, NOT_READ, bytesOf, nextColor, numField, esc, registerModule, keeper, objId, exactKey, takeBack } from './utils.js';
 import { backFix } from './alerts.js';
 import { autoPair } from './filelist-model.js';
-import { boxSmooth, widthText } from './smooth.js';
+import { boxSmooth } from './smooth.js';
+import { fieldNum, numText } from './textdata.js';
 import { Plot } from './plot.js';
 import { cardInfo, fileSafe, nameDownloads } from './cards.js';
 import { moduleKit, wideCsv, num, finitePairs, cardList } from './modkit.js';
@@ -195,15 +196,14 @@ function afterFilesChange(S){
 
 /* ---- The analysis cards (cards.js) ----
    The card's fields show its record; a change is taken on confirm, not while typing
-   (the normalisation a <select>, its change a deliberate pick; the smoothing a guarded
-   decimal field, whose change only fires with a value from 0; its points follow what is
+   (the normalisation a <select>, its change a deliberate pick; the smoothing a numeric
+   field, utils.js numField, a number from 0, else refused; its points follow what is
    typed). */
 function buildCard(S, a, card){
   const norm = card.querySelector('#' + P(a) + 'Norm'), sm = card.querySelector('#' + P(a) + 'Smooth');
-  guardNumericInput(sm, { min: 0, def: M.DEF.smoothW });
   norm.value = a.norm; showW(S, a, card);
   norm.addEventListener('change', ()=> onNorm(S, a, norm));
-  sm.addEventListener('change', ()=> onSmooth(S, a, card, sm));
+  numField(sm, { min: 0 }, v=> onSmooth(S, a, card, v));
   // (and as it is left: a value refused is set back with no input event)
   ['input', 'blur'].forEach(t=> sm.addEventListener(t, ()=> syncPts(S, a, card)));
 }
@@ -211,25 +211,25 @@ function onNorm(S, a, norm){
   a.norm = normOf(norm.value);
   if (S.files.length){ drawCard(S, a); S.kit.commit(); }
 }
-function onSmooth(S, a, card, sm){
-  if (sm.value !== sm._shown) a.smoothW = M.widthIn(sm.value);
-  showW(S, a, card);
+function onSmooth(S, a, card, w){
+  a.smoothW = w;
+  syncPts(S, a, card);
   if (S.files.length){ drawCard(S, a); S.kit.commit(); }
 }
-/* The width in its field to 4 significant digits, kept exact in the record (one converted
-   from points stays as it was: only a value typed replaces it), and its points. */
+// The width in its field as the record holds it (textdata.js numText; to v618 to 4 significant
+// digits), and its points.
 function showW(S, a, card = S.deck.cardOf(a)){
   const sm = card && card.querySelector('#' + P(a) + 'Smooth');
   if (!sm) return;
-  sm.value = sm._shown = widthText(a.smoothW);
+  sm.value = numText(a.smoothW);
   syncPts(S, a, card);
 }
 /* What the width typed spans in points of the card's spectra, at each one's step, after
-   it in its field (epr-model.js ptsOf). */
+   it in its field (epr-model.js ptsOf; nothing while it holds no number). */
 function syncPts(S, a, card = S.deck.cardOf(a)){
   const sm = card && card.querySelector('#' + P(a) + 'Smooth'), out = card && card.querySelector('#' + P(a) + 'SmoothPts');
   if (!sm || !out) return;
-  const { t, tip } = M.ptsOf(S.files, M.widthOf(sm.value, sm._shown, a.smoothW));
+  const { t, tip } = M.ptsOf(S.files, fieldNum(sm.value) ?? NaN);
   if (out.textContent !== t) out.textContent = t;
   if (out.title !== tip) out.title = tip;
 }

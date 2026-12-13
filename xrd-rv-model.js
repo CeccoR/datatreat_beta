@@ -18,7 +18,7 @@ import { ENGINE_ID, buildModel, calc, fitSettings, phaseSites, bgInvOn, shapeNam
 import { spaceGroupName, spaceGroupSymbol } from './xrd-sg.js';
 import { fixed, isFixed, isObj, own, setOwn } from './db.js';
 import { MSG } from './xrd-math.js';
-import { decodeText } from './textdata.js';
+import { decodeText, fieldNum } from './textdata.js';
 import { WHOLE, winOf, winAt, winIdx, winKey, winText, winNum, winState, rangeOf } from './xrd-win.js';
 
 const PHASE_COLORS = ['#d4a72c', '#c77dff', '#ff8a65', '#7cc4ff', '#e05f8a', '#9ccc65'];
@@ -245,18 +245,13 @@ FITS.forEach(m=>{ if (m.bool) return;
   m.rule = `${m.int ? 'a whole number' : 'a number'} from ${s(m.lo)} to ${s(m.hi)}${u}`;
   m.full = `${m.title} Default ${s(FIT_DEF[m.k])}${u}; ${m.rule}.`;
 });
-// A setting as the engine takes it, from the field's text, or null when not allowed. A
-// comma reads as the point (as figure.js readNum), but the whole entry must be a decimal
-// number (an exponent allowed: 1e-6); not hex or binary (+'0x10' is 16), nor Infinity.
-const DEC = /^[+-]?(\d+[.,]?\d*|[.,]\d+)(e[+-]?\d+)?$/i;
+// A setting as the engine takes it, from the field's text, or null when not allowed: a
+// numeric field's (textdata.js fieldNum: either decimal mark, no grouping, an exponent allowed,
+// 1e-6; not hex nor Infinity; a whole number with no point or comma, "1.000" or "1,000" may
+// mean a thousand), in its range.
 function readFit(m, raw){
-  const t = String(raw).trim();
-  // A whole number written with a separator is refused: "1.000" or "1,000" may mean a
-  // thousand (an Italian or an English grouping) and would read as 1.
-  if (m.int && /[.,]/.test(t)) return null;
-  // (+ 0: −0 is 0)
-  let v = DEC.test(t) ? +t.replace(',', '.') + 0 : NaN;
-  if (!Number.isFinite(v) || (m.int && !Number.isInteger(v))) return null;
+  let v = fieldNum(raw, m.int);
+  if (v == null) return null;
   if (m.pct) v = +(v/100).toPrecision(12);
   return v >= m.lo && v <= m.hi ? v : null;
 }

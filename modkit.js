@@ -54,7 +54,10 @@ import { dropPart } from './filelist-model.js';
                        in FILE, each with a grip of its own, whatever the rows hold (v581: to
                        v580 GC's only while raw chromatograms or a pair were loaded); a file
                        dragged by its grip onto another pairs or swaps them, off every file it
-                       stands alone (filelist-model.js dropPart), a step ('pair')
+                       stands alone (filelist-model.js dropPart), a step ('pair'); drop(rows,
+                       from, to), where given, takes it instead: { rows, why }, why the words
+                       the list says under the file dropped on where it refuses it (GC's
+                       counts and kinds: gc-pair.js pairByHand)
      noteChange(i, v, again)  a select in a file's note changed (GC's Sample): file
                        all[i], `v` its value; the module takes it, then the list is drawn
                        again (the other rows' choices may follow) and redraw('note'), a step
@@ -73,9 +76,10 @@ import { dropPart } from './filelist-model.js';
      restore(s, gone)  the module's own state put back (its files are in place); `gone`
                        the places among the included of the files left out, whose entries
                        its per-sample arrays drop (without)
-     opened()          what that state held and the module left out besides its files, as a
-                       project opens: lines (markup) of the box Opened, to check, after what it
-                       found in the files (GC's calibrations of no data, v591); none, nothing
+     opened()          what that state held and the module left out or changed besides its
+                       files, as a project opens: lines (markup) of the box Opened, to check,
+                       after what it found in the files (GC's calibrations of no data, v591, and
+                       its pairs that cannot be one, unpaired, v621); none, nothing
      redrawTab()       the tab shown or resized
      csv()             the CSV export's files, [{ name, text }]
      sample(f)         whether a record is a sample of the analysis at all, included or not
@@ -88,6 +92,9 @@ import { dropPart } from './filelist-model.js';
                        bytes }: x (any object of a state) the record of that file without its
                        bytes, and the same file (alerts.js BYTES BACK, v604), given back with
                        them, a copy; else null. None: such a file is said as loaded already
+     backList()        the list, its files' bytes taken back, as the module's rule takes it
+                       (GC: a pair its raw chromatograms, read again, no longer fit, unpaired,
+                       v622): lines the drop says to check, first; none, nothing
      backState(s)      a state whose files' bytes were taken back, with what the module keeps
                        by those bytes written in (GC's integrations' results the cards use);
                        none: as it is
@@ -112,23 +119,26 @@ export function moduleKit(mod, o){
      them (`opened`, lines after its notes: v591, to v590 a box of their own, one heading
      twice beside the notes'). ---- */
   const pre = mod + '-dismiss-';
-  let opened = [];
-  kit.drawAlerts = ()=>{ $(mod + 'Alerts').innerHTML = parts.invalid + notesHtml(notes(), w=> pre + w, { opened }) + parts.upload; };
-  const clearAlerts = ()=>{ for (const k in parts) parts[k] = ''; opened = []; };
+  let opened = [], paired = [];
+  kit.drawAlerts = ()=>{ $(mod + 'Alerts').innerHTML = parts.invalid + notesHtml(notes(), w=> pre + w, { opened }, { check: paired }) + parts.upload; };
+  const clearAlerts = ()=>{ for (const k in parts) parts[k] = ''; opened = []; paired = []; };
   root.addEventListener('click', e=>{
     const btn = e.target.closest('[data-action]'), act = btn && root.contains(btn) ? btn.dataset.action : '';
     if (!act.startsWith(pre)) return;
     const part = act.slice(pre.length);
     if (part in parts) parts[part] = '';
-    else { markSeen(hist, notes(), part, { put: o.markIn }); if (part === 'opened') opened = []; }
+    else { markSeen(hist, notes(), part, { put: o.markIn }); if (part === 'opened') opened = []; if (part === 'check') paired = []; }
     kit.drawAlerts();
   });
-  /* A drop's files not loaded, each its line (utils.js fileLine: the file and why), and
-     those already loaded (by name): each drop's replace the last drop's, whatever it
-     loaded, and what a project opened left out (utils.js FILE ALERTS). */
-  kit.said = (bad, dup)=>{
+  /* A drop's files not loaded, each its line (utils.js fileLine: the file and why), those
+     already loaded (by name), and what the drop left to check (`check`, plain lines first in the
+     box to check, before the files' notes, its × taking them too: GC's files the drop could not
+     pair, v618): each drop's replace the last drop's, whatever it loaded, and what a project
+     opened left out (utils.js FILE ALERTS). */
+  kit.said = (bad, dup, check = [])=>{
     parts.invalid = fileAlertHtml('bad', bad.map(esc), pre + 'invalid');
     parts.upload = fileAlertHtml('dup', dup.map(esc), pre + 'upload');
+    paired = check.map(esc);
     opened = [];
   };
 
@@ -136,7 +146,7 @@ export function moduleKit(mod, o){
      goes with them. ---- */
   const changed = op =>{ if (o.listed) o.listed(op); o.refresh(); };
   const cb = {
-    onRemove(i){ removeFileAt(all, i, slots(), isSample); if (!all.length){ parts.invalid = ''; opened = []; } changed('remove'); },
+    onRemove(i){ removeFileAt(all, i, slots(), isSample); if (!all.length){ parts.invalid = ''; opened = []; paired = []; } changed('remove'); },
     onReorder(from, to){ moveFileTo(all, from, to, slots(), isSample); changed('reorder'); },
     onInclude(i, on){ setIncluded(all, i, on, slots(), isSample); changed('include'); },
     onIncludeAll(on){ all.forEach((_, j)=> setIncluded(all, j, on, slots(), isSample)); changed('include'); },
@@ -147,8 +157,8 @@ export function moduleKit(mod, o){
     onRemoveAll(){ all.length = 0; clearAlerts(); if (o.cleared) o.cleared(); changed('clear'); },
   };
   const pairs = o.pairs && { rows: ()=> o.pairs.row ? all.map(o.pairs.row) : all, cb: { ...cb, parts: o.pairs.parts, onPartDrop(from, to){
-    const rows = all.map(o.pairs.files), out = dropPart(rows, from, to);
-    if (out === rows) return;
+    const rows = all.map(o.pairs.files), { rows: out, why } = o.pairs.drop ? o.pairs.drop(rows, from, to) : { rows: dropPart(rows, from, to) };
+    if (why || out === rows) return why;
     o.pairs.regroup(out);
     changed('pair');
   } } };
@@ -194,8 +204,9 @@ export function moduleKit(mod, o){
      { name, label, ...what it holds, color, rawBytes } (the file as it came, for its
      download); then `done(had)`, `had` the files there were. `more`: { names() the names
      loaded beside the records' own (GC's files paired inside a row), collect(records) to
-     place the records read instead of adding each (GC pairs them), none: why a file the
-     reader gives null for is not read }. */
+     place the records read instead of adding each (GC pairs them), giving the lines the drop
+     leaves to check (kit.said's `check`), none: why a file the reader gives null for is not
+     read }. */
   kit.dropText = (read, done, more = {})=> setupDropzone($(mod + 'Dropzone'), $(mod + 'Files'), async list=>{
     const had = all.length, names = new Set([...all.map(f=> f.name), ...(more.names ? more.names() : [])]), bad = [], dup = [], got = [], back = [];
     for (const f of list){
@@ -210,22 +221,26 @@ export function moduleKit(mod, o){
       if (!data || data.error){ bad.push(fileLine(f.name, data ? data.error : more.none || 'not a file this module reads')); continue; }
       got.push({ name: f.name, label: f.name.replace(/\.[^.]+$/, ''), ...data, color: nextColor([...all, ...got]), rawBytes });
     }
-    // (the bytes taken back first: what the tab was saved as, with them, is its state then)
-    if (back.length) kit.takeBack(back);
-    if (more.collect) more.collect(got); else got.forEach(kit.add);
-    kit.said(bad, dup);
+    // (the bytes taken back first: what the tab was saved as, with them, is its state then; what
+    // the module says of its list so, first to check: o.backList)
+    let check = back.length ? kit.takeBack(back) : [];
+    if (more.collect) check = [...check, ...more.collect(got)]; else got.forEach(kit.add);
+    kit.said(bad, dup, check);
     done(had);
   });
   /* ---- BYTES BACK (v604, alerts.js): a file of the list (a pair's second too) without its
      bytes, the module taking them back (o.back); and the files' bytes taken back, each by its
-     put(x) (o.back's for one file): in the list's records, then in every state of the history
-     and the project (utils.js takeBack), none of it a change of the user's. Its done() draws
-     the list again. ---- */
+     put(x) (o.back's for one file): in the list's records, the list then as the module's rule
+     takes it (o.backList, v622), then in every state of the history and the project (utils.js
+     takeBack, o.backState), none of it a change of the user's; what the module says of it,
+     lines. Its done() draws the list again. ---- */
   const lacking = name => !!o.back && all.some(r=> (o.pairs ? o.pairs.files(r) : [r]).some(x=> x.name === name && !(x.rawBytes instanceof Uint8Array)));
   kit.takeBack = puts =>{
     const fix = backFix(puts), state = o.backState || (s => s);
     all.splice(0, all.length, ...fix(all));
+    const said = o.backList ? o.backList() : [];
     takeBack(key, s => state(fix(s)));
+    return said;
   };
 
   /* ---- The undo history: every file's record (its data shared, not copied) and the
@@ -251,11 +266,12 @@ export function moduleKit(mod, o){
     // (an entry that is no file counts as included: it holds no included:false)
     raw.reduce((j, f, i)=>{ if (isObj(f) && (f.included === false || !(o.rawSample || isSample)(f))) return j; if (!kept[i]) gone.add(j); return j + 1; }, 0);
     all.splice(0, all.length, ...kept.filter(Boolean));
+    // (counted before the module's restore, which may make two rows of one: GC's pairs, v621)
+    const lost = raw.length - all.length;
     files.splice(0, files.length, ...includedOf(all, isSample));
     o.restore(s, gone);
     o.refresh();
     clearAlerts();
-    const lost = raw.length - all.length;
     opened = [...(lost ? [leftOut(lost, 'no data in the project')] : []), ...(o.opened ? o.opened() : [])];
     kit.drawAlerts();
   }, { view: o.view });

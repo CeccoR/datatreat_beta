@@ -223,6 +223,91 @@ was proposed; nothing here is in the code yet.
   others need windows of their own, as the Python's N₂ window (321–346 s, with the system
   peak at 340 s). With more windows, the chromatogram's initial view and its zoom reset
   (today the H₂/O₂ zone) may change.
+- **Any setup, not only the user's (research done, not implemented; research/gc-general/).**
+  The windows, positions and shape priors in DEFAULT_METHOD, and the gas list (h2, o2), are the
+  user's setup. The plan:
+  - a declared setup per tab: expected peaks, each a gas or a system peak, with fit windows
+    derived from them;
+  - presets, the user's setup reproducing today's areas bit for bit;
+  - peaks edited on the plot;
+  - "Suggest from the data": peaks matched to the GC table's columns by correlating their areas;
+  - dynamic gases in the later cards.
+
+  Six phases, each releasable alone; awaiting the user's go and the phase to start from.
+- **H₂ and O₂ areas never negative (decided; research/gc-negpeaks/, rounds 1–5; done in
+  v623: gc-tcd.js noisePlan and decideSeries, the engine's id tcd-4).**
+  - **Value:** the free fit's area, as today.
+  - **Detected or not:** decided against the areas the chromatogram's own noise gives under
+    the same free fit.
+    - Noise stretches come from the clean parts of the series' own chromatograms, found
+      automatically.
+    - N = min(20·n − 1, 499) noise fits for a series of n chromatograms, and the threshold is
+      the k-th largest noise area, k = (N + 1)/20. This gives exactly 5 % false detections at
+      any n; n = 1 is 19 fits and their largest.
+    - A chromatogram whose noise level is outside 0.7–1.4 times the series' median uses its own
+      19.
+  - **What is reported:**
+    - not detected: 0, "not detected", with its upper limit U;
+    - negative beyond the noise: 0, the fit flagged as suspicious.
+  - **Only the gases:** S310 and the step stay free.
+  - **Cost:** a new ENGINE_ID (every GC project integrated again once), the Integration card's
+    and the CSVs' words; about 1000 noise fits a file of 25 chromatograms or more (H₂ and O₂),
+    about a minute a file on three workers; a file of standards 38 a standard (v624).
+  - **Seen on the user's data (v623), answered (the user's decision: each standard alone; done
+    in v624):** in a file of standards the pooled O₂ threshold was set by its largest O₂
+    standards (T 186 and 343 area against 12–18 in the runs), so the small O₂ in two or three H₂
+    standards a file (54–204 area) went undetected. From v624 each standard of the Calibration
+    window is judged by its own 19 noise fits (R1, T their largest), never pooled; the runs keep
+    their file's series.
+  - **A gas not detected drawn as reported (the user's choice, done in v624):** its window fitted
+    again with its peak held at 0 (both, where both are not detected); that refit gives the other
+    gas's area, the baseline, the step, S310, the model, the residuals and χ²ᵣ. The decision stays
+    the free fit's. Every window is refitted so, as it is integrated, for each set of its gases
+    that could be found not detected (an area under 10 times its noise areas' RMS), so that the
+    decision can change without fitting again; the engine's id tcd-5.
+- **GC integration faster, the same results to the bit (research/gc-speed/; done in v625, the
+  engine's id tcd-6).**
+  - **Done:** the Jacobian takes the EMG terms the residuals were just worked out with at its
+    point and works out again only those each finite difference moves; an EMG's constants once
+    a term, its points where exp underflows to 0 without the calls; Cody's erfc and erfcx in
+    their branches; the SVD in place, past the augmented block's zero rows, its dot products
+    eight columns a pass. 1.6 times faster; on the user's 11 files all 476 results and every
+    decision the same to the bit. Every project is integrated again once as it opens.
+  - **Left for later:** a 4th worker (×1.19 here; the page's core shared during a run, the gain
+    the processor's), finer jobs (6–8 % on a file of standards run alone), identical
+    chromatograms integrated once.
+- **GC fit's shape derivatives analytic (research/gc-analytic/; done in v626, the engine's id
+  tcd-7).**
+  - **Done:** the peak shape's 7 columns of the fit's Jacobian in closed form, from the EMG terms
+    the residuals were just worked out with (exact to 4e-11 of their scale; the forward
+    differences were off by up to 1e-3 in μ's): 1.36 times faster than v625 on the runs, 1.31 on
+    the standards (1.39 on the user's files with three workers). Statistically the same results,
+    not to the bit: on the user's 420 run chromatograms the areas move by 0.0017 sd at the 99th
+    percentile (3 reach another minimum 1.1–1.3 sd away), with the same decisions, thresholds,
+    k, lines and convergence. Every project is integrated again once as it opens.
+  - **Left for later:** the standards' fragile fits, which no Jacobian fixes: their large O₂
+    fits and their own thresholds (the largest of 19 noise areas) move far under the smallest
+    change (CALS_filtrato: 4 of 21 O₂ areas by 1.5–17 sd, thresholds by up to 7 sd, as a change of
+    rounding alone moves them). Worth a study: more noise fits a standard, a robust threshold, or
+    the standards' fixed shape (round 4, parked below).
+- **Parked, to be tested again (the user's decision).**
+  1. **O₂'s shape for H₂'s decision (round 3, R4b).** H₂ searched with the same chromatogram's
+     O₂ shape, height alone free, to decide "detected or not" (never for the value: O₂ has no
+     shoulder, −25 %).
+     - It halves the noise areas: threshold about 1.2 against 2 ppm H₂.
+     - It detects 87 % against 66 % of peaks at 15 area.
+     - Dropped for now.
+  2. **The Calibration standards' fixed shape** (round 4: a switch in the Calibration window,
+     "use the fixed shapes from these standards", with a drift check δ falling back to the free
+     fit above 1 %).
+     - It is 13× faster and exactly reproducible, with the same replicate CVs.
+     - On the user's November runs, H₂ carries a shoulder (26 % of its area) that the
+       standards lack, so it reads −6.4 %. The likely cause is the matrix: the standards are in
+       CO₂, the runs in Ar.
+     - To test again once the standard cylinder is diluted with Ar:
+       `node research/gc-negpeaks/scripts/r4-run.mjs DATA CALTCD CALTABLE OUT 4` (round4.md,
+       "Re-running on a new calibration"). Look at the November H₂ row of r4-drift.md: δ under
+       1 % and an area error under about 1 % mean the switch can be used.
 - **Negative rates: said, or hidden? (a question for the user, U5 of ALERTS-REVIEW.md).**
   A sample whose production falls over its interval (a reading lower at the end than at
   the start) has a negative mean rate, drawn as a negative bar with no word, where DRS warns

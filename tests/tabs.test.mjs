@@ -122,3 +122,123 @@ test('a running job: undo does nothing, its tab left goes on and stays awake, cl
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });
+
+/* v614: a page with tabs to restore starts under the module loader (boot-body.js, tabs.js
+   restored), Home never on show before the tab on show; the section of the address (Home,
+   Projects, Settings) shown as the page went shown again; with no tab to restore, Home at once,
+   no loader; a restore that fails or never ends, Home. The page's frames are watched from its
+   first (FRAMES): whether it is on show (html.app-booting gone), the section active, the loader
+   on show, the buttons marked; the database's first open answered `slow` ms late, or never
+   (`hang`), the open tabs' records unreadable (`fail`), as the window's sessionStorage asks. To
+   v613 the page was revealed as it loaded, Home on show till the records came (a version check
+   of up to 3 s first, a database slow to open). */
+const FRAMES = ()=>{
+  const o = JSON.parse(window.sessionStorage.getItem('test-boot') || '{}'), log = window.__frames = [];
+  if (o.slow || o.hang){
+    const open = IDBFactory.prototype.open, d = Object.getOwnPropertyDescriptor(IDBRequest.prototype, 'onsuccess');
+    let first = true;
+    IDBFactory.prototype.open = function(){
+      const r = open.apply(this, arguments);
+      if (first){ first = false; Object.defineProperty(r, 'onsuccess', { get: ()=> d.get.call(r), set: f =>{ if (!o.hang) d.set.call(r, e=> setTimeout(()=> f.call(r, e), o.slow)); } }); }
+      return r;
+    };
+  }
+  if (o.fail){
+    const c = IDBObjectStore.prototype.openCursor;
+    IDBObjectStore.prototype.openCursor = function(){ if (this.name === 'tabs') throw new DOMException('unreadable', 'UnknownError'); return c.apply(this, arguments); };
+  }
+  let last = '';
+  const look = ()=>{
+    const f = { on: !document.documentElement.classList.contains('app-booting'), sec: (document.querySelector('main > .tab.active') || {}).id || null,
+      loader: !!document.querySelector('.module-loader.show'), marked: [...document.querySelectorAll('#nav button.is-on, #tabBar .ptab.is-on')].map(b=> b.dataset.tab || 'tab') };
+    const k = JSON.stringify(f);
+    if (k !== last){ last = k; log.push({ t: Math.round(performance.now()), ...f }); }
+    requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+};
+// (the page reloaded so; its frames once fn says it is done)
+async function reloadWith(page, o, done = async ()=>{ await ready(page); await settle(page); }){
+  await page.evaluate(o=> window.sessionStorage.setItem('test-boot', JSON.stringify(o)), o);
+  await page.reload(); await done();
+  return page.evaluate(()=> window.__frames);
+}
+const homeShown = fs => fs.filter(f=> f.on && f.sec === 'tab-home' && !f.loader);
+
+test('a reload with a tab on show, the database slow to answer: Home never on show, the loader from the first frame till the tab; on Projects, Projects again, its tab behind it till shown (v614)', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    await page.context().addInitScript(FRAMES);
+    await openModule(page, 'gc'); await loadFiles(page, 'gc', [env.fx.files.gc[0]]); await page.waitForTimeout(300);
+    let fs = await reloadWith(page, { slow: 1200 });
+    assert.deepEqual(homeShown(fs), [], 'Home never on show');
+    const first = fs.find(f=> f.on);
+    assert.deepEqual([first.loader, first.marked], [true, []], 'on show first under the loader, nothing marked');
+    assert.deepEqual(fs.filter(f=> f.on && !f.loader).map(f=> [f.sec, f.marked]), [['tab-gc', ['tab']]], 'then the tab, at once');
+    assert.equal(await activeLabel(page), 'GC · Untitled project*');
+    // On Projects as the page went: Projects again, the tab behind it, woken as it is shown from there.
+    await page.click('#nav button[data-tab="projects"]'); await page.waitForTimeout(300);
+    fs = await reloadWith(page, { slow: 1200 });
+    assert.deepEqual(fs.filter(f=> f.on && !f.loader).map(f=> [f.sec, f.marked]), [['tab-projects', ['projects']]], 'Projects, never Home nor the tab');
+    assert.deepEqual((await page.evaluate(async ()=> (await import('./tabs.js')).tabsNow())).map(t=> [t.module, t.awake]), [['gc', false]], 'the tab behind it, asleep');
+    await page.locator('#tabBar .ptab .ptab-label').click(); await settle(page);
+    assert.deepEqual([await activeLabel(page), await page.locator('#gcFileTableWrap tr.file-row').count()], ['GC · Untitled project*', 1]);
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+test('the loader while the tabs are restored: the module tabs\' own, under the header, the bar and the header on show, no button marked; the project bar with the tab (v614)', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    await page.context().addInitScript(FRAMES);
+    await openModule(page, 'xrd'); await loadFiles(page, 'xrd', [env.fx.files.xrd[0]]); await page.waitForTimeout(300);
+    await page.evaluate(()=> window.sessionStorage.setItem('test-boot', JSON.stringify({ slow: 1500 })));
+    await page.reload();
+    await page.waitForTimeout(700);
+    const mid = await page.evaluate(()=>{
+      const l = document.querySelector('.module-loader.show'), r = l && l.getBoundingClientRect(), bar = document.getElementById('topbar').getBoundingClientRect();
+      const at = document.elementFromPoint(innerWidth/2, (bar.bottom + innerHeight)/2);
+      return { booting: document.documentElement.classList.contains('app-booting'), loader: !!l, spin: !!(l && l.querySelector('.module-loader-spin')),
+        top: r && Math.round(r.top) === Math.round(bar.bottom), over: !!(at && l && l.contains(at)), header: getComputedStyle(document.querySelector('header')).visibility,
+        marked: document.querySelectorAll('#nav button.is-on').length, loaders: document.querySelectorAll('.module-loader').length };
+    });
+    assert.deepEqual(mid, { booting: false, loader: true, spin: true, top: true, over: true, header: 'visible', marked: 0, loaders: 1 });
+    await ready(page); await settle(page);
+    assert.deepEqual([await activeLabel(page), await page.locator('#projectBar').isVisible(), await page.locator('.module-loader.show').count()], ['XRPD · Untitled project*', true, 0]);
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+test('a first visit, and a reload with every tab closed: Home at once, no loader (v614)', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    await page.context().addInitScript(FRAMES);
+    let fs = await reloadWith(page, { slow: 800 });
+    assert.deepEqual([fs.some(f=> f.loader), fs.find(f=> f.on).sec, fs.find(f=> f.on).t < 600], [false, 'tab-home', true], 'Home, before the database answers');
+    await openModule(page, 'gc'); await page.locator('#tabBar .ptab .ptab-x').click(); await page.waitForFunction(()=> !document.querySelector('#tabBar .ptab'));
+    fs = await reloadWith(page, { slow: 800 });
+    assert.deepEqual([fs.some(f=> f.loader), fs.find(f=> f.on).sec, fs.find(f=> f.on).t < 600], [false, 'tab-home', true], 'every tab closed');
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+test('a restore that fails: under the loader, then Home, said; one that never ends: Home 6 s on, no loader (v614)', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    await page.context().addInitScript(FRAMES);
+    await openModule(page, 'gc'); await loadFiles(page, 'gc', [env.fx.files.gc[0]]); await page.waitForTimeout(300);
+    // The open tabs' records unreadable (the database slow too).
+    let fs = await reloadWith(page, { slow: 800, fail: true }, ()=> page.waitForSelector('.pwa-confirm.show'));
+    assert.equal((await banner(page)).text, 'Your open tabs could not be read from this browser\'s storage: they are kept as they are for the next load.');
+    assert.deepEqual([fs.find(f=> f.on).loader, fs.filter(f=> f.on && !f.loader).map(f=> [f.sec, f.marked])], [true, [['tab-home', ['home']]]], 'the loader, then Home');
+    await answer(page, 'ok');
+    // The database never answering: Home 6 s on.
+    fs = await reloadWith(page, { hang: true }, ()=> page.waitForFunction(()=> !document.querySelector('.module-loader.show'), null, { timeout: 9000 }));
+    const home = fs.find(f=> f.on && !f.loader);
+    assert.deepEqual([fs.find(f=> f.on).loader, home.sec, home.marked, home.t > 5500 && home.t < 7500], [true, 'tab-home', ['home'], true], 'Home, ' + home.t + ' ms on');
+    // Back to a database that answers: the tab, its record kept.
+    await reloadWith(page, {});
+    assert.equal(await activeLabel(page), 'GC · Untitled project*');
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});

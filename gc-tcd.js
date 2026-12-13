@@ -1,19 +1,20 @@
 /* =========================================================
    GC-TCD PEAK INTEGRATION ENGINE (v544)
-   A port, as it is, of the H₂/O₂ part of the Python v2.1 integration of the TCD
-   chromatograms (forma_universale.py / reintegra_tcd.py v2.1): the 8-parameter peak shape (two
-   equal Gaussians, the second shifted, convolved with two exponential tails), the electrical
-   spike finder, the two-pass fit (robust soft-L1 pass to find narrow glitches, then ordinary
-   least squares without them, restarted from the generic start when the result looks
-   suspicious), scipy's least_squares(method='trf') with bounds, x_scale and the block
-   Jacobian. Output only for H2 and O2: the system peak at 310 s and the baseline step after
+   A port of the H₂/O₂ part of the Python v2.1 integration of the TCD chromatograms
+   (forma_universale.py / reintegra_tcd.py v2.1): the 8-parameter peak shape (two equal
+   Gaussians, the second shifted, convolved with two exponential tails), the electrical spike
+   finder, the two-pass fit (robust soft-L1 pass to find narrow glitches, then ordinary least
+   squares without them, restarted from the generic start when the result looks suspicious),
+   scipy's least_squares(method='trf') with bounds, x_scale and the block Jacobian, its peak
+   shapes' columns in closed form where v2.1 takes forward differences (from v626, ANALYTIC
+   below). Output only for H2 and O2: the system peak at 310 s and the baseline step after
    O2 are fitted because the fit needs them, and returned for display; they are not gases.
    v2.1's classical trapezoids, a check beside the fit, are left out (from v545), as are N₂,
    the column-order check (trova_ordine: the columns are taken in the table's order) and the
    standards' column alignment (the levels are typed).
    Pure ES module: no DOM, no import; runs in Node, in the page and in a worker.
 
-   Where it departs from scipy/numpy, at the rounding level only: the SVD of the augmented
+   Where else it departs from scipy/numpy, at the rounding level only: the SVD of the augmented
    Jacobian by Householder QR then one-sided Jacobi, pinv(JᵀJ) by a Jacobi eigen-
    decomposition, sequential dot products, W. J. Cody's erfc/erfcx (relative error ≤ 9e-16 on
    the model's branches), np.sum and np.mean in numpy's own pairwise
@@ -23,13 +24,37 @@
    give NaN). The noise is v2.1's (MAD of the differences over the window, peak flanks
    included: on strong synthetic peaks it reads 1.6 × the true noise, so χ²ᵣ reads low); kept,
    since the glitch thresholds and the restart rule are scaled to it.
-   Checked against v2.1 on 411 real chromatograms (377 of runs, 34 standards): on the runs the
-   areas agree to 5.5e-6 (H₂) and 2.5e-5 (O₂) relative at most, about what v2.1 differs from
-   itself by with its data moved by one ulp (1.3e-5, 2.4e-5), the apex times identical, the
-   spikes and the glitch zones the same. Some fits of large O₂ standards are fragile in v2.1 itself (the
+   Checked against v2.1 (v544, with v2.1's Jacobian) on 411 real chromatograms (377 of runs, 34
+   standards): on the runs the areas agree to 5.5e-6 (H₂) and 2.5e-5 (O₂) relative at most,
+   about what v2.1 differs from itself by with its data moved by one ulp (1.3e-5, 2.4e-5), the
+   apex times identical, the spikes and the glitch zones the same. Some fits of large O₂ standards are fragile in v2.1 itself (the
    robust pass stops at its 100th evaluation and the minimum reached then depends on rounding:
    up to about 2 % in O₂); JS lands on outcomes v2.1 also gives under a one-ulp change. About
-   0.16 s a chromatogram in V8, 1.8 × faster than v2.1.
+   0.16 s a chromatogram in V8, 1.8 × faster than v2.1 (v544). From v626 (ANALYTIC) that
+   agreement holds to about 0.002 of the areas' sd on the runs.
+   FASTER (v625, research/gc-speed): every double the same as v624's, in 1/1.6 of the time. The
+   Jacobian takes the EMG terms the residuals were just worked out with at its point (to v625
+   each of its forward differences working out again only the terms it moved); an EMG's
+   constants once a term, its points where exp underflows to +0 without the calls (emgInto);
+   CALERF's branches apart, the model calling its two; the SVD in place, past the augmented
+   block's zeros, eight columns a pass (svdThin). Any change of rounding would move the fits far
+   past it: each of these keeps every operation and its order.
+   ANALYTIC (v626, research/gc-analytic): the peak shape's 7 columns of the Jacobian (mu … w2)
+   in closed form (peakGrad), from the four EMG terms the residuals were just worked out with,
+   so that the Jacobian works out no EMG at all. To v625, as in v2.1, they were forward
+   differences (h = 1e-6·max(1, |q|), the peak worked out again for each), off by up to 1e-3 of
+   the column's scale in mu's and 3e-6 in the others; these are exact to 4e-11. 1.36 times
+   faster than v625 on the runs, 1.31 on the standards (2.2 times faster than v624).
+   Not the same doubles: statistically the same results. Against v625 on the user's 420 run
+   chromatograms the areas move by 0.0017 of their sd at the 99th percentile, 3 of them (O₂)
+   reaching another minimum 1.1–1.3 sd away; no decision changes; the noise thresholds move by
+   0.12 of their sd at most (their upper limits 0.54 in one series, 0.13 elsewhere), k and the
+   rates by 0.11 of theirs; none fails to converge, 32 restart against 33. The large O₂
+   standards' fragile fits move as far as any change of rounding moves them (research/gc-analytic
+   §2).
+   From v623 (not v2.1's) a gas's area is never negative: decided against the areas the
+   chromatogram's own noise gives under the same fit, a series at a time (THE GASES' AREAS NEVER
+   NEGATIVE, below).
 ========================================================= */
 const SQ2 = Math.SQRT2;                 // np.sqrt(2.0)
 const EPS = 2.220446049250313e-16;      // np.finfo(float).eps
@@ -42,8 +67,17 @@ const deepFreeze = o =>{ if (o && typeof o === 'object' && !Object.isFrozen(o)){
 /* The engine's id (v588), part of the key the app keeps each result under (gc-integ-model.js
    keyOf): a project's result of another engine, or of none (saved to v587), is never taken, its
    chromatogram integrated again as the project opens. A new one with any change to this file or
-   to gc-tcd.worker.js (tests/gctcd-engine.test.mjs holds their hash beside it). */
-export const ENGINE_ID = 'tcd-1';
+   to gc-tcd.worker.js (tests/gctcd-engine.test.mjs holds their hash beside it), and with any
+   change to the reader of the raw chromatograms (gc-tcd-read.js) that changes the data a file it
+   already accepted reads as. tcd-2 (v615): the reader taken out to gc-tcd-read.js, the engine's
+   numbers the same. tcd-3 (v616): the reader's restart told by its signature, a file whose first
+   chromatogram is short read anew (v615 misread its time). tcd-4 (v623): the gases' areas never
+   negative (noisePlan, decideSeries: H₂ and O₂ decided against their own noise). tcd-5 (v624):
+   a window refitted with each set of its gases held at 0 (`held`), shown where they are not
+   detected. tcd-6 (v625): the same results to the bit, 1.6 times faster (FASTER, above). tcd-7
+   (v626): the peak shape's derivatives analytic, statistically the same results, 1.3 times
+   faster again (ANALYTIC, above). */
+export const ENGINE_ID = 'tcd-7';
 /* Frozen throughout: a variant is made from a copy, structuredClone(DEFAULT_METHOD). Its JSON
    is part of the key the app keeps the results under (gc-integ-model.js methodKey): any change
    to it, even of a setting no fit reads, fits every saved project again. */
@@ -131,7 +165,9 @@ function diffNoise(y){
    against scipy.special a relative error of 9e-16 at most on the branches the model takes
    (erfcx at x ≥ 0, erfc below 0; 17,000 points from −30 to 1e8), 6e-14 elsewhere, where
    exp(−x²) itself loses as much. The coefficients are Cody's, written in their shortest
-   round-trip form (the same doubles).
+   round-trip form (the same doubles). CALERF's branches are functions of their own (v625),
+   each with CALERF's arithmetic in its order (its loops written out: the same doubles), so
+   that the peak model calls the two it takes, erfcxPos and erfcNeg, and nothing else.
 --------------------------------------------------------- */
 const CA = [3.1611237438705655, 113.86415415105016, 377.485237685302, 3209.3775891384694, 0.18577770618460315];
 const CB = [23.601290952344122, 244.02463793444417, 1282.6165260773723, 2844.236833439171];
@@ -143,90 +179,148 @@ const CP = [0.30532663496123236, 0.36034489994980445, 0.12578172611122926, 0.016
 const CQ = [2.568520192289822, 1.8729528499234673, 0.5279051029514285, 0.06051834131244132, 0.0023352049762686918];
 const SQRPI = 0.5641895835477563;   // 1/sqrt(pi)
 const THRESH = 0.46875, XSMALL = 1.11e-16, XBIG = 26.543, XHUGE = 6.71e7, XMAX = 2.53e307, XNEG = -26.628;
-// jint 1: erfc, 2: erfcx = exp(x²) erfc(x) (CALERF's 0, erf, the model never needs)
-function calerf(x, jint){
-  if (Number.isNaN(x)) return NaN;
-  const y = Math.abs(x);
-  let result, ysq, xnum, xden, del;
-  if (y <= THRESH){
-    ysq = 0; if (y > XSMALL) ysq = y*y;
-    xnum = CA[4]*ysq; xden = ysq;
-    for (let i = 0; i < 3; i++){ xnum = (xnum + CA[i])*ysq; xden = (xden + CB[i])*ysq; }
-    result = 1 - x*(xnum + CA[3])/(xden + CB[3]);
-    if (jint === 2) result = Math.exp(ysq)*result;
-    return result;
-  }
-  if (y <= 4){
-    xnum = CC[8]*y; xden = y;
-    for (let i = 0; i < 7; i++){ xnum = (xnum + CC[i])*y; xden = (xden + CD[i])*y; }
-    result = (xnum + CC[7])/(xden + CD[7]);
-    if (jint !== 2){ ysq = Math.trunc(y*16)/16; del = (y - ysq)*(y + ysq); result = Math.exp(-ysq*ysq)*Math.exp(-del)*result; }
-  } else {
-    result = 0;
-    let done = false;
-    if (y >= XBIG){
-      if (jint !== 2 || y >= XMAX) done = true;
-      else if (y >= XHUGE){ result = SQRPI/y; done = true; }
-    }
-    if (!done){
-      ysq = 1/(y*y);
-      xnum = CP[5]*ysq; xden = ysq;
-      for (let i = 0; i < 4; i++){ xnum = (xnum + CP[i])*ysq; xden = (xden + CQ[i])*ysq; }
-      result = ysq*(xnum + CP[4])/(xden + CQ[4]);
-      result = (SQRPI - result)/y;
-      if (jint !== 2){ ysq = Math.trunc(y*16)/16; del = (y - ysq)*(y + ysq); result = Math.exp(-ysq*ysq)*Math.exp(-del)*result; }
-    }
-  }
-  if (jint === 1){ if (x < 0) result = 2 - result; }
-  else if (x < 0){
-    if (x < XNEG) result = Infinity;
-    else { ysq = Math.trunc(x*16)/16; del = (x - ysq)*(x + ysq); const e = Math.exp(ysq*ysq)*Math.exp(del); result = (e + e) - result; }
-  }
-  return result;
+// x² (0 where |x| ≤ XSMALL)
+const sqOf = x => Math.abs(x) > XSMALL ? x*x : 0;
+// erfc(x), |x| ≤ THRESH
+function erfcNear0(x){
+  const ysq = sqOf(x);
+  const xnum = (((CA[4]*ysq + CA[0])*ysq + CA[1])*ysq + CA[2])*ysq, xden = (((ysq + CB[0])*ysq + CB[1])*ysq + CB[2])*ysq;
+  return 1 - x*(xnum + CA[3])/(xden + CB[3]);
 }
-export const erfc = x => calerf(x, 1);
-export const erfcx = x => calerf(x, 2);
+// erfcx(x), |x| ≤ THRESH
+const erfcxNear0 = x => Math.exp(sqOf(x))*erfcNear0(x);
+// erfcx(y), THRESH < y ≤ 4
+function erfcxMid(y){
+  const xnum = (((((((CC[8]*y + CC[0])*y + CC[1])*y + CC[2])*y + CC[3])*y + CC[4])*y + CC[5])*y + CC[6])*y;
+  const xden = (((((((y + CD[0])*y + CD[1])*y + CD[2])*y + CD[3])*y + CD[4])*y + CD[5])*y + CD[6])*y;
+  return (xnum + CC[7])/(xden + CD[7]);
+}
+// erfcx(y), 4 < y < XHUGE
+function erfcxFar(y){
+  const ysq = 1/(y*y);
+  const xnum = ((((CP[5]*ysq + CP[0])*ysq + CP[1])*ysq + CP[2])*ysq + CP[3])*ysq, xden = ((((ysq + CQ[0])*ysq + CQ[1])*ysq + CQ[2])*ysq + CQ[3])*ysq;
+  return (SQRPI - ysq*(xnum + CP[4])/(xden + CQ[4]))/y;
+}
+// exp(−y²)·r, y² taken as y16² + (y − y16)(y + y16), y16 = y cut to a multiple of 1/16 (no digit lost)
+function expNegSq(y, r){
+  const ysq = Math.trunc(y*16)/16, del = (y - ysq)*(y + ysq);
+  return Math.exp(-ysq*ysq)*Math.exp(-del)*r;
+}
+// erfc(y), y > THRESH
+const erfcAbove = y => y <= 4 ? expNegSq(y, erfcxMid(y)) : y >= XBIG ? 0 : expNegSq(y, erfcxFar(y));
+// erfcx(y), y ≥ 0: the model's where z ≥ 0
+const erfcxPos = y => y <= THRESH ? erfcxNear0(y) : y <= 4 ? erfcxMid(y) : y >= XHUGE ? (y >= XMAX ? 0 : SQRPI/y) : erfcxFar(y);
+// erfc(x), x < 0: the model's where z < 0
+const erfcNeg = x => x >= -THRESH ? erfcNear0(x) : 2 - erfcAbove(-x);
+export const erfc = x => x < 0 ? erfcNeg(x) : x <= THRESH ? erfcNear0(x) : erfcAbove(x);
+// erfcx = exp(x²) erfc(x)
+export function erfcx(x){
+  if (x >= 0) return erfcxPos(x);
+  if (x >= -THRESH) return erfcxNear0(x);
+  if (x < XNEG) return Infinity;
+  const y = -x, ysq = Math.trunc(x*16)/16, del = (x - ysq)*(x + ysq), e = Math.exp(ysq*ysq)*Math.exp(del);
+  return (e + e) - (y <= 4 ? erfcxMid(y) : erfcxFar(y));
+}
 
 /* ---------------------------------------------------------
    The peak model
 --------------------------------------------------------- */
-// Gaussian (centre mu, width s) convolved with a right exponential tail (constant tau), area 1;
-// the stable form of forma_universale.emg: the erfcx branch where the exponential would blow up.
-function emg1(t, mu, s, tau){
-  const x = (t - mu)/s;
-  const z = (s/tau - x)/SQ2;
-  if (z >= 0) return 0.5/tau*Math.exp(-0.5*x*x)*erfcx(z);
-  if (z < 0){ const r = s/tau; return 0.5/tau*Math.exp(0.5*(r*r) - x*s/tau)*erfc(z); }
-  return NaN;
+/* An EMG on the points t (n of them), into out: a Gaussian (centre mu, width s) convolved with a
+   right exponential tail (constant tau), area 1; the stable form of forma_universale.emg: the
+   erfcx branch where the exponential would blow up. 0.5/tau, s/tau and ½(s/tau)² are worked out
+   once, not at each point (the same expressions: the same doubles). Where −x²/2 < −746,
+   exp(−x²/2) is +0 (Math.exp gives +0 below −745.13, fdlibm's threshold, as any faithfully
+   rounded exp does), and so is the point's c·0·erfcx(z) for c finite and positive: written
+   without the two calls (v625). */
+function emgInto(out, t, n, mu, s, tau){
+  const c = 0.5/tau, r = s/tau, rr = 0.5*(r*r), cut = c > 0 && c < Infinity ? -746 : -Infinity;
+  for (let i = 0; i < n; i++){
+    const x = (t[i] - mu)/s, z = (r - x)/SQ2;
+    if (z >= 0){ const a = -0.5*x*x; out[i] = a < cut ? 0 : c*Math.exp(a)*erfcxPos(z); }
+    else out[i] = z < 0 ? c*Math.exp(rr - x*s/tau)*erfcNeg(z) : NaN;
+  }
+  return out;
 }
 export function emg(t, mu, s, tau){
-  if (typeof t === 'number') return emg1(t, mu, s, tau);
-  const out = new Float64Array(t.length);
-  for (let i = 0; i < t.length; i++) out[i] = emg1(t[i], mu, s, tau);
-  return out;
+  const tt = typeof t === 'number' ? [t] : t, out = emgInto(new Float64Array(tt.length), tt, tt.length, mu, s, tau);
+  return typeof t === 'number' ? out[0] : out;
 }
 // Internal vector [A, mu, ls, dm, fc, lr1, lr2, w2] → physical parameters (parametri).
 export function physical(q, o = 0){
   const s = Math.exp(q[o + 2]), t1 = s*Math.exp(q[o + 5]);
   return { A: q[o], mu: q[o + 1], sigma: s, dmu: q[o + 3]*s, fc: q[o + 4], tau1: t1, tau2: t1 + s*Math.exp(q[o + 6]), w2: q[o + 7] };
 }
-// picco(): area A, two equal Gaussians (the second shifted by dmu, weight fc) × two tails.
-function peakInto(out, t, n, A, mu, sigma, dmu, fc, tau1, tau2, w2){
-  const a1 = 1.0 - fc, a2 = fc, m2 = mu + dmu, cw = 1.0 - w2;
+/* A peak's four EMG terms on n points: each Gaussian (at mu, at mu + dmu) with each tail (tau1,
+   tau2), each kept with the arguments it was worked out at (v625). */
+const termsOf = n => Array.from({ length: 4 }, ()=> ({ mu: null, s: null, tau: null, v: new Float64Array(n) }));
+/* The EMG of arguments (mu, s, tau) on t, in e: worked out again unless e holds it already (an EMG
+   is a pure function of its arguments: the same arguments, the same doubles). */
+function term(e, t, n, mu, s, tau){
+  if (!(Object.is(e.mu, mu) && Object.is(e.s, s) && Object.is(e.tau, tau))){ emgInto(e.v, t, n, mu, s, tau); e.mu = mu; e.s = s; e.tau = tau; }
+  return e.v;
+}
+// The four terms of the peak of physical parameters q on t, in e (termsOf(n), on these t): their values.
+function termsAt(e, t, n, q){
+  const m2 = q.mu + q.dmu;
+  return [term(e[0], t, n, q.mu, q.sigma, q.tau1), term(e[1], t, n, q.mu, q.sigma, q.tau2), term(e[2], t, n, m2, q.sigma, q.tau1), term(e[3], t, n, m2, q.sigma, q.tau2)];
+}
+/* picco(): the peak of physical parameters q, area A, on t (n points), into out: two equal
+   Gaussians (the second shifted by dmu, weight fc) × two tails. Its terms in e (termsOf(n), on
+   these t): only those whose arguments have changed are worked out (v625). */
+function peakInto(out, t, n, A, q, e = termsOf(n)){
+  const a1 = 1.0 - q.fc, a2 = q.fc, w2 = q.w2, cw = 1.0 - w2, [e0, e1, e2, e3] = termsAt(e, t, n, q);
   let any = false;
-  if (a1 > 0){ any = true; for (let i = 0; i < n; i++){ const ti = t[i]; out[i] = a1*(cw*emg1(ti, mu, sigma, tau1) + w2*emg1(ti, mu, sigma, tau2)); } }
+  if (a1 > 0){ any = true; for (let i = 0; i < n; i++) out[i] = a1*(cw*e0[i] + w2*e1[i]); }
   if (a2 > 0){
-    if (any) for (let i = 0; i < n; i++){ const ti = t[i]; out[i] = out[i] + a2*(cw*emg1(ti, m2, sigma, tau1) + w2*emg1(ti, m2, sigma, tau2)); }
-    else { any = true; for (let i = 0; i < n; i++){ const ti = t[i]; out[i] = a2*(cw*emg1(ti, m2, sigma, tau1) + w2*emg1(ti, m2, sigma, tau2)); } }
+    if (any) for (let i = 0; i < n; i++) out[i] = out[i] + a2*(cw*e2[i] + w2*e3[i]);
+    else { any = true; for (let i = 0; i < n; i++) out[i] = a2*(cw*e2[i] + w2*e3[i]); }
   }
   if (!any) for (let i = 0; i < n; i++) out[i] = 0;
   if (A !== 1) for (let i = 0; i < n; i++) out[i] = A*out[i];
   return out;
 }
+/* The derivatives of the peak of physical parameters q by its internal vector (A, mu, ls, dm, fc,
+   lr1, lr2, w2: physical's) at A = 1, on t (n points), into D (8 arrays of n): D[0] the unit-area
+   shape F itself (its derivative by A), D[1..7] F's by mu … w2, in closed form (v626,
+   research/gc-analytic; to v625 forward differences). Its terms in e, as peakInto's.
+   F = Σ c_j E_j over the four terms E_j = E(t; mu_j, s, tau_j), (mu, tau1), (mu, tau2),
+   (m2, tau1), (m2, tau2), m2 = mu + dmu, with c = (1 − fc)(1 − w2), (1 − fc)w2, fc(1 − w2),
+   fc·w2. For one term, x = (t − mu_j)/s, r = s/tau and G = exp(−x²/2)/(s√(2π)) (the Gaussian's
+   density, the same for both tails on one Gaussian):
+     ∂E/∂mu = (E − G)/tau,   tau ∂E/∂tau = r²(G − E) + E(r·x − 1),
+   and s and tau scaled together stretch E about mu: s ∂E/∂s + tau ∂E/∂tau = −E + (t − mu)∂E/∂mu.
+   Through physical (s = e^ls, tau1 = s·e^lr1, tau2 = tau1 + s·e^lr2, m2 = mu + dm·s), with
+   Dmu = Σ c_j ∂E_j/∂mu:
+     ∂F/∂mu = Dmu,  ∂F/∂ls = (t − mu)·Dmu − F,  ∂F/∂dm = s(c2 ∂E2/∂mu + c3 ∂E3/∂mu),
+     ∂F/∂fc = (1 − w2)(E2 − E0) + w2(E3 − E1),  ∂F/∂w2 = (1 − fc)(E1 − E0) + fc(E3 − E2),
+     ∂F/∂lr1 = Σ c_j (tau1/tau_j)·tau_j ∂E_j/∂tau,  ∂F/∂lr2 = ((tau2 − tau1)/tau2)(c1 tau2 ∂E1/∂tau + c3 tau2 ∂E3/∂tau).
+   Two exponentials a point besides the terms. Where exp(−x²/2) underflows on both Gaussians, G
+   and the terms are 0 and so is every derivative. Against a 40-digit reference within 4e-11 of
+   each column's scale, on both erf branches, at every limit and in the underflow; F peakInto's to
+   the bit. */
+const SQ2PI = Math.sqrt(2*Math.PI);
+export function peakGrad(D, t, n, q, e = termsOf(n)){
+  const { mu, sigma: s, fc, tau1, tau2, w2 } = q, m2 = mu + q.dmu, [E0, E1, E2, E3] = termsAt(e, t, n, q);
+  const a1 = 1.0 - fc, cw = 1.0 - w2, c0 = a1*cw, c1 = a1*w2, c2 = fc*cw, c3 = fc*w2;
+  const kg = 1/(s*SQ2PI), r1 = s/tau1, r2 = s/tau2, q1 = r1*r1, q2 = r2*r2, t12 = tau1/tau2, d12 = (tau2 - tau1)/tau2;
+  const [F, Dmu, Dls, Ddm, Dfc, Dl1, Dl2, Dw2] = D;
+  for (let i = 0; i < n; i++){
+    const ti = t[i], x0 = (ti - mu)/s, x2 = (ti - m2)/s;
+    const g0 = kg*Math.exp(-0.5*x0*x0), g2 = kg*Math.exp(-0.5*x2*x2);
+    const e0 = E0[i], e1 = E1[i], e2 = E2[i], e3 = E3[i];
+    const u0 = (e0 - g0)/tau1, u1 = (e1 - g0)/tau2, u2 = (e2 - g2)/tau1, u3 = (e3 - g2)/tau2;
+    const v0 = q1*(g0 - e0) + e0*(r1*x0 - 1), v1 = q2*(g0 - e1) + e1*(r2*x0 - 1);
+    const v2 = q1*(g2 - e2) + e2*(r1*x2 - 1), v3 = q2*(g2 - e3) + e3*(r2*x2 - 1);
+    const f1 = cw*e0 + w2*e1, f2 = cw*e2 + w2*e3, f = a1*f1 + fc*f2, dm = c2*u2 + c3*u3, du = c0*u0 + c1*u1 + dm, l2 = c1*v1 + c3*v3;
+    F[i] = f; Dmu[i] = du; Dls[i] = (ti - mu)*du - f; Ddm[i] = s*dm; Dfc[i] = f2 - f1;
+    Dl1[i] = c0*v0 + c2*v2 + t12*l2; Dl2[i] = d12*l2; Dw2[i] = a1*(e1 - e0) + fc*(e3 - e2);
+  }
+  return D;
+}
 // The peak of physical parameters {A, mu, sigma, dmu, fc, tau1, tau2, w2} on t.
 export function peakShape(t, p){
-  const tt = typeof t === 'number' ? [t] : t, out = new Float64Array(tt.length);
-  peakInto(out, tt, tt.length, p.A, p.mu, p.sigma, p.dmu, p.fc, p.tau1, p.tau2, p.w2);
+  const tt = typeof t === 'number' ? [t] : t;
+  const out = peakInto(new Float64Array(tt.length), tt, tt.length, p.A, p);
   return typeof t === 'number' ? out[0] : out;
 }
 // A baseline step: h / (1 + exp(−(t − t0)/width)).
@@ -261,33 +355,64 @@ export function findSpikes(yIn, noise = null, { threshold = 10, fraction = 0.25,
 /* ---------------------------------------------------------
    Linear algebra for the solver
 --------------------------------------------------------- */
-/* Thin SVD of an M×n matrix (column-major, M ≥ n), and Uᵀb: Householder QR, then one-sided
-   Jacobi (Hestenes) on R. Returns { s (descending), V (n×n row-major: V[i*n + j] = V_ij,
-   column j the j-th right singular vector), ub = Uᵀb }. */
+/* Thin SVD of the solver's augmented system, and Uᵀb: A (M×n, column-major) the Jacobian's
+   m = M − n rows over a diagonal n×n block, b its M values; both overwritten (the solver builds
+   them anew at each iteration). Householder QR, then one-sided Jacobi (Hestenes) on R. Returns
+   { s (descending), V (n×n row-major: V[i*n + j] = V_ij, column j the j-th right singular
+   vector), ub = Uᵀb }.
+   v625, the same doubles, faster: column k's rows past m + k are still the block's zeros at its
+   Householder step (the steps before it reach row m + k − 1 at most), so they are left out of
+   its sums (an exact +0 added to a sum that starts at +0, which so never holds −0) and of its
+   updates (±0 taken from a value: at most a zero's sign in the block's rows, which no sum
+   sees). Its products with the columns to its right are taken eight columns a pass, then four,
+   then one: the sums side by side, each adding its terms in its own order, and a column's
+   update reads no other column. */
 function svdThin(A, M, n, b){
-  A = Float64Array.from(A); b = Float64Array.from(b);
-  const R = new Float64Array(n*n);           // column-major n×n
+  const m = M - n, R = new Float64Array(n*n);           // R column-major n×n
   for (let k = 0; k < n; k++){
-    const ck = k*M;
+    const ck = k*M, e = m + k + 1;
     let nrm = 0;
-    for (let i = k; i < M; i++) nrm += A[ck + i]*A[ck + i];
+    for (let i = k; i < e; i++) nrm += A[ck + i]*A[ck + i];
     nrm = Math.sqrt(nrm);
     if (nrm === 0){ for (let j = k; j < n; j++) R[j*n + k] = A[j*M + k]; continue; }
     const alpha = A[ck + k] > 0 ? -nrm : nrm;
     A[ck + k] -= alpha;                        // v = x − alpha e1 (stored in place)
     let vv = 0;
-    for (let i = k; i < M; i++) vv += A[ck + i]*A[ck + i];
+    for (let i = k; i < e; i++) vv += A[ck + i]*A[ck + i];
     if (vv > 0){
-      for (let j = k + 1; j < n; j++){
+      let j = k + 1;
+      for (; j + 7 < n; j += 8){
+        const c0 = j*M, c1 = c0 + M, c2 = c1 + M, c3 = c2 + M, c4 = c3 + M, c5 = c4 + M, c6 = c5 + M, c7 = c6 + M;
+        let d0 = 0, d1 = 0, d2 = 0, d3 = 0, d4 = 0, d5 = 0, d6 = 0, d7 = 0;
+        for (let i = k; i < e; i++){
+          const v = A[ck + i];
+          d0 += v*A[c0 + i]; d1 += v*A[c1 + i]; d2 += v*A[c2 + i]; d3 += v*A[c3 + i];
+          d4 += v*A[c4 + i]; d5 += v*A[c5 + i]; d6 += v*A[c6 + i]; d7 += v*A[c7 + i];
+        }
+        const f0 = 2*d0/vv, f1 = 2*d1/vv, f2 = 2*d2/vv, f3 = 2*d3/vv, f4 = 2*d4/vv, f5 = 2*d5/vv, f6 = 2*d6/vv, f7 = 2*d7/vv;
+        for (let i = k; i < e; i++){
+          const v = A[ck + i];
+          A[c0 + i] -= f0*v; A[c1 + i] -= f1*v; A[c2 + i] -= f2*v; A[c3 + i] -= f3*v;
+          A[c4 + i] -= f4*v; A[c5 + i] -= f5*v; A[c6 + i] -= f6*v; A[c7 + i] -= f7*v;
+        }
+      }
+      for (; j + 3 < n; j += 4){
+        const c0 = j*M, c1 = c0 + M, c2 = c1 + M, c3 = c2 + M;
+        let d0 = 0, d1 = 0, d2 = 0, d3 = 0;
+        for (let i = k; i < e; i++){ const v = A[ck + i]; d0 += v*A[c0 + i]; d1 += v*A[c1 + i]; d2 += v*A[c2 + i]; d3 += v*A[c3 + i]; }
+        const f0 = 2*d0/vv, f1 = 2*d1/vv, f2 = 2*d2/vv, f3 = 2*d3/vv;
+        for (let i = k; i < e; i++){ const v = A[ck + i]; A[c0 + i] -= f0*v; A[c1 + i] -= f1*v; A[c2 + i] -= f2*v; A[c3 + i] -= f3*v; }
+      }
+      for (; j < n; j++){
         const cj = j*M; let dt = 0;
-        for (let i = k; i < M; i++) dt += A[ck + i]*A[cj + i];
+        for (let i = k; i < e; i++) dt += A[ck + i]*A[cj + i];
         const f = 2*dt/vv;
-        for (let i = k; i < M; i++) A[cj + i] -= f*A[ck + i];
+        for (let i = k; i < e; i++) A[cj + i] -= f*A[ck + i];
       }
       let dt = 0;
-      for (let i = k; i < M; i++) dt += A[ck + i]*b[i];
+      for (let i = k; i < e; i++) dt += A[ck + i]*b[i];
       const f = 2*dt/vv;
-      for (let i = k; i < M; i++) b[i] -= f*A[ck + i];
+      for (let i = k; i < e; i++) b[i] -= f*A[ck + i];
     }
     R[k*n + k] = alpha;
     for (let j = k + 1; j < n; j++) R[j*n + k] = A[j*M + k];
@@ -677,8 +802,9 @@ const fitDefaults = fit => ({ ...DEFAULT_METHOD.fit, ...(fit || {}),
   spikes: { ...DEFAULT_METHOD.fit.spikes, ...((fit || {}).spikes || {}) }, step: { ...DEFAULT_METHOD.fit.step, ...((fit || {}).step || {}) } });
 
 /* The model of a window on the points tw (polynomial in tw − tc): returns { total, base,
-   comp: [peak curves] }. p: the full parameter vector (peaks, then steps, then baseline). */
-function windowModel(p, tw, tc, npk, ng, nb, comp = true){
+   comp: [peak curves] }. p: the full parameter vector (peaks, then steps, then baseline);
+   terms: each peak's EMG terms on tw (termsOf), kept from the last model worked out on them. */
+function windowModel(p, tw, tc, npk, ng, nb, comp = true, terms = Array.from({ length: npk }, ()=> termsOf(tw.length))){
   const N = tw.length, iG = NP*npk, iB = iG + 3*ng;
   const base = new Float64Array(N);
   for (let i = 0; i < N; i++){
@@ -693,7 +819,7 @@ function windowModel(p, tw, tc, npk, ng, nb, comp = true){
   const cs = [], sum = new Float64Array(N);
   for (let k = 0; k < npk; k++){
     const q = physical(p, NP*k), c = new Float64Array(N);
-    peakInto(c, tw, N, q.A, q.mu, q.sigma, q.dmu, q.fc, q.tau1, q.tau2, q.w2);
+    peakInto(c, tw, N, q.A, q, terms[k]);
     if (k === 0) sum.set(c); else for (let i = 0; i < N; i++) sum[i] = sum[i] + c[i];
     if (comp) cs.push(c);
   }
@@ -702,12 +828,26 @@ function windowModel(p, tw, tc, npk, ng, nb, comp = true){
   return { total, base, comp: cs };
 }
 
-/* _fit: t, y the chromatogram (finite points), win a window of the method; opts:
-   { loss: 'linear' | 'soft_l1', excluded: [[a, b]], p0: a start vector }.
-   Returns the fit with its points, its model and residuals (fitPeaks reads them;
-   integrateChromatogram keeps a compact copy). */
-function fitOnce(t, y, win, fitIn, { loss = 'linear', excluded = [], p0: pStart = null } = {}){
-  const fit = fitDefaults(fitIn);
+/* A peak's columns of its window's Jacobian at p (the parameter vector: the peak's internal
+   vector from c0, as its columns in J) on t (n points), into J (rows of nPar values), the
+   residuals' scale noise: −∂(A·shape)/∂q/noise, the shape's derivatives analytic (peakGrad, v626:
+   to v625 forward differences, as v2.1's). Its EMG terms in e, those the residuals were last
+   worked out with taken as they are (the solver asks for the Jacobian where it last asked for
+   them); D the derivatives' arrays (8 of n). */
+function peakJacobian(J, nPar, p, c0, noise, t, n, e, D){
+  peakGrad(D, t, n, physical(p, c0), e);
+  for (let j = 0; j < NP; j++){ const d = D[j], a = j ? -p[c0] : -1; for (let r = 0; r < n; r++) J[r*nPar + c0 + j] = a*d[r]/noise; }
+}
+
+/* _fit's least-squares problem: t, y the chromatogram (finite points), win a window of the
+   method, fit its settings (fitDefaults'), excluded [[a, b]] zones left out, pStart a start vector
+   (null: the generic one). Returns the points fitted (tw, yw: the window's, its spikes and the
+   zones left out; tc their mean time, noise their noise, spikeT the spikes' times), the parameter
+   vector's layout (npk peaks, ng steps, nb baseline coefficients: nPar; m residuals), its start
+   x0 within [lo, hi], its scale sc, and the residuals and their Jacobian as functions of it,
+   which share each peak's EMG terms (the Jacobian taken where the residuals were last worked
+   out). */
+export function windowProblem(t, y, win, fit, excluded = [], pStart = null){
   const idx = [];
   for (let i = 0; i < t.length; i++) if (t[i] >= win.from && t[i] <= win.to && Number.isFinite(y[i])) idx.push(i);
   const tAll = Float64Array.from(idx, i=> t[i]), yAll = Float64Array.from(idx, i=> y[i]);
@@ -752,8 +892,10 @@ function fitOnce(t, y, win, fitIn, { loss = 'linear', excluded = [], p0: pStart 
   const nPrior = npk*NPR + 3*stepPriors.length, m = N + nPrior;
   const logW0 = Math.log(fit.step.width), wSd = fit.step.widthLogSd;
 
+  // each peak's EMG terms where the residuals were last worked out, for the Jacobian there, and its derivatives' arrays (peakJacobian)
+  const terms = Array.from({ length: npk }, ()=> termsOf(N)), grad = Array.from({ length: NP }, ()=> new Float64Array(N));
   const residuals = p =>{
-    const { total } = windowModel(p, tw, tc, npk, ng, nb, false);
+    const { total } = windowModel(p, tw, tc, npk, ng, nb, false, terms);
     const r = new Float64Array(m);
     for (let i = 0; i < N; i++) r[i] = (yw[i] - total[i])/noise;
     let o = N;
@@ -764,25 +906,10 @@ function fitOnce(t, y, win, fitIn, { loss = 'linear', excluded = [], p0: pStart 
     }
     return r;
   };
-  const forma = new Float64Array(N), f2 = new Float64Array(N);
   const jacobian = p =>{
     const J = new Float64Array(m*nPar);
     for (let k = 0; k < npk; k++){
-      const q = Array.from(p.subarray(NP*k, NP*k + NP));
-      const ph = physical(q);
-      peakInto(forma, tw, N, 1.0, ph.mu, ph.sigma, ph.dmu, ph.fc, ph.tau1, ph.tau2, ph.w2);
-      const c0 = NP*k;
-      for (let i = 0; i < N; i++) J[i*nPar + c0] = -forma[i]/noise;
-      const A = q[0];
-      for (let i = 1; i < NP; i++){
-        let h = 1e-6*Math.max(1.0, Math.abs(q[i]));
-        if (q[i] + h > hi[NP*k + i]) h = -h;
-        const q2 = q.slice(); q2[i] += h;
-        const p2 = physical(q2);
-        peakInto(f2, tw, N, 1.0, p2.mu, p2.sigma, p2.dmu, p2.fc, p2.tau1, p2.tau2, p2.w2);
-        const c = c0 + i;
-        for (let r = 0; r < N; r++) J[r*nPar + c] = -A*(f2[r] - forma[r])/h/noise;
-      }
+      peakJacobian(J, nPar, p, NP*k, noise, tw, N, terms[k], grad);
       for (let i = 0; i < NPR; i++) J[(N + k*NPR + i)*nPar + NP*k + 2 + i] = w/PRIOR_SD[i];
     }
     for (let k = 0; k < ng; k++){
@@ -806,7 +933,17 @@ function fitOnce(t, y, win, fitIn, { loss = 'linear', excluded = [], p0: pStart 
   for (let k = 0; k < npk; k++) for (let i = 0; i < NP; i++) sc[NP*k + i] = SC[i];
   for (let k = 0; k < ng; k++){ sc[iG + 3*k] = 5*noise; sc[iG + 3*k + 1] = 0.3; sc[iG + 3*k + 2] = 0.3; }
   sc[iB] = 10*noise; for (let k = 1; k < nb; k++) sc[iB + k] = noise/10;
-  const robust = loss !== 'linear';
+  return { tw, yw, tc, noise, spikeT, npk, ng, nb, nPar, m, x0, lo, hi, sc, residuals, jacobian };
+}
+
+/* _fit: t, y the chromatogram (finite points), win a window of the method; opts:
+   { loss: 'linear' | 'soft_l1', excluded: [[a, b]], p0: a start vector }.
+   Returns the fit with its points, its model and residuals (fitPeaks reads them;
+   integrateChromatogram keeps a compact copy). */
+function fitOnce(t, y, win, fitIn, { loss = 'linear', excluded = [], p0 = null } = {}){
+  const fit = fitDefaults(fitIn), robust = loss !== 'linear', peaks = win.peaks, stepsC = win.steps || [];
+  const { tw, yw, tc, noise, spikeT, npk, ng, nb, nPar, m, x0, lo, hi, sc, residuals, jacobian } = windowProblem(t, y, win, fit, excluded, p0);
+  const N = tw.length, iG = NP*npk;
   const sol = leastSquaresTrf(residuals, jacobian, x0, lo, hi, { xScale: sc, maxNfev: robust ? fit.maxNfevRobust : fit.maxNfev,
     loss: robust ? loss : 'linear', fScale: robust ? fit.robustFScale : 1.0 });
   const p = sol.x;
@@ -886,83 +1023,288 @@ function apexTime(par, t0, t1, grid){
   const tf = npArange(t0, t1, grid);
   if (!tf.length) return NaN;
   const v = new Float64Array(tf.length);
-  peakInto(v, tf, tf.length, 1.0, par.mu, par.sigma, par.dmu, par.fc, par.tau1, par.tau2, par.w2);
+  peakInto(v, tf, tf.length, 1.0, par);
   let k = 0;
   for (let i = 1; i < v.length; i++) if (v[i] > v[k]) k = i;
   return tf[k];
 }
 
 /* ---------------------------------------------------------
-   Reading the raw chromatograms (<run>_TCD.csv): ';'-separated, decimal comma, no header,
-   time (s) then one column per injection, each line ending with ';', a column possibly
-   ending early with blanks. Also ','- or tab-separated with '.' decimals.
-   → { t, cols } (cols[j][i] NaN where blank; columns blank throughout dropped), or { error }.
+   THE GASES' AREAS NEVER NEGATIVE (v623, the user's rule: research/gc-negpeaks, rounds 3–5)
+   The value stays the free fit's area; whether the gas is there at all is decided against
+   the areas the chromatogram's own noise gives under the same fit. Its clean stretches
+   (cleanStretches: found over the whole chromatogram, with no knowledge of where its peaks
+   are) give window-long pieces of noise, each less its mean, put under the window as it was
+   fitted less that gas's peak, and fitted again exactly as the chromatogram was: noise areas.
+   A series, a file (a run, or a file of standards), pools them (noisePlan): N = min(20·n − 1,
+   499) noise fits a gas for its n chromatograms, spread over them, and the threshold T is the
+   k-th largest, k = (N + 1)/20, which a noise area of the series exceeds 5 % of the time
+   exactly (a conformal quantile); one chromatogram alone, 19 and their largest. A chromatogram
+   whose noise level is outside 0.7–1.4 times its series' median stays out of the pool, with
+   its own 19. The pieces are drawn by a generator seeded from the chromatogram's own values:
+   the same at every run, reload and number of workers. decideSeries reports each gas: above T,
+   the free fit's area (detected); else 0, not detected, under its upper limit U = T + 1.645 s
+   (s the noise areas' RMS); below −2T − 2s, 0 and suspicious (a fit to check). S310 and the
+   step stay free. A series of 25 chromatograms or more: about 1000 noise fits, 0.09 s each (v625).
+   A gas not detected is then shown as the window refitted without its peak (v624, the user's
+   choice): each window is fitted again with each set of its gases that could be found not
+   detected held at 0 (heldFits), and decideSeries shows, for the gases it finds not detected,
+   that fit: the other gas's area, the baseline, the step, S310, the model, the residuals and
+   χ²ᵣ, so that the plot draws what is reported. The decision itself stays the free fit's. Could
+   be: an area under 10 times the RMS of its own noise areas (their largest, an own threshold, is
+   at most √19 = 4.4 times it; a series' threshold about 2 times), under 0 with no noise areas on
+   its own, any with none in a series (no clean stretch of its own). Refitting a gas that is
+   there would cost ten times the free fit, to no use.
 --------------------------------------------------------- */
-export function readTcd(text){
-  if (typeof text !== 'string') return { error: 'Not a text.' };
-  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
-  const lines = text.split(/\r\n|\n|\r/).filter(l=> l.trim() !== '');
-  if (!lines.length) return { error: 'The file is empty.' };
-  const probe = lines.slice(0, 20).join('\n');
-  const sep = probe.includes(';') ? ';' : probe.includes('\t') ? '\t' : ',';
-  const comma = sep !== ',' && /(^|[;\t])\s*[-+]?\d+,\d/.test(probe);
-  const num = s =>{
-    s = s.trim();
-    if (s === '') return NaN;
-    if (comma) s = s.replace(',', '.');
-    if (!/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(s)) return NaN;
-    return Number(s);
+const NOISE = deepFreeze({
+  detector: { block: 10, k: 4, lo: 0.6, hi: 1.5, slopeK: 4, minLen: 20, trim: 2 },
+  per: 20, cap: 499, own: 19, band: [0.7, 1.4], z: 1.645, refit: 10,
+});
+// A chromatogram's finite points, in order.
+function finitePoints(tIn, yIn){
+  const tt = [], yy = [];
+  for (let i = 0; i < tIn.length; i++) if (Number.isFinite(tIn[i]) && Number.isFinite(yIn[i])){ tt.push(tIn[i]); yy.push(yIn[i]); }
+  return { t: Float64Array.from(tt), y: Float64Array.from(yy) };
+}
+// The points of a window (as fitOnce takes them: from ≤ t ≤ to).
+function windowIdx(t, win){
+  const idx = [];
+  for (let i = 0; i < t.length; i++) if (t[i] >= win.from && t[i] <= win.to) idx.push(i);
+  return idx;
+}
+const mad = a =>{ const m = median(a); return 1.4826*median(a.map(v=> Math.abs(v - m))); };
+// The straight line y = a + b·t through points i0 … i1 − 1, by least squares.
+function lineOf(t, y, i0, i1){
+  let n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+  for (let i = i0; i < i1; i++){ n++; sx += t[i]; sy += y[i]; sxx += t[i]*t[i]; sxy += t[i]*y[i]; }
+  const b = (n*sxy - sx*sy)/(n*sxx - sx*sx || 1);
+  return { a: (sy - b*sx)/n, b };
+}
+/* The clean stretches of a chromatogram (t, y: its finite points), round 3's detector. Cut into
+   blocks of 10 s, a block is clean when 1. its point-to-point noise (MAD of the first
+   differences) is within 0.6–1.5 times the typical block's (no peak flank, no burst); 2. less
+   its straight line, its 1 s moving average stays within 4 times that average's typical noise
+   (no bump: a peak, a shoulder); 3. its slope is within 4 MADs of the blocks' median slope (no
+   peak's tail, where a wandering baseline's slopes are all alike). The typical scales are the
+   blocks' medians, then the clean blocks'. Runs of clean blocks less 2 s at each end, of 20 s
+   or more, are the stretches. → { stretches: [[i0, i1]] (i1 excluded), level: the noise's, the
+   median over the clean blocks of their moving average's RMS (NaN: no clean block) }. */
+function cleanStretches(t, y){
+  const D = NOISE.detector, n = t.length;
+  if (n < 2) return { stretches: [], level: NaN };
+  const dt = (t[n - 1] - t[0])/(n - 1), nb = Math.max(5, Math.round(D.block/dt)), w = Math.max(1, Math.round(1/dt));
+  const blocks = [];
+  for (let i0 = 0; i0 + nb <= n; i0 += nb){
+    const i1 = i0 + nb, L = lineOf(t, y, i0, i1), d = new Float64Array(nb - 1), r = new Float64Array(nb);
+    for (let i = i0; i < i1; i++){ r[i - i0] = y[i] - L.a - L.b*t[i]; if (i > i0) d[i - i0 - 1] = y[i] - y[i - 1]; }
+    let dev = 0, ss = 0, m = 0;
+    for (let i = 0; i + w <= nb; i++){
+      let s = 0;
+      for (let q = 0; q < w; q++) s += r[i + q];
+      s /= w; dev = Math.max(dev, Math.abs(s)); ss += s*s; m++;
+    }
+    blocks.push({ i0, i1, dn: mad(d), dev, maSd: Math.sqrt(ss/m), slope: L.b });
+  }
+  const judge = B =>{
+    const dn0 = median(B.map(b=> b.dn)), ma0 = median(B.map(b=> b.maSd)), s0 = median(B.map(b=> b.slope)), sm = mad(B.map(b=> b.slope));
+    return blocks.map(b=> b.dn >= D.lo*dn0 && b.dn <= D.hi*dn0 && b.dev <= D.k*ma0 && Math.abs(b.slope - s0) <= D.slopeK*sm);
   };
-  const rows = [];
-  let width = 0;
-  for (const l of lines){
-    const cells = l.split(sep);
-    if (cells.length > 1 && cells[cells.length - 1].trim() === '') cells.pop();
-    const r = cells.map(num);
-    if (!Number.isFinite(r[0])) continue;          // a header or a line with no time
-    rows.push(r); width = Math.max(width, r.length);
+  let ok = judge(blocks);
+  const good = blocks.filter((_, i)=> ok[i]);
+  if (good.length >= 3) ok = judge(good);
+  const tr = Math.round(D.trim/dt), minN = Math.round(D.minLen/dt), stretches = [];
+  for (let b = 0; b < blocks.length; b++){
+    if (!ok[b]) continue;
+    let e = b;
+    while (e + 1 < blocks.length && ok[e + 1]) e++;
+    const i0 = blocks[b].i0 + tr, i1 = blocks[e].i1 - tr;
+    if (i1 - i0 >= minN) stretches.push([i0, i1]);
+    b = e;
   }
-  if (rows.length < 2) return { error: 'No numeric data: time in the first column, one column per chromatogram.' };
-  if (width < 2) return { error: 'Only one column: no chromatogram after the time.' };
-  const t = rows.map(r=> r[0]);
-  for (let i = 1; i < t.length; i++) if (!(t[i] > t[i - 1])) return { error: `The time does not increase at line ${i + 1} (${t[i]} s).` };
-  const cols = [];
-  for (let j = 1; j < width; j++){
-    const c = rows.map(r=> j < r.length ? r[j] : NaN);
-    if (c.some(Number.isFinite)) cols.push(c);
+  const lv = blocks.filter((_, i)=> ok[i]).map(b=> b.maSd);
+  return { stretches, level: lv.length ? median(lv) : NaN };
+}
+/* A series' noise fits (a file's chromatograms: cols on the time t, under method m): for each
+   chromatogram { fits (a gas), own }. Its own 19 where its noise level is outside 0.7–1.4 times
+   the series' median; the series' N = min(20·n − 1, 499) spread over the other n, one more each
+   for the first N mod n. One that ends before a window does, or has no clean stretch as long as
+   a window, has none: the series' threshold is its own (one on its own, none; v624: in a series
+   where none has any, each on its own). */
+export function noisePlan(t, cols, method = DEFAULT_METHOD){
+  const info = cols.map(y0 =>{
+    const { t: tf, y } = finitePoints(t, y0), c = cleanStretches(tf, y);
+    const hosts = method.windows.every(w=>{
+      if (!tf.length || tf[tf.length - 1] < w.to) return false;
+      const len = windowIdx(tf, w).length;
+      return len > 0 && c.stretches.some(([a, b])=> b - a >= len);
+    });
+    return { level: c.level, hosts };
+  });
+  const mid = median(info.map(x=> x.level).filter(Number.isFinite));
+  const own = info.map(x=> Number.isFinite(x.level) && !(x.level >= NOISE.band[0]*mid && x.level <= NOISE.band[1]*mid));
+  const n = info.filter((x, j)=> x.hosts && !own[j]).length, N = Math.min(NOISE.per*n - 1, NOISE.cap);
+  let r = 0;
+  return info.map((x, j)=>{
+    if (own[j]) return { fits: x.hosts ? NOISE.own : 0, own: true };
+    // (none at all in the series: each on its own, the same verdict, none, and nothing to refit for it)
+    if (!x.hosts) return { fits: 0, own: !n };
+    return { fits: Math.floor(N/n) + (r++ < N % n ? 1 : 0), own: false };
+  });
+}
+// A generator of uniform deviates in (0, 1) (an LCG), seeded from a chromatogram's values
+// (FNV-1a over their 32-bit words).
+function seededBy(y){
+  let s = 2166136261;
+  for (const v of new Uint32Array(Float64Array.from(y).buffer)){ s ^= v; s = Math.imul(s, 16777619); }
+  s >>>= 0;
+  return ()=>{ s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return (s + 0.5)/4294967296; };
+}
+// K starts of pieces `len` points long inside the stretches, drawn by u: distinct while there
+// are as many places, then again among them.
+function noiseStarts(stretches, len, K, u){
+  const at = [];
+  for (const [a, b] of stretches) for (let i = a; i + len <= b; i++) at.push(i);
+  const M = at.length, out = [];
+  for (let i = 0; i < K && M; i++){
+    if (i >= M){ out.push(at[Math.floor(u()*M)]); continue; }
+    const j = i + Math.floor(u()*(M - i));
+    [at[i], at[j]] = [at[j], at[i]];
+    out.push(at[i]);
   }
-  if (!cols.length) return { error: 'No chromatogram: the columns after the time are blank.' };
-  return { t, cols };
+  return out;
+}
+/* The noise areas of a window's gases (r: its fit, fitPeaks's; idx: its points of t, y), a list
+   for each gas's peak (null for another's): the window as fitted less that peak, plus each piece
+   of y from a start (less its mean), fitted again as the chromatogram was. */
+function noiseAreas(t, y, idx, win, fit, r, starts){
+  const tw = Float64Array.from(idx, i=> t[i]), N = tw.length;
+  const { base, comp } = windowModel(r.p, tw, r.tc, win.peaks.length, (win.steps || []).length, (win.baseDegree == null ? 1 : win.baseDegree) + 1, true);
+  return win.peaks.map((pk, k)=>{
+    if (!pk.gas) return null;
+    const bg = Float64Array.from(base, (v, i)=> comp.reduce((s, c, q)=> q === k ? s : s + c[i], v));
+    return starts.map(a =>{
+      let m = 0;
+      for (let i = 0; i < N; i++) m += y[a + i];
+      m /= N;
+      const yn = Float64Array.from(bg, (v, i)=> v + y[a + i] - m);
+      try { return fitPeaks(tw, yn, win, fit).areas[k]; } catch(e){ return NaN; }
+    });
+  });
+}
+/* A series' results (a file's, null where none yet) with each gas reported by the rule: its
+   { area (the value: the free fit's where detected, else 0), free (the free fit's), T, U (where
+   not detected), det, sus } beside the fit's sd, apex, χ²ᵣ and noise areas. Pooled: the noise
+   areas of the chromatograms not on their own; one on its own, its own. With no noise areas (no
+   clean stretch as long as the window), no threshold: the area kept above 0, else 0, not
+   detected, with no limit. A gas the fit has no area for (NaN), as it is. A window with gases not
+   detected shown as refitted with them held at 0 (its `held` fit of those gases, v624): its
+   windows' entry, and its other gases' area, sd, apex and χ²ᵣ, the free fit's kept in `free`.
+   Taken from the free fit (`free`, else the result as it is): results decided as they come, then
+   again with those come since. */
+export function decideSeries(results){
+  const base = results.map(r=> r && r.gases ? r.free || { gases: r.gases, windows: r.windows } : null);
+  const out = results.map((r, j)=>{
+    if (!base[j]) return r;
+    const { free: _free, ...rest } = r;
+    return { ...rest, gases: { ...base[j].gases }, windows: base[j].windows };
+  });
+  const keys = [...new Set(out.flatMap(r=> r && r.gases ? Object.keys(r.gases) : []))];
+  for (const g of keys){
+    const at = r => r && r.gases && r.gases[g], noiseOf = x => Array.isArray(x.noise) ? x.noise : [];
+    const pool = verdict(out.flatMap(r=> at(r) && !r.own ? noiseOf(at(r)) : []));
+    out.forEach(r=>{
+      const x = at(r), A = x && ('free' in x ? x.free : x.area);
+      if (!Number.isFinite(A)) return;
+      const { T, s } = r.own ? verdict(noiseOf(x)) : pool, det = Number.isFinite(T) ? A > T : A > 0;
+      r.gases[g] = { ...x, area: det ? A : 0, free: A, T, U: det || !Number.isFinite(T) ? NaN : T + NOISE.z*s, det, sus: !det && A < -2*T - 2*s };
+    });
+  }
+  return out.map((r, j)=> base[j] && Array.isArray(r.held) ? shownHeld(r, base[j]) : r);
+}
+// A result decided, each window with gases not detected shown as its fit with them held at 0.
+function shownHeld(r, free){
+  const gases = { ...r.gases };
+  let any = false;
+  const windows = r.windows.map((w, wi)=>{
+    const v = r.held[wi] && r.held[wi][w.peaks.filter(pk=> pk.gas && gases[pk.gas] && gases[pk.gas].det === false).map(pk=> pk.gas).join(' ')];
+    if (!v) return w;
+    any = true;
+    v.peaks.forEach(pk=>{ if (pk.gas && gases[pk.gas]) gases[pk.gas] = { ...gases[pk.gas], area: pk.area, sd: pk.sd, tApex: pk.tApex, chi2r: v.chi2r }; });
+    return v;
+  });
+  return any ? { ...r, gases, windows, free } : r;
+}
+// Noise areas' threshold (their finite ones): T the k-th largest, k = ⌊(N + 1)/20⌋ (under 19 of
+// them, the largest), never below 0, and their RMS s; none: NaN.
+function verdict(areas){
+  const a = areas.filter(Number.isFinite).sort((p, q)=> q - p), N = a.length;
+  if (!N) return { T: NaN, s: NaN };
+  return { T: Math.max(0, a[Math.max(1, Math.floor((N + 1)/NOISE.per)) - 1]), s: Math.sqrt(a.reduce((s, v)=> s + v*v, 0)/N) };
 }
 
 /* ---------------------------------------------------------
    One chromatogram: every window fitted, the gases' areas.
    Compact and JSON-serialisable (no long arrays). A window past the data's end gives NaN.
-   (JSON writes NaN as null: read null back as NaN.)
+   (JSON writes NaN as null: read null back as NaN.) With plan (noisePlan's, v623), each gas's
+   noise areas too (`noise`), whether the chromatogram is on its own (`own`), and each window
+   fitted again with each set of its gases that could be found not detected held at 0 (`held`,
+   v624: by the gases' keys, a space between; null for a window not fitted).
 --------------------------------------------------------- */
-export function integrateChromatogram(tIn, yIn, method = DEFAULT_METHOD){
-  const tt = [], yy = [];
-  for (let i = 0; i < tIn.length; i++) if (Number.isFinite(tIn[i]) && Number.isFinite(yIn[i])){ tt.push(tIn[i]); yy.push(yIn[i]); }
-  const t = Float64Array.from(tt), y = Float64Array.from(yy);
+// A window's entry from its fit r (fitPeaks's); the peaks of the gases `held` left out of that fit
+// put back at area 0, with the shape of p0's (the free fit's vector: drawn flat).
+function windowEntry(win, fit, r, held = [], p0 = null){
+  const t0 = r.t[0], t1 = r.t[r.t.length - 1], p = [], peaks = [];
+  let q = 0;
+  win.peaks.forEach((pk, k)=>{
+    if (held.includes(pk.gas)){ p.push(0, ...p0.slice(NP*k + 1, NP*k + NP)); peaks.push({ name: pk.name, gas: pk.gas, area: 0, sd: NaN, tApex: NaN }); return; }
+    p.push(...r.p.slice(NP*q, NP*q + NP));
+    peaks.push({ name: pk.name, gas: pk.gas, area: r.areas[q], sd: r.sd[q], tApex: apexTime(r.params[q], t0, t1, fit.apexGrid), params: r.params[q] });
+    q++;
+  });
+  p.push(...r.p.slice(NP*q));
+  return { key: win.key, p, noise: r.noise, chi2r: r.chi2r, rms: r.rms, cost: r.cost, nfev: r.nfev, nfevTotal: r.nfevTotal, ok: r.ok,
+    spikes: r.spikes, excluded: r.excluded, restarted: r.restarted, restartWon: r.restartWon, tc: r.tc, peaks, steps: r.steps, ...(held.length ? { held } : {}) };
+}
+/* A window fitted again (as the chromatogram was: fitPeaks) with each set of its gases `gs`
+   taken out, their areas held at 0 (r: its free fit): by the gases' keys, a space between. */
+function heldFits(t, y, win, fit, r, gs){
+  const out = {};
+  for (let m = 1; m < 1 << gs.length; m++){
+    const held = gs.filter((_, i)=> m & (1 << i));
+    try { out[held.join(' ')] = windowEntry(win, fit, fitPeaks(t, y, { ...win, peaks: win.peaks.filter(pk=> !held.includes(pk.gas)) }, fit), held, r.p); }
+    catch(e){ /* none: the free fit shown */ }
+  }
+  return out;
+}
+export function integrateChromatogram(tIn, yIn, method = DEFAULT_METHOD, plan = null){
+  const { t, y } = finitePoints(tIn, yIn);
   const fit = fitDefaults(method.fit);
-  const windows = [], gases = {};
+  const K = plan && plan.fits > 0 ? plan.fits : 0, clean = K ? cleanStretches(t, y) : null, u = K ? seededBy(y) : null;
+  const windows = [], gases = {}, noise = {}, held = [];
   for (const win of method.windows){
     const nan = { key: win.key, p: null, noise: NaN, chi2r: NaN, rms: NaN, cost: NaN, nfev: 0, nfevTotal: 0, ok: false, spikes: [], excluded: [], restarted: false, restartWon: false, tc: NaN,
       peaks: win.peaks.map(pk=> ({ name: pk.name, gas: pk.gas, area: NaN, sd: NaN, tApex: NaN, params: null })),
       steps: (win.steps || []).map(()=> ({ h: NaN, t0: NaN, width: NaN })), beyondData: true };
+    held.push(null);
     if (!t.length || t[t.length - 1] < win.to){ windows.push(nan); continue; }
     let r;
     try { r = fitPeaks(t, y, win, fit); }
     catch(e){ windows.push({ ...nan, beyondData: false, error: String(e && e.message || e) }); continue; }
-    const t0 = r.t[0], t1 = r.t[r.t.length - 1];
-    const peaks = win.peaks.map((pk, k)=> ({ name: pk.name, gas: pk.gas, area: r.areas[k], sd: r.sd[k], tApex: apexTime(r.params[k], t0, t1, fit.apexGrid), params: r.params[k] }));
-    windows.push({ key: win.key, p: r.p, noise: r.noise, chi2r: r.chi2r, rms: r.rms, cost: r.cost, nfev: r.nfev, nfevTotal: r.nfevTotal, ok: r.ok,
-      spikes: r.spikes, excluded: r.excluded, restarted: r.restarted, restartWon: r.restartWon, tc: r.tc, peaks, steps: r.steps });
+    windows.push(windowEntry(win, fit, r));
+    if (K){
+      const idx = windowIdx(t, win), starts = noiseStarts(clean.stretches, idx.length, K, u);
+      if (starts.length) noiseAreas(t, y, idx, win, fit, r, starts).forEach((a, k)=>{ if (a) noise[win.peaks[k].gas] = a; });
+    }
+    if (plan){
+      // (the gases that could be found not detected: an area under 10 × its noise areas' RMS)
+      const bound = g => noise[g] ? NOISE.refit*Math.sqrt(noise[g].reduce((q, v)=> q + v*v, 0)/noise[g].length) : plan.own ? 0 : Infinity;
+      held[held.length - 1] = heldFits(t, y, win, fit, r, win.peaks.filter((pk, k)=> pk.gas && !(r.areas[k] > bound(pk.gas))).map(pk=> pk.gas));
+    }
   }
   windows.forEach((w, wi)=> w.peaks.forEach(pk=>{
-    if (pk.gas) gases[pk.gas] = { area: pk.area, sd: pk.sd, tApex: pk.tApex, chi2r: w.chi2r, window: method.windows[wi].key };
+    if (pk.gas) gases[pk.gas] = { area: pk.area, sd: pk.sd, tApex: pk.tApex, chi2r: w.chi2r, window: method.windows[wi].key, ...(noise[pk.gas] ? { noise: noise[pk.gas] } : {}) };
   }));
-  return { gases, windows };
+  return plan ? { gases, windows, held, own: !!plan.own } : { gases, windows };
 }
 
 /* The curves of a fitted window, recomputed from its stored parameters, on the points the fit

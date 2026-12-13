@@ -1,6 +1,6 @@
 import { colorPickerUI, esc } from './utils.js';
 import { FONTS, PX_MM, PT_PX, alignPicker, ALIGN_ICON, GRIP, contrastInk, openComposer, closeComposer, renderPreview, rebuildControls,
-  controlsEl, rebuilding, numField, num, chk, sel, autoNum, readNum, wireRowDrag } from './figure.js';
+  controlsEl, rebuilding, numInput, num, chk, sel, autoNum, readNum, wireRowDrag } from './figure.js';
 
 /* =========================================================
    SEM FIGURE
@@ -429,7 +429,7 @@ function controlsHtml(){
     const what = m.group.mode === 'own' ? ` of ${esc(m.label)}` : '';
     barRows.push(`<label class="fig-check"><input type="checkbox" data-bar="${esc(key)}" data-bark="auto"${auto ? ' checked' : ''}> Length${what} chosen automatically</label>
       <label class="fig-row"><span>Length${what} (µm)</span>${auto ? `<input type="text" value="${sig3(nice)}" disabled title="Chosen automatically: a round length near a fifth of the panel">`
-        : numField(`data-bar="${esc(key)}" data-bark="um"`, set.um ?? nice, 0.0001, 100000)}</label>`);
+        : numInput(`data-bar="${esc(key)}" data-bark="um"`, set.um ?? nice, 0.0001, 100000)}</label>`);
   }
   const vName = L.orient === 'v', namesOff = !L.on && !(Lt.on && Lt.link);
   return `
@@ -569,10 +569,10 @@ function commit(rebuild, burst){
 }
 function save(){ clearTimeout(saveTimer); saveTimer = null; if (host && F) host.setFig(clone(F)); }
 const STRUCTURAL = new Set(['wmm', 'hmm', 'plotW', 'plotH', 'plotAuto', 'gridAuto', 'label.on', 'label.auto', 'label.orient', 'letter.on', 'letter.link', 'outline']);
-/* A field's number, inside its range (figure.js readNum); outside it the field shakes
-   and goes back. The field stays (rebuilt, it would take its shake with it) and goes
-   back to the last value it took. */
-const numOf = t =>{ const v = readNum(t); if (v != null) t.defaultValue = String(v); return v; };
+/* A field's number, inside its range (figure.js readNum: shown as the app writes a number);
+   outside it the field shakes and goes back. The field stays (rebuilt, it would take its
+   shake with it) and goes back to the last value it took. */
+const numOf = t =>{ const v = readNum(t); if (v != null) t.defaultValue = t.value; return v; };
 function wireControls(){
   controlsEl.addEventListener('keydown', e=>{ if (e.key === 'Enter' && e.target.matches('input[type="text"]')) e.target.blur(); });
   controlsEl.addEventListener('change', e=>{

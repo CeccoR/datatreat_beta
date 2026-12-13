@@ -24,7 +24,7 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import * as M from '../iodo-model.js';
 import * as H from '../iodo-html.js';
-import { width } from '../textdata.js';
+import { width, fieldNum } from '../textdata.js';
 
 const UPDATE = !!process.env.UPDATE_GOLDEN || process.env.npm_lifecycle_event === 'test:update';
 const GOLDEN = new URL('./golden/iodomodel.json', import.meta.url);
@@ -153,7 +153,6 @@ test('the calibration: read back, its line, the window\'s draft, its words, Appl
   const ap = M.applied({ mode: 'std', slope: null, intercept: null, stds: [[1, 2], [null, null], [null, 3]], unit: ' mM ' }, M.calDefault());
   assert.deepEqual(ap, { mode: 'std', slope: null, intercept: null, stds: [[1, 2], [null, 3]], unit: 'mM' });
   assert.equal(M.applied({ ...M.calDefault(), stds: [[null, null]] }, M.calDefault()), null);
-  assert.equal(M.fieldNum(' 1,5 '), 1.5); assert.equal(M.fieldNum(''), null); assert.equal(M.fieldNum('1e'), undefined); assert.equal(M.fieldNum('.5e-1'), 0.05);
   assert.equal(M.sig(1/3), '0.3333'); assert.equal(M.sig(NaN), 'n/a'); assert.equal(M.fix(1.005, 1), '1.0');
 });
 
@@ -260,7 +259,7 @@ export function loadCase(c){
 const filesOf = S => S.all.filter(f=> f.included !== false);
 function calStep(S, spec){
   const d = M.draftOf(S.cal), bad = [];
-  const take = (s, name)=>{ const v = M.fieldNum(s); if (v === undefined){ bad.push([null, name]); return null; } return v; };
+  const take = (s, name)=>{ const v = fieldNum(s); if (v === undefined){ bad.push([null, name]); return null; } return v; };
   while (d.stds.length < spec.stds.length) d.stds.push([null, null]);
   d.mode = M.modeIn(spec.mode); d.unit = spec.unit;
   d.slope = take(spec.slope, 'the slope'); d.intercept = take(spec.icpt, 'the intercept');
@@ -272,7 +271,7 @@ function calStep(S, spec){
 }
 export function stepCase(S, [k, a, b]){
   const files = filesOf(S), f = M.curOf(files, S.curName);
-  if (k === 'tread' || k === 'prom'){ const v = M.fieldNum(a), key = k === 'tread' ? 'tRead' : 'minProm';
+  if (k === 'tread' || k === 'prom'){ const v = fieldNum(a), key = k === 'tread' ? 'tRead' : 'minProm';
     if (v == null || !(k === 'tread' ? v > 0 : v >= 0) || Object.is(v, S[key])) return; S[key] = v; }
   else if (k === 'suggest') M.suggestAll(S.all, S.minProm);
   else if (k === 'inj'){ if (!f) return; const tr = M.traceOf(f); f.inj = tr.t[Math.min(tr.t.length - 1, Math.floor(a*tr.t.length))]; }

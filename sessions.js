@@ -15,7 +15,7 @@ import { allProjects, putProject, deleteProject, deleteProjectsNow, putProjectsN
 import { TABS, activeTab, tabById, tabByProject, openTab, closeTab, closeKept, reopenTab, setTabTitle,
          setTabDirty, setTabProject, onTabActivated, onTabLoaded, onTabTaken, onCloseSave, onCloseConflict, initTabs,
          persistTab, persistMoved, owed, isRestoring, isLive, ensureLive, notice, notStored, renderTabs,
-         stateOf, isEmpty, UNTITLED, underLoader, tabsGoing, conflictOn, discardTab, ask } from './tabs.js';
+         stateOf, isEmpty, UNTITLED, underLoader, tabsGoing, conflictOn, discardTab, ask, restored } from './tabs.js';
 
 // Row action icons: the exact CSV/JSON glyphs used in the module toolbars
 // (text over a right-pointing arrow).
@@ -969,8 +969,9 @@ initTabs();
 // The bytes no record holds any more, a while after the page loads (v517); what the
 // database says of other windows.
 sweepSoon(30000);
-// (the bar drawn meanwhile, its + included: tabs can be opened while the restore waits)
-onDbBlocked(()=>{ renderTabs(); notice('DataTreat is open in another window of an older version: reload or close that window for this one to read and save your projects.'); });
+// (the bar drawn meanwhile, its + included, and the section on show out of the loader the page
+// started under: tabs can be opened while the restore waits)
+onDbBlocked(()=>{ renderTabs(); restored(); notice('DataTreat is open in another window of an older version: reload or close that window for this one to read and save your projects.'); });
 // (what it holds that its records do not: the tab on show, those with a write to come, those
 // moved, those whose view changed)
 onDbClosing(()=>{ try { going(); persistMoved(()=> true); } catch(e){} });

@@ -111,7 +111,7 @@ test('GC: every encoding and dialect loads to the numbers of the fixture, quoted
       assert.equal(by[n].emptyRows, 0, n);
     }
     // (v567: each with why, C02: to v566 the names alone)
-    const why = 'not a GC table: no injection date and H₂ or O₂ column under a header\\.';
+    const why = 'neither a GC table \\(no injection date and H₂ or O₂ column under a header\\) nor raw chromatograms \\(its first lines not all numbers\\)\\.';
     assert.match(await page.locator('#gcAlerts').textContent(), new RegExp(`Not loaded:\\s*nodate\\.csv: ${why}\\s*comma-both\\.csv: ${why}\\s*aligned-blank\\.txt: ${why}`));
     assert.deepEqual(errors, []);
   } finally { await close(); }

@@ -20,6 +20,7 @@ import { prepOf, phaseReflections } from './xrd-rv-model.js';
 import { hklText } from './xrd-math.js';
 import { ANODE_LINES } from './xrd-instr.js';
 import { WHOLE, winOf, winAt, winIdx, winKey, winText } from './xrd-win.js';
+import { fieldNum } from './textdata.js';
 
 // Index of the grid point nearest to a 2θ, by bisection: an axis need not be even (a scan
 // with points left out, xrd-instr.js, or listed positions). Up to v484 it was taken as
@@ -794,9 +795,6 @@ function csvTables(pre, { files: fs, procs: processed, fps, asg, m, norm, std },
 // The decimal fields: a setting's key → its input's id's end (the standard has no K, λ).
 const fieldInputs = std => std ? { smoothPts:'Smooth', snipPts:'BlWin', pkHeight:'PkHeight', pkProm:'PkProm', pkDist:'PkDist' }
   : { smoothPts:'Smooth', snipPts:'BlWin', pkHeight:'PkHeight', pkProm:'PkProm', pkDist:'PkDist', K:'K', lambda:'Lambda' };
-// Each one's guard (utils.js guardNumericInput: shake and set back): [its id's end, its least
-// value, its default].
-const guardsOf = std => [ ['Smooth',0,sharedDef(std).smoothPts], ['BlWin',1,FIELD_DEF.snipPts], ['PkHeight',0,5], ['PkProm',0,3], ['PkDist',0,0.3], ...(std ? [] : [['K',1e-6,0.9], ['Lambda',1e-6,1.540598]]) ];
 // Per-field shared/per-sample toggles (one segmented control per editable field): a chip's
 // id's end → its mode's key; the fields that change the sizes alone (K, λ: no processing),
 // and those of the peak search (a change of one brings its removed peaks back).
@@ -804,17 +802,10 @@ const TOGGLES = { W:'win', N:'N', Bl:'blWin', H:'pkHeight', P:'pkProm', D:'pkDis
 const SIZE_ONLY = new Set(['K','lambda']);
 const PEAK_SEARCH = new Set(['pkHeight','pkProm','pkDist']);
 
-// A decimal field's text as a number, tolerant of comma separators; only a genuinely
-// empty or invalid value is def.
-function numIn(text, def){
-  const raw = String(text).trim().replace(',', '.');
-  if (raw === '') return def;
-  const v = parseFloat(raw);
-  return isNaN(v) ? def : v;
-}
-// A field's value as stored (key: its setting): the value typed, at least its least (to v607 a
-// width's in °2θ kept exact as written, its 4 digits shown).
-const fieldIn = (key, text)=> Math.max(FIELD_MIN[key], numIn(text, FIELD_DEF[key]));
+// A field's value as stored (key: its setting; text: the field's, a numeric field's, textdata.js
+// fieldNum): the value typed, at least its least, none its default (to v607 a width's in °2θ
+// kept exact as written, its 4 digits shown).
+const fieldIn = (key, text)=> Math.max(FIELD_MIN[key], fieldNum(text) ?? FIELD_DEF[key]);
 /* The fields read into the store (vals: each setting's value, in the fields' order; on: the
    baseline's box): for the sample on show (k), its own where its chip is one, else the
    shared; with no file (n: the files), every value into the shared ones, those a file
@@ -839,7 +830,7 @@ function setWin(S, k, w, n){
    them, in its title). The mirror of v511–v607's points beside a width in °2θ. Nothing with no
    file, or no value. → { t, tip } */
 function widthHint(id, text, st, label){
-  const v = parseFloat(String(text).trim().replace(',', '.'));
+  const v = fieldNum(text) ?? NaN;
   let t = '', tip = '';
   if (st > 0 && v >= 0 && isFinite(v)){
     // (in the field, two digits; in its title, four)
@@ -852,7 +843,7 @@ function widthHint(id, text, st, label){
 // The wavelength preset the λ field's text matches (values: the selector's options'), else
 // "custom".
 function presetOf(text, values){
-  const v = parseFloat(String(text).replace(',','.'));
+  const v = fieldNum(text) ?? NaN;
   for (const o of values){ if (o!=='custom' && Math.abs(parseFloat(o)-v) < 5e-5) return o; }
   return 'custom';
 }
@@ -1035,15 +1026,20 @@ function freshEntries(S, fs){
 // Every file gone (the card's list of CIFs stays, the samples' with it, as the Rietveld card's
 // phases do).
 function clearEntries(S){ S.list = cifList(S.list, S.cifs); S.processed=[]; S.perParams=[]; S.manualPeaks=[]; S.removedPeaks=[]; S.cifs=[]; S.panel.sel=S.panel.hov=null; }
-// A sample's CIF chosen (k: its index; q: { file, cif }, one of the list's, or none).
+// A sample's CIF chosen (k: its index; q: { file, cif }, one of the list's, or none: None).
 function setCif(S, k, q){ S.cifs[k] = cifEntry(q); }
-// CIFs taken into the list (qs: { file, cif } each, at its end; one there already not twice),
-// the first chosen for sample k (none: -1).
-function takeCifs(S, k, qs){
-  S.list = cifList(S.list, [...S.cifs, ...qs]);
-  if (k >= 0 && qs.length) setCif(S, k, qs[0]);
+// CIFs taken into the list (qs: { file, cif } each, at its end; one there already not twice).
+function listCifs(S, qs){ S.list = cifList(S.list, [...S.cifs, ...qs]); }
+/* CIFs added (dropped, selected, or taken from another card), several at once or one: each
+   into the list. Into a list that held none, the first given to every sample in use (v617, the
+   user's request; to v616 the first to the sample on show alone, whatever the list held); a
+   sample left out keeps its own. Into a list that held some, given to none. */
+function takeCifs(S, qs){
+  const first = !cifList(S.list, S.cifs).length;
+  listCifs(S, qs);
+  if (first && qs.length) S.cifs = S.cifs.map(()=> cifEntry(qs[0]));
 }
-// The list's CIF i removed (its ×): the samples that had it left with none.
+// The list's CIF i removed (its ×): the samples that had it left with none (None).
 function dropCif(S, i){
   const all = cifList(S.list, S.cifs), q = all[i];
   if (!q) return;
@@ -1071,7 +1067,7 @@ export { nearestIdx, computeBaseline, findPeaks, computeFWHM, fwhmSigma, fwhmGeo
   cifRef, cifIn, phaseOfCif, ASSIGN, assignTol, peakRefl, reflLabel, MEAN_TOL, kAlpha1Of, sampleAssign, speciesOf, sizeRows, sameCif, cifList, listIn, cifPhases, cifPool,
   modeDef, FIELD_DEF, sharedDef, FIELD_MIN, WIDTHS, modeOf, objOf, entryOf, newEntry, fileParams, stateOf, readState,
   csvTables,
-  fieldInputs, guardsOf, TOGGLES, SIZE_ONLY, PEAK_SEARCH, numIn, fieldIn, takeInputs, setWin, widthHint, presetOf, procKeys,
+  fieldInputs, TOGGLES, SIZE_ONLY, PEAK_SEARCH, fieldIn, takeInputs, setWin, widthHint, presetOf, procKeys,
   PEAK_BASE, PEAK_HOVER, PEAK_SEL, FWHM_BASE, FWHM_HOVER, FWHM_SEL, anaOf, nearestOf, markStyles, toggled, nudge,
   stackShown, stackOf, sizeLab, barLayout, barYmax, sizeDlNames,
-  switchMode, clearRemoved, dropPeak, slotsOf, addEntry, freshEntries, clearEntries, setCif, takeCifs, dropCif, takeState, showsOf, showNext };
+  switchMode, clearRemoved, dropPeak, slotsOf, addEntry, freshEntries, clearEntries, setCif, listCifs, takeCifs, dropCif, takeState, showsOf, showNext };

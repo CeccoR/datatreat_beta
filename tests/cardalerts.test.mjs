@@ -14,8 +14,9 @@
    - XRPD's Scherrer card (v576): the peaks no reflection is assigned to (v603: a resolved Kα2
      peak among them, v576 to v602 named "(hkl) Kα2"), said in the grey rule under its table
      (R1: how the data were treated, no box), in the rules' words.
-   - A numeric field's rule said in red under it as a value is refused (utils.js
-     guardNumericInput: GC's m), floating, so that nothing moves; gone as the field is typed in.
+   - A numeric field's rule said in red under it as a value is refused (utils.js takeNum,
+     guardNumericInput to v618: GC's m), floating, so that nothing moves; gone as the field is
+     typed in.
      (v576) Measured once the field's shake is over: the rule is placed under the field at rest
      and stays there while the field shakes; to v575 the field was measured a frame or two into
      its shake, up to 6 px aside, and the test failed now and then (dx 2.8).
@@ -166,7 +167,7 @@ test('Iodometry\'s calibration: a field holding no number said in red under its 
   } finally { await close(); }
 });
 
-test('a numeric field\'s value refused: its rule in red under it, floating, gone as it is typed in (guardNumericInput)', async ()=>{
+test('a numeric field\'s value refused: its rule in red under it, floating, gone as it is typed in (takeNum)', async ()=>{
   const { page, errors, csp, close } = await env.page();
   try {
     await openModule(page, 'gc');

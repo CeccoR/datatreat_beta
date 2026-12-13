@@ -6,8 +6,8 @@
    Production Rate cards below it taking the re-integrated values. Every file here is made up for the test: the
    chromatograms drawn from the engine's own peak model (gc-tcd.js) with known areas, a
    seeded noise, on 250–340 s (the H₂/O₂ window, 268–326 s, inside).
-   - Tables alone: a grip a file (v581: to v580 none, as v543), two tables paired by hand,
-     unpaired and paired again; no Integration card, "+" adds a Production Rate card with no
+   - Tables alone: a grip a file (v581: to v580 none, as v543), two tables paired by hand
+     refused (v620); no Integration card, "+" adds a Production Rate card with no
      menu, no key more in the state.
    - Auto-pairing by name: a final _TCD, any case, a browser's " (1)" on either name, the .txt
      table; a file of raw chromatograms told by its content (no _TCD in its name); one row a
@@ -15,16 +15,16 @@
      chromatograms alone), the row's download both files.
    - The two grips: a file onto a file alone pairs (its partner left alone), onto a paired one
      swaps, off every file stands alone; the row's ≡ reorders; each a step, "*", undone.
-   - Two tables paired (the first used, the second ignored, said) and two files of raw
-     chromatograms paired (shown in Integration, no sample, said); raw chromatograms alone.
-     v573: a pair's note dismissed marks that pair alone: the file paired wrongly again with
-     another is said again, the same pair made again is not. v574: a note dismissed marks its
-     file where a state holds it as a pair's second too: undone to it and unpaired, not said.
+   - A project of before v620 with two tables paired and two files of raw chromatograms paired
+     (v621): opened unpaired, each its own row, said in "Opened, to check"; raw chromatograms
+     alone. v574: a note dismissed marks its file where a state holds it as a pair's second
+     too: undone to it, not said.
    - v581: a Stop holds its own card's files alone, another Integration card's go on; windows
      edited on a card with no result applied as they are, the files loaded after integrated
      with them; the window's red rule and an edge in a neighbour name it H₂-O₂.
-   - A count that differs: said in Integration, the table's values in Analysis, gc_raw.csv's
-     source column saying why.
+   - A count that differs: of a name loaded unpaired, a project's pair so opened unpaired (v621),
+     said; raw chromatograms counted as their bytes read now, a pair the project recorded as many
+     opened unpaired, their bytes not stored paired until loaded again, then unpaired (v622).
    - The Integration card: its two selectors (the file's over the chromatogram, the plot's
      toolbar at the right of their line as a Tauc plot's; the chromatogram's over the run
      overview, the overview's toolbar at the right of theirs; no "Run overview" title) and
@@ -65,7 +65,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { start, openModule, settle, moduleState, history, undo, download, readZip, parseCsv, tabLabels, saveAs, ready, ROOT, exportProject, projectFile, importProject, openProject, firstTop, until, idb } from './helpers.mjs';
+import { start, openModule, settle, moduleState, history, undo, download, readZip, parseCsv, tabLabels, activeLabel, saveAs, ready, ROOT, exportProject, projectFile, importProject, openProject, firstTop, until, idb } from './helpers.mjs';
 
 const G = await import(pathToFileURL(path.join(ROOT, 'gc-tcd.js')).href);
 
@@ -94,6 +94,8 @@ function tcd(name, cols, tab = false){
   const text = T.map((t, i)=> tab ? [n(t), ...ys.map(y=> n(y[i]))].join('\t') : [n(t), ...ys.map(y=> n(y[i]))].join(';') + ';').join('\r\n') + '\r\n';
   return { name, mimeType: 'text/csv', buffer: Buffer.from(text) };
 }
+// Raw chromatograms with a line that is no numbers (its 101st): left out as they are read, said (v615).
+const lineOut = f => ({ ...f, buffer: Buffer.from(f.buffer.toString().split('\r\n').map((l, i)=> i === 100 ? 'x;y;' : l).join('\r\n')) });
 // A GC table (the default layout): an injection every 20 min from 13 Nov 2026, 10:00.
 const when = k =>{ const m = 10*60 + 20*k; return `11/13/2026 ${Math.floor(m/60)}:${String(m % 60).padStart(2, '0')}:00`; };
 function table(name, rows){
@@ -115,6 +117,8 @@ const S_H2 = 40000, S_O2 = 12000, N = 12;
 const truth = Array.from({ length: N }, (_, k)=> [0.05 + 0.01*k, 0.03 + 0.002*k]);
 const areas = (rows = truth)=> rows.map(([h, o])=> [h*S_H2, o*S_O2]);
 const tableRows = (sw = 1, rows = truth)=> rows.map(([h, o])=> [+(h*sw).toFixed(6), +(o*sw).toFixed(6)]);
+// A table of N injections and raw chromatograms of N − 1, of a name: why they are no pair (v620).
+const SHORT = `short.csv + short_TCD.csv: ${N} injections in the table, ${N - 1} chromatograms: not paired; they must be as many.`;
 // The standards: H₂ at 0.05, 0.1, 0.2 %mol (no O₂), O₂ at 0.02, 0.05, 0.1 %mol (no H₂).
 const STD = [[0.05, 0], [0.1, 0], [0.2, 0], [0, 0.02], [0, 0.05], [0, 0.1]];
 const stdTcd = name => tcd(name, STD.map(([h, o])=> [h*S_H2, o*S_O2]));
@@ -192,18 +196,35 @@ const zip = async page => zipped((await download(page, ()=> page.click('.proj-cs
 const column = (rows, h)=>{ const j = rows[0].indexOf(h); assert.ok(j >= 0, `no column ${h} in ${rows[0].join(' | ')}`); return rows.slice(1).map(r=> r[j]); };
 const num = s => parseFloat(String(s).replace(',', '.'));
 // A file's own grip dragged onto another file (`to`: its name), or off every file (null).
-const part = (page, name)=> page.locator('#gcFileTableWrap .fpart').filter({ has: page.locator('.fname-text', { hasText: new RegExp(`^${name.replace(/[.()]/g, '\\$&')}$`) }) });
-async function dragFile(page, name, to){
-  const g = await part(page, name).locator('.fpart-grip').boundingBox();
-  const b = to ? await part(page, to).boundingBox() : await page.locator('#gcFileTableWrap thead th').nth(3).boundingBox();
+// (a file's part in a list: the module's, or `wrap`'s, the Calibration window's: v618)
+const part = (page, name, wrap = '#gcFileTableWrap')=> page.locator(`${wrap} .fpart`).filter({ has: page.locator('.fname-text', { hasText: new RegExp(`^${name.replace(/[.()]/g, '\\$&')}$`) }) });
+async function dragFile(page, name, to, wrap = '#gcFileTableWrap'){
+  // (a file shaking from a drop refused, v620, still: its grip moves under the pointer)
+  await page.waitForFunction(()=> !document.querySelector('.fpart.field-invalid'));
+  const g = await part(page, name, wrap).locator('.fpart-grip').boundingBox();
+  const b = to ? await part(page, to, wrap).boundingBox() : await page.locator(`${wrap} thead th`).nth(3).boundingBox();
   await page.mouse.move(g.x + g.width/2, g.y + g.height/2);
   await page.mouse.down();
   await page.mouse.move(g.x + g.width/2 + 10, g.y + g.height/2 + 6, { steps: 3 });
   await page.mouse.move(b.x + b.width/2, b.y + b.height/2, { steps: 8 });
-  const lit = await page.$$eval('#gcFileTableWrap .fpart.drop-on .fname-text, #gcFileTableWrap .fpart.drop-alone .fname-text', els=> els.map(e=> e.textContent));
+  const lit = await page.$$eval(`${wrap} .fpart.drop-on .fname-text, ${wrap} .fpart.drop-alone .fname-text`, els=> els.map(e=> e.textContent));
   await page.mouse.up();
   await settle(page);
   return lit;
+}
+/* A drop by a file's grip refused (v620): the file dropped on shaken in red as a value refused
+   (utils.js flashFieldInvalid: its class), why said under it; read right after the drop. */
+const flash = page => page.evaluate(()=>{ const r = document.querySelector('.field-rule-float');
+  return { on: [...document.querySelectorAll('.fpart.field-invalid .fname-text')].map(e=> e.textContent), rule: r ? r.textContent : null }; });
+/* A project as an older version saved it, rows of files paired as v620 no longer pairs them (two
+   of a kind, or two counts: `pairs`, [head, second] by name), opened: from the files loaded, its
+   state exported and so changed (`edit`, its files then). */
+async function pairedOld(page, title, pairs, edit = ()=>{}){
+  const { obj } = await exportProject(page), files = obj.state.files;
+  for (const [a, b] of pairs){ const i = files.findIndex(f=> f.name === b), { included: _i, held: _h, ...B } = files[i]; files.splice(i, 1); files.find(f=> f.name === a).mate = B; }
+  edit(files);
+  await importProject(page, projectFile(env, title + '.datatreat', { ...obj, title }, { sign: true }));
+  await openProject(page, 'gc', title); await settle(page);
 }
 async function dragRow(page, from, to){
   const h = await page.locator('#gcFileTableWrap tr.file-row').nth(from).locator('.drag-handle').boundingBox();
@@ -225,7 +246,7 @@ function meanRate(pcts){
   return s/t[t.length - 1];
 }
 
-test('tables alone: a grip each (v581), two paired by hand, unpaired and paired again; no Integration card, "+" a Production Rate card with no menu, the state as v543\'s', async ()=>{
+test('tables alone: a grip each (v581), one dragged onto the other refused (v620: to v619 paired), nothing changed; no Integration card, "+" a Production Rate card with no menu, the state as v543\'s', async ()=>{
   const { page, errors, csp, close } = await env.page();
   try {
     await openModule(page, 'gc');
@@ -239,17 +260,13 @@ test('tables alone: a grip each (v581), two paired by hand, unpaired and paired 
     assert.ok(st.files.every(f=> !('mate' in f) && !('tcd' in f)));
     assert.equal(await fitted(page), 0);
     assert.equal(await page.locator('#tab-gc .gc-src .alert').count(), 0, 'nothing said of a source');
-    // Paired by hand (two tables: the first used, said), unpaired, paired again: each a step.
-    const s0 = await steps(page), files = async ()=> (await rowsOf(page)).map(r=> r.files.join(' + '));
+    // Two tables dragged one onto the other: refused, the file dropped on shaken in red with why
+    // under it, nothing changed, no step (v620, the user's decision: to v619 paired, the first used).
+    const h0 = await history(page, 'gc'), files = async ()=> (await rowsOf(page)).map(r=> r.files.join(' + '));
     await dragFile(page, 'plain-alt.txt', 'plain.csv');
-    assert.deepEqual(await files(), ['plain.csv + plain-alt.txt']);
-    assert.ok((await alerts(page)).some(a=> a.includes('two tables paired (plain.csv, plain-alt.txt)')));
-    await dragFile(page, 'plain-alt.txt', null);
-    assert.deepEqual(await files(), ['plain.csv', 'plain-alt.txt']);
-    assert.deepEqual((await rowsOf(page)).map(r=> r.grips), [1, 1], 'the grips still there (to v580 gone with the pair)');
-    await dragFile(page, 'plain-alt.txt', 'plain.csv');
-    assert.deepEqual(await files(), ['plain.csv + plain-alt.txt'], 'paired again by hand');
-    assert.equal(await steps(page), s0 + 3);
+    assert.deepEqual(await flash(page), { on: ['plain.csv'], rule: '“plain.csv” + “plain-alt.txt”: two GC tables: not paired; a GC table pairs with raw chromatograms.' });
+    assert.deepEqual([await files(), await history(page, 'gc')], [['plain.csv', 'plain-alt.txt'], h0], 'nothing paired, nothing in the history');
+    assert.deepEqual((await rowsOf(page)).map(r=> r.grips), [1, 1], 'the grips still there');
     assert.equal(await page.locator('#tab-gc .an-card .gci-body').count(), 0, 'still no Integration card');
     await page.click('#gcAddAn'); await settle(page);
     assert.equal(await page.locator('.an-menu:not([hidden])').count(), 0, 'no menu');
@@ -265,8 +282,10 @@ test('auto-pairing: _TCD in any case, " (1)" on either name, the .txt table; raw
     const files = [table('runA.csv', tableRows()), tcd('runA_TCD.csv', areas()),
       table('runB (1).csv', tableRows()), tcd('runB_tcd.csv', areas()),
       altTable('runC.txt', tableRows()), tcd('runC_TCD (1).csv', areas()),
-      tcd('mystery.csv', areas(), true), table('lonely.csv', tableRows())];
+      tcd('mystery.csv', areas(truth.slice(0, 10)), true), table('lonely.csv', tableRows())];
     await load(page, files, 5);
+    // (v618: the only table and raw chromatograms the names leave, of two counts: not paired, said)
+    assert.ok((await alerts(page)).some(a=> a.includes('lonely.csv + mystery.csv: 12 injections in the table, 10 chromatograms: not paired; they must be as many.')));
     const rows = await rowsOf(page);
     assert.deepEqual(rows.map(r=> r.files), [['runA.csv', 'runA_TCD.csv'], ['runB (1).csv', 'runB_tcd.csv'], ['runC.txt', 'runC_TCD (1).csv'], ['mystery.csv'], ['lonely.csv']]);
     assert.deepEqual(rows.map(r=> r.label), ['runA', 'runB (1)', 'runC', 'mystery', 'lonely'], 'the table\'s label');
@@ -274,7 +293,7 @@ test('auto-pairing: _TCD in any case, " (1)" on either name, the .txt table; raw
     assert.deepEqual(rows.map(r=> r.grips), [2, 2, 2, 1, 1], 'a grip a file');
     const st = await moduleState(page, 'gc');
     assert.deepEqual(st.files.map(f=> [f.name, f.mate ? f.mate.name : null, f.tcd ? f.tcd.n : null]),
-      [['runA.csv', 'runA_TCD.csv', null], ['runB (1).csv', 'runB_tcd.csv', null], ['runC.txt', 'runC_TCD (1).csv', null], ['mystery.csv', null, N], ['lonely.csv', null, null]]);
+      [['runA.csv', 'runA_TCD.csv', null], ['runB (1).csv', 'runB_tcd.csv', null], ['runC.txt', 'runC_TCD (1).csv', null], ['mystery.csv', null, 10], ['lonely.csv', null, null]]);
     assert.equal(st.cards[0].type, 'integ', 'an Integration card, before the Production Rate card');
     assert.equal(st.cards[1].type, 'rate');
     // A pair's download: both its files, byte for byte.
@@ -293,14 +312,77 @@ test('auto-pairing: _TCD in any case, " (1)" on either name, the .txt table; raw
   } finally { await close(); }
 });
 
+/* v618 (the user's request): files told by what they hold, paired by their names, else by their
+   counts (as many injections as chromatograms, the only two of that count); a count several share,
+   none paired, said; a file neither a table nor raw chromatograms, not loaded, said why; by hand
+   (a file's grip), raw chromatograms onto a table of another count refused (v620: the file dropped on shaken, why under it); a file
+   paired or parted by hand never paired again by a drop; all of it a step, undone, saved and
+   opened again as it was. */
+test('pairs by content (v618): unrelated names by their counts, a count shared said, a file of neither kind refused; by hand refused of two counts; parted by hand never paired again; undone, saved and opened', async ()=>{
+  const { page, errors, csp, close } = await env.page();
+  try {
+    await openModule(page, 'gc');
+    const names = async ()=> (await rowsOf(page)).map(r=> r.files.join(' + ')), ten = truth.slice(0, 10);
+    await load(page, [table('monday.csv', tableRows()), tcd('x1.csv', areas()), table('tuesday.csv', tableRows(1, ten)), tcd('x2.csv', areas(ten)), { name: 'notes.csv', mimeType: 'text/csv', buffer: Buffer.from('hello\n') }], 2);
+    assert.deepEqual(await names(), ['monday.csv + x1.csv', 'tuesday.csv + x2.csv'], 'two pairs by their counts, 12 and 10');
+    assert.deepEqual(await alerts(page), ['✕ Not loaded: notes.csv: neither a GC table (no injection date and H₂ or O₂ column under a header) nor raw chromatograms (its first lines not all numbers).']);
+    await load(page, [table('a.csv', tableRows()), table('b.csv', tableRows(1.1)), tcd('y.csv', areas())], 5);
+    assert.deepEqual(await alerts(page), ['⚠ Loaded, to check: a.csv, b.csv, y.csv: 12 injections or chromatograms each, which table goes with which raw chromatograms cannot be told: not paired; drop one pair at a time, or drag a file by its own grip onto its partner. y.csv: raw chromatograms with no table: shown in Integration, left out of Analysis, with no injection times.']);
+    const s0 = await steps(page);
+    // by hand: 10 chromatograms onto a table of 12, refused; y.csv onto b.csv, paired, a step
+    await dragFile(page, 'x2.csv', 'a.csv');
+    assert.deepEqual(await flash(page), { on: ['a.csv'], rule: '“a.csv” + “x2.csv”: 12 injections in the table, 10 chromatograms: not paired; they must be as many.' }, 'the file dropped on shaken, why under it (v620: to v619 a banner)');
+    assert.deepEqual([await names(), await steps(page)], [['monday.csv + x1.csv', 'tuesday.csv + x2.csv', 'a.csv', 'b.csv', 'y.csv'], s0]);
+    await dragFile(page, 'y.csv', 'b.csv');
+    assert.deepEqual([(await names()).slice(2), await steps(page)], [['a.csv', 'b.csv + y.csv'], s0 + 1]);
+    // parted by hand: neither paired again by a drop; a.csv, not touched by hand, is
+    await dragFile(page, 'y.csv', null);
+    await load(page, [tcd('z.csv', areas())], 5);
+    assert.deepEqual((await names()).slice(2), ['a.csv + z.csv', 'b.csv', 'y.csv']);
+    const st = await moduleState(page, 'gc');
+    assert.deepEqual(st.files.map(f=> [f.name, f.hand === true, f.mate ? [f.mate.name, f.mate.hand === true] : null]),
+      [['monday.csv', false, ['x1.csv', false]], ['tuesday.csv', false, ['x2.csv', false]], ['a.csv', false, ['z.csv', false]], ['b.csv', true, null], ['y.csv', true, null]]);
+    // undone: z.csv out, then b.csv and y.csv paired again; redone; saved and opened again as it was
+    await undo(page); await undo(page);
+    assert.deepEqual((await names()).slice(2), ['a.csv', 'b.csv + y.csv']);
+    await undo(page, true); await undo(page, true);
+    assert.deepEqual((await names()).slice(2), ['a.csv + z.csv', 'b.csv', 'y.csv']);
+    await integrated(page);
+    await saveAs(page, 'pairs v618');
+    await openProject(page, 'gc', 'pairs v618'); await settle(page);
+    assert.deepEqual(await names(), ['monday.csv + x1.csv', 'tuesday.csv + x2.csv', 'a.csv + z.csv', 'b.csv', 'y.csv']);
+    assert.deepEqual((await moduleState(page, 'gc')).files.map(f=> f.hand === true), [false, false, false, true, true], 'the marks kept');
+    assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
+  } finally { await close(); }
+});
+
+/* v620 (the user's request: "don't impose it, but if the table is not in chronological order,
+   take it as it is and warn"): a table whose injections go back in time loaded in the file's
+   order, said to check where it first goes back; one in order, nothing. */
+test('a table out of time order (v620): loaded in the file\'s order, said where it goes back; one in order, nothing', async ()=>{
+  const { page, errors, csp, close } = await env.page();
+  try {
+    await openModule(page, 'gc');
+    const csv = (name, times)=> ({ name, mimeType: 'text/csv', buffer: Buffer.from('Injection Date,H2 (A) [%Mol],O2 (A) [%Mol]\n' + times.map((t, k)=> `11/3/2026 ${t},0.0${k + 1},0.02\n`).join('')) });
+    await load(page, [csv('back.csv', ['9:00:00 AM', '3:22:00 PM', '10:07:00 AM']), csv('fine.csv', ['9:00:00 AM', '10:07:00 AM', '3:22:00 PM'])], 2);
+    assert.deepEqual((await alerts(page)).filter(a=> a.includes('time order')), ['⚠ Loaded, to check: back.csv: its injections are not in time order (line 4, 10:07 after 15:22 on 3 Nov): kept in the file\'s order.']);
+    const st = await moduleState(page, 'gc');
+    assert.deepEqual(st.files.map(f=> f.injDates.map(d=> new Date(d).getUTCHours())), [[9, 15, 10], [9, 10, 15]], 'kept in the file\'s order');
+    assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
+  } finally { await close(); }
+});
+
 test('the two grips: pair, swap, stand alone, reorder; each a step and a change, undone', async ()=>{
   const { page, errors, csp, close } = await env.page();
   try {
     await openModule(page, 'gc');
-    await load(page, [table('A.csv', tableRows()), tcd('A_TCD.csv', areas()), table('B.csv', tableRows()), tcd('C_TCD.csv', areas())], 3);
+    await load(page, [table('A.csv', tableRows()), tcd('A_TCD.csv', areas()), table('B.csv', tableRows()), tcd('C_TCD.csv', areas())], 2);
     await integrated(page);
-    await saveAs(page, 'grips');
     const names = async ()=> (await rowsOf(page)).map(r=> r.files.join(' + '));
+    // (v618: B.csv and C_TCD.csv, the only two the names leave, as many: paired by their counts)
+    assert.deepEqual(await names(), ['A.csv + A_TCD.csv', 'B.csv + C_TCD.csv']);
+    await dragFile(page, 'C_TCD.csv', null);
+    await saveAs(page, 'grips');
     assert.deepEqual(await names(), ['A.csv + A_TCD.csv', 'B.csv', 'C_TCD.csv']);
     const s0 = await steps(page);
     // Onto a file alone: paired with it; its partner left alone, in its row.
@@ -337,116 +419,124 @@ test('the two grips: pair, swap, stand alone, reorder; each a step and a change,
   } finally { await close(); }
 });
 
-test('two tables paired: the first used, the second ignored; two files of raw chromatograms: Integration only; both said', async ()=>{
+/* v621 (the user's decision): a project of before v620 holding pairs that cannot be one, two
+   tables and two files of raw chromatograms, opens with them unpaired, each file a row of its own
+   in its place (the second table a sample of its own; the raw chromatograms each alone in
+   Integration), said in "Opened, to check" as a drop says it, nothing unsaved; paired again by
+   hand, refused. Fails on v620 (opened paired: of two tables the first used, the second ignored,
+   two files of raw chromatograms shown together, said under the drop zone). */
+test('a project of before v620 with two tables paired and two files of raw chromatograms paired (v621): opened unpaired, each its own row, said; by hand refused', async ()=>{
   const { page, errors, csp, close } = await env.page();
   try {
     await openModule(page, 'gc');
-    // (twin_TCD.csv is a table: misnamed, paired by its name all the same)
-    await load(page, [table('twin.csv', tableRows()), table('twin_TCD.csv', tableRows(2)), tcd('P_TCD.csv', areas()), tcd('Q_TCD.csv', areas())], 3);
-    await dragFile(page, 'Q_TCD.csv', 'P_TCD.csv');
-    const rows = await rowsOf(page);
-    assert.deepEqual(rows.map(r=> r.files), [['twin.csv', 'twin_TCD.csv'], ['P_TCD.csv', 'Q_TCD.csv']]);
-    assert.deepEqual(rows.map(r=> r.warn), [['twin_TCD.csv'], ['P_TCD.csv', 'Q_TCD.csv']], 'the files their pair cannot use marked');
-    const al = (await alerts(page)).join(' / ');
-    assert.ok(al.includes('two tables paired (twin.csv, twin_TCD.csv): the first is used'), al);
-    assert.ok(al.includes('two files of raw chromatograms paired (P_TCD.csv, Q_TCD.csv)'), al);
-    // Analysis: one sample, the first table's values.
-    const rate = page.locator('#tab-gc .an-card').nth(1);
-    assert.equal(await rate.locator('.gc-row').count(), 1);
-    // Integration: both raw chromatograms' files (its file selector's list), said.
-    assert.deepEqual((await listOf(page, '#tab-gc .gci-fsel')).map(x=> x.text), ['P_TCD (no table)', 'P_TCD · Q_TCD.csv (no table)']);
-    // (v567: to check under the drop zone; here a grey line names them)
-    assert.deepEqual(await page.locator('#tab-gc .gci-alerts .gci-shown').allTextContents(), ['P_TCD: shown here, no injection times.', 'P_TCD · Q_TCD.csv: shown here, no injection times.']);
+    // (twin_TCD.csv is a table: misnamed, not paired by its name, v618; two tables and two files of
+    // raw chromatograms of 12 each: none paired by their counts, said)
+    await load(page, [table('twin.csv', tableRows()), table('twin_TCD.csv', tableRows(2)), tcd('P_TCD.csv', areas()), tcd('Q_TCD.csv', areas())], 4);
+    assert.ok((await alerts(page)).some(a=> a.includes('twin.csv, twin_TCD.csv, P_TCD.csv, Q_TCD.csv: 12 injections or chromatograms each, which table goes with which raw chromatograms cannot be told: not paired;')));
+    await pairedOld(page, 'two of a kind', [['twin.csv', 'twin_TCD.csv'], ['P_TCD.csv', 'Q_TCD.csv']]);
+    assert.deepEqual((await rowsOf(page)).map(r=> [r.files, r.sample]), [[['twin.csv'], true], [['twin_TCD.csv'], true], [['P_TCD.csv'], false], [['Q_TCD.csv'], false]], 'each its own row, in its place');
+    assert.ok((await alerts(page)).includes('⚠ Opened, to check: twin.csv + twin_TCD.csv: two GC tables: not paired; a GC table pairs with raw chromatograms. '
+      + 'P_TCD.csv + Q_TCD.csv: two raw-chromatogram files: not paired; a GC table pairs with raw chromatograms.'), (await alerts(page)).join(' / '));
+    assert.equal((await activeLabel(page)).endsWith('*'), false, 'opened so: nothing unsaved');
+    // Analysis: both tables samples; Integration: each file of raw chromatograms alone.
+    assert.equal(await page.locator('#tab-gc .an-card').nth(1).locator('.gc-row').count(), 2);
+    assert.deepEqual((await listOf(page, '#tab-gc .gci-fsel')).map(x=> x.text), ['P_TCD (no table)', 'Q_TCD (no table)']);
     await integrated(page);
-    const z = await zip(page);
-    const raw = z['gc_raw.csv'];
-    assert.deepEqual(column(raw, 'H2 (%mol) [twin]').slice(1, 3).map(num), tableRows().slice(0, 2).map(r=> r[0]), 'the first table\'s values');
+    const raw = (await zip(page))['gc_raw.csv'];
+    assert.deepEqual(column(raw, 'H2 (%mol) [twin_TCD]').slice(1, 3).map(num), tableRows(2).slice(0, 2).map(r=> r[0]), 'the second table its own sample');
+    // Paired again by hand: refused (v620), nothing in the history.
+    const h = await history(page, 'gc');
+    await dragFile(page, 'twin_TCD.csv', 'twin.csv');
+    assert.deepEqual([await flash(page), await history(page, 'gc')], [{ on: ['twin.csv'], rule: '“twin.csv” + “twin_TCD.csv”: two GC tables: not paired; a GC table pairs with raw chromatograms.' }, h]);
     assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
   } finally { await close(); }
 });
 
-/* A pair's note under the drop zone (v573): its × marks the row for that pair alone; paired
-   wrongly again with another file, said again; the same pair made again, seen (to v572 the
-   row's file marked for the box, whatever it was paired with later). */
-test('a pair\'s note: its × marks that pair; the file paired wrongly again with another said again, the same pair made again not', async ()=>{
+/* A file's note dismissed while it heads its row (v574): marked in every state, those that hold
+   it as a pair's second too; undone to one, not said again (to v573 marked there only where it
+   headed a row, and said again). Raw chromatograms whose reading left a line out, said paired or
+   alone (v615). (To v620 a project's table paired with a table, v621 none.) */
+test('a note dismissed marks its file where a state holds it paired: undone to that state, not said again', async ()=>{
   const { page, errors, csp, close } = await env.page();
   try {
     await openModule(page, 'gc');
-    await load(page, [table('twin.csv', tableRows()), table('twin_TCD.csv', tableRows(2)), table('other.csv', tableRows(3))], 2);
-    const pairs = async ()=> (await alerts(page)).join(' ').match(/two tables paired \([^)]*\)/g) || [];
-    assert.deepEqual(await pairs(), ['two tables paired (twin.csv, twin_TCD.csv)']);
+    await load(page, [table('odd.csv', tableRows()), lineOut(tcd('odd_TCD.csv', areas()))], 1);
+    const note = async ()=> (await alerts(page)).filter(a=> a.includes('odd_TCD.csv: 1 line left out'));
+    assert.deepEqual([(await rowsOf(page)).map(r=> r.files), (await note()).length], [[['odd.csv', 'odd_TCD.csv']], 1], 'paired: said');
+    await dragFile(page, 'odd_TCD.csv', null);
+    assert.deepEqual([(await rowsOf(page)).map(r=> r.files), (await note()).length], [[['odd.csv'], ['odd_TCD.csv']], 1], 'heading its row: said');
     const h = await history(page, 'gc');
     await page.click('#gcAlerts [data-action="gc-dismiss-check"]'); await settle(page);
-    assert.deepEqual(await pairs(), [], 'dismissed');
+    assert.equal((await note()).length, 0, 'dismissed');
     assert.deepEqual(await history(page, 'gc'), h, 'no step of the history');
-    // (a file onto a paired one: the two swap; the grips are there while a pair is)
-    await dragFile(page, 'other.csv', 'twin_TCD.csv');
-    assert.deepEqual((await rowsOf(page)).map(r=> r.files), [['twin.csv', 'other.csv'], ['twin_TCD.csv']]);
-    assert.deepEqual(await pairs(), ['two tables paired (twin.csv, other.csv)'], 'paired wrongly again, with another file: said');
-    await dragFile(page, 'twin_TCD.csv', 'other.csv');
-    assert.deepEqual((await rowsOf(page)).map(r=> r.files), [['twin.csv', 'twin_TCD.csv'], ['other.csv']]);
-    assert.deepEqual(await pairs(), [], 'the pair dismissed, made again: seen');
     await undo(page);
-    assert.deepEqual(await pairs(), ['two tables paired (twin.csv, other.csv)'], 'undone to the other pair: said');
-    assert.deepEqual((await moduleState(page, 'gc')).files[0].seen, ['check:pair:twin_TCD.csv'], 'the row marked for the pair dismissed alone');
+    assert.deepEqual((await rowsOf(page)).map(r=> r.files), [['odd.csv', 'odd_TCD.csv']]);
+    assert.ok((await moduleState(page, 'gc')).files[0].mate.seen.includes('check'), 'the pair\'s second marked in the state undone to');
+    assert.equal((await note()).length, 0, 'paired again: seen');
     assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
   } finally { await close(); }
 });
 
-/* A file's note dismissed while it heads its row (v574): marked in every state, those that
-   hold it as a pair's second too; undone to one and unpaired again, not said (to v573 marked
-   there only where it headed a row, and said again). */
-test('a note dismissed marks its file where a state holds it paired: undone to that state and unpaired, not said again', async ()=>{
+/* Counts that differ (v620; v621): a table and raw chromatograms of a name, loaded unpaired, said;
+   by hand refused; a project of before v620 that paired them opens with them unpaired, said in
+   "Opened, to check" (v621: to v620 paired). */
+test('counts that differ (v620; v621): of a name, loaded unpaired, said; by hand refused; a project of before that paired them opens unpaired, said', async ()=>{
   const { page, errors, csp, close } = await env.page();
   try {
     await openModule(page, 'gc');
-    // (twin_TCD.txt a table, the alternative export: paired by its name with twin.csv)
-    await load(page, [table('twin.csv', tableRows()), altTable('twin_TCD.txt', tableRows(2)), table('other.csv', tableRows(3))], 2);
-    const alt = async ()=> (await alerts(page)).filter(a=> a.includes('twin_TCD.txt: the alternative export'));
-    assert.deepEqual((await rowsOf(page)).map(r=> r.files), [['twin.csv', 'twin_TCD.txt'], ['other.csv']]);
-    assert.equal((await alt()).length, 0, 'a pair\'s second: no note of its own');
-    await dragFile(page, 'twin_TCD.txt', null);
-    assert.deepEqual((await rowsOf(page)).map(r=> r.files), [['twin.csv'], ['twin_TCD.txt'], ['other.csv']]);
-    assert.equal((await alt()).length, 1, 'heading its row: said');
-    const h = await history(page, 'gc');
-    await page.click('#gcAlerts [data-action="gc-dismiss-read"]'); await settle(page);
-    assert.equal((await alt()).length, 0, 'dismissed');
-    assert.deepEqual(await history(page, 'gc'), h, 'no step of the history');
-    await undo(page);
-    assert.deepEqual((await rowsOf(page)).map(r=> r.files), [['twin.csv', 'twin_TCD.txt'], ['other.csv']]);
-    assert.deepEqual((await moduleState(page, 'gc')).files[0].mate.seen, ['read'], 'the pair\'s second marked in the state undone to');
-    await dragFile(page, 'twin_TCD.txt', null);
-    assert.equal((await alt()).length, 0, 'unpaired again: seen');
+    await load(page, [table('short.csv', tableRows()), tcd('short_TCD.csv', areas().slice(0, N - 1))], 2);
+    assert.deepEqual((await rowsOf(page)).map(r=> r.files), [['short.csv'], ['short_TCD.csv']], 'not paired (v620: to v619 paired all the same)');
+    assert.ok((await alerts(page)).some(a=> a.startsWith('⚠ Loaded, to check: ' + SHORT)), 'said with the two counts');
+    await dragFile(page, 'short_TCD.csv', 'short.csv');
+    assert.deepEqual([await flash(page), (await rowsOf(page)).length], [{ on: ['short.csv'], rule: SHORT.replace('short.csv', '“short.csv”').replace('short_TCD.csv', '“short_TCD.csv”') }, 2], 'by hand refused');
+    await pairedOld(page, 'short', [['short.csv', 'short_TCD.csv']]);
+    assert.deepEqual((await rowsOf(page)).map(r=> r.files), [['short.csv'], ['short_TCD.csv']], 'a project\'s pair of two counts opened unpaired (v621)');
+    assert.ok((await alerts(page)).includes('⚠ Opened, to check: ' + SHORT), (await alerts(page)).join(' / '));
     assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
   } finally { await close(); }
 });
 
-test('counts that differ: said in Integration, integrated all the same; Analysis keeps the table, gc_raw.csv says why', async ()=>{
+/* v622 (the user's decision, CLAUDE.md's backward compatibility): raw chromatograms counted as
+   their bytes read now, not as the project recorded them. A project whose pair the count it
+   recorded fits, its bytes reading fewer: opened unpaired, said in "Opened, to check" (to v621
+   paired, "not aligned" in Integration, Analysis keeping the table). Fails on v621. */
+test('raw chromatograms counted as their bytes read now (v622): a project\'s pair as many by its recorded count opens unpaired, said', async ()=>{
   const { page, errors, csp, close } = await env.page();
   try {
     await openModule(page, 'gc');
-    await load(page, [table('short.csv', tableRows()), tcd('short_TCD.csv', areas().slice(0, N - 1))], 1);
+    await load(page, [table('short.csv', tableRows()), tcd('short_TCD.csv', areas().slice(0, N - 1))], 2);
+    await pairedOld(page, 'recorded', [['short.csv', 'short_TCD.csv']], fs=>{ fs[0].mate.tcd.n = N; });
+    assert.deepEqual((await rowsOf(page)).map(r=> r.files), [['short.csv'], ['short_TCD.csv']], 'counted as they read: unpaired');
+    assert.ok((await alerts(page)).includes('⚠ Opened, to check: ' + SHORT), (await alerts(page)).join(' / '));
     await integrated(page);
-    const card = page.locator('#tab-gc .an-card').nth(0);
-    const ia = (await alerts(page, '#tab-gc .gci-alerts')).join(' ');
-    assert.ok(ia.includes(`short: ${N} injections in the table, ${N - 1} chromatograms: not aligned: integrated all the same`), ia);
-    // (a compact box with no ×: worked out again with the files, v571, G07; to v570 a × that held
-    // until the next drawing)
-    assert.equal(await card.locator('.gci-alerts .alert.warn.compact').count(), 1);
-    assert.equal(await card.locator('.gci-alerts .alert-dismiss').count(), 0);
-    const at = await firstTop(page, '#tab-gc .an-card:nth-child(1)', { frame: 'svg.gci-chrom', head: '.gci-win-head' });
-    assert.ok(Math.abs(at.top - at.frame) <= 1, `Windows' top on the frame's under the card's alert: ${JSON.stringify(at)}`);
-    assert.equal(await idxOf(card, 'Inj'), `1/${N - 1}`, 'every chromatogram integrated and shown');
-    // (all integrated: the status line says nothing and folds away, v545; Integrate quiet, v578)
-    assert.equal(await card.locator('.gci-status').textContent(), '');
-    assert.equal(await card.locator('.gci-status').isVisible(), false);
-    assert.deepEqual(await card.locator('.gci-integ').evaluate(b=> [b.textContent, b.disabled, b.classList.contains('primary')]), ['Integrate', true, false]);
-    const ra = (await alerts(page, '#tab-gc .gc-src')).join(' ');
-    assert.ok(ra.includes(`short: ${N} injections in the table, ${N - 1} chromatograms: see the Integration card`), ra);
-    const raw = (await zip(page))['gc_raw.csv'];
-    assert.deepEqual(column(raw, 'H2 (%mol) [short]').slice(1).map(num), tableRows().map(r=> r[0]), 'the table\'s values');
-    assert.ok(column(raw, 'H2 source [short]').slice(1).every(s=> s === `table (${N} injections in the table, ${N - 1} chromatograms)`));
-    assert.ok(column(raw, 'H2 reintegrated (%mol) [short]').every(s=> s === ''));
+    assert.equal((await alerts(page, '#tab-gc .gci-alerts')).filter(a=> a.includes('not aligned')).length, 0);
+    assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
+  } finally { await close(); }
+});
+
+/* v622: raw chromatograms whose bytes are not stored (v604) counted as the project recorded them
+   until they are loaded again; taken back (by the key of their bytes), counted as they read, the
+   pair they no longer fit unpaired in the list and in the history, said under the drop zone, no
+   step, nothing unsaved (to v621 not taken back, of another count than recorded: "Already
+   loaded", the pair kept). Fails on v621. */
+test('raw chromatograms whose bytes are not stored (v622): paired by the recorded count until loaded again; taken back, counted as they read, unpaired, said, no step', async ()=>{
+  const { page, errors, csp, close } = await env.page();
+  try {
+    await openModule(page, 'gc');
+    const raw = tcd('short_TCD.csv', areas().slice(0, N - 1));
+    await load(page, [table('short.csv', tableRows()), raw], 2);
+    await integrated(page);
+    await pairedOld(page, 'no bytes', [['short.csv', 'short_TCD.csv']], fs=>{ Object.assign(fs[0].mate, { tcd: { n: N }, rawBytes: null }); });
+    assert.deepEqual((await rowsOf(page)).map(r=> r.files), [['short.csv', 'short_TCD.csv']], 'its bytes not stored: the project\'s count');
+    const h = await history(page, 'gc');
+    await load(page, [raw], 2);
+    assert.deepEqual((await rowsOf(page)).map(r=> r.files), [['short.csv'], ['short_TCD.csv']], 'taken back, counted as they read: unpaired');
+    const al = await alerts(page);
+    assert.ok(al.some(a=> a.startsWith('⚠ Loaded, to check: ' + SHORT)) && !al.some(a=> a.includes('Already loaded')), al.join(' / '));
+    assert.deepEqual([await history(page, 'gc'), (await activeLabel(page)).endsWith('*')], [h, false], 'no step, nothing unsaved');
+    assert.ok((await moduleState(page, 'gc', true)).files[1].rawBytes, 'its bytes back');
+    const states = await page.evaluate(async ()=>{ const u = await import('./utils.js'); return u.getModuleHistory('gc').states.map(s=> s.files.map(f=> [f.name, f.mate ? f.mate.name : null])); });
+    assert.deepEqual(states, [[['short.csv', null], ['short_TCD.csv', null]]], 'the history\'s state unpaired too');
     assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
   } finally { await close(); }
 });
@@ -870,7 +960,7 @@ test('calibration: standards typed by hand, free and zero intercept, %mol and pp
 });
 
 const calDone = page => page.waitForFunction(()=> /^\d+ chromatograms? integrated\.$/.test(document.querySelector('.gci-cal-modal .gci-cal-status').textContent), null, { timeout: 60000 });
-test('the calibration window (v549): a GC table and its raw chromatograms, both needed, as many; each standard named by the table, drawn as the card\'s chromatogram, chosen by its row, the selector, the arrows and ← →; its title aligned; 375 px', async ()=>{
+test('the calibration window (v549; v618 its files the module\'s list): tables and raw chromatograms paired by name, by count, by hand, a file waiting listed; each standard named by the table, drawn as the card\'s chromatogram, chosen by its row, the selector, the arrows and ← →; its title aligned; 375 px', async ()=>{
   const { page, errors, csp, close } = await env.page();
   try {
     await openModule(page, 'gc');
@@ -881,36 +971,40 @@ test('the calibration window (v549): a GC table and its raw chromatograms, both 
     const n0 = await fitted(page), s0 = await steps(page);
     const said = async ()=> (await m.locator('.gci-cal-alerts .alert').allInnerTexts()).map(t=> t.replace(/\s+/g, ' ').trim());
     const rows = ()=> m.locator('.gci-cal-levels tbody tr[data-row]').count();
-    // Raw chromatograms alone: not loaded, said in red, nothing integrated, no step; nothing but
-    // the drop zone and what it said (v578: to v577 "No standards…" and an empty table).
+    // (v618: the window's files the module's list, utils.js renderUnifiedFileList: a row each, its files, those waiting marked)
+    const files = ()=> m.locator('.gci-cal-files tr.file-row').evaluateAll(trs=> trs.map(tr=> [[...tr.querySelectorAll('.fname-text')].map(e=> e.textContent).join(' + '), [...tr.querySelectorAll('.fpart.is-warn')].length > 0]));
+    const W = '.gci-cal-modal .gci-cal-files';
+    // Raw chromatograms alone (v618): loaded, listed, marked as waiting, said to check; no standard,
+    // nothing integrated (to v617 not loaded, said in red, waiting in the window).
     await m.locator('.gci-cal-in').setInputFiles([stdTcd('std_TCD.csv')]); await settle(page);
     let a = await said();
-    assert.equal(a.length, 1); assert.equal(await m.locator('.gci-cal-alerts .alert.bad').count(), 1);
-    assert.match(a[0], /Not loaded: std_TCD\.csv: raw chromatograms without their GC table: drop the table too, the same name without _TCD \(\.csv or \.txt\); this file waits here for it\./);
-    assert.equal(await rows(), 0, 'no standard');
+    assert.deepEqual(a, ['⚠ Loaded, to check: std_TCD.csv: raw chromatograms (6 chromatograms) without their GC table: waiting for it, left out of the standards; drop it too, or drag a file by its own grip onto its partner.']);
+    assert.deepEqual([await files(), await rows(), await fitted(page), await steps(page)], [[['std_TCD.csv', true]], 0, n0, s0 + 1], 'listed, waiting, a step; no standard');
     assert.equal(await m.locator('.gci-cal-status').isVisible(), false);
-    // A table alone (of another name): the same; the raw chromatograms still said.
-    await m.locator('.gci-cal-in').setInputFiles([calTable('other.csv')]); await settle(page);
-    a = await said();
-    assert.match(a[0], /std_TCD\.csv: raw chromatograms without their GC table/);
-    assert.match(a[0], /other\.csv: a GC table without its raw chromatograms: drop them too, the same name with _TCD; this file waits here for them\./);
-    assert.equal(await rows(), 0);
-    // A pair whose counts differ (5 injections in the table, 6 chromatograms): refused, nothing integrated.
+    // A pair by name whose counts differ (5 injections in the table, 6 chromatograms): loaded unpaired,
+    // waiting, said (v620, the user's decision: to v619 not loaded); removed by their ×.
     await m.locator('.gci-cal-in').setInputFiles([calTable('five.csv', STD_NAMES.slice(0, 5)), stdTcd('five_TCD.csv')]); await settle(page);
-    a = await said();
-    assert.ok(a[0].includes('five.csv + five_TCD.csv: 5 injections in the table, 6 chromatograms: they must be as many, a name for each chromatogram: nothing integrated.'), a[0]);
-    assert.equal(await rows(), 0);
-    assert.equal(await fitted(page), n0, 'nothing integrated');
-    assert.equal(await steps(page), s0, 'no step');
-    // The table of the raw chromatograms waiting dropped: the pair loaded, one step; the alert
-    // says only what is left.
+    assert.deepEqual([await said(), await files()], [['⚠ Loaded, to check: five.csv + five_TCD.csv: 5 injections in the table, 6 chromatograms: not paired; they must be as many.'],
+      [['std_TCD.csv', true], ['five.csv', true], ['five_TCD.csv', true]]]);
+    for (let k = 0; k < 2; k++){ await m.locator('.gci-cal-files tr.file-row').nth(1).locator('.row-del').click(); await settle(page); }
+    assert.deepEqual(await files(), [['std_TCD.csv', true]]);
+    // A table of another count, the only one: not paired with the raw chromatograms waiting, said; listed, waiting.
+    await m.locator('.gci-cal-in').setInputFiles([calTable('four.csv', STD_NAMES.slice(0, 4))]); await settle(page);
+    assert.deepEqual(await said(), ['⚠ Loaded, to check: four.csv + std_TCD.csv: 4 injections in the table, 6 chromatograms: not paired; they must be as many.']);
+    assert.deepEqual([await files(), await rows(), await fitted(page)], [[['std_TCD.csv', true], ['four.csv', true]], 0, n0]);
+    // Paired by hand with it: refused, the file dropped on shaken, its two counts said under it (v620:
+    // to v619 a banner); nothing changes, nothing in the history.
+    const s1 = await steps(page), h1 = await history(page, 'gc');
+    await dragFile(page, 'four.csv', 'std_TCD.csv', W);
+    assert.deepEqual(await flash(page), { on: ['std_TCD.csv'], rule: '“four.csv” + “std_TCD.csv”: 4 injections in the table, 6 chromatograms: not paired; they must be as many.' });
+    assert.deepEqual([await files(), await history(page, 'gc')], [[['std_TCD.csv', true], ['four.csv', true]], h1]);
+    // The table of the raw chromatograms waiting dropped: paired by name in their place, one step, integrated.
     await m.locator('.gci-cal-in').setInputFiles([calTable('std.csv')]);
     await calDone(page); await settle(page);
-    a = await said();
-    assert.ok(a.length === 1 && !a[0].includes('std_TCD.csv') && a[0].includes('other.csv'), a.join(' | '));
-    assert.equal(await steps(page), s0 + 1, 'one step');
+    assert.deepEqual(await said(), [], 'nothing to check');
+    assert.equal(await steps(page), s1 + 1, 'one step');
     assert.equal(await fitted(page), n0 + 6, 'its six chromatograms integrated');
-    assert.deepEqual(await m.locator('.xrd-std-row .xrd-std-name').allTextContents(), ['std.csv + std_TCD.csv']);
+    assert.deepEqual(await files(), [['std.csv + std_TCD.csv', false], ['four.csv', true]]);
     // Each standard named by the table's Analysis column (UTF-16 LE, ';', quoted); nothing
     // else read from it: no concentration.
     assert.deepEqual(await m.locator('.gci-cal-levels tbody .gci-cal-name').allTextContents(), STD_NAMES);
@@ -932,7 +1026,8 @@ test('the calibration window (v549): a GC table and its raw chromatograms, both 
       assert.ok(v.model && v.resid, `${what}: its model and residuals`);
       assert.deepEqual([v.idx, v.name, v.sel], [`${k + 1}/6`, STD_NAMES[k], [k]], what);
       assert.ok(v.grips === 0 && v.edges === 2, `${what}: the window's two edges, fixed`);
-      assert.match(v.fit, /^H2: area -?[\d.]+ ± [\d.]+, χ²r [\d.]+ · O2: area -?[\d.]+/, what);
+      // (v623: never negative; a gas not detected 0)
+      assert.match(v.fit, /^H2: area ([\d.]+ ± [\d.]+|0 · not detected( · < [\d.]+)?), χ²r [\d.]+ · O2: area ([\d.]+ ± |0 · not detected)/, what);
     };
     await showing(0, 'loaded: the first standard');
     await m.locator('.gci-cal-levels tbody tr').nth(2).locator('td').first().click(); await settle(page);
@@ -977,6 +1072,18 @@ test('the calibration window (v549): a GC table and its raw chromatograms, both 
     await calDone(page); await settle(page);
     assert.deepEqual((await m.locator('.gci-cal-levels tbody .gci-cal-name').allTextContents()).slice(6), ['injection 1', 'injection 2']);
     assert.equal(await m.locator('.gci-csel .nav-count').textContent(), '7/8', 'the first new standard shown');
+    // A third pair, its files' names saying nothing (v618): paired by their counts, three standards more, named by its table.
+    await m.locator('.gci-cal-in').setInputFiles([calTable('monday.csv', ['m1', 'm2', 'm3']), tcd('x 12.10.csv', [[0.05*S_H2, 0], [0.2*S_H2, 0], [0, 0.1*S_O2]])]);
+    await page.waitForFunction(()=> document.querySelectorAll('.gci-cal-modal tbody tr[data-row]').length === 11);
+    await calDone(page); await settle(page);
+    assert.deepEqual([await files(), (await m.locator('.gci-cal-levels tbody .gci-cal-name').allTextContents()).slice(8)],
+      [[['std.csv + std_TCD.csv', false], ['four.csv', true], ['alt.txt + alt_TCD.csv', false], ['monday.csv + x 12.10.csv', false]], ['m1', 'm2', 'm3']]);
+    // Parted by hand (off every file): both waiting, its standards out, a step; undone: paired again, nothing integrated.
+    const s2 = await steps(page), n2 = await fitted(page);
+    await dragFile(page, 'x 12.10.csv', null, W);
+    assert.deepEqual([(await files()).slice(3), await rows(), await steps(page)], [[['monday.csv', true], ['x 12.10.csv', true]], 8, s2 + 1]);
+    await undo(page);
+    assert.deepEqual([(await files())[3], await rows(), await fitted(page)], [['monday.csv + x 12.10.csv', false], 11, n2]);
     // 375 px: nothing scrolls sideways, neither the window nor its table; the plot over the
     // table; the names in their column.
     await page.setViewportSize({ width: 375, height: 800 }); await settle(page);
@@ -985,12 +1092,58 @@ test('the calibration window (v549): a GC table and its raw chromatograms, both 
         name: M.querySelector('tbody tr .gci-cal-name').clientWidth, right: r('.gci-cal-table').right - window.innerWidth }; });
     assert.ok(narrow.sc <= 0 && narrow.page <= 0 && narrow.tb <= 0 && narrow.right <= 0, `no sideways scroll: ${JSON.stringify(narrow)}`);
     assert.ok(narrow.below > 0 && narrow.name > 90, `the table under the plot, the names shown: ${JSON.stringify(narrow)}`);
-    // Closed and opened again: the file waiting let go, nothing said.
+    // Closed and opened again: what a drop said let go; the file waiting kept, the calibration's (v618: to v617 let go).
     await page.keyboard.press('Escape'); await settle(page);
     await card.locator('.gci-cal').click(); await m.waitFor({ state: 'visible' });
-    assert.deepEqual(await said(), []);
-    await m.locator('.gci-cal-in').setInputFiles([stdTcd('other_TCD.csv')]); await settle(page);
-    assert.match((await said())[0], /other_TCD\.csv: raw chromatograms without their GC table/, 'other.csv no longer waits');
+    assert.deepEqual([await said(), (await files())[1]], [[], ['four.csv', true]]);
+    // Two raw-chromatogram files, one dragged onto the other: refused, the one dropped on shaken, why under it; nothing changes (v620).
+    await m.locator('.gci-cal-in').setInputFiles([stdTcd('e1_TCD.csv'), stdTcd('e2_TCD.csv')]); await settle(page);
+    const h2 = await history(page, 'gc'), f2 = await files();
+    await dragFile(page, 'e2_TCD.csv', 'e1_TCD.csv', W);
+    assert.deepEqual(await flash(page), { on: ['e1_TCD.csv'], rule: '“e1_TCD.csv” + “e2_TCD.csv”: two raw-chromatogram files: not paired; a GC table pairs with raw chromatograms.' });
+    assert.deepEqual([await files(), await history(page, 'gc')], [f2, h2]);
+    assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
+  } finally { await close(); }
+});
+
+/* v621 (the user's decision): a calibration a project of before v620 holds, its pairs that cannot
+   be one (a table and raw chromatograms of two counts, two files of raw chromatograms) opened
+   unpaired, their files waiting in their place, raw chromatograms with their levels, said in the
+   module's "Opened, to check" as a drop says it, the card named, nothing unsaved; one that can be,
+   paired by hand, as it was, its standards the calibration's. Fails on v620 (opened as saved,
+   nothing said). */
+test('the calibration window, a project of before v620 (v621): its pairs of two counts and of two raw-chromatogram files open unpaired, waiting, said; one by hand that can be, as it was', async ()=>{
+  const { page, errors, csp, close } = await env.page();
+  try {
+    await openModule(page, 'gc');
+    await load(page, [table('run.csv', tableRows()), tcd('run_TCD.csv', areas())], 1);
+    await integrated(page);
+    const card = page.locator('#tab-gc .an-card').nth(0), m = page.locator('.gci-cal-modal');
+    const files = ()=> m.locator('.gci-cal-files tr.file-row').evaluateAll(trs=> trs.map(tr=> [[...tr.querySelectorAll('.fname-text')].map(e=> e.textContent).join(' + '), [...tr.querySelectorAll('.fpart.is-warn')].length > 0]));
+    const open = async ()=>{ await card.locator('.gci-cal').click(); await m.waitFor({ state: 'visible' }); await settle(page); };
+    await open();
+    await m.locator('.gci-cal-in').setInputFiles([calTable('std.csv'), stdTcd('std_TCD.csv'), calTable('five.csv', STD_NAMES.slice(0, 5)), stdTcd('P_TCD.csv'), stdTcd('Q_TCD.csv'), stdTcd('R_TCD.csv')]);
+    await calDone(page); await settle(page);
+    const waiting = [['five.csv', true], ['P_TCD.csv', true], ['Q_TCD.csv', true], ['R_TCD.csv', true]];
+    assert.deepEqual(await files(), [['std.csv + std_TCD.csv', false], ...waiting]);
+    await m.locator('.xrd-std-x').click(); await settle(page);
+    // (as v619 paired by name, or by hand to v617: two counts, two of a kind; the pair that can be, by hand)
+    const { obj } = await exportProject(page), cal = obj.state.cards.find(c=> c.type === 'integ').cal, by = n => cal.files.find(f=> f.name === n);
+    const pair = (tcd, tab)=> ({ ...by(tcd), table: { name: tab, rawBytes: by(tab).rawBytes } });
+    cal.files = [{ ...cal.files[0], hand: true }, pair('P_TCD.csv', 'five.csv'), pair('R_TCD.csv', 'Q_TCD.csv')];
+    // (P's levels as many as the table's injections: a calibration's raw chromatograms counted as their bytes read, v621 already)
+    cal.files[1].levels = [{ h2: 0.05, o2: null, on: true }, ...cal.files[1].levels.slice(1, 5)];
+    await importProject(page, projectFile(env, 'cal old.datatreat', { ...obj, title: 'cal old' }, { sign: true }));
+    await openProject(page, 'gc', 'cal old'); await settle(page);
+    const said = (await alerts(page)).find(a=> a.startsWith('⚠ Opened, to check:'));
+    assert.match(said || '', /^⚠ Opened, to check: Calibration of (.+), five\.csv \+ P_TCD\.csv: 5 injections in the table, 6 chromatograms: not paired; they must be as many\. Calibration of \1, Q_TCD\.csv \+ R_TCD\.csv: two raw-chromatogram files: not paired; a GC table pairs with raw chromatograms\.$/);
+    assert.equal((await activeLabel(page)).endsWith('*'), false, 'opened so: nothing unsaved');
+    const st = (await moduleState(page, 'gc')).cards.find(c=> c.type === 'integ').cal.files;
+    assert.deepEqual(st.map(f=> [f.table ? `${f.table.name} + ${f.name}` : f.name, f.hand === true, (f.levels || []).length]), [['std.csv + std_TCD.csv', true, 6], ['five.csv', false, 0], ['P_TCD.csv', false, 5], ['Q_TCD.csv', false, 0], ['R_TCD.csv', false, 6]],
+      'unpaired in their place, the hand\'s mark off; the pair by hand as it was');
+    assert.equal(st[2].levels[0].h2, 0.05, 'its levels kept');
+    await open();
+    assert.deepEqual([await files(), await m.locator('.gci-cal-levels tbody tr[data-row]').count()], [[['std.csv + std_TCD.csv', false], ...waiting], 6], 'listed waiting; the standards the pair\'s');
     assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
   } finally { await close(); }
 });
@@ -1205,7 +1358,8 @@ function oneSwap(all, was, now, what){
 const edge = async (card, k, v)=>{ const f = card.locator(`.gci-method input[data-k="${k}"]`); await f.fill(String(v)); await f.press('Enter'); };
 const AB = ()=> [table('a.csv', tableRows()), tcd('a_TCD.csv', areas()), table('bb.csv', tableRows(1.05)), tcd('bb_TCD.csv', areas())];
 const integCard = async page => (await moduleState(page, 'gc')).cards.find(c=> c.type === 'integ');
-const applied = (keys, to)=> keys.every(k=> k.includes(`[["H2O2",268,${to}],`));
+// (a calibration's key with "standards" before the method's parts: v624)
+const applied = (keys, to)=> keys.every(k=> k.includes(`["H2O2",268,${to}],`));
 
 /* v591: the tab's record written as the page goes, in that task (db.js putRecNow): a reload
    within the autosave's 5 s of the last result keeps every result, nothing integrated again (to
@@ -1513,7 +1667,9 @@ test('a window edited on a card with no result (v581): applied as it is, the fil
     const c = await integCard(page);
     assert.deepEqual([c.method.windows[0].to, 'edit' in c, await steps(page)], [328, false, s0 + 1], 'applied, a step, nothing pending');
     assert.notEqual(await card.locator('.gci-status').getAttribute('data-state'), 'pending');
-    await load(page, [tcd('a_TCD.csv', areas())], 1);
+    // (v618: a.csv parted by hand, never paired again by a drop: the raw chromatograms alone)
+    await load(page, [tcd('a_TCD.csv', areas())], 2);
+    assert.deepEqual((await rowsOf(page)).map(r=> r.files), [['a.csv'], ['a_TCD.csv']]);
     await integrated(page);
     assert.equal(await fitted(page), n0 + N, 'integrated again, with the windows edited');
     const keys = Object.keys((await moduleState(page, 'gc')).integ);
@@ -1587,7 +1743,7 @@ test('the calibration window (v578): with no standards the drop zone alone; its 
     assert.deepEqual(await m.evaluate(M=> [M.querySelectorAll('.gci-cal-fits *').length, M.querySelector('svg.gci-chrom').childElementCount, [...M.querySelectorAll('svg.plot, table, button.gci-integ, .gci-cal-status')].filter(e=> e.getClientRects().length).length]), [0, 0, 0]);
     // What a drop said: shown, and nothing else.
     await m.locator('.gci-cal-in').setInputFiles([stdTcd('std_TCD.csv')]); await settle(page);
-    assert.deepEqual(await visibleIn(m), ['dropzone xrd-std-dz gci-cal-dz', 'xrd-std-alerts gci-cal-alerts']);
+    assert.deepEqual(await visibleIn(m), ['dropzone xrd-std-dz gci-cal-dz', 'xrd-std-alerts gci-cal-alerts', 'gci-cal-files'], 'and the file waiting, listed (v618)');
     await m.locator('.gci-cal-in').setInputFiles([calTable('std.csv')]);
     await calDone(page); await settle(page);
     assert.deepEqual(await visibleIn(m), ['dropzone xrd-std-dz gci-cal-dz', 'gci-cal-files', 'gci-cal-unit', 'pside gci-cal-pside', 'row gci-cal-fits']);
@@ -1659,7 +1815,7 @@ test('the calibration window (v578): with no standards the drop zone alone; its 
     // Its standards removed: the drop zone alone again, nothing of them left in the window, hidden
     // or not (v588: to v587 their rows, plot and words stayed under it, hidden); undone, all back.
     await slow(page, 0);
-    await m.locator('[data-cal-del="0"]').click(); await settle(page);
+    await m.locator('.gci-cal-files tr.file-row').first().locator('.row-del').click(); await settle(page);
     assert.deepEqual(await visibleIn(m), ['dropzone xrd-std-dz gci-cal-dz']);
     const left = ()=> m.evaluate(M=> [M.querySelectorAll('.gci-cal-levels tbody tr').length, M.querySelector('svg.gci-chrom').childElementCount + M.querySelector('svg.gci-resid').childElementCount,
       ['.gci-cal-legend', '.gci-cal-fit', '.gci-cal-notice', '.gci-cal-status', '.gci-cal-fits'].map(s=> M.querySelector(s).innerHTML).join('')]);
@@ -1713,7 +1869,7 @@ test('Integrate on 36 chromatograms (v578): no task of the page\'s thread over 1
    step, undone. The levels named by the window's display names, H₂ and O₂ (to v584 "H2", "O2").
    Where the Production Rate card's values come from: compact boxes with no × (ALERTS-REVIEW.md
    R1–R3; to v584 the info and the warning the drop zone's, with a ×). */
-test('v585: the calibration window\'s rows: a standard\'s menu of its Use, a file\'s of its ×; the levels named H₂ and O₂; the card\'s sources in compact boxes', async ()=>{
+test('v585: the calibration window\'s rows: a standard\'s menu of its Use, a file\'s of the list\'s actions (v618); the levels named H₂ and O₂; the card\'s sources in compact boxes', async ()=>{
   const { page, errors, csp, close } = await env.page();
   const menuItems = ()=> page.$$eval('.row-menu > *', els=> els.map(e=> e.getAttribute('role') === 'separator' ? 'sep' : [e.getAttribute('role'), e.lastChild.textContent, e.getAttribute('aria-checked'), e.classList.contains('is-danger')]));
   const opened = ()=> page.locator('.row-menu').count();
@@ -1747,15 +1903,16 @@ test('v585: the calibration window\'s rows: a standard\'s menu of its Use, a fil
     assert.equal((await menuItems())[0][2], 'false', 'its item unticked');
     await page.keyboard.press('Control+z'); await settle(page);
     assert.deepEqual([await opened(), await use.isChecked(), await steps(page)], [0, true, s0], 'Ctrl+Z: closed, undone');
-    // A file's row: its ×, red; the standards removed, a step, undone.
-    const FILE = m.locator('.gci-cal-files .xrd-std-row').first();
-    await FILE.locator('.xrd-std-name').click({ button: 'right' });
-    assert.deepEqual(await menuItems(), [['menuitem', 'Remove these standards and their levels', null, true]]);
-    assert.equal(await page.$eval('.row-menu', e=> e.getAttribute('aria-label')), 'std.csv + std_TCD.csv');
-    await page.locator('.row-menu [data-ctl]').click(); await settle(page);
-    assert.deepEqual([await m.locator('.gci-cal-files .xrd-std-row').count(), await m.locator('.gci-cal-levels tbody tr[data-row]:visible').count(), await steps(page), await m.isVisible()], [0, 0, s0 + 1, true], 'removed, a step');
+    // A file's row (v618: the module's list's, its menu the list's): its Remove, red; the standards removed, a step, undone.
+    const FILE = m.locator('.gci-cal-files tr.file-row').first();
+    await FILE.locator('.fname-text').first().click({ button: 'right' });
+    const items = await menuItems();
+    assert.ok(items.some(x=> Array.isArray(x) && x[1] === 'Remove' && x[3] === true) && items.some(x=> Array.isArray(x) && x[0] === 'menuitemcheckbox'), JSON.stringify(items));
+    assert.equal(await page.$eval('.row-menu', e=> e.getAttribute('aria-label')), 'std');
+    await page.locator('.row-menu [data-ctl="row-del"]').click(); await settle(page);
+    assert.deepEqual([await m.locator('.gci-cal-files tr.file-row').count(), await m.locator('.gci-cal-levels tbody tr[data-row]:visible').count(), await steps(page), await m.isVisible()], [0, 0, s0 + 1, true], 'removed, a step');
     await page.keyboard.press('Control+z'); await settle(page);
-    assert.deepEqual([await m.locator('.gci-cal-files .xrd-std-row').count(), await m.locator('.gci-cal-levels tbody tr[data-row]:visible').count()], [1, 6], 'undone');
+    assert.deepEqual([await m.locator('.gci-cal-files tr.file-row').count(), await m.locator('.gci-cal-levels tbody tr[data-row]:visible').count()], [1, 6], 'undone');
     assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
   } finally { await close(); }
 });

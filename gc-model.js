@@ -25,8 +25,8 @@
    section draws (gasSel).
 ========================================================= */
 import { textLines, readTable, parseNum, width, commonWidth, decodeText } from './textdata.js';
-import { readTcd } from './gc-tcd.js';
-import { looksTcd } from './gc-pair.js';
+import { readTcd } from './gc-tcd-read.js';
+import { looksTcd, pairUp, pairByHand, pairedLines, unpaired } from './gc-pair.js';
 import { fixed } from './db.js';
 import { keepSeen, inKeys, heldLine, thrownWhy, sameKeys } from './alerts.js';
 
@@ -112,7 +112,7 @@ export const okP = v => v > 0 && v <= P_MAX*P_ATM;
 export const PER_SAMPLE = ['ms', 'Qs', 'Ts', 'Ps', 'startArr', 'endArr', 'lightOnDates'];
 // A table's empty cells per gas (the rows with no gas value, `emptyRows`, apart: v567).
 export function blankCounts(f){ return GASES.map(g=> f.gas[g.key] ? f.gas[g.key].filter(noValue).length : 0); }
-// Why a file the GC reader gives nothing for is not loaded (modkit.js dropText's `none`).
+// Why a table's bytes read as no table (heldOf; a drop's file that is neither, gc-pair.js NEITHER).
 export const NOT_GC = 'not a GC table: no injection date and H₂ or O₂ column under a header';
 
 /* ---- Reading a file ---- */
@@ -214,18 +214,22 @@ export function altColumns(fields, rows, h){
   return Object.keys(gas).length ? { date, gas, alt: true, name: name >= 0 && name < n ? name : -1 } : null;
 }
 export function readGc(text, withNames){
-  const t = readTable(textLines(text), (f, sep, rows, h)=> gcColumns(f) || altColumns(f, rows, h), (r, c)=> !!dateFields(r[c.date]));
+  const lines = textLines(text), t = readTable(lines, (f, sep, rows, h)=> gcColumns(f) || altColumns(f, rows, h), (r, c)=> !!dateFields(r[c.date]));
   if (!t) return null;
-  const { date, gas: idx, alt, name } = t.cols, injDates = [], gas = {}, names = [];
+  const { date, gas: idx, alt, name } = t.cols, injDates = [], gas = {}, names = [], at = [];
+  // (each line of the table's body, its line in the file: textLines leaves the empty ones out)
+  const fileLine = [];
+  String(text).split(/\r\n|\r|\n/).forEach((l, k)=>{ if (l.trim()) fileLine.push(k + 1); });
+  const body0 = lines.length - t.rows.length;
   // The lines with a date, and its fields; day first when every date exists so and not
   // month first, its times never back by more than an hour.
-  const rows = t.rows.map(r=> [r, dateFields(r[date])]).filter(x=> x[1]);
+  const rows = t.rows.map((r, i)=> [r, dateFields(r[date]), fileLine[body0 + i]]).filter(x=> x[1]);
   const md = rows.map(x=> parseGCDate(x[1], false)), df = rows.map(x=> parseGCDate(x[1], true));
   const dm = !md.every(Boolean) && df.every((d, i)=> d && (!i || d - df[i - 1] >= -3600e3));
   const named = rows.every(x=> namesMonth(x[1]));
   let emptyRows = 0, badDates = 0, lost = 0;
   for (const k in idx) gas[k] = [];
-  for (const [i, [r]] of rows.entries()){
+  for (const [i, [r, , line]] of rows.entries()){
     const d = (dm ? df : md)[i], vals = {};
     let any = false;
     // (the alternative's ppm as %mol, the unit every table, plot and CSV is in)
@@ -237,7 +241,7 @@ export function readGc(text, withNames){
     // that gas's series (tablesOf) and the alerts count it (gc-html.js blankLines).
     // A row with no gas at all is left out, as it was, and the alert counts it too (to
     // v474 it went unsaid).
-    if (any){ injDates.push(d); for (const k in idx) gas[k].push(vals[k]); if (name >= 0) names.push(String(r[name] || '').trim()); }
+    if (any){ injDates.push(d); at.push(line); for (const k in idx) gas[k].push(vals[k]); if (name >= 0) names.push(String(r[name] || '').trim()); }
     else emptyRows++;
   }
   /* No injection left: refused with why, the rows with a value whose date went (the other
@@ -249,9 +253,26 @@ export function readGc(text, withNames){
   if (!injDates.length) return lost ? { error: `no injection to read: ${lost} row${lost > 1 ? 's' : ''} with an injection date that does not exist${rest ? `, ${rest} with no gas value` : ''}` }
     : rows.length ? { error: `no injection to read: ${rest} row${rest > 1 ? 's' : ''} with an injection date and no gas value` } : null;
   for (const k in gas) fixed(gas[k]);
+  /* Injections not in time order (v620, the user's request: taken as they are, in the file's
+     order, the order they pair with the raw chromatograms' columns in; the rates sort them):
+     how many times an injection comes before the one above it, the first's line, its time and
+     that one's (`outOfOrder`, said: outOfOrderWhy). */
+  const back = injDates.map((d, k)=> k && d < injDates[k - 1] ? k : 0).filter(Boolean);
   // (`withNames`, the calibration's window only: each injection's name, null with no column of them)
   return { injDates, gas, emptyRows, ...(dm && { dayMonth: true }), ...(badDates && { badDates }), ...(named && { monthNames: true }), ...(alt && { altExport: true }),
+    ...(back.length && { outOfOrder: { n: back.length, line: at[back[0]], t: +injDates[back[0]], prev: +injDates[back[0] - 1] } }),
     ...(withNames && { names: name >= 0 ? names : null }) };
+}
+/* What a table's injections out of time order say (readGc's outOfOrder; a project's own, any
+   value: '' where it is not one), plain text after the file's name: the module's file list and
+   the Calibration window alike. */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const hm = d => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`, day = d => `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+export function outOfOrderWhy(f){
+  const o = f.outOfOrder, ok = v => Number.isInteger(v) && v > 0;
+  if (!isObj(o) || !ok(o.n) || !ok(o.line) || !Number.isFinite(o.t) || !Number.isFinite(o.prev)) return '';
+  const t = new Date(o.t), p = new Date(o.prev), when = `${hm(t)}${day(t) === day(p) ? '' : ' on ' + day(t)} after ${hm(p)} on ${day(p)}`;
+  return `its injections are not in time order (${o.n > 1 ? `${o.n} times, the first at ` : ''}line ${o.line}, ${when}): kept in the file's order`;
 }
 
 /* ---- Raw chromatograms (TCD, v544) ----
@@ -301,7 +322,7 @@ export function firstInjection(f){
    that is no number an empty one; none of either, it is left out. A record that is all that
    already is kept as it is: the empty-cell and the dates' alerts dismissed stay so (its marks,
    `seen`). */
-const READ = ['injDates', 'gas', 'emptyRows', 'dayMonth', 'badDates', 'monthNames', 'altExport'];
+const READ = ['injDates', 'gas', 'emptyRows', 'dayMonth', 'badDates', 'monthNames', 'altExport', 'outOfOrder'];
 export function tableIn(U, f0){
     const f = f0.rawBytes != null && !(f0.rawBytes instanceof Uint8Array) ? { ...f0, rawBytes: null } : f0, t = f.rawBytes ? tableRead(f.rawBytes) : null;
     if (isTable(t)){ const g = { ...f }; for (const k of READ) if (k in t) g[k] = t[k]; else delete g[k]; return g; }
@@ -317,27 +338,33 @@ export function tableIn(U, f0){
     return injDates.length && Object.keys(gas).length ? { ...f, injDates, gas, emptyRows } : null;
 }
 /* Raw chromatograms (v544) as a restore takes them: their bytes (none: not stored in this
-   browser, the Integration card says so) and how many chromatograms; a pair, its two files
-   each taken so (a mate with nothing to show dropped, the first file alone then), the table
-   first beside raw chromatograms. A mate's own mate, none; its marks of what was said seen
-   those that are one (alerts.js seenIn), as the row's (modkit.js keptFile): it heads a row
+   browser, the Integration card says so) and how many chromatograms, read again from their
+   bytes as they read now (`read(rec)`, gc-integ-model.js dataOf: one that cannot be read,
+   none; v622, the user's decision, CLAUDE.md: to v621 the count the project recorded), the
+   project's count where its bytes are not stored, until they are taken back (backOf); a pair,
+   its two files each taken so (a mate with nothing to show dropped, the first file alone then),
+   the table first beside raw chromatograms. A mate's own mate, none; its marks of what was said
+   seen those that are one (alerts.js seenIn), as the row's (modkit.js keptFile): it heads a row
    once it is unpaired. */
-export function oneIn(U, f){
+export function oneIn(U, f, read){
   if (!isObj(f)) return null;
   const name = typeof f.name === 'string' && f.name ? f.name : 'file', label = typeof f.label === 'string' ? f.label : name.replace(/\.[^.]+$/, '');
   const { mate: _m, ...g } = { ...f, name, label };
   keepSeen(g);
-  if (isTcd(g)) return { ...g, tcd: { n: U.num(g.tcd.n, 0, v=> Number.isInteger(v) && v >= 0) }, rawBytes: g.rawBytes instanceof Uint8Array ? g.rawBytes : null };
-  return tableIn(U, g);
+  if (!isTcd(g)) return tableIn(U, g);
+  const b = g.rawBytes instanceof Uint8Array ? g.rawBytes : null, d = b && read({ rawBytes: b });
+  return { ...g, tcd: { n: b ? (d.error ? 0 : d.cols.length) : U.num(g.tcd.n, 0, v=> Number.isInteger(v) && v >= 0) }, rawBytes: b };
 }
 /* A file loaded again (v604, alerts.js BYTES BACK; modkit.js back): x, the record of that file
    without its bytes (a pair's second too), given back with them where it is the same file: a
-   table whose bytes read as the injections and gases it holds; raw chromatograms as many as it
-   holds, the results kept by the key of these bytes (`kept`: a project holds no other data of
-   them; none kept, they cannot be told the same). Else null. */
+   table whose bytes read as the injections and gases it holds; raw chromatograms whose results
+   are kept by the key of these bytes (`kept`: a project holds no other data of them; none kept,
+   they cannot be told the same), their count as they read now (v622: to v621 as many as the
+   project recorded, else not taken back; a pair they no longer fit then unpaired, unpairedIn,
+   gc.js unpairLive). Else null. */
 export const backOf = (file, x, kept)=> x.name === file.name && !(x.rawBytes instanceof Uint8Array)
-  && (isTcd(x) ? isTcd(file.data) && x.tcd.n === file.data.tcd.n && kept(file.bytes) : isTable(x) && isTable(file.data) && sameKeys(x, file.data, ['injDates', 'gas']))
-  ? { ...x, rawBytes: file.bytes } : null;
+  && (isTcd(x) ? isTcd(file.data) && kept(file.bytes) : isTable(x) && isTable(file.data) && sameKeys(x, file.data, ['injDates', 'gas']))
+  ? { ...x, rawBytes: file.bytes, ...(isTcd(x) ? { tcd: { n: file.data.tcd.n } } : {}) } : null;
 /* What a project opened says of a table whose injections it holds, not read again from its
    bytes (tableIn: none stored, or what the reader says of them), or ''. */
 export function heldOf(f){
@@ -346,15 +373,15 @@ export function heldOf(f){
 }
 // (a file as a pair's second: its box is the row's, not its own)
 export const loose = r =>{ const { included: _i, mate: _m, ...x } = r; return x; };
-export function pairIn(U, f){
-  const a = oneIn(U, f), b = isObj(f.mate) ? oneIn(U, f.mate) : null;
+export function pairIn(U, f, read){
+  const a = oneIn(U, f, read), b = isObj(f.mate) ? oneIn(U, f.mate, read) : null;
   const out = f.included === false ? { included: false, held: isObj(f.held) ? f.held : {} } : {};
   if (!a || !b) return a || (b ? { ...loose(b), ...out } : null);
   if (isTcd(a) && isTable(b)) return { ...loose(b), ...out, mate: loose(a) };
   return { ...a, mate: loose(b) };
 }
 // A file as a restore takes it (tableIn), raw chromatograms and pairs too (pairIn, v544).
-export const fileIn = (U, f)=> isTcd(f) || 'mate' in f ? pairIn(U, f) : tableIn(U, f);
+export const fileIn = (U, f, read)=> isTcd(f) || 'mate' in f ? pairIn(U, f, read) : tableIn(U, f);
 /* A state's rows marked by a box's × under the drop zone (alerts.js markSeen's `put`,
    modkit.js markIn): each row's record and its pair's second, so that a file heading its row
    now is marked too where an older state holds it paired (v574: to v573 the rows' records
@@ -436,15 +463,49 @@ export const gasPresent = (files, k)=> files.some(f=> hasGas(f, k));
 
 /* ---- PAIRS (v544) ----
    A table and its raw chromatograms share a row of the file list: the table's record, the
-   raw chromatograms its `mate`. Files dropped pair by their names (filelist-model.js autoPair,
-   by gc-pair.js sideOf: the same name but for a final _TCD, any case, a browser's " (1)"
-   aside), with each other or with a file alone in the list; a file dragged by its own grip
-   onto another pairs or swaps (filelist-model.js dropPart), a list of tables alone too
-   (v581). Which kind each file is never changes the pairing: two tables or two files of raw
-   chromatograms may be paired, which is said (gc-html.js pairNotes): of two tables the first
-   is the sample, the second ignored; two files of raw chromatograms have no times, no sample.
+   raw chromatograms its `mate`. Files dropped pair with each other or with a file alone in the
+   list (pairRows): by their names, the same but for a final _TCD on the raw chromatograms', any
+   case, a browser's " (1)" aside; else by what they hold, as many injections as chromatograms
+   (v618: gc-pair.js pairUp, the Calibration window's too; to v617 by their names alone, any
+   kind). A file dragged by its own grip onto another pairs or swaps (filelist-model.js
+   dropPart), a list of tables alone too (v581), where the pair so made is a table and raw
+   chromatograms as many (v620: gc-pair.js pairByHand; to v619 two of a kind too). A state
+   restored takes its pairs by that rule (v621: unpairRows; to v620 a project's two tables used
+   the first, two files of raw chromatograms were shown in Integration alone, two counts paired).
    Pairing is a change: a step of the history, saved. */
 export const rowFiles = r => r.mate ? [(({ mate: _m, ...x })=> x)(r), r.mate] : [r];
+// What a file is to the pairing (gc-pair.js), and its count: a table's injections, raw chromatograms' chromatograms.
+const kindOf = f => isTcd(f) ? 'tcd' : 'table', countOf = f => isTcd(f) ? f.tcd.n : f.injDates.length;
+/* The rows after a drop (gc.js collect): `rows` the list's (arrays of files), `added` the
+   records the drop read, paired with each other and with the files alone in the list not
+   parted by hand (`hand`, v618: pairByHand), by gc-pair.js pairUp: a file alone takes its
+   partner from the drop in its place, the table first; then the drop's own rows, in the order
+   of their first file. → { rows, said } (said: what the drop leaves to check, its lines). */
+export function pairRows(rows, added){
+  const P = pairUp(rows.filter(r=> r.length === 1 && r[0].hand !== true).map(r=> r[0]), added, kindOf, countOf);
+  const pairOf = new Map();
+  P.pairs.forEach(p=>{ pairOf.set(p[0], p); pairOf.set(p[1], p); });
+  const out = rows.map(r=> r.length === 1 && pairOf.has(r[0]) ? pairOf.get(r[0]).slice() : r.slice()), placed = new Set(out.flat());
+  for (const f of added) if (!placed.has(f)){ const row = pairOf.has(f) ? pairOf.get(f).slice() : [f]; row.forEach(x=> placed.add(x)); out.push(row); }
+  return { rows: out, said: pairedLines(P, kindOf, countOf) };
+}
+// A file of the list dragged by its grip onto another (modkit.js pairs.drop): gc-pair.js pairByHand.
+export const handPair = (rows, from, to)=> pairByHand(rows, from, to, kindOf, countOf);
+// The rows of a state restored (gc.js restoreState), its pairs that cannot be one unpaired (v621): gc-pair.js unpaired.
+export const unpairRows = rows => unpaired(rows, kindOf, countOf);
+/* A state whose raw chromatograms' bytes were taken back (modkit.js backState, v622): a pair of
+   a table and raw chromatograms that no longer read as many chromatograms as its injections
+   unpaired as unpairRows unpairs it, its raw chromatograms a row of their own after it; no
+   sample comes or goes (the per-sample arrays as they are: a state of this version holds no two
+   of a kind, a project's record is unpaired so as it opens). The state itself where none. */
+export const unpairedIn = s => inKeys(['files'])(s, v =>{
+  if (!Array.isArray(v)) return v;
+  const out = v.flatMap(f=>{
+    const r = isObj(f) ? rowFiles(f) : [f], P = r.length > 1 && isTable(r[0]) && isTcd(r[1]) ? unpairRows([r]) : null;
+    return P && P.said.length ? P.rows.map(x=> x[0]) : [f];
+  });
+  return out.length === v.length ? v : out;
+});
 /* The rows given anew (arrays of files): the list's records (`all`) made of them, the
    table first beside raw chromatograms, and the per-sample arrays (`slots`, every card's)
    following the samples by name: a sample still one keeps its entries, one that is a
@@ -469,11 +530,9 @@ export function regroup(all, files, S, rows){
   now.forEach(f=>{ delete f.held; });
   files.splice(0, files.length, ...now);
 }
-// The trace list's FILE column for a pair's row: each file, and what is wrong with it.
-export function partsOf(r){
-  const fs = rowFiles(r), two = fs.length > 1, tt = two && isTable(fs[0]) && isTable(fs[1]), cc = two && isTcd(fs[0]) && isTcd(fs[1]);
-  return fs.map((f, k)=> ({ name: f.name, warn: tt && k ? 'a second table: ignored (the first is the sample)' : cc ? 'raw chromatograms paired with raw chromatograms: no injection times' : '' }));
-}
+// The trace list's FILE column for a row: each file (v621: a pair a table and raw chromatograms
+// always, none to mark; to v620 a second table, and raw chromatograms paired with raw ones, marked).
+export const partsOf = r => rowFiles(r).map(f=> ({ name: f.name }));
 
 // The analyses' kinds (cards.js), as the menu lists them.
 // (v544: Integration, the raw chromatograms integrated again, gc-integ.js; offered while
@@ -542,13 +601,6 @@ export function shownGases(P, files, sec){
   return chosen.length ? chosen : there;
 }
 
-// Parse a raw field string into a finite number, or null if incomplete/invalid.
-export function parseIntervalField(v){
-  const s = String(v).trim().replace(',', '.');   // accept comma decimals
-  if (s==='' || s==='-' || s==='+' || s==='.' || s==='-.' || s==='+.') return null;
-  const n = Number(s);
-  return Number.isFinite(n) ? n : null;
-}
 /* Why the interval's bound `which` cannot be `v` (null when it can): a start not before
    the end, or an end not after the start, of a sample it applies to (`k`; every sample
    for the common value, isShared). The words are the same when a value typed is refused

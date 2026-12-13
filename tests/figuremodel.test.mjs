@@ -29,6 +29,7 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import * as FM from '../figure-model.js';
 import * as L from '../figure-layout.js';
+import { fieldNum } from '../textdata.js';
 
 const UPDATE = !!process.env.UPDATE_GOLDEN || process.env.npm_lifecycle_event === 'test:update';
 const GOLDEN = new URL('./golden/figuremodel.json', import.meta.url);
@@ -49,12 +50,12 @@ test('the keys, a panel placed, added and removed', ()=>{
   const F = fig({ rows: 2, cols: 3, panels: [panel(0, 0), panel(0, 1, { cs: 2 }), panel(1, 0)] });
   assert.equal(FM.overlaps(F, 0, 0, 1, 1, 1), true, 'on panel 1');
   assert.equal(FM.overlaps(F, 1, 0, 1, 1, 2), false, 'itself');
-  assert.equal(FM.movePanel(F, 2, 'c', '3'), true); assert.deepEqual([F.panels[2].r, F.panels[2].c], [1, 2]);
-  assert.equal(FM.movePanel(F, 2, 'c', '2'), true, 'a free cell');
-  assert.equal(FM.movePanel(F, 0, 'cs', '2'), false, 'onto panel 1: kept'); assert.equal(F.panels[0].cs, 1);
-  assert.equal(FM.movePanel(F, 0, 'rs', '5'), true, 'a span cut at the edge'); assert.equal(F.panels[0].rs, 2);
-  assert.equal(FM.movePanel(F, 1, 'r', '3'), false, 'past the grid');
-  assert.equal(FM.movePanel(F, 1, 'r', 'x'), true, 'junk: the first row'); assert.equal(F.panels[1].r, 0);
+  assert.equal(FM.movePanel(F, 2, 'c', 3), true); assert.deepEqual([F.panels[2].r, F.panels[2].c], [1, 2]);
+  assert.equal(FM.movePanel(F, 2, 'c', 2), true, 'a free cell');
+  assert.equal(FM.movePanel(F, 0, 'cs', 2), false, 'onto panel 1: kept'); assert.equal(F.panels[0].cs, 1);
+  assert.equal(FM.movePanel(F, 0, 'rs', 5), true, 'a span cut at the edge'); assert.equal(F.panels[0].rs, 2);
+  assert.equal(FM.movePanel(F, 1, 'r', 3), false, 'past the grid');
+  assert.equal(FM.movePanel(F, 1, 'r', 1), true, 'the first row'); assert.equal(F.panels[1].r, 0);
   assert.deepEqual(FM.newPanelCell(F), [1, 2], 'the first free cell'); assert.equal(F.rows, 2);
   const full = fig({ panels: [panel(0, 0)] });
   assert.deepEqual(FM.newPanelCell(full), [1, 0], 'none free: a row more'); assert.equal(full.rows, 2);
@@ -186,9 +187,12 @@ export function caseOf(seed){
 
 /* ---- figure.js's sidebar, in short: a control as its wiring takes it, through figure-model.js.
    S: the figure, axSel, the last drawing's plot area and tilt, the redraws asked for. ---- */
-const readNum = (raw, min, max)=>{
-  const v = parseFloat(String(raw).replace(',', '.')), lo = parseFloat(min), hi = parseFloat(max);
-  return !isFinite(v) || (isFinite(lo) && v < lo) || (isFinite(hi) && v > hi) ? null : v;
+// (a numeric field, utils.js takeNum: v619, a whole number where the setting is one, to v618
+// read by parseFloat and rounded, or by parseInt for a panel's place)
+const WHOLE = new Set(['rows', 'cols', 'legendCols', 'minorX', 'minorY', 'dec']);
+const readNum = (raw, min, max, whole = false)=>{
+  const v = fieldNum(raw, whole), lo = parseFloat(min), hi = parseFloat(max);
+  return v == null || (isFinite(lo) && v < lo) || (isFinite(hi) && v > hi) ? null : v;
 };
 function applyK(S, k, v, how, min, max){
   const F = S.F, C = { F }, checked = how === 'check' && v;
@@ -203,11 +207,11 @@ function applyK(S, k, v, how, min, max){
   if (k === 'xLog' || k === 'yLog') FM.relogRanges(F, k[0], checked);
   if ((k === 'xAuto' || k === 'yAuto') && !checked) FM.handOver(F, k, L.computeRanges(C));
   if (FM.NUM_KEYS.has(k)){
-    let n = readNum(v, min, max); if (n === null) return null;
+    let n = readNum(v, min, max, WHOLE.has(k)); if (n === null) return null;
     if (/^[xy]m(in|ax)$/.test(k)){ n = L.takenOf(C, k[0], n); if (n === null) return null; }
     F[k] = n;
   } else F[k] = how === 'check' ? checked : v;
-  if (k === 'rows' || k === 'cols'){ F[k] = Math.max(1, Math.round(F[k] || 1)); rebuild = true; }
+  if (k === 'rows' || k === 'cols') rebuild = true;
   if (FM.SHOWS_MORE.has(k)) rebuild = true;
   return rebuild;
 }
@@ -234,9 +238,13 @@ function control(S, st){
     return true;
   }
   if (kind === 'g'){ F.grid[a] = b; return false; }
-  if (kind === 'dl'){ if (FM.DL_NUM.has(a)){ const v = readNum(b, d, e); if (v === null) return null; F.dataLabels[a] = v; } else F.dataLabels[a] = b; return a === 'on'; }
+  if (kind === 'dl'){ if (FM.DL_NUM.has(a)){ const v = readNum(b, d, e, WHOLE.has(a)); if (v === null) return null; F.dataLabels[a] = v; } else F.dataLabels[a] = b; return a === 'on'; }
   if (kind === 'f'){ if (a === 'family') F.font.family = b; else { const v = readNum(b, d, e); if (v === null) return null; F.font[a] = v; } return false; }
-  if (kind === 'pk'){ const p = F.panels[a]; if (!p) return null; if (b === 'title' || b === 'ylabel'){ p[b] = c; return false; } return !FM.movePanel(F, a, b, c); }
+  if (kind === 'pk'){
+    const p = F.panels[a]; if (!p) return null; if (b === 'title' || b === 'ylabel'){ p[b] = c; return false; }
+    const v = readNum(c, 1, b === 'r' || b === 'rs' ? F.rows : F.cols, true); if (v === null) return null;
+    return !FM.movePanel(F, a, b, v);
+  }
   if (kind === 'bark'){ const s = F.series[a]; if (!s) return null; F.catNames = { ...F.catNames, [s.xs[b]]: c }; return false; }
   if (kind === 'dk'){ const s = F.series[a]; if (!s) return null; FM.setDiv(s, b, { name: c }); return false; }
   if (kind === 'share'){ const p = F.panels[a]; if (!p) return null; p[b] = c === '' ? null : +c; return true; }

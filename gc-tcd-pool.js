@@ -6,8 +6,9 @@
    come back in the jobs' order whatever order they end in.
 
    integrateMany(jobs, { workers, onProgress, signal, makeWorker })
-     jobs: one per chromatogram, { t, y, method }: its time (s) and signal (NaN where blank,
-       as readTcd gives), and the method it is integrated with (none: the engine's default).
+     jobs: one per chromatogram, { t, y, method, plan }: its time (s) and signal (NaN where
+       blank, as readTcd gives), the method it is integrated with (none: the engine's default)
+       and its noise fits (gc-tcd.js noisePlan's, v623; none: no noise fit).
        Several files and methods in one call (v578: the Integration cards' job, its workers
        kept from one file to the next; to v577 a call a file, its workers made anew).
      workers: how many (default navigator.hardwareConcurrency − 1, at least 1: the page
@@ -79,7 +80,7 @@ export function integrateMany(jobs, { workers, onProgress, signal, makeWorker } 
         if (next >= n){ live.delete(entry); entry.stop(); return; }
         k = next++;
         const j = jobs[k];
-        w.postMessage({ id: k, t: tOf(j.t), y: Array.from(j.y), method: j.method });
+        w.postMessage({ id: k, t: tOf(j.t), y: Array.from(j.y), method: j.method, plan: j.plan });
       };
       const onMsg = e =>{
         const d = e.data;

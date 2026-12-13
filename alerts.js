@@ -27,8 +27,8 @@ export function boxHtml(kind, lines, cls = ''){
    What a file's reading said (to check, how it was read, what a project opened found in it)
    is worked out from the files in the list at each draw, as notes, each { what: its box
    ('check', 'opened' or 'read': utils.js FILE ALERTS), key (the issue it names where that can
-   change while its file stays: GC's pair, by the file paired with it; none where the file's
-   bytes fix it), line (markup), files (the records it speaks of) }: it comes back with its
+   change while its file stays: GC's raw chromatograms with no table, `alone`; to v620 a pair
+   too, by the file paired with it; none where the file's bytes fix it), line (markup), files (the records it speaks of) }: it comes back with its
    files (a project reopened, an undo) and goes with them. A box's × marks the files of its
    notes seen for them, in each record's `seen` (markOf: the box's name, and the note's key
    after a colon where it has one): a note shows while one of its files is unmarked, so a new

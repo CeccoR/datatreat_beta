@@ -1,4 +1,4 @@
-import { esc, csvLine, fmtNum, fileAlertHtml, fileLine, NOT_READ, bytesOf, setupDropzone, X_SVG, bytesKey, exactKey, objId, guardNumericInput, flashFieldInvalid, kept, quickPress, runProgress, wireRowMenu, ctlMenu, STD_ROWS } from './utils.js';
+import { esc, csvLine, fmtNum, fileAlertHtml, fileLine, NOT_READ, bytesOf, setupDropzone, X_SVG, bytesKey, exactKey, objId, numField, takeNum, flashFieldInvalid, kept, quickPress, runProgress, wireRowMenu, ctlMenu, renderUnifiedFileList } from './utils.js';
 import { Plot, svgEl, linkX, niceTicks } from './plot.js';
 import { plotWrap, chipRow, viewOf, setView, PLOT_DL_ICON } from './modcharts.js';
 import { cardInfo, fileSafe, nameDownloads } from './cards.js';
@@ -7,6 +7,7 @@ import { integrateMany } from './gc-tcd-pool.js';
 import { snavHtml, snav } from './snav.js';
 import * as M from './gc-integ-model.js';
 import * as H from './gc-integ-html.js';
+import { numText } from './textdata.js';
 
 /* =========================================================
    GC: THE INTEGRATION CARD (v544; laid out as a DRS card from v545; the calibration's
@@ -88,6 +89,8 @@ export function createInteg(ctx){
     load: obj => M.loadResults(U, S.store, obj),
     ensure: force => ensure(S, force),
     prime: (bytes, d)=> M.prime(S, bytes, d),
+    // (raw chromatograms read, kept by their bytes: what the file list says of them, v615)
+    read: rec => M.dataOf(S, rec),
     // (files' bytes taken back, v604: gc-integ-model.js keptFor, withUsed)
     keptFor: bytes => M.keptFor(U, S, bytes),
     withUsed: s => M.withUsed(U, S, s),
@@ -98,10 +101,10 @@ export function createInteg(ctx){
   };
 }
 const idled = S =>{ if (!S.job || S.dead) S.idle.splice(0).forEach(f=> f()); };
-// What a project opened left out of the cards' calibrations, their files' data not in it: a
-// line a card, for the module's box Opened, to check (gc.js; v591).
-const openedLines = S => S.ctx.cards().filter(a=> a.type === 'integ').map(a=> [a.name, S.ctx.inst(a.id)])
-  .filter(([, c])=> c && c.calLost().length).map(([name, c])=> H.calLostLine(HU, name, c.calLost()));
+// What a project opened left out of the cards' calibrations, their files' data not in it, a line a
+// card (v591), and the pairs it unpaired, a line each (v621), for the module's box Opened, to check (gc.js).
+const openedLines = S => S.ctx.cards().filter(a=> a.type === 'integ').map(a=> [a.name, S.ctx.inst(a.id)]).filter(([, c])=> c)
+  .flatMap(([name, c])=> [...(c.calLost().length ? [H.calLostLine(HU, name, c.calLost())] : []), ...c.calApart().map(why=> H.calApartLine(HU, name, why))]);
 /* A file's results written: the store's and, where a card's results come from them, every
    state of the history that holds the file (→ true: the cards below to follow). A run's are
    the store's alone until it applies them, its step holding them. */
@@ -146,12 +149,13 @@ function run(S, w, carry){
   // (what is shown comes in every half second; a run's alone, its progress)
   const shown = M.usedKeys(U, S);
   let last = performance.now();
-  integrateMany(items.map(({ g, c })=> ({ t: g.d.t, y: g.d.cols[c], method: g.method })), {
+  // (a file's noise fits worked out as its first chromatogram goes to a worker: v623, M.planOf)
+  integrateMany(items.map(({ g, c })=> ({ t: g.d.t, y: g.d.cols[c], method: g.method, get plan(){ return M.planOf(g)[c]; } })), {
     signal: ac.signal,
     onProgress: (_done, _n, i, r)=>{
       if (S.job !== j) return;
-      const { g, c } = items[i], work = j.works.get(g.key), left = j.left.get(g.key) - 1;
-      work[c] = M.resultIn(U, r);
+      const { g, c } = items[i], work = M.resultsWith(j.works.get(g.key), c, M.resultIn(U, r)), left = j.left.get(g.key) - 1;
+      j.works.set(g.key, work);
       j.done++; j.name = g.rec.name; j.left.set(g.key, left);
       // (counted for the tests, as utils.js kept counts what is worked out: a project reopened fits none)
       kept.made['gc-tcd'] = (kept.made['gc-tcd'] || 0) + 1;
@@ -224,9 +228,10 @@ function paint(S, all){
                             card's (gc-integ-model.js heldOf, v582; v584 every file's, one it
                             had not then too), else null
      pressT, turnT          Integrate's last press and turn (utils.js quickPress)
-     cal, calLost           its calibration (gc-integ-model.js calIn), and the files of it the
-                            state last put back held whose data are not in the project (calLost:
-                            said as a project opens, gc.js openedLines)
+     cal, calLost, calApart its calibration (gc-integ-model.js calIn), the files of it the state
+                            last put back held whose data are not in the project (calLost), and
+                            why the pairs it held that cannot be one were unpaired (calApart,
+                            v621): said as a project opens, openedLines
      ovGas, ovY             the run overview's gas and y (view keys of the state)
      selName, selK          what it shows (no state): the file, by its name, and its chromatogram
      chrom, resid, over     its plots: the chromatogram, its residuals, the run overview
@@ -245,7 +250,7 @@ function makeCard(S, a, el){
   const C = {
     a, el, p, $: id => el.querySelector('#' + p + id),
     method: M.methodIn(U, null), edit: M.methodIn(U, null), run: null, stopped: false, halted: false, stopRes: null, pressT: -Infinity, turnT: -Infinity,
-    cal: M.calIn(U, null), calLost: [], ovGas: 'h2', ovY: 'conc', selName: null, selK: 0, chrom: null, resid: null, over: null, ovPts: [],
+    cal: M.calIn(U, null), calLost: [], calApart: [], ovGas: 'h2', ovY: 'conc', selName: null, selK: 0, chrom: null, resid: null, over: null, ovPts: [],
     calSel: 0, calPlots: { chrom: null, resid: null }, calDrawn: null,
     W: null, valuesKept: new Map(), shownJ: null, fileNav: null, injNav: null, drag: null, hovK: -1, ovLook: null,
   };
@@ -301,6 +306,8 @@ function cardApi(S, C){
     settle(){ if (C.run && !M.leftUnder(U, S, C, C.run.m)) swap(S, C); },
     endRun(){ if (C.run) endRun(S, C); },
     tcdRecs: ()=> M.tcdRecs(S, C),
+    // (a file of its calibration's, its standards: their results' key and noise fits their own, v624)
+    isStd: r => M.isStd(C, r),
     valuesFor: f => M.valuesFor(U, S, C, f),
     // (a change of its that the cards below read: their sources' key)
     sig: ()=> exactKey([M.methodKey(U, C.method), M.calKey(U, C)]),
@@ -317,7 +324,7 @@ function cardApi(S, C){
     compute(keep){ draw(S, C, keep); },
     computeQuiet(){ renderSel(S, C); paintAlerts(S, C); paintStatus(S, C); },
     hasResults: ()=> false,
-    calLost: ()=> C.calLost,
+    calLost: ()=> C.calLost, calApart: ()=> C.calApart,
     exportEntries: n => exportEntries(S, C, n),
     snapshot: ()=> M.snapshotOf(U, C),
     // (a run goes on through an undo or a redo, which the history it holds keeps above its
@@ -576,23 +583,21 @@ function paintMethod(S, C, m = C.edit, refused = null){
   box.querySelectorAll('input').forEach(inp=> wireEdge(S, C, inp));
   if (focus){ const f = box.querySelector(`input[data-k="${focus}"]`); if (f) f.focus(); }
 }
-// A window's edge typed: a number (either decimal mark), else refused and put back.
+// A window's edge typed: a numeric field (utils.js numField: no number, refused and put back).
 function wireEdge(S, C, inp){
-  guardNumericInput(inp, {});
   const [wi, side] = inp.dataset.k.slice(1).split(':');
-  inp.addEventListener('change', ()=>{
-    const v = +String(inp.value).replace(',', '.'), n = M.clone(C.edit);
-    if (!M.fin(v)){ flashFieldInvalid(inp); inp.value = C.edit.windows[+wi][side]; return; }
+  numField(inp, {}, v=>{
+    const n = M.clone(C.edit);
     n.windows[+wi][side] = v;
     setMethod(S, C, n, inp.dataset.k);
   });
-  inp.addEventListener('keydown', e=>{ if (e.key === 'Enter') inp.blur(); });
 }
 /* ---- Peaks: the values of the chromatogram on show ---- */
 function paintValues(S, C, e){ C.$('Values').innerHTML = H.valuesHtml(HU, S.gasOf, M.peaksOf(U, S, C, e)); }
 
 /* ---- The run overview: one gas at a time, every injection's fit (blue
-   whatever the gas, red where it is suspicious for that gas) and the GC table's value
+   whatever the gas, red where it is suspicious for that gas; a ring where not detected,
+   v623) and the GC table's value
    (a small grey cross; as area, times the run's k); a point hovered drawn lighter and
    half again as large, and says what it is, the chromatogram on show's as well; a click
    shows its chromatogram ---- */
@@ -611,11 +616,13 @@ function drawOverview(S, C, e){
   over.setRange(O.xr[0], O.xr[1], O.yr[0], O.yr[1]);
   over.drawAxes(); over.clearData();
   // (the crosses under the fits' dots, which cover them where the two agree; the fits one
-  // colour whatever the gas, the suspicious red)
-  const { G, xs, fit, bad, g } = O;
+  // colour whatever the gas, the suspicious red; not detected, a ring at 0)
+  const { G, xs, fit, bad, nd, g } = O, only = (b, d)=> fit.map((v, k)=> bad[k] === b && nd[k] === d ? v : NaN);
   if (O.table) over.points(xs, O.table, M.C_TABLE, M.OV_CROSS, { shape: 'cross', width: 1.4, label: O.mode === 'conc' ? `${G.txt} GC table` : `${G.txt} GC table × k`, key: g + ' table' });
-  over.points(xs, fit.map((v, k)=> bad[k] ? NaN : v), S.C_FIT, M.OV_R, { fill: true, label: `${G.txt} fit`, key: g + ' fit' });
-  if (bad.some(Boolean)) over.points(xs, fit.map((v, k)=> bad[k] ? v : NaN), M.C_BAD, M.OV_R, { fill: true, label: `${G.txt} fit, suspicious`, key: g + ' suspicious' });
+  over.points(xs, only(false, false), S.C_FIT, M.OV_R, { fill: true, label: `${G.txt} fit`, key: g + ' fit' });
+  if (nd.some((d, k)=> d && !bad[k])) over.points(xs, only(false, true), S.C_FIT, M.OV_R, { label: `${G.txt} not detected`, key: g + ' not detected' });
+  if (bad.some((b, k)=> b && !nd[k])) over.points(xs, only(true, false), M.C_BAD, M.OV_R, { fill: true, label: `${G.txt} fit, suspicious`, key: g + ' suspicious' });
+  if (bad.some((b, k)=> b && nd[k])) over.points(xs, only(true, true), M.C_BAD, M.OV_R, { label: `${G.txt} not detected, suspicious`, key: g + ' not detected, suspicious' });
   C.ovPts = O.pts; C.ovLook = O.look;
   leg.innerHTML = H.overLegendHtml(O, S.C_FIT, M.C_BAD);
   over._onView = ()=> paintHl(C);
@@ -701,14 +708,14 @@ function exportEntries(S, C, n){
 }
 
 /* =========================================================
-   THE CALIBRATION'S WINDOW (a card's): a table and its raw chromatograms, both needed, the
-   standards named by the table; the standard chosen drawn as the card's chromatogram, over
-   its residuals, at the left of the standards' table, CLAUDE.md's tops aligned. Its state W:
+   THE CALIBRATION'S WINDOW (a card's): its files in the module's list (v618, the user's
+   request: utils.js renderUnifiedFileList, its pairs as the GC tab's, calList), tables and raw
+   chromatograms paired (by name, by what they hold, by hand), the standards the pairs' injections,
+   named by their tables; the standard chosen drawn as the card's chromatogram, over its
+   residuals, at the left of the standards' table, CLAUDE.md's tops aligned. Its state W:
      m, q(sel)             its backdrop in the layer, an element of it
      isOpen, from          whether open, what had the focus before it opened
      rowsNow               the standards' rows as last drawn (gc-integ-model.js calRows)
-     held                  the files dropped waiting for their partner (not in the project),
-                           let go as it closes
      stdNav, onKey         the standards' selector (snav.js), its keys' listener (while open)
 ========================================================= */
 function calWindow(S, C){
@@ -717,7 +724,7 @@ function calWindow(S, C){
   m.style.display = 'none';
   m.innerHTML = H.calHtml(HU, C.p);
   S.ctx.layer.appendChild(m);
-  const W = { m, q: s => m.querySelector(s), from: null, isOpen: false, rowsNow: [], held: [], stdNav: null, onKey: null };
+  const W = { m, q: s => m.querySelector(s), from: null, isOpen: false, rowsNow: [], stdNav: null, onKey: null };
   W.onKey = e => onCalKey(S, C, W, e);
   const info = W.q('.instr-info'), instr = W.q('.xrd-std-instr');
   info.addEventListener('click', ()=>{ const o = instr.style.display === 'none'; instr.style.display = o ? '' : 'none'; info.classList.toggle('is-on', o); info.setAttribute('aria-expanded', String(o)); });
@@ -742,17 +749,19 @@ function onCalKey(S, C, W, e){
   }
 }
 function openCal(S, C, W){ if (W.isOpen) return; W.isOpen = true; W.from = document.activeElement; W.m.style.display = 'flex'; document.addEventListener('keydown', W.onKey); paintWindow(S, C, W); ensure(S); W.q('.gci-cal-box').focus({ preventScroll: true }); }
-// (the files waiting for their partner, and what was said of them, let go)
-function closeCal(W){ if (!W.isOpen) return; W.isOpen = false; W.held = []; W.q('.gci-cal-alerts').innerHTML = ''; W.stdNav.close(); W.m.style.display = 'none'; document.removeEventListener('keydown', W.onKey); if (W.from && W.from.isConnected) W.from.focus({ preventScroll: true }); W.from = null; }
+// (what a drop said let go)
+function closeCal(W){ if (!W.isOpen) return; W.isOpen = false; W.q('.gci-cal-alerts').innerHTML = ''; W.stdNav.close(); W.m.style.display = 'none'; document.removeEventListener('keydown', W.onKey); if (W.from && W.from.isConnected) W.from.focus({ preventScroll: true }); W.from = null; }
 function destroyCal(W){ closeCal(W); W.stdNav.close(); W.m.remove(); }
 // A change: the card's, a step; the cards below follow.
 // (`levels`: a level typed or ticked, its field kept as it is: the fits drawn again, not the table)
 function calChanged(S, C, W, levels){ C.valuesKept.clear(); draw(S, C, true); if (levels) paintFits(S, C, W); else paintWindow(S, C, W); S.kit.commit(); S.ctx.changed(); }
 
 /* The files dropped (v549), each told by what it holds and paired (gc-integ-model.js
-   takeDropped, pairDropped): a pair loaded when its table has as many injections as there
-   are chromatograms; a file whose partner is not there waits (W.held) until it is dropped. A
-   file whose bytes cannot be read (gone from the disk: utils.js NOT_READ) is said and left out,
+   takeDropped, calDrop): a pair loaded when its table has as many injections as there are
+   chromatograms, what the reading of its raw chromatograms said to check (v615); a file whose
+   partner is not there loaded, waiting (v618: in the list, not in the standards; to v617 held
+   by the window until its partner came, not in the project), the standard on show the first
+   of the pairs made. A file whose bytes cannot be read (gone from the disk: utils.js NOT_READ) is said and left out,
    not the rest of the drop (to v566 it ended the drop with no word). Each drop's alerts
    replace the last's. Standards taken in are integrated, a Stop before not holding them, as
    files dropped on the module are (gc.js: v569; to v568 they waited for Re-integrate, the
@@ -765,26 +774,43 @@ async function onCalDrop(S, C, W, list){
     const x = M.takeDropped(S, f.name, b);
     if (x.bad) bad.push(x.bad); else got.push(x);
   }
-  const P = M.pairDropped(S, C.cal, W.held, got, bad);
-  W.held = P.held;
-  W.q('.gci-cal-alerts').innerHTML = H.dropAlertHtml(HU, bad, P.dup);
-  if (!P.add.length) return;
-  C.calSel = M.calRows(U, S, C).length;
-  C.cal = M.calWith(C.cal, P.add);
+  const R = M.calDrop(S, C.cal, got);
+  W.q('.gci-cal-alerts').innerHTML = H.dropAlertHtml(HU, bad, R.dup, R.check);
+  if (R.cal === C.cal) return;
+  C.cal = R.cal;
+  const at = M.calRows(U, S, C).findIndex(x=> R.made.has(x.f.name));
+  if (at >= 0) C.calSel = at;
   ensure(S, C);
   calChanged(S, C, W);
 }
-/* Its files removed, its unit, the levels typed or ticked, a row picked, an intercept's chip;
-   a file's row and a standard's have a menu of their controls (v585, utils.js wireRowMenu): the
-   file's ×, the standard's Use. */
+/* The list's rows and what they do (v618: utils.js renderUnifiedFileList, as the module's list):
+   a row a file of the calibration (gc-integ-model.js calListRow, calPartsList: a file waiting
+   marked), each change a step; a file dragged by its grip onto another pairs, swaps or parts
+   them (calByHand: a pair a table and raw chromatograms of as many injections as chromatograms,
+   else nothing changes and the list says why under that file, v620: to v619 a banner). */
+function calList(S, C, W){
+  const files = C.cal.files, set = fn =>{ const c = M.calCopy(C.cal); fn(c.files); C.cal = c; calChanged(S, C, W); };
+  renderUnifiedFileList(W.q('.gci-cal-files'), files.map(M.calListRow), {
+    onRemove: i => set(fs=> fs.splice(i, 1)),
+    onReorder: (from, to)=> set(fs=>{ const [f] = fs.splice(from, 1); fs.splice(to, 0, f); }),
+    onRemoveAll: ()=> set(fs=> fs.splice(0)),
+    onInclude: (i, on)=> set(fs=>{ if (on) delete fs[i].included; else fs[i].included = false; }),
+    onIncludeAll: on => set(fs=> fs.forEach(f=>{ if (on) delete f.included; else f.included = false; })),
+    onLabelChange: (i, v)=> set(fs=>{ fs[i].label = v; }),
+    parts: (_, i)=> M.calPartsList(files[i]),
+    onPartDrop(from, to){
+      const R = M.calByHand(S, C.cal, from, to);
+      if (R.why || R.cal === C.cal) return R.why;
+      C.cal = R.cal;
+      ensure(S, C);
+      calChanged(S, C, W);
+    },
+  });
+}
+/* Its unit, the levels typed or ticked, a row picked, an intercept's chip; a standard's row has
+   a menu of its Use (v585, utils.js wireRowMenu; its files' rows the list's own, calList). */
 function wireCalEdits(S, C, W){
   const q = W.q;
-  q('.gci-cal-files').addEventListener('click', e=>{
-    const b = e.target.closest('[data-cal-del]');
-    if (!b) return;
-    const c = M.calCopy(C.cal); c.files.splice(+b.dataset.calDel, 1); C.cal = c; calChanged(S, C, W);
-  });
-  wireRowMenu(q('.gci-cal-files'), STD_ROWS);
   wireRowMenu(q('.gci-cal-levels tbody'), { rows: 'tr[data-row]', ...ctlMenu('input[type="checkbox"]'), label: r => r.querySelector('.gci-cal-src').title });
   q('.gci-cal-unit-in').addEventListener('change', e=>{ const c = M.calCopy(C.cal); c.unit = oneOf(e.target.value, M.UNITS); C.cal = c; calChanged(S, C, W); });
   q('.gci-cal-levels').addEventListener('change', e=> onLevel(S, C, W, e));
@@ -801,7 +827,9 @@ function wireCalEdits(S, C, W){
     c.zero[g] = z; C.cal = c; calChanged(S, C, W);
   });
 }
-// A level typed (blank: none; a number at least 0, else refused and put back) or a row ticked.
+/* A level typed, a numeric field (utils.js takeNum: blank, none; a number at least 0, else
+   refused, its rule under it, and put back; taken, shown as the app writes a number: to v618
+   left as typed), or a row ticked. */
 function onLevel(S, C, W, e){
   const inp = e.target.closest('input[data-fi]');
   if (!inp) return;
@@ -810,9 +838,9 @@ function onLevel(S, C, W, e){
   while (f.levels.length <= j) f.levels.push(M.blankLevel());
   if (inp.type === 'checkbox'){ f.levels[j].on = inp.checked; inp.closest('tr').classList.toggle('is-excluded', !inp.checked); }
   else {
-    const v = M.levelIn(inp.value);
-    if (Number.isNaN(v)){ flashFieldInvalid(inp); inp.value = f.levels[j][inp.dataset.g] == null ? '' : String(f.levels[j][inp.dataset.g]); return; }
-    f.levels[j][inp.dataset.g] = v;
+    const g = inp.dataset.g, v = takeNum(inp, { min: 0, blank: true, back: numText(f.levels[j][g]) });
+    if (v === undefined) return;
+    f.levels[j][g] = v;
   }
   C.cal = c; calChanged(S, C, W, true);
 }
@@ -851,7 +879,7 @@ function drawStd(S, C, W, keep){
   W.q('.gci-cal-pside').classList.toggle('is-empty', !x);
   if (!W.isOpen) return;
   const o = drawPair(S, C, { svg: W.q('svg.gci-chrom'), rs: W.q('svg.gci-resid'), leg: W.q('.gci-cal-legend'), wrap: W.q('.gci-cal-pair'), keep, was: C.calPlots,
-    d: x ? x.d : null, k: x ? x.j : 0, R: x ? M.resOf(U, S, C, x.f) : null, key: x ? M.fileKey(U, x.f) + '#' + x.j : '', file: x ? x.f.name : '', what: x ? x.name : '', overlay: P => overlayOn(S, C, P, C.method, false) });
+    d: x ? x.d : null, k: x ? x.j : 0, R: x ? M.resOf(U, S, C, x.f, true) : null, key: x ? M.fileKey(U, x.f) + '#' + x.j : '', file: x ? x.f.name : '', what: x ? x.name : '', overlay: P => overlayOn(S, C, P, C.method, false) });
   C.calPlots = { chrom: o.chrom, resid: o.resid };
   C.calDrawn = x && o.drawn ? { x, ...o.drawn } : null;
   W.q('.gci-cal-notice').innerHTML = o.notice;
@@ -861,12 +889,13 @@ function drawStd(S, C, W, keep){
   nameDownloads(W.q('.gci-cal-pair'), `${n} - GC_standard_chromatogram.svg`, `${n} - standard_chromatogram.csv`);
 }
 // (drawn anew while the standards are integrated: the field typed in keeps the focus)
-/* With no standards (v578), the drop zone alone and what a drop said: no table, plot, line,
-   button or words drawn (to v577 an empty table, its words, each gas's empty plot). */
+/* With no standards (v578; v618 no pair used), the drop zone, what a drop said and the files'
+   list alone: no table, plot, line, button or words drawn (to v577 an empty table, its words,
+   each gas's empty plot). */
 function paintWindow(S, C, W){
   if (!W.isOpen) return;
-  const was = focusedLevel(W), box = W.q('.gci-cal-table'), top = box.scrollTop, none = !C.cal.files.length;
-  W.q('.gci-cal-files').innerHTML = H.calFilesHtml(HU, C.cal.files);
+  const was = focusedLevel(W), box = W.q('.gci-cal-table'), top = box.scrollTop, none = !M.calUsed(C).length;
+  calList(S, C, W);
   W.m.classList.toggle('gci-cal-none', none);
   if (none){ noStds(C, W); return; }
   W.q('.gci-cal-unit-in').value = C.cal.unit;
@@ -895,7 +924,7 @@ function noStds(C, W){
    failure, a Stop, the windows edited said as on the card; its standards' counts (to v577 a
    line beside the unit, "Re-integrate on the card" after a Stop). */
 function paintCalRun(S, C, W){
-  if (!C.cal.files.length) return;
+  if (!M.calUsed(C).length) return;
   const x = M.progressOf(U, S, C);
   paintRun(C, x, H.calStatusHtml(HU, S.gasOf, x, M.stdsLeft(U, S, C), W.rowsNow.length), W.q('.gci-cal-status'), W.q('.gci-cal-side .rv-prog'), W.q('.gci-cal-side .gci-integ'));
 }
@@ -906,7 +935,19 @@ function focusedLevel(W){
 }
 function refocus(W, was){
   const f = W.m.querySelector('input' + was.k);
-  if (f){ if (f.type === 'text'){ f.value = was.v; } f.focus({ preventScroll: true }); if (was.s != null) try { f.setSelectionRange(was.s, was.s); } catch(e){ /* not a text field */ } }
+  if (!f) return;
+  if (f.type === 'text' && f.value !== was.v){ f.value = was.v; changeOnLeave(f); }
+  f.focus({ preventScroll: true });
+  if (was.s != null) try { f.setSelectionRange(was.s, was.s); } catch(e){ /* not a text field */ }
+}
+/* A text the page put back in a field drawn anew is no edit to the browser, which sends no
+   change as the field is left (Enter, Tab, a click): sent then, unless the field sends its own
+   (typed in again). To v618 a level typed as the standards were integrated was dropped so. */
+function changeOnLeave(f){
+  const left = ()=>{ f.removeEventListener('change', took); f.dispatchEvent(new Event('change', { bubbles: true })); };
+  const took = ()=> f.removeEventListener('blur', left);
+  f.addEventListener('blur', left, { once: true });
+  f.addEventListener('change', took, { once: true });
 }
 function paintFits(S, C, W){
   const fits = W.q('.gci-cal-fits');

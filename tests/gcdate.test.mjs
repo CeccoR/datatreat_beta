@@ -142,7 +142,9 @@ test('dates that do not exist left out and said, a day/month file found and said
       'clock.csv: 4 rows left out: their injection date does not exist.',
       'mixed.csv: 3 rows left out: their injection date does not exist.',
       'mixed2.csv: 3 rows left out: their injection date does not exist.',
-      'typo.csv: 1 row left out: its injection date does not exist.']);
+      'typo.csv: 1 row left out: its injection date does not exist.',
+      // (v620: the fall-back night's clock going back said, the injections kept in the file's order)
+      "fallback.csv: its injections are not in time order (line 5, 02:00 after 02:45 on 25 Oct): kept in the file's order."]);
     assert.deepEqual(await dmAlert(page), [READ, 'dm.csv: dates read as day/month.', 'ye-dm.csv: dates read as day/month.', 'fallback.csv: dates read as day/month.']);
     assert.deepEqual(al.map(a=> a[0]), ['✕ Not loaded:', CHECK, READ], 'one box a kind: error, warning, info');
     // The analysis takes them as any other: a card's Results drawn, no page error.
