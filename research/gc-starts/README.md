@@ -372,7 +372,10 @@ pulse.md's recommended model (`psaw`, ftol 1e−6, rebound: every peak an asymme
 tables the sawtooth's unit shape (W/σ and ρ at their priors' means 3 and 0.5, the tails at theirs)
 over lr1 and fits the same four polynomials in a = ln(R10/L10) (lr1 to 0.08, ln(W50/σ) to 2.2e-3,
 the apex offset to 0.018, ln(H·σ/A) to 1.9e-3); the pulse has no second Gaussian, so no side. The
-rule as §2 (gate 20, the step at its prior; its rebound is pulse.md's own):
+rule as §2 (gate 20, the step at its prior; its rebound is pulse.md's own). (These runs were made on
+gc-fragile's harness as it stood at 2f3c47b; d12ddc0 has since rewritten the pulses' derivatives for
+its two-slope pulses, which can move a fragile fit by rounding. Today's shape is untouched by it: the
+relations check to the digit, and the engine with no option gives the app's doubles on both.)
 
 | sawtooth, A / B / standards | fragile (≥ 1 sd) | cost lower / higher by > 1 (Σ) | > 1 above the best known | varied starts within 1 | evaluations × |
 |---|---:|---:|---:|---:|---:|
@@ -479,7 +482,7 @@ repository (OUT) and prints only aggregates, counts and file names.
 
 With no option of this study the engine gives the app's doubles: `run.mjs --spec=` against
 gc-analytic's run of the app's own engine, all 442 results the same to the bit (gc-fragile's
-`check.mjs`), on the scripts as they are here.
+`check.mjs`), on the scripts as they are here and on gc-fragile's harness at d12ddc0.
 
 To reproduce, from `scripts/` (DATA: the data folder; OUT: a folder outside the repository; gc-fragile's
 and gc-analytic's scripts read the same OUT):
