@@ -51,6 +51,43 @@ export function fragility(base, twins){
     return { ...x, m, worst, by };
   });
 }
+/* The engine's own cost (its model, priors and limits: E an engine of engine.mjs with no option) of
+   any fit's vector on that fit's points: (x a flat() entry, w a window of any run of the same
+   chromatogram) → ½Σr²; its .points(x, w): how many points that fit took. files: OUT/data.bin as
+   read. The problems are kept by chromatogram and points fitted. */
+export function costUnder(E, method, files){
+  const byName = Object.fromEntries(files.map(f=> [f.name, f.d])), fit = E.fitDefaults(method.fit), win = method.windows[0], cache = new Map();
+  const problem = (x, w)=>{
+    const k = `${x.file}|${x.j}|${JSON.stringify(w.excluded)}`;
+    if (!cache.has(k)){ const { t, y } = finitePoints(byName[x.file], x.j); cache.set(k, E.windowProblem(t, y, win, fit, w.excluded)); }
+    return cache.get(k);
+  };
+  const cost = (x, w)=>{
+    const r = problem(x, w).residuals(Float64Array.from(w.p));
+    let s = 0;
+    for (let i = 0; i < r.length; i++) s += r[i]*r[i];
+    return 0.5*s;
+  };
+  cost.points = (x, w)=> problem(x, w).tw.length;
+  return cost;
+}
+// every free-fit run in OUT of today's shape (any option but another peak-shape kind): the runs bestKnown searches
+export const todayRuns = OUT => fs.readdirSync(OUT).filter(f=> /^f(0|-).*\.bin$/.test(f) && !/^f-(bg|tri|plug)/.test(f)).map(f=> f.slice(0, -4));
+/* The best known minimum of each chromatogram on each set of points: the lowest engine's cost
+   (costUnder's) any of the runs `tags` reached there. → { of(i, w): { cost, w, tag } on w's points,
+   cost0(tag, i): run tag's fit i's engine's cost }. */
+export function bestKnown(OUT, tags, cost){
+  const best = new Map(), own = {};
+  for (const tag of tags){
+    own[tag] = flat(load(OUT, tag)).map((x, i)=>{
+      if (!x.w || !x.w.p) return NaN;
+      const c = cost(x, x.w), k = `${i}|${JSON.stringify([x.w.spikes, x.w.excluded])}`, b = best.get(k);
+      if (!b || c < b.cost) best.set(k, { cost: c, w: x.w, tag });
+      return c;
+    });
+  }
+  return { of: (i, w)=> best.get(`${i}|${JSON.stringify([w.spikes, w.excluded])}`), cost0: (tag, i)=> own[tag][i] };
+}
 // the eigen-decomposition of a symmetric matrix (cyclic Jacobi): { val, vec (columns) }
 export function eig(Ain, n){
   const A = Float64Array.from(Ain), V = new Float64Array(n*n);

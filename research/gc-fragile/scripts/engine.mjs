@@ -16,13 +16,29 @@ const FROM = "/* _fit's least-squares problem:", TO = '// np.arange(start, stop,
 
 // every engine: fitPeaks's diag kept in the window's entry, fitDefaults exported (for probe.mjs)
 const EVERY = [['tc: r.tc, peaks, steps: r.steps, ...(held.length', 'tc: r.tc, peaks, steps: r.steps, diag: r.diag, ...(held.length'],
-  ['const fitDefaults = fit =>', 'export const fitDefaults = fit =>']];
+  ['const fitDefaults = fit =>', 'export const fitDefaults = fit =>'],
+  // fit-core's FIT_STATS by caller, kept in the result's diag
+  ['let r;\n    try { r = fitPeaks(t, y, win, fit); }', "let r;\n    FIT_STATS.ctx = 'free';\n    try { r = fitPeaks(t, y, win, fit); }"],
+  ['if (starts.length) noiseAreas(', "FIT_STATS.ctx = 'noise';\n      if (starts.length) noiseAreas("],
+  ['held[held.length - 1] = heldFits(', "FIT_STATS.ctx = 'held';\n      held[held.length - 1] = heldFits("],
+  ['const fit = fitDefaults(method.fit);\n  const K = plan', 'const fit = fitDefaults(method.fit);\n  for (const k of Object.keys(FIT_STATS)) delete FIT_STATS[k];\n  const K = plan'],
+  // the noise fits' background by each peak's kind (fit-core's windowModelK)
+  ['const { base, comp } = windowModel(r.p, tw, r.tc, win.peaks.length, (win.steps || []).length, (win.baseDegree == null ? 1 : win.baseDegree) + 1, true);',
+    'const { base, comp } = windowModelK(r.p, tw, r.tc, win.peaks.length, (win.steps || []).length, (win.baseDegree == null ? 1 : win.baseDegree) + 1, true, undefined, kindsOf(win.peaks, fit.x || {}), (fit.x || {}).triD);'],
+  ['return plan ? { gases, windows, held, own: !!plan.own } : { gases, windows };', 'const diag = { ...FIT_STATS };\n  delete diag.ctx;\n  return plan ? { gases, windows, held, own: !!plan.own, diag } : { gases, windows, diag };']];
 const RECIP = [
   ['const c = 0.5/tau, r = s/tau, rr = 0.5*(r*r), cut', 'const c = 0.5/tau, r = s/tau, rr = 0.5*(r*r), is = 1/s, iq = 1/SQ2, cut'],
   ['const x = (t[i] - mu)/s, z = (r - x)/SQ2;\n    if (z >= 0)', 'const x = (t[i] - mu)*is, z = (r - x)*iq;\n    if (z >= 0)'],
   ['c*Math.exp(rr - x*s/tau)*erfcNeg(z)', 'c*Math.exp(rr - x*r)*erfcNeg(z)'],
 ];
 
+// The typical shapes by peak (internal units; shapes.mjs's library), the first one Gaussian
+const one = (ls, lr1, lr2, w2)=> ({ ls, dm: 0.9, fc: 0.02, lr1, lr2, w2 });
+const LIB = {
+  h2: [one(-0.49, -0.16, 1.41, 0.07), { ls: -0.47, dm: 1.19, fc: 0.26, lr1: -0.08, lr2: 1.45, w2: 0.11 }, { ls: -0.73, dm: -2.08, fc: 0.24, lr1: -0.06, lr2: 1.48, w2: 0.08 }],
+  o2: [one(-0.68, -0.19, 1.15, 0.06), { ls: -0.84, dm: -1.49, fc: 0.16, lr1: 0.09, lr2: 1.14, w2: 0.06 }, { ls: -0.78, dm: 1.49, fc: 0.28, lr1: -0.52, lr2: 1.22, w2: 0.05 }],
+  sys: [one(-1.17, -0.52, 1.42, 0.06), { ls: -1.20, dm: -1.87, fc: 0.25, lr1: -0.97, lr2: 1.34, w2: 0.03 }],
+};
 // The options (fit.x) by name.
 const OPTIONS = {
   nudge: { nudge: 1e-9 }, nudgeM: { nudge: -1e-9 }, nudge7: { nudge: 1e-7 }, nudge7M: { nudge: -1e-7 }, nudge5: { nudge: 1e-5 },
@@ -39,7 +55,56 @@ const OPTIONS = {
   bound: { s310Sign: 'bound' }, held: { s310Sign: 'held' }, rebound: { s310Sign: 'rebound' }, softplus: { s310Sign: 'softplus' },
   tied: { s310Shape: 'tied' },
   dmPos: { dmPos: true }, fc2: { priorSd: { fc: 0.2 } }, w2tight: { priorSd: { w2: 0.015 } },
+  // constraints.md: fc's lower limit, its barrier and its prior
+  fcMin02: { lim: { all: { fc: [0.02, 0.9] } } }, fcMin05: { lim: { all: { fc: [0.05, 0.9] } } }, fcMin10: { lim: { all: { fc: [0.1, 0.9] } } },
+  fcGas05: { lim: { h2: { fc: [0.05, 0.9] }, o2: { fc: [0.05, 0.9] } } },
+  fcSoft01: { fcSoft: 0.01 }, fcSoft03: { fcSoft: 0.03 },
+  fcPrior15: { prior: { all: { fc: [0.15, 0.4] } } }, fcFlat: { prior: { all: { fc: [0, 1e3] } } },
+  // dm: the side (a limit at 0 and the start on that side), a prior off 0
+  dmNeg: { lim: { all: { dm: [-3, 0] } }, start: { all: { dm: -0.9 } } },
+  dmNegGas: { lim: { h2: { dm: [-3, 0] }, o2: { dm: [-3, 0] } }, start: { h2: { dm: -0.9 }, o2: { dm: -0.9 } } },
+  dmNegO: { lim: { o2: { dm: [-3, 0] } }, start: { o2: { dm: -0.9 } } },
+  dmPriorL: { prior: { all: { dm: [-1.5, 0.7] } } },
+  // the generic start's second Gaussian on the left (every peak, the gases, O₂)
+  startM: { start: { all: { dm: -0.9 } } }, startGas: { start: { h2: { dm: -0.9 }, o2: { dm: -0.9 } } }, startO: { start: { o2: { dm: -0.9 } } },
+  // the gated escape: one fit more where a peak's fc ends below thr, revived on the left
+  esc05: { esc: { thr: 0.05 } }, esc05g5: { esc: { thr: 0.05, gate: 5 } }, esc05g20: { esc: { thr: 0.05, gate: 20 } },
+  esc05R: { esc: { thr: 0.05, dm: 1.5 } },
+  // … only where the Gauss–Newton step from the revived Gaussian predicts more than 1, 2 or 4 lower in cost, on its better side
+  escG0: { esc: { thr: 0.05, score: 0 } }, escG1: { esc: { thr: 0.05, score: 1 } }, escG2: { esc: { thr: 0.05, score: 2 } },
+  escW0: { esc: { thr: 0.05, score: 0, sides: [-2.5, -2, -1.5, -1, 1, 1.5, 2, 2.5] } }, escW1: { esc: { thr: 0.05, score: 1, sides: [-2.5, -2, -1.5, -1, 1, 1.5, 2, 2.5] } },
+  // the revival at the hand-over: the robust pass's collapsed second Gaussians revived on the left
+  rev05: { revive: { thr: 0.05 } }, rev05g5: { revive: { thr: 0.05, gate: 5 } },
+  // empirical-Bayes priors: each peak's shape (not dm, whose good fits fall on both sides) at the
+  // runs' best known minima (shapes.mjs: median ± twice the 1.4826 × MAD, at least 0.08 in a log, 0.1 in fc, 0.04 in w2)
+  eb: { prior: {
+    h2: { ls: [-0.47, 0.08], fc: [0.26, 0.14], lr1: [-0.08, 0.26], lr2: [1.45, 0.24], w2: [0.11, 0.04] },
+    o2: { ls: [-0.76, 0.24], fc: [0.12, 0.36], lr1: [-0.14, 0.72], lr2: [1.15, 0.58], w2: [0.06, 0.04] },
+    sys: { ls: [-1.17, 0.34], fc: [0, 0.1], lr1: [-0.54, 0.72], lr2: [1.42, 0.44], w2: [0.06, 0.04] } } },
+  // starts from the data (dataStart): the library of each peak's typical shapes at the runs' best known minima
+  // (shapes.mjs: one Gaussian, the second on the left, on the right; one Gaussian started at fc 0.02, dm 0.9), and a grid
+  lib3: { lib: LIB }, libOne: { lib: Object.fromEntries(Object.entries(LIB).map(([k, v])=> [k, v.slice(0, 1)])) },
+  grid: { lib: Object.fromEntries(Object.entries(LIB).map(([k, [one]])=> [k, [one, ...[-2, -1.4, -0.8, 0.8, 1.4, 2].flatMap(dm=> [0.1, 0.25, 0.45].map(fc=> ({ ...one, dm, fc })))]])) },
+  revG0: { revive: { thr: 0.05, score: 0 } },
+  // shape.md: the peak's shape (a model on every peak, or on one: …H, …O, …S), and varied starts
+  ...shapes({ one: { fix: { dm: 0, fc: 0 } }, oneTail: { fix: { dm: 0, fc: 0, lr2: Math.log(4), w2: 0 } }, noW2: { fix: { lr2: Math.log(4), w2: 0 } },
+    bg: { model: 'bg' }, bgOneTail: { model: 'bg', fix: { lr2: Math.log(4), w2: 0 } }, tri: { model: 'tri' },
+    plug: { model: 'plug' }, plugs: { model: 'plugs' }, plug1: { model: 'plug', fix: { lr2: Math.log(1.7), w2: 0 } }, plug0: { model: 'plug', fix: { lr1: Math.log(0.01), lr2: Math.log(1.7), w2: 0 } } }),
+  // the plug's lengths one for all peaks (the injection's T, the cell's τ), or for the gases only
+  shareT: { share: { slots: ['dm'] } }, shareAll: { share: { slots: ['dm', 'lr1', 'lr2', 'w2'] } }, shareAllGas: { share: { slots: ['dm', 'lr1', 'lr2', 'w2'], gas: true } },
+  shareT1: { share: { slots: ['dm', 'lr1'] } }, shareAllS: { share: { slots: ['dm', 'fc', 'lr1', 'lr2', 'w2'] } },
+  shareAllSGas: { share: { slots: ['dm', 'fc', 'lr1', 'lr2', 'w2'], gas: true } },
+  startsVar: { starts: ['robust', 'generic', 'laM', 'laP', 'tail'] }, revW0: { revive: { thr: 0.05, score: 0, sides: [-2.5, -2, -1.5, -1, 1, 1.5, 2, 2.5] } },
 };
+// each shape model on every peak (its name) and on each peak alone (its name and H, O or S)
+function shapes(models){
+  const scope = { '': 'all', H: 'h2', O: 'o2', S: 'sys' };
+  return Object.fromEntries(Object.entries(models).flatMap(([name, m])=> Object.entries(scope).map(([sfx, k])=>
+    [name + sfx, Object.fromEntries(Object.entries(m).map(([o, v])=> [o, { [k]: v }]))])));
+}
+// options merged: by-peak objects (lim, prior, start, esc) joined, not replaced
+const merge = (a, b)=> Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].map(k=>
+  [k, a[k] && b[k] && typeof a[k] === 'object' && typeof b[k] === 'object' && !Array.isArray(a[k]) ? merge(a[k], b[k]) : k in b ? b[k] : a[k]]));
 
 function replaceOnce(src, a, b){
   const at = src.indexOf(a);
@@ -63,7 +128,7 @@ export async function engine(spec, dir){
   fs.writeFileSync(file, src);
   const url = pathToFileURL(file).href, E = await import(url);
   const method = structuredClone(E.DEFAULT_METHOD);
-  method.fit.x = Object.assign({}, ...names.filter(n=> OPTIONS[n]).map(n=> OPTIONS[n]));
+  method.fit.x = names.filter(n=> OPTIONS[n]).map(n=> OPTIONS[n]).reduce(merge, {});
   for (const n of names) if (from[n]) method.windows[0].from = from[n];
   return { spec, E, url, method, scale: names.includes('scale') ? 1 + 1e-12 : 1 };
 }

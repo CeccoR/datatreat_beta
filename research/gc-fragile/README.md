@@ -1,5 +1,9 @@
 # GC fit: the fragile fits, and the system peak S310
 
+Two later studies build on this one: [constraints.md](constraints.md), on the constraints on the
+peak's shape, the cheap remedies and the plain bound on S310; and [shape.md](shape.md), on which
+peak-shape model has no trap.
+
 Research, not part of the app: no app file is changed. The engine studied is `gc-tcd.js` at
 v626 (ca9c27c, `ENGINE_ID` `tcd-7`). Its `windowProblem`, `fitOnce` and `fitPeaks` are copied in
 `scripts/fit-core.part.js`, with every remedy measured here as an option; with no option the copy
@@ -518,7 +522,9 @@ kept, and no code is kept for the old fit.
 ## 7. Scripts (`scripts/`)
 
 Every script that reads the user's data takes its folder as an argument, writes outside the
-repository (OUT) and prints only aggregates, file and injection names.
+repository (OUT) and prints only aggregates, file and injection names. The later studies' scripts
+(`constraints.mjs`, `shapes.mjs`, `s310bound.mjs`, `shape.mjs`, `synth.mjs`) are listed in
+[constraints.md](constraints.md) §8 and [shape.md](shape.md) §9.
 
 | script | what it does |
 |---|---|
