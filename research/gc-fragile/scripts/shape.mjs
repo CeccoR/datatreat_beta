@@ -12,7 +12,10 @@
      fragility under the twins;
    - the areas against today's best (both fits within 10 % in χ²ᵣ): H₂ and O₂, median (A_M − A)/sd
      and (A_M/A − 1);
-   - the evaluations against the engine's.
+   - the evaluations against the engine's;
+   - the redundancy at every fourth fit: the shape slots at a limit (every peak), and the correlations
+     between each gas peak's shape slots from the inverse of JᵀJ (H₂ and O₂ pooled): the four most
+     correlated pairs, the fits with a pair above 0.99.
    --gas: models on one peak (…H, …O, …S), their AIC and BIC against today's per chromatogram.
    And, for the plug models of --lengths (by default plug and plugs), their lengths: T and τ1 per
    peak, within a chromatogram and across injections, and σ against the retention time (a plugr
@@ -20,7 +23,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import v8 from 'node:v8';
-import { load, flat, fragility, costUnder, bestKnown, todayRuns, finitePoints, eig, e, med, quant, sdOf, mean } from './lib.mjs';
+import { load, flat, fragility, costUnder, bestKnown, todayRuns, finitePoints, strideOf, slotsOf, eig, e, med, quant, sdOf, mean } from './lib.mjs';
 import { engine } from './engine.mjs';
 
 const arg = k =>{ const a = process.argv.find(s=> s.startsWith(`--${k}=`)); return a ? a.slice(k.length + 3).split(',').filter(Boolean) : []; };
@@ -48,22 +51,38 @@ function versus(x, i, w){
   const N = cost0.points(x, w), dchi = N*(w.chi2r - b.w.chi2r)/b.w.chi2r/INFL, dk = nParOf(x.w) - nParOf(b.w);
   return { dchi, dk, aic: dchi + 2*dk, bic: dchi + dk*Math.log(N/INFL), b: b.w };
 }
-// the condition number of the solver's JᵀJ (x_scale'd) at a fit, the model's own problem
-function condOf(E, method, x, w){
+/* the solver's JᵀJ (x_scale'd) at a fit, the model's own problem: its condition number; the
+   correlations its inverse gives between the shape slots of each gas peak (H₂, O₂), by slot pair;
+   the shape slots at a limit (every peak, S310 included) */
+function condOf(E, method, x, w, M){
   const fit = E.fitDefaults(method.fit), win = method.windows[0], { t, y } = finitePoints(byName[x.file], x.j);
   const P = E.windowProblem(t, y, win, fit, w.excluded, w.p), R = E.reduction(P, win, fit.x || {}, false), n = R.n;
   const xr = Float64Array.from({ length: n }, (_, c)=> w.p[R.col.indexOf(c)]);
   R.f(xr);
   const J = R.J(xr), m = J.length/n, G = new Float64Array(n*n);
   for (let a = 0; a < m; a++) for (let u = 0; u < n; u++){ const ju = J[a*n + u]*R.sc[u]; if (ju) for (let v = 0; v < n; v++) G[u*n + v] += ju*J[a*n + v]*R.sc[v]; }
-  const { val } = eig(G, n), mx = Math.max(...val), mn = Math.min(...val);
-  return mn > 0 ? mx/mn : Infinity;
+  const { val, vec } = eig(G, n), mx = Math.max(...val), mn = Math.min(...val);
+  const C = (u, v)=>{ let q = 0; for (let p = 0; p < n; p++) q += vec[u*n + p]*vec[v*n + p]/val[p]; return q; };
+  const st = strideOf(w), SL = slotsOf(M), corr = {}, lim = {};
+  for (let k = 0; k < w.peaks.length; k++) for (let j = 2; j < st; j++){
+    const i = st*k + j, c = R.col[i];
+    if (c < 0 || R.col.indexOf(c) !== i) continue;
+    const span = P.hi[i] - P.lo[i];
+    if (Number.isFinite(span) && Math.min(w.p[i] - P.lo[i], P.hi[i] - w.p[i]) <= 1e-6*span) lim[SL[j]] = (lim[SL[j]] || 0) + 1;
+    if (k > 1 || !(mn > 0)) continue;
+    for (let j2 = j + 1; j2 < st; j2++){
+      const c2 = R.col[st*k + j2];
+      if (c2 < 0 || R.col.indexOf(c2) !== st*k + j2) continue;
+      (corr[`${SL[j]}–${SL[j2]}`] ||= []).push(Math.abs(C(c, c2)/Math.sqrt(C(c, c)*C(c2, c2))));
+    }
+  }
+  return { cond: mn > 0 ? mx/mn : Infinity, corr, lim };
 }
 
 console.log(`# Peak-shape models against today's (its best known from ${today.length} runs)\n`);
 console.log('| model | set | parameters freed (today 29) | χ²ᵣ median: model, today | AIC prefers the model | BIC prefers the model | ΔAIC median | single run > 1 above its own best | varied starts: all within 0.01 / within 1 (of n), spread median | JᵀJ condition: median [90 %] | fragile (≥ 1 sd) | H₂ − today: median sd, % | O₂ − today: median sd, % | evaluations × |');
 console.log('|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
-const rowsOf = {};
+const rowsOf = {}, red = [];
 for (const M of ['', ...MODELS]){
   const tag = M ? `f-${M}` : 'f0', run = load(OUT, tag), R = flat(run), F = TW.length ? fragility(run, TW.map(t=> load(OUT, M ? `f-${M}+${t}` : `f0-${t}`))) : null;
   const own = M ? ownBest(M) : (i, w)=> B0.of(i, w).w, V = has(`f-${M ? `${M}+` : ''}startsVar`) ? flat(load(OUT, `f-${M ? `${M}+` : ''}startsVar`)) : null;
@@ -74,13 +93,25 @@ for (const M of ['', ...MODELS]){
     const best = I.map(i=> own(i, R[i].w)), vs = I.map((i, q)=> versus(R[i], i, best[q])).filter(Boolean);
     const above = I.filter((i, q)=> R[i].w.cost - best[q].cost > 1).length;
     const spread = V ? I.map(i=>{ const d = V[i].w && V[i].w.diag; if (!d || !d.starts) return NaN; const c = [d.firstCost, ...Object.values(d.starts)]; return Math.max(...c) - Math.min(...c); }).filter(Number.isFinite) : [];
-    const cond = I.filter((_, q)=> q % 4 === 0).map(i=> condOf(E, method, R[i], R[i].w));
+    const CO = I.filter((_, q)=> q % 4 === 0).map(i=> condOf(E, method, R[i], R[i].w, M)), cond = CO.map(c=> c.cond);
+    red.push({ M, s, CO, n: I.length });
     const fr = F ? I.filter(i=> F[i].worst > 0.1) : [];
     const well = I.map((i, q)=> [i, best[q], B0.of(i, best[q])]).filter(([, w, b])=> b && w.chi2r < 1.1*b.w.chi2r && b.w.chi2r < 1.1*w.chi2r);
     const dA = k =>{ const z = well.map(([, w, b])=> (w.peaks[k].area - b.w.peaks[k].area)/b.w.peaks[k].sd), r = well.map(([, w, b])=> w.peaks[k].area/b.w.peaks[k].area - 1); return `${e(med(z))}, ${e(100*med(r))} %`; };
     const ev = I.reduce((q, i)=> q + R[i].w.nfevTotal, 0)/I.reduce((q, i)=> q + base[i].w.nfevTotal, 0);
     console.log(`| ${M || 'today\'s (mix)'} | ${s} | ${med(I.map(i=> nParOf(R[i].w)))} | ${e(med(best.map(w=> w.chi2r)), 3)}, ${e(med(vs.map(v=> v.b.chi2r)), 3)} | ${vs.filter(v=> v.aic < 0).length} of ${vs.length} | ${vs.filter(v=> v.bic < 0).length} | ${e(med(vs.map(v=> v.aic)), 1)} | ${above} | ${V ? `${spread.filter(v=> v <= 0.01).length} / ${spread.filter(v=> v <= 1).length} (${spread.length}), ${e(med(spread), 2)}` : '—'} | ${e(med(cond), 0)} [${e(quant(cond, 0.9), 0)}] | ${F ? `${fr.length} (${fr.filter(i=> F[i].worst >= 1).length})` : '—'} | ${dA(0)} | ${dA(1)} | ×${e(ev)} |`);
   }
+}
+
+// redundancy: the shape slots at a limit, the pairs of shape slots most correlated (H₂ and O₂ peaks pooled)
+console.log('\n## Redundancy at the fits (every 4th): shape slots at a limit (of the peaks examined), the most correlated slot pairs (median |r| [90 %]), the fits with any pair above 0.99\n');
+console.log('| model | set | fits examined | at a limit | the four most correlated pairs | fits with a pair > 0.99 |\n|---|---|---:|---|---|---:|');
+for (const { M, s, CO } of red){
+  const lim = {}, pairs = {};
+  CO.forEach(c=>{ Object.entries(c.lim).forEach(([k, v])=>{ lim[k] = (lim[k] || 0) + v; }); Object.entries(c.corr).forEach(([k, v])=> (pairs[k] ||= []).push(...v)); });
+  const top = Object.entries(pairs).map(([k, v])=> [k, med(v), quant(v, 0.9)]).sort((a, b)=> b[1] - a[1]).slice(0, 4);
+  const hi = CO.filter(c=> Object.values(c.corr).some(v=> v.some(r=> r > 0.99))).length;
+  console.log(`| ${M || 'today\'s (mix)'} | ${s} | ${CO.length} | ${Object.entries(lim).map(([k, v])=> `${k} ${v}`).join(', ') || 'none'} (of ${3*CO.length}) | ${top.map(([k, a, b])=> `${k} ${e(a)} [${e(b)}]`).join('; ')} | ${hi} |`);
 }
 
 if (GASM.length){

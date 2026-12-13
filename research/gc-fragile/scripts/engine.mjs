@@ -29,6 +29,11 @@ const EVERY = [['tc: r.tc, peaks, steps: r.steps, ...(held.length', 'tc: r.tc, p
   ['try { return fitPeaks(tw, yn, win, fit).areas[k]; }', 'try { return fitPeaks(tw, yn, win, fit, warmNoise(fit, r.p, k)).areas[k]; }'],
   ['fitPeaks(t, y, { ...win, peaks: win.peaks.filter(pk=> !held.includes(pk.gas)) }, fit), held, r.p)', 'fitPeaks(t, y, { ...win, peaks: win.peaks.filter(pk=> !held.includes(pk.gas)) }, fit, warmHeld(fit, r.p, win.peaks, held)), held, r.p)'],
   ['return plan ? { gases, windows, held, own: !!plan.own } : { gases, windows };', 'const diag = { ...FIT_STATS };\n  delete diag.ctx;\n  return plan ? { gases, windows, held, own: !!plan.own, diag } : { gases, windows, diag };']];
+// the wide engines (load.md): 10 slots a peak (NP 10), two more shape slots x1, x2 for the two-slope pulses
+const WIDE = [['const NP = 8, NPR = 6;', 'const NP = 10, NPR = 8;'],
+  ["internal: ['ls', 'dm', 'fc', 'lr1', 'lr2', 'w2'],", "internal: ['ls', 'dm', 'fc', 'lr1', 'lr2', 'w2', 'x1', 'x2'],"],
+  ['w2: [0.07, 0.03] },', 'w2: [0.07, 0.03], x1: [0, 1], x2: [0, 1] },'], ['w2: [0.0, 0.5] },', 'w2: [0.0, 0.5], x1: [0, 5], x2: [0, 5] },'],
+  ['w2: 0.15 },', 'w2: 0.15, x1: 0, x2: 0 },']];
 const RECIP = [
   ['const c = 0.5/tau, r = s/tau, rr = 0.5*(r*r), cut', 'const c = 0.5/tau, r = s/tau, rr = 0.5*(r*r), is = 1/s, iq = 1/SQ2, cut'],
   ['const x = (t[i] - mu)/s, z = (r - x)/SQ2;\n    if (z >= 0)', 'const x = (t[i] - mu)*is, z = (r - x)*iq;\n    if (z >= 0)'],
@@ -93,6 +98,7 @@ const OPTIONS = {
   ...shapes({ one: { fix: { dm: 0, fc: 0 } }, oneTail: { fix: { dm: 0, fc: 0, lr2: Math.log(4), w2: 0 } }, noW2: { fix: { lr2: Math.log(4), w2: 0 } },
     bg: { model: 'bg' }, bgOneTail: { model: 'bg', fix: { lr2: Math.log(4), w2: 0 } }, tri: { model: 'tri' },
     plug: { model: 'plug' }, plugs: { model: 'plugs' }, plugsf: { model: 'plugsf' }, plugr: { model: 'plugr' }, ptri: { model: 'ptri' }, psaw: { model: 'psaw' }, ptrap: { model: 'ptrap' }, pdexp: { model: 'pdexp' },
+    p2a: { model: 'p2a' }, p2b: { model: 'p2b' }, p2c: { model: 'p2c' }, p2d: { model: 'p2d' }, pte: { model: 'pte' },
     notail: { fix: { lr1: Math.log(0.05), lr2: Math.log(4), w2: 0 } }, tail1: { fix: { lr2: Math.log(4), w2: 0 } }, flat: { fix: { fc: 0 } }, plug1: { model: 'plug', fix: { lr2: Math.log(1.7), w2: 0 } }, plug0: { model: 'plug', fix: { lr1: Math.log(0.01), lr2: Math.log(1.7), w2: 0 } } }),
   // the plug's lengths one for all peaks (the injection's T, the cell's τ), or for the gases only
   shareT: { share: { slots: ['dm'] } }, shareAll: { share: { slots: ['dm', 'lr1', 'lr2', 'w2'] } }, shareAllGas: { share: { slots: ['dm', 'lr1', 'lr2', 'w2'], gas: true } },
@@ -150,6 +156,7 @@ export async function engine(spec, dir){
   src = src.slice(0, a) + fs.readFileSync(new URL('fit-core.part.js', HERE), 'utf8') + src.slice(b);
   for (const [o, n] of EVERY) src = replaceOnce(src, o, n);
   if (names.includes('recip')) for (const [o, n] of RECIP) src = replaceOnce(src, o, n);
+  if (names.some(n=> /^p2[a-d]/.test(n))) for (const [o, n] of WIDE) src = replaceOnce(src, o, n);
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `gc-tcd.${createHash('sha1').update(src).digest('hex').slice(0, 10)}.mjs`);
   fs.writeFileSync(file, src);

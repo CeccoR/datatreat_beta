@@ -82,7 +82,11 @@ export function costUnder(E, method, files){
   return cost;
 }
 // every free-fit run in OUT of today's shape (any option but another peak-shape kind): the runs bestKnown searches
-export const todayRuns = OUT => fs.readdirSync(OUT).filter(f=> /^f(0|-).*\.bin$/.test(f) && !/^f-(bg|tri|plug)/.test(f)).map(f=> f.slice(0, -4));
+export const todayRuns = OUT => fs.readdirSync(OUT).filter(f=> /^f(0|-).*\.bin$/.test(f) && !/^f-(bg|tri|plug|one|psaw|ptri|ptrap|pdexp|p2[a-d]|pte)/.test(f)).map(f=> f.slice(0, -4));
+// a window entry's slots a peak (8, or 10 in the wide engines of load.md): its vector less the steps' and the baseline's
+export const strideOf = w => (w.p.length - 3*w.steps.length - 2)/w.peaks.length;
+// a model's slot names (today's: '' or mix), the two-slope pulses' q0, q2 last
+export const slotsOf = M =>{ const k = M.split('+')[0]; return ['A', 'μ', 'σ', ...(k === '' || k === 'mix' ? ['dm', 'fc'] : k.startsWith('plug') ? ['T', 'κ'] : k === 'pte' ? ['τp', 'W'] : ['W', k.startsWith('p2') ? 'u' : 'ρ']), 'τ1', 'τ2', 'w2', 'q0', 'q2']; };
 /* The best known minimum of each chromatogram on each set of points: the lowest engine's cost
    (costUnder's) any of the runs `tags` reached there. → { of(i, w): { cost, w, tag } on w's points,
    cost0(tag, i): run tag's fit i's engine's cost }. */

@@ -1,6 +1,7 @@
 /* The fast sloped plug (plugFast, plug.md) checked and timed on synthetic windows (no user data):
      node plugcheck.mjs OUT
-   - the pulses of pulse.md (pwlShape, dexpShape) against central differences, and their areas;
+   - the pulses of pulse.md (pwlShape, dexpShape) and the two-slope pulses of load.md against
+     central differences, and their areas;
    - plugFast in seconds against plugShape (the reference of shape.md), F and its eight derivative
      columns, and plugFast with its lengths relative to σ against central differences of its own F
      (h = 1e-5 in each internal parameter): the largest |Δ| over the points against each column's
@@ -42,16 +43,26 @@ console.log(`| plugFast, seconds, against plugShape | ${wAbs.map(v=> v.toExponen
 console.log(`| plugFast, relative to σ, against central differences | ${wRel.map(v=> v.toExponential(1)).join(' | ')} |`);
 // the pulses of pulse.md (relative lengths) against central differences, and their areas
 const PULSES = { ptri: [1, 302, L(0.42), L(3), 0, L(1), L(4), 0.07], psaw: [1, 302, L(0.42), L(3), 0.3, L(0.8), L(3), 0.1], ptrap: [1, 302, L(0.42), L(3), 0.6, L(1), L(4), 0.07],
-  pdexp: [1, 302, L(0.42), L(0.6), 0, L(1), L(4), 0.07], psawN: [1, 302, L(0.3), L(5), 0.8, L(0.5), L(6), -0.2] };
+  pdexp: [1, 302, L(0.42), L(0.6), 0, L(1), L(4), 0.07], pte: [1, 301, L(0.42), L(0.8), L(4), L(1), L(4), 0.07], psawN: [1, 302, L(0.3), L(5), 0.8, L(0.5), L(6), -0.2] };
 for (const [name, q] of Object.entries(PULSES)){
-  const kd = name.replace(/N$/, ''), fn = (F, D, x)=> kd === 'pdexp' ? E.dexpShape(F, D, t, n, x, 0) : E.pwlShape(F, D, t, n, x, 0, kd);
+  const kd = name.replace(/N$/, ''), on = (F, D, tt, x)=> kd === 'pdexp' ? E.dexpShape(F, D, tt, tt.length, x, 0) : kd === 'pte' ? E.teShape(F, D, tt, tt.length, x, 0) : E.pwlShape(F, D, tt, tt.length, x, 0, kd);
+  const fn = (F, D, x)=> on(F, D, t, x);
   const D2 = cols(), Fd = cols();
   fn(D2[0], D2, q);
   for (let j = 1; j < 8; j++){ if ((kd === 'ptri' || kd === 'pdexp') && j === 4) continue; const a = q.slice(), b = q.slice(); a[j] += 1e-5; b[j] -= 1e-5; const fa = fn(new Float64Array(n), null, a), fb = fn(new Float64Array(n), null, b); for (let i = 0; i < n; i++) Fd[j][i] = (fa[i] - fb[i])/2e-5; }
   Fd[0].set(D2[0]);
-  const tt = Float64Array.from({ length: 20001 }, (_, i)=> 250 + 0.005*i), ft = new Float64Array(tt.length);
-  if (kd === 'pdexp') E.dexpShape(ft, null, tt, tt.length, q, 0); else E.pwlShape(ft, null, tt, tt.length, q, 0, kd);
+  const tt = Float64Array.from({ length: 20001 }, (_, i)=> 250 + 0.005*i), ft = on(new Float64Array(tt.length), null, tt, q);
   console.log(`| ${name} against central differences (area ${ft.reduce((s, v)=> s + 0.005*v, 0).toFixed(9)}) | ${worst(D2, Fd).map(v=> v.toExponential(1)).join(' | ')} |`);
+}
+// the two-slope pulses of load.md (10 slots a peak: q0, q2 in slots 8, 9) against central differences, and their areas
+const TWO = { p2a: [1, 302, L(0.42), L(3), 0.3, L(1), L(4), 0.07, 0, 0.4], p2b: [1, 302, L(0.42), L(3), 0.4, L(1), L(4), 0.07, 0, 1], p2c: [1, 302, L(0.42), L(3), 0.25, L(0.8), L(3), 0.1, 2.5, 0.3], p2d: [1, 302, L(0.42), L(3), 0.35, L(0.8), L(3), 0.1, 3, 0] };
+for (const [kd, q] of Object.entries(TWO)){
+  const c10 = ()=> Array.from({ length: 10 }, ()=> new Float64Array(n)), D2 = c10(), Fd = c10(), fn = (F, D, x)=> E.pwlShape(F, D, t, n, x, 0, kd);
+  fn(D2[0], D2, q);
+  for (const j of [1, 2, 3, 4, 5, 6, 7, 8, 9]){ const a = q.slice(), b = q.slice(); a[j] += 1e-5; b[j] -= 1e-5; const fa = fn(new Float64Array(n), null, a), fb = fn(new Float64Array(n), null, b); for (let i = 0; i < n; i++) Fd[j][i] = (fa[i] - fb[i])/2e-5; }
+  Fd[0].set(D2[0]);
+  const tt = Float64Array.from({ length: 20001 }, (_, i)=> 250 + 0.005*i), ft = E.pwlShape(new Float64Array(tt.length), null, tt, tt.length, q, 0, kd);
+  console.log(`| ${kd} against central differences (area ${ft.reduce((s, v)=> s + 0.005*v, 0).toFixed(9)}; columns A … w2, q0, q2) | ${worst(D2, Fd).map(v=> v.toExponential(1)).join(' | ')} |`);
 }
 let area = 0;
 { const tt = Float64Array.from({ length: 20001 }, (_, i)=> 250 + 0.005*i), f = E.plugFast(new Float64Array(tt.length), null, tt, tt.length, toRel(SHAPES[0]), 0, E.plugCache(tt.length), true); for (let i = 0; i < tt.length; i++) area += 0.005*f[i]; }
