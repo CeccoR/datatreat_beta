@@ -1,6 +1,6 @@
 /* The peak-shape models (shape.md) on the free fits (run.mjs --free), each against today's model at
    its best known minima (bestKnown over every run of today's model in OUT):
-     node shape.mjs OUT --models=plug,plug+shareAll,tri,bg,one [--twins=recip,scale,…] [--gas=oneO,plugO,…]
+     node shape.mjs OUT --models=plug,plug+shareAll,tri,bg,one [--twins=recip,scale,…] [--gas=oneO,plugO,…] [--lengths=plugs,plugr,…]
    For a model M: its run OUT/f-M.bin, its twins OUT/f-M+T.bin, its varied starts OUT/f-M+startsVar.bin.
    - fit quality: at M's own best (the lowest of its runs on the same points), χ²ᵣ, and against
      today's best the likelihood ratio N·Δχ²ᵣ/χ²ᵣ adjusted for the noise's correlation (÷2.75, as
@@ -14,8 +14,9 @@
      and (A_M/A − 1);
    - the evaluations against the engine's.
    --gas: models on one peak (…H, …O, …S), their AIC and BIC against today's per chromatogram.
-   And, for the plug, its lengths: T and τ1 per peak, within a chromatogram and across injections,
-   and σ against the retention time. Prints aggregates only. */
+   And, for the plug models of --lengths (by default plug and plugs), their lengths: T and τ1 per
+   peak, within a chromatogram and across injections, and σ against the retention time (a plugr
+   model's lengths relative to σ, taken back to seconds). Prints aggregates only. */
 import fs from 'node:fs';
 import path from 'node:path';
 import v8 from 'node:v8';
@@ -23,7 +24,7 @@ import { load, flat, fragility, costUnder, bestKnown, todayRuns, finitePoints, e
 import { engine } from './engine.mjs';
 
 const arg = k =>{ const a = process.argv.find(s=> s.startsWith(`--${k}=`)); return a ? a.slice(k.length + 3).split(',').filter(Boolean) : []; };
-const OUT = process.argv[2], MODELS = arg('models'), TW = arg('twins'), GASM = arg('gas');
+const OUT = process.argv[2], MODELS = arg('models'), TW = arg('twins'), GASM = arg('gas'), LENGTHS = process.argv.some(s=> s.startsWith('--lengths=')) ? arg('lengths') : ['plug', 'plugs'];
 const INFL = 2.75, NP0 = 29;
 const files = v8.deserialize(fs.readFileSync(path.join(OUT, 'data.bin'))), byName = Object.fromEntries(files.map(f=> [f.name, f.d]));
 const { E: E0, method: M0 } = await engine('', path.join(OUT, 'engines'));
@@ -97,11 +98,11 @@ if (GASM.length){
 }
 
 // the plug's lengths, at its own best: T, κ and τ1 by peak, σ against the retention time
-for (const PL of MODELS.filter(m=> m === 'plug' || m === 'plugs')){
-  const own = ownBest(PL), R = rowsOf[PL], PK = ['H₂', 'O₂', 'S310'];
+for (const PL of MODELS.filter(m=> LENGTHS.includes(m))){
+  const own = ownBest(PL), R = rowsOf[PL], PK = ['H₂', 'O₂', 'S310'], rel = PL.startsWith('plugr');
   const W = R.map((x, i)=> x.w && x.w.p ? { x, w: own(i, x.w) } : null).filter(Boolean);
   const ok = (w, k)=> Math.abs(w.peaks[k].area) >= 10*w.peaks[k].sd;
-  const L = (w, k, j)=> Math.exp(w.p[8*k + j]);
+  const L = (w, k, j)=> Math.exp(w.p[8*k + j] + (rel && j > 2 ? w.p[8*k + 2] : 0));
   console.log(`\n## The lengths of \`${PL}\` at its best (peaks with area ≥ 10 sd)\n`);
   console.log('| set | peak | n | σ (s): median | μ (s): median | σ/μ: median | T (s): median [25 %, 75 %] | κ: median [25 %, 75 %] | τ1 (s): median [25 %, 75 %] | w2 median |');
   console.log('|---|---|---:|---:|---:|---:|---:|---:|---:|---:|');

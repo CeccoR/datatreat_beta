@@ -25,6 +25,9 @@ const EVERY = [['tc: r.tc, peaks, steps: r.steps, ...(held.length', 'tc: r.tc, p
   // the noise fits' background by each peak's kind (fit-core's windowModelK)
   ['const { base, comp } = windowModel(r.p, tw, r.tc, win.peaks.length, (win.steps || []).length, (win.baseDegree == null ? 1 : win.baseDegree) + 1, true);',
     'const { base, comp } = windowModelK(r.p, tw, r.tc, win.peaks.length, (win.steps || []).length, (win.baseDegree == null ? 1 : win.baseDegree) + 1, true, undefined, kindsOf(win.peaks, fit.x || {}), (fit.x || {}).triD);'],
+  // the warm starts of the noise fits and the refits (fit-core's warmNoise, warmHeld: null, the generic start, without the option)
+  ['try { return fitPeaks(tw, yn, win, fit).areas[k]; }', 'try { return fitPeaks(tw, yn, win, fit, warmNoise(fit, r.p, k)).areas[k]; }'],
+  ['fitPeaks(t, y, { ...win, peaks: win.peaks.filter(pk=> !held.includes(pk.gas)) }, fit), held, r.p)', 'fitPeaks(t, y, { ...win, peaks: win.peaks.filter(pk=> !held.includes(pk.gas)) }, fit, warmHeld(fit, r.p, win.peaks, held)), held, r.p)'],
   ['return plan ? { gases, windows, held, own: !!plan.own } : { gases, windows };', 'const diag = { ...FIT_STATS };\n  delete diag.ctx;\n  return plan ? { gases, windows, held, own: !!plan.own, diag } : { gases, windows, diag };']];
 const RECIP = [
   ['const c = 0.5/tau, r = s/tau, rr = 0.5*(r*r), cut', 'const c = 0.5/tau, r = s/tau, rr = 0.5*(r*r), is = 1/s, iq = 1/SQ2, cut'],
@@ -89,11 +92,35 @@ const OPTIONS = {
   // shape.md: the peak's shape (a model on every peak, or on one: …H, …O, …S), and varied starts
   ...shapes({ one: { fix: { dm: 0, fc: 0 } }, oneTail: { fix: { dm: 0, fc: 0, lr2: Math.log(4), w2: 0 } }, noW2: { fix: { lr2: Math.log(4), w2: 0 } },
     bg: { model: 'bg' }, bgOneTail: { model: 'bg', fix: { lr2: Math.log(4), w2: 0 } }, tri: { model: 'tri' },
-    plug: { model: 'plug' }, plugs: { model: 'plugs' }, plug1: { model: 'plug', fix: { lr2: Math.log(1.7), w2: 0 } }, plug0: { model: 'plug', fix: { lr1: Math.log(0.01), lr2: Math.log(1.7), w2: 0 } } }),
+    plug: { model: 'plug' }, plugs: { model: 'plugs' }, plugsf: { model: 'plugsf' }, plugr: { model: 'plugr' }, ptri: { model: 'ptri' }, psaw: { model: 'psaw' }, ptrap: { model: 'ptrap' }, pdexp: { model: 'pdexp' },
+    notail: { fix: { lr1: Math.log(0.05), lr2: Math.log(4), w2: 0 } }, tail1: { fix: { lr2: Math.log(4), w2: 0 } }, flat: { fix: { fc: 0 } }, plug1: { model: 'plug', fix: { lr2: Math.log(1.7), w2: 0 } }, plug0: { model: 'plug', fix: { lr1: Math.log(0.01), lr2: Math.log(1.7), w2: 0 } } }),
   // the plug's lengths one for all peaks (the injection's T, the cell's τ), or for the gases only
   shareT: { share: { slots: ['dm'] } }, shareAll: { share: { slots: ['dm', 'lr1', 'lr2', 'w2'] } }, shareAllGas: { share: { slots: ['dm', 'lr1', 'lr2', 'w2'], gas: true } },
   shareT1: { share: { slots: ['dm', 'lr1'] } }, shareAllS: { share: { slots: ['dm', 'fc', 'lr1', 'lr2', 'w2'] } },
   shareAllSGas: { share: { slots: ['dm', 'fc', 'lr1', 'lr2', 'w2'], gas: true } },
+  // plug.md: the priors of plugr (its own: plugs's wide ones; scaled), the soft coupling of the peaks' lengths
+  // (T, τ1, τ2 − τ1 in seconds; …G the gases only, …T T alone, …Tau the tails alone) with its sd, the x_scale of lT and κ
+  plugrWide: { prior: { all: { ls: [Math.log(0.4), 1], dm: [Math.log(1.25), 2], fc: [0, 0.5], lr1: [0, 1.5], lr2: [Math.log(4.25), 1.5], w2: [0.07, 0.03] } } },
+  // plugr's limits nearer today's: σ ≤ 1.2 s, T/σ ≤ 6 (≤ 4), τ1/σ ≤ 3 (≤ 2), (τ2 − τ1)/σ ≤ 8 (≤ 6)
+  limR: { lim: { all: { ls: [Math.log(0.05), Math.log(1.2)], dm: [Math.log(0.05), Math.log(6)], lr1: [Math.log(0.02), Math.log(3)], lr2: [Math.log(0.1), Math.log(8)] } } },
+  // … for the gases only (a system peak keeps plugr's own, wide), and wider: T/σ ≤ 8, τ1/σ ≤ 4, (τ2 − τ1)/σ ≤ 12
+  limRG: { lim: Object.fromEntries(['h2', 'o2'].map(g=> [g, { ls: [Math.log(0.05), Math.log(1.2)], dm: [Math.log(0.05), Math.log(6)], lr1: [Math.log(0.02), Math.log(3)], lr2: [Math.log(0.1), Math.log(8)] }])) },
+  limRG8: { lim: Object.fromEntries(['h2', 'o2'].map(g=> [g, { ls: [Math.log(0.05), Math.log(1.2)], dm: [Math.log(0.05), Math.log(8)], lr1: [Math.log(0.02), Math.log(4)], lr2: [Math.log(0.1), Math.log(12)] }])) },
+  kap2: { lim: { h2: { fc: [-2, 2] }, o2: { fc: [-2, 2] } } },
+  limR2: { lim: { all: { ls: [Math.log(0.05), Math.log(1.2)], dm: [Math.log(0.05), Math.log(4)], lr1: [Math.log(0.02), Math.log(2)], lr2: [Math.log(0.1), Math.log(6)] } } },
+  ps05: { priorScale: 0.5 }, ps07: { priorScale: 0.7 }, ps15: { priorScale: 1.5 }, ps2: { priorScale: 2 }, ps3: { priorScale: 3 },
+  ...Object.fromEntries([0.1, 0.2, 0.3, 0.5, 1].flatMap(sd=>{ const v = String(sd).replace('0.', ''); return [
+    [`cpl${v}`, { couple: { slots: ['dm', 'lr1', 'lr2'], sd } }], [`cplG${v}`, { couple: { slots: ['dm', 'lr1', 'lr2'], sd, gas: true } }],
+    [`cplT${v}`, { couple: { slots: ['dm'], sd } }], [`cplTau${v}`, { couple: { slots: ['lr1', 'lr2'], sd } }]]; })),
+  xsP: { xs: { all: { dm: 0.5, fc: 0.3 } } }, xsP2: { xs: { all: { dm: 1, fc: 0.5 } } },
+  // the speed: the warm starts of the noise fits and refits, no robust pass there, tolerances, the robust pass's cap
+  lin: { lib: { all: [] } }, warm: { warm: true }, astart: { astart: true },
+  // pulse.md: a negative second tail (w2 down to −0.5: an undershoot after the peak), for every peak
+  // pulse.md §4: the constant held: the sloped plug's T/σ at 2.87 (every peak), the sawtooth's W at 1.65 s (every peak, sd 0.02 in its log)
+  fixTs: { fix: { all: { dm: Math.log(2.87) } } }, absW: { absLen: { slot: 'dm', mean: Math.log(1.65), sd: 0.02 } },
+  neg: { lim: { all: { w2: [-0.5, 0.5] } }, prior: { all: { w2: [0, 0.1] } } }, noRob: { ctx: { noise: { noRobust: true }, held: { noRobust: true } } },
+  tol6: { tol: { ftol: 1e-6, xtol: 1e-6, gtol: 1e-6 } }, tol7: { tol: { ftol: 1e-7, xtol: 1e-7, gtol: 1e-7 } }, tolF6: { tol: { ftol: 1e-6 } }, tolF7: { tol: { ftol: 1e-7 } }, tolN6: { ctx: { noise: { tol: { ftol: 1e-6, xtol: 1e-6, gtol: 1e-6 } } } },
+  tolR4: { tolRobust: { ftol: 1e-4, xtol: 1e-4, gtol: 1e-4 } }, rob50: { robustNfev: 50 }, rob30: { robustNfev: 30 },
   startsVar: { starts: ['robust', 'generic', 'laM', 'laP', 'tail'] }, revW0: { revive: { thr: 0.05, score: 0, sides: [-2.5, -2, -1.5, -1, 1, 1.5, 2, 2.5] } },
 };
 // each shape model on every peak (its name) and on each peak alone (its name and H, O or S)

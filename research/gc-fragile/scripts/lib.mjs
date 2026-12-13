@@ -39,6 +39,16 @@ export const quant = (a, p)=>{ const s = a.filter(fin).sort((x, y)=> x - y); if 
 export const med = a => quant(a, 0.5);
 export const mean = a =>{ const s = a.filter(fin); return s.reduce((q, v)=> q + v, 0)/s.length; };
 export const sdOf = a =>{ const s = a.filter(fin), m = mean(s); return Math.sqrt(s.reduce((q, v)=> q + (v - m)**2, 0)/(s.length - 1)); };
+// two-sample Kolmogorov–Smirnov: D and its asymptotic p (Stephens' correction)
+export function ks(a, b){
+  const x = a.filter(fin).sort((p, q)=> p - q), y = b.filter(fin).sort((p, q)=> p - q), n = x.length, m = y.length;
+  let i = 0, j = 0, D = 0;
+  while (i < n && j < m){ const v = Math.min(x[i], y[j]); while (i < n && x[i] <= v) i++; while (j < m && y[j] <= v) j++; D = Math.max(D, Math.abs(i/n - j/m)); }
+  const ne = n*m/(n + m), l = (Math.sqrt(ne) + 0.12 + 0.11/Math.sqrt(ne))*D;
+  let p = 0;
+  for (let k = 1; k <= 100; k++) p += 2*(k % 2 ? 1 : -1)*Math.exp(-2*k*k*l*l);
+  return { D, p: D === 0 ? 1 : Math.min(1, Math.max(0, p)) };
+}
 export const e = (v, d = 2)=> !fin(v) ? '—' : v === 0 ? '0' : Math.abs(v) < 1e-3 || Math.abs(v) >= 1e5 ? v.toExponential(1) : v.toFixed(d);
 /* The fragility of a run against its perturbed twins (each a run of the same files): for each
    chromatogram the largest of moved()'s measures over the twins, with the twin that moved it most. */
