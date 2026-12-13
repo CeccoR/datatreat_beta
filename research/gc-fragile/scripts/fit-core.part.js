@@ -274,35 +274,60 @@ export function plugFast(F, D, t, n, p, o, e, rel){
    EMG's CDF (f its density): R′ = C, C′ = f, σ∂R/∂σ = σ²f, τ∂R/∂τ = −τC + σ²(G − f) + τuf (G the
    Gaussian). Each kink's Gaussian factor E = exp(−x²/2) serves Φ (erfcx·E), φ and both tails' f
    (emgE). Into F and (D given) the derivatives in peakGrad's layout; ∂F/∂ls the stretch. */
-function pwlAtoms(kind, W, v){
-  if (kind === 'ptri') return { s: [-0.5*W, 0, 0.5*W], c: [4/(W*W), -8/(W*W), 4/(W*W)], ds: [0, 0, 0], dc: [0, 0, 0] };
+function pwlAtoms(kind, W, p, o){
+  const v = p[o + 4], z3 = [0, 0, 0];
+  if (kind === 'ptri') return { s: [-0.5*W, 0, 0.5*W], c: [4/(W*W), -8/(W*W), 4/(W*W)], dp: [{ slot: 4, ds: z3, dc: z3 }] };
   if (kind === 'psaw'){
     const q = 1/(W*W);
-    return { s: [-0.5*W, (v - 0.5)*W, 0.5*W], c: [2*q/v, -2*q/(v*(1 - v)), 2*q/(1 - v)], ds: [0, W, 0],
-      dc: [-2*q/(v*v), 2*q*(1 - 2*v)/(v*(1 - v))**2, 2*q/((1 - v)*(1 - v))] };
+    return { s: [-0.5*W, (v - 0.5)*W, 0.5*W], c: [2*q/v, -2*q/(v*(1 - v)), 2*q/(1 - v)], dp: [{ slot: 4, ds: [0, W, 0],
+      dc: [-2*q/(v*v), 2*q*(1 - 2*v)/(v*(1 - v))**2, 2*q/((1 - v)*(1 - v))] }] };
   }
-  const k = 4/((1 - v*v)*W*W), dk = 8*v/((1 - v*v)**2*W*W);
-  return { s: [-0.5*W, -0.5*v*W, 0.5*v*W, 0.5*W], c: [k, -k, -k, k], ds: [0, -0.5*W, 0.5*W, 0], dc: [dk, -dk, -dk, dk] };
+  if (kind === 'ptrap'){
+    const k = 4/((1 - v*v)*W*W), dk = 8*v/((1 - v*v)**2*W*W);
+    return { s: [-0.5*W, -0.5*v*W, 0.5*v*W, 0.5*W], c: [k, -k, -k, k], dp: [{ slot: 4, ds: [0, -0.5*W, 0.5*W, 0], dc: [dk, -dk, -dk, dk] }] };
+  }
+  /* the two-slope pulse (load.md): knots at −W/2, the joint (u − ½)W and W/2, heights q0·H, H, q2·H
+     (a jump to q0·H, a line to H, a line to q2·H, a drop to 0), H = 2/(W·Dn) for unit area,
+     Dn = u(1 + q0) + (1 − u)(1 + q2); slot 4 u, slots 8, 9 q0, q2 (wide engines) */
+  const q0 = p[o + 8], q2 = p[o + 9], Dn = v*(1 + q0) + (1 - v)*(1 + q2), H = 2/(W*Dn), a = v*W, b = (1 - v)*W;
+  const k1 = H*(1 - q0)/a, k2 = H*(q2 - 1)/b;
+  // ∂H/∂u, ∂H/∂q0, ∂H/∂q2, then each knot's step and ramp coefficients' derivatives
+  const Hu = -H*(q0 - q2)/Dn, H0 = -H*v/Dn, H2 = -H*(1 - v)/Dn;
+  const k1u = (1 - q0)*(Hu*v - H)/(v*a), k1q0 = (H0*(1 - q0) - H)/a, k1q2 = H2*(1 - q0)/a;
+  const k2u = (q2 - 1)*(Hu*(1 - v) + H)/((1 - v)*b), k2q0 = H0*(q2 - 1)/b, k2q2 = (H2*(q2 - 1) + H)/b;
+  const ramp = (x1, x2)=> [x1, x2 - x1, -x2];
+  return { s: [-0.5*W, (v - 0.5)*W, 0.5*W], c: ramp(k1, k2), d: [q0*H, 0, -q2*H], dp: [
+    { slot: 4, ds: [0, W, 0], dc: ramp(k1u, k2u), dd: [q0*Hu, 0, -q2*Hu] },
+    { slot: 8, ds: z3, dc: ramp(k1q0, k2q0), dd: [H + q0*H0, 0, -q2*H0] },
+    { slot: 9, ds: z3, dc: ramp(k1q2, k2q2), dd: [q0*H2, 0, -H - q2*H2] }] };
 }
 export function pwlShape(F, D, t, n, p, o, kind){
-  const mu = p[o + 1], s = Math.exp(p[o + 2]), W = s*Math.exp(p[o + 3]), v = p[o + 4], t1 = s*Math.exp(p[o + 5]), t2 = t1 + s*Math.exp(p[o + 6]), w2 = p[o + 7];
-  const at = pwlAtoms(kind, W, v), nk = at.s.length, taus = [t1, t2], s2 = s*s, is = 1/s;
+  const mu = p[o + 1], s = Math.exp(p[o + 2]), W = s*Math.exp(p[o + 3]), t1 = s*Math.exp(p[o + 5]), t2 = t1 + s*Math.exp(p[o + 6]), w2 = p[o + 7];
+  const at = pwlAtoms(kind, W, p, o), nk = at.s.length, taus = [t1, t2], s2 = s*s, is = 1/s, dp = at.dp, acc = new Float64Array(dp.length);
   const R0 = taus.map(tau=> s/tau), C0 = taus.map(tau=> 0.5/tau);
   for (let i = 0; i < n; i++){
     const z = t[i] - mu;
     if ((z - at.s[0])*is < -SKIP){ F[i] = 0; if (D) for (const d of D) d[i] = 0; continue; }
-    let d1 = 0, d3 = 0, d4 = 0, d5 = 0, d6 = 0, g0 = 0, g1 = 0;
+    let d1 = 0, d3 = 0, d5 = 0, d6 = 0, g0 = 0, g1 = 0;
+    acc.fill(0);
     for (let k = 0; k < nk; k++){
       const u = z - at.s[k], x = u*is, E = x > SKIP || x < -SKIP ? 0 : Math.exp(-0.5*x*x), Ph = 0.5*erfcE(-x, E), G = E*is/SQ2PI, Ps = x*Ph + E/SQ2PI;
+      const dk = at.d ? at.d[k] : 0, step = !!at.d;
       for (let j = 0; j < 2; j++){
         const tau = taus[j], r = R0[j], cw = j ? w2 : 1 - w2, X = x > r ? Math.exp(0.5*r*r - x*r) : 0, fe = emgE(x, E, C0[j], r, X);
-        const C = Ph - tau*fe, R = s*Ps - tau*C, ck = at.c[k], vR = ck*R;
+        const C = Ph - tau*fe, R = s*Ps - tau*C, ck = at.c[k], vR = step ? ck*R + dk*C : ck*R;
         if (j) g1 += vR; else g0 += vR;
         if (!D) continue;
         d1 -= cw*ck*C;
-        d3 += cw*(-ck*C*at.s[k] - 2*vR);
-        d4 += cw*(-ck*C*at.ds[k] + R*at.dc[k]);
-        const tg = ck*(-tau*C + s2*(G - fe) + tau*u*fe);
+        d3 += cw*(-ck*C*at.s[k] - 2*(ck*R));
+        dp.forEach((q, m)=>{ acc[m] += cw*(-ck*C*q.ds[k] + R*q.dc[k]); });
+        let tg = ck*(-tau*C + s2*(G - fe) + tau*u*fe);
+        if (step){
+          d1 -= cw*dk*fe;
+          d3 += cw*(-dk*fe*at.s[k] - dk*C);
+          dp.forEach((q, m)=>{ acc[m] += cw*(-dk*fe*q.ds[k] + C*q.dd[k]); });
+          tg += dk*(-(s2/tau)*(G - fe) - u*fe);
+        }
         d5 += cw*tg*t1/tau;
         if (j) d6 += cw*tg*(t2 - t1)/tau;
       }
@@ -310,7 +335,8 @@ export function pwlShape(F, D, t, n, p, o, kind){
     const f = (1 - w2)*g0 + w2*g1;
     F[i] = f;
     if (!D) continue;
-    D[0][i] = f; D[1][i] = d1; D[2][i] = -f + z*d1; D[3][i] = d3; D[4][i] = d4; D[5][i] = d5; D[6][i] = d6; D[7][i] = g1 - g0;
+    D[0][i] = f; D[1][i] = d1; D[2][i] = -f + z*d1; D[3][i] = d3; D[5][i] = d5; D[6][i] = d6; D[7][i] = g1 - g0;
+    dp.forEach((q, m)=>{ D[q.slot][i] = acc[m]; });
   }
   return F;
 }
@@ -346,6 +372,46 @@ export function dexpShape(F, D, t, n, p, o){
   }
   return F;
 }
+/* The truncated exponential pulse (load.md, 'pte'): a jump at μ decaying as e^(−s/τp), cut at W, of
+   unit area ⊗ the Gaussian ⊗ the tails; slot 3 ln(τp/σ), slot 4 ln(W/σ). With q = e^(−W/τp) and, for
+   a tail τ, HE(z) = (τE_τ − τp·E_τp)/(τ − τp) the Gaussian ⊗ Exp(τp) ⊗ Exp(τ) (dexpShape's term), each
+   tail's term is (HE(z) − q·HE(z − W))/(1 − q). The cut belongs to the pulse's exponential alone, so
+   τp and τ1 no longer commute. Derivatives from dexpShape's identities; ∂F/∂ls the stretch. */
+export function teShape(F, D, t, n, p, o){
+  const mu = p[o + 1], s = Math.exp(p[o + 2]), bp = s*Math.exp(p[o + 3]), W = s*Math.exp(p[o + 4]), t1 = s*Math.exp(p[o + 5]), t2 = t1 + s*Math.exp(p[o + 6]), w2 = p[o + 7];
+  const near = (b, a)=> Math.abs(a - b) < 1e-4*a ? a*(1 - 1e-4) : b, is = 1/s, kg = is/SQ2PI, taus = [t1, t2], bs = taus.map(a=> near(bp, a));
+  const q = Math.exp(-W/bp), c = 1/(1 - q), dqW = -q/bp, dqb = q*W/(bp*bp);
+  // at z = t − μ (a point's offset), the tail a's HE, its ∂/∂μ, a∂/∂a and b∂/∂b (b the pulse's τ)
+  const he = (z, a, b)=>{
+    const x = z*is;
+    if (x < -SKIP) return [0, 0, 0, 0];
+    const E = x > SKIP ? 0 : Math.exp(-0.5*x*x), G = kg*E;
+    const emg3 = tau =>{ const r = s/tau, X = x > r ? Math.exp(0.5*r*r - x*r) : 0, v = emgE(x, E, 0.5/tau, r, X); return [v, (v - G)/tau, r*r*(G - v) + v*(r*x - 1)]; };
+    const [Ea, Ma, Ta] = emg3(a), [Eb, Mb, Tb] = emg3(b), g = (a*Ea - b*Eb)/(a - b);
+    return [g, (a*Ma - b*Mb)/(a - b), a*(Ea + Ta - g)/(a - b), b*(g - Eb - Tb)/(a - b)];
+  };
+  for (let i = 0; i < n; i++){
+    const z = t[i] - mu;
+    if (z*is < -SKIP){ F[i] = 0; if (D) for (const d of D) d[i] = 0; continue; }
+    let g0 = 0, g1 = 0, d1 = 0, d3 = 0, d4 = 0, d5 = 0, d6 = 0;
+    for (let j = 0; j < 2; j++){
+      const a = taus[j], b = bs[j], cw = j ? w2 : 1 - w2, [H, Hm, Ha, Hb] = he(z, a, b), [K, Km, Ka, Kb] = he(z - W, a, b), Hd = H - q*K, g = c*Hd;
+      if (j) g1 = g; else g0 = g;
+      if (!D) continue;
+      d1 += cw*c*(Hm - q*Km);
+      d3 += cw*(bp*c*c*dqb*Hd + c*(Hb - bp*dqb*K - q*Kb));
+      d4 += cw*W*(c*c*dqW*Hd + c*(-dqW*K - q*Km));
+      const ta = c*(Ha - q*Ka);
+      d5 += cw*ta*t1/a;
+      if (j) d6 += cw*ta*(t2 - t1)/a;
+    }
+    const f = (1 - w2)*g0 + w2*g1;
+    F[i] = f;
+    if (!D) continue;
+    D[0][i] = f; D[1][i] = d1; D[2][i] = -f + z*d1; D[3][i] = d3; D[4][i] = d4; D[5][i] = d5; D[6][i] = d6; D[7][i] = g1 - g0;
+  }
+  return F;
+}
 /* Each kind's shape slots (internal order ls, slot 3, slot 4, lr1, lr2, w2): its start, limits and
    prior, and the slots held (fixed at their start). 'mix' the engine's. */
 const L_ = Math.log, KIND = {
@@ -372,9 +438,20 @@ KIND.ptri = pulseKind([L_(3), L_(0.05), L_(8), 1], [0, -1, 1, 1], [2]);
 KIND.psaw = pulseKind([L_(3), L_(0.05), L_(8), 1], [0.5, 0.02, 0.98, 0.3], []);
 KIND.ptrap = pulseKind([L_(3), L_(0.05), L_(8), 1], [0.5, 0, 0.95, 0.3], []);
 KIND.pdexp = pulseKind([L_(0.5), L_(0.02), L_(5), 1], [0, -1, 1, 1], [2]);
+/* the two-slope pulses (load.md; wide engines, 10 slots a peak: slots 8, 9 the heights q0, q2 over the
+   joint's, each 0.5 ± 5, 0–100: wide): 'p2a' rising from 0 (q0 held at 0), 'p2b' a ramp and a plateau (q0 at 0,
+   q2 at 1), 'p2c' all three heights, 'p2d' a jump and two slopes down to 0 (q2 held at 0) */
+const P2 = pulseKind([L_(3), L_(0.05), L_(8), 1], [0.5, 0.02, 0.98, 0.3], []);
+const p2Kind = (q0, q2, held)=> ({ start: [...P2.start, q0, q2], lo: [...P2.lo, 0, 0], hi: [...P2.hi, 100, 100], pm: [...P2.pm, 0.5, 0.5], ps: [...P2.ps, 5, 5], held, rel: true });
+KIND.p2a = p2Kind(0, 0.5, [6]);
+KIND.p2b = p2Kind(0, 1, [6, 7]);
+KIND.p2c = p2Kind(0.5, 0.5, []);
+KIND.p2d = p2Kind(0.5, 0, [7]);
+// the truncated exponential pulse: τp/σ ln 1 ± 1 (0.02–20), W/σ ln 4 ± 1 (0.05–30)
+KIND.pte = pulseKind([0, L_(0.02), L_(20), 1], [L_(4), L_(0.05), L_(30), 1], []);
 const SHAPES = { bg: bgShape, tri: triShape, plug: plugShape, plugs: plugShape, plugsf: (F, D, t, n, p, o, e)=> plugFast(F, D, t, n, p, o, e, false),
-  plugr: (F, D, t, n, p, o, e)=> plugFast(F, D, t, n, p, o, e, true), pdexp: dexpShape,
-  ...Object.fromEntries(['ptri', 'psaw', 'ptrap'].map(kd=> [kd, (F, D, t, n, p, o)=> pwlShape(F, D, t, n, p, o, kd)])) };
+  plugr: (F, D, t, n, p, o, e)=> plugFast(F, D, t, n, p, o, e, true), pdexp: dexpShape, pte: teShape,
+  ...Object.fromEntries(['ptri', 'psaw', 'ptrap', 'p2a', 'p2b', 'p2c', 'p2d'].map(kd=> [kd, (F, D, t, n, p, o)=> pwlShape(F, D, t, n, p, o, kd)])) };
 // each kind's cache of terms (termsOf(n): the engine's four EMGs)
 const TERMS = { tri: termsTri, plugsf: plugCache, plugr: plugCache };
 // each peak's shape kind (fit.x.model): 'mix' the engine's, 'bg' the bi-Gaussian core, 'tri' three Gaussians
@@ -653,7 +730,7 @@ export function windowProblem(t, y, win, fit, excluded = [], pStart = null){
     return J;
   };
   const sc = new Float64Array(nPar);
-  const SC = [Math.max(Math.abs(x0[0]), 10*noise), 0.1, 0.3, 0.3, 0.1, 0.3, 0.5, 0.03];
+  const SC = [Math.max(Math.abs(x0[0]), 10*noise), 0.1, 0.3, 0.3, 0.1, 0.3, 0.5, 0.03, ...Array(NP - 8).fill(0.3)];
   for (let k = 0; k < npk; k++){ const r = rowOf(X.xs, peaks[k], SC.slice(2)); for (let i = 0; i < NP; i++) sc[NP*k + i] = i < 2 ? SC[i] : r[i - 2]; }
   for (let k = 0; k < ng; k++){ sc[iG + 3*k] = 5*noise; sc[iG + 3*k + 1] = 0.3; sc[iG + 3*k + 2] = 0.3; }
   sc[iB] = 10*noise; for (let k = 1; k < nb; k++) sc[iB + k] = noise/10;

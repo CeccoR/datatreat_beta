@@ -1,11 +1,12 @@
 # GC fit: the fragile fits, and the system peak S310
 
-Four later studies build on this one: [constraints.md](constraints.md), on the constraints on the
+Five later studies build on this one: [constraints.md](constraints.md), on the constraints on the
 peak's shape, the cheap remedies and the plain bound on S310; [shape.md](shape.md), on which
 peak-shape model has no trap; [plug.md](plug.md), on the sloped plug as the only model, fast, with
-thresholds that do not inflate (its peaks coupled); and [pulse.md](pulse.md), on the pulse shapes
+thresholds that do not inflate (its peaks coupled); [pulse.md](pulse.md), on the pulse shapes
 with one shape and one parameter set for every peak, the constant underneath, and starts from the
-peaks' raw shapes.
+peaks' raw shapes; and [load.md](load.md), on whether the peak's shape changes with its area, the
+run files as two instruments, and the pulses with two slopes or an exponential decay.
 
 Research, not part of the app: no app file is changed. The engine studied is `gc-tcd.js` at
 v626 (ca9c27c, `ENGINE_ID` `tcd-7`). Its `windowProblem`, `fitOnce` and `fitPeaks` are copied in
