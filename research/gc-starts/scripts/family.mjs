@@ -2,8 +2,9 @@
      node family.mjs OUT [--check]          (OUT: a folder for the engine's file)
    For each start class (R: START's second Gaussian, dm 0.9, fc 0.2; R15: on the right, dm 1.5,
    fc 0.15; L: on the left, dm −1.5, fc 0.15; the shape without a second Gaussian, fc 0, for the
-   front; RS, LS: R and L with START's second tail; and gc-fragile's sawtooth, psaw, W/σ and ρ at
-   their priors' means 3 and 0.5), the unit shape (σ = 1,
+   front; RS, LS: R and L with START's second tail; gc-fragile's sawtooth, psaw, W/σ and ρ at
+   their priors' means 3 and 0.5; its two-slope pulse ending at 0, p2d, W/σ 3, the joint at 0.5, the
+   front's height q0 at its start 0.5; its truncated exponential, pte, τp/σ 1, W/σ 4), the unit shape (σ = 1,
    its second tail as its class has it) over lr1 from ln 0.35 to ln 3, finely sampled, described as
    the start describes a peak (csDescribe): the asymmetry a = ln(R10/L10), and lr1, ln(W50/σ), the
    apex's offset (ta − μ)/σ and ln(H·σ/A), each fitted by a polynomial of degree 4 in a; the front
@@ -20,7 +21,8 @@ const { E, method } = await engine('', path.join(OUT, 'engines'));
 const fit = E.fitDefaults(method.fit);
 const DEG = 4, NL = 81, LO = Math.log(0.35), HI = Math.log(3);
 const CLASSES = { front: ['mix', 0.9, 0], R: ['mix', 0.9, 0.2], R15: ['mix', 1.5, 0.15], L: ['mix', -1.5, 0.15],
-  RS: ['mix', 0.9, 0.2, 'start'], LS: ['mix', -1.5, 0.15, 'start'], psaw: ['psaw', Math.log(3), 0.5] };
+  RS: ['mix', 0.9, 0.2, 'start'], LS: ['mix', -1.5, 0.15, 'start'], psaw: ['psaw', Math.log(3), 0.5],
+  p2d: ['p2d', Math.log(3), 0.5], pte: ['pte', 0, Math.log(4)] };
 // a class's second tail: [lr2, w2] at its kind's priors' means, or at its start (START's)
 const tailsOf = (kind, which)=>{ const K = E.csKind(kind), v = which === 'start' ? K.start : K.pm; return [v[4], v[5]]; };
 const fine = Float64Array.from({ length: 7201 }, (_, i)=> -12 + 0.005*i);

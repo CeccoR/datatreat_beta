@@ -1,5 +1,5 @@
 /* Bias, power and the false rate on synthetic chromatograms, each start rule against the engine's:
-     node synth.mjs OUT --specs=";cs" [--per=2] [--reps=6] [--blanks=10] [--pieces=4]
+     node synth.mjs OUT --specs=";cs" [--per=2] [--reps=6] [--blanks=10] [--pieces=4] [--split2=REGEX]
    The generator, as gc-fragile's synth.mjs: a chromatogram's fit at its best known minimum (the
    lowest cost of any free-fit run in OUT on the engine's points) gives the window's noiseless model;
    the gas's peak is set to a known area (0, the blank; 3 and 10 times its sd in that fit; its fitted
@@ -12,17 +12,20 @@
      free; from each blank's fit, --pieces noise fits (the fit less the gas's peak, plus a piece of
      fresh noise less its mean), fitted as the blank was; T the app's (the k-th largest of a
      chromatogram's pooled noise areas); the blanks above it (5 % expected), and T against the
-     engine's on the same pieces.
+     engine's on the same pieces; and the false rate by series (series.mjs).
+   --split2: the files run at a split of 2:1, for a spec that holds a time scale from the GC method
+   (gc-fragile's vf options; run.mjs's --split2).
    Writes nothing; prints aggregates only. */
 import fs from 'node:fs';
 import path from 'node:path';
 import v8 from 'node:v8';
 import { load, flat, costUnder, bestKnown, todayRuns, finitePoints, e, med, quant, mean } from '../../gc-fragile/scripts/lib.mjs';
 import { engine } from './engine.mjs';
+import { SERIES } from './series.mjs';
 
 const arg = (k, d)=>{ const a = process.argv.find(s=> s.startsWith(`--${k}=`)); return a ? a.slice(k.length + 3) : d; };
 const OUT = process.argv[2], SPECS = arg('specs', ';cs').split(';'), per = Number(arg('per', 2)), reps = Number(arg('reps', 6));
-const blanks = Number(arg('blanks', 10)), pieces = Number(arg('pieces', 4));
+const blanks = Number(arg('blanks', 10)), pieces = Number(arg('pieces', 4)), re2 = new RegExp(arg('split2', '^$'));
 const LEVELS = ['blank', '3 sd', '10 sd', 'fitted'], GAS = [['H₂', 0], ['O₂', 1]], MA = [1, 1.4, 1.0, 0.3];
 const files = v8.deserialize(fs.readFileSync(path.join(OUT, 'data.bin'))), byName = Object.fromEntries(files.map(f=> [f.name, f.d]));
 const engines = [];
@@ -49,6 +52,7 @@ for (const name of [...new Set(base.map(x=> x.file))]){
 const acc = engines.map(()=> []), nul = engines.map(()=> []);
 for (const i of pick){
   const x = base[i], w = B.of(i, x.w).w, { t, y } = finitePoints(byName[x.file], x.j), fit0 = E0.fitDefaults(M0.fit);
+  for (const en of engines) if (en.method.fit.x.vf) en.method.fit.x.vf.split = re2.test(x.file) ? 2 : 1;
   const P = E0.windowProblem(t, y, win, fit0, w.excluded, w.p), { tw, tc, npk, ng, nb } = P, N = tw.length;
   const m0 = E0.windowModelK(Float64Array.from(w.p), tw, tc, npk, ng, nb, true, undefined, P.kinds, P.triD);
   const target = diffSd(Float64Array.from(P.yw, (v, q)=> v - m0.total[q]));
@@ -84,4 +88,9 @@ engines.forEach((en, s)=> GAS.forEach(([G, k])=>{
   const X = nul[s].filter(v=> v.k === k), fr = X.reduce((q, v)=>{ const t = verdictT(v.noise); return q + v.blank.filter(a=> a > t).length; }, 0)/X.reduce((q, v)=> q + v.blank.length, 0);
   const ratio = X.map(v=>{ const r0 = nul[0].find(u=> u.i === v.i && u.k === k); return verdictT(v.noise)/verdictT(r0.noise); }).filter(Number.isFinite);
   console.log(`| ${en.spec || 'the engine'} | ${G} | ${e(mean(z('10 sd')))}, ${e(mean(z('fitted')))} | ${e(rms(z('10 sd')))}, ${e(rms(z('fitted')))} | ${e(100*med(at('fitted').map(v=> v.area/v.truth - 1)), 3)} | ${e(T)} | ${e(100*det('3 sd'), 0)} %, ${e(100*det('10 sd'), 0)} % | ${e(100*fr, 1)} % | ×${e(med(ratio), 3)} [${e(Math.min(...ratio))}, ${e(Math.max(...ratio))}] |`);
+}));
+console.log('\n| rule | gas | false rate at the app\'s T, by series: ' + SERIES.map(([n])=> n.split(' ')[0]).join(', ') + ' (blanks) |\n|---|---|---:|');
+engines.forEach((en, s)=> GAS.forEach(([G, k])=>{
+  const cells = SERIES.map(([, inS])=>{ const X = nul[s].filter(v=> v.k === k && inS(base[v.i].file)), n = X.reduce((q, v)=> q + v.blank.length, 0); return `${e(100*X.reduce((q, v)=>{ const t = verdictT(v.noise); return q + v.blank.filter(a=> a > t).length; }, 0)/n, 1)} % (${n})`; });
+  console.log(`| ${en.spec || 'the engine'} | ${G} | ${cells.join(', ')} |`);
 }));

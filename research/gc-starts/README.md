@@ -1,5 +1,9 @@
 # GC fit: analytic starts from the raw peak
 
+The final test of this start on gc-fragile's sawtooth, two-slope pulse and truncated exponential,
+with the injection's time scale from the GC method, is [../gc-final/README.md](../gc-final/README.md)
+(its classes `p2d` and `pte` are added to `CS_MAPS` there).
+
 Research, not part of the app: no app file is changed. The engine is `gc-tcd.js` at v626
 (`ENGINE_ID` `tcd-7`), with gc-fragile's harness ([../gc-fragile/README.md](../gc-fragile/README.md):
 `scripts/fit-core.part.js`, `scripts/engine.mjs`) and this study's `scripts/starts.part.js` spliced

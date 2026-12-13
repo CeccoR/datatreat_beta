@@ -675,8 +675,17 @@ export function windowProblem(t, y, win, fit, excluded = [], pStart = null){
     const j = 2 + INT.indexOf(c);
     if (fixed[a][j - 2] === undefined && fixed[b][j - 2] === undefined) pairs.push({ a, b, j, rel: LEN.includes(j) && K[a].rel, w: fit.priorWeight/(typeof CP.sd === 'number' ? CP.sd : CP.sd[c]) });
   }
-  // a length held in seconds inside each peak (fit.x.absLen { slot, mean, sd }: a row w·(ls + slot − mean)/sd a peak, the slot's length in seconds; pulse.md §4)
-  const AL = X.absLen, anchors = AL ? peaks.map((_, k)=> ({ k, j: 2 + INT.indexOf(AL.slot), w: fit.priorWeight/AL.sd })) : [];
+  /* a length held in seconds inside each peak (fit.x.absLen { slot, mean, sd }: a row w·(ls + slot − mean)/sd a peak, the slot's
+     length in seconds; pulse.md §4); or, for the gases only, at the injection's time scale from the GC method (fit.x.vf: gc-final:
+     the loop's volume V over the flow F that sweeps it, F the column's flow × (1 + the split ratio) or the column's alone,
+     × a factor, by gas or for all; vf.gas: one gas only) */
+  const VF = X.vf && { slot: 'lr1', loop: 0.25, column: 14, split: 1, flow: 'total', factor: 1, sd: 1e-4, ...X.vf };
+  const vfMean = pk => Math.log(60*VF.loop*byPeak(VF.factor, pk, 1)/(VF.flow === 'total' ? VF.column*(1 + VF.split) : VF.column));
+  const AL = VF ? { slot: VF.slot, sd: VF.sd, gas: VF.gas || true } : X.absLen;
+  const anchors = AL ? peaks.map((pk, k)=> ({ k, j: 2 + INT.indexOf(AL.slot), w: fit.priorWeight/AL.sd, gas: pk.gas, mean: VF ? vfMean(pk) : AL.mean }))
+    .filter(c=> !AL.gas || (AL.gas === true ? c.gas : c.gas === AL.gas)) : [];
+  // a time scale held from the method starts where it is held (the start's own length would fight the stiff row)
+  if (VF) for (const c of anchors){ const i = NP*c.k + c.j; x0[i] = Math.min(Math.max(c.mean - x0[NP*c.k + 2], lo[i] + 1e-9), hi[i] - 1e-9); }
   const nSoft = X.fcSoft ? npk : 0, nPrior = npk*NPR + 3*stepPriors.length, m = N + nPrior + nSoft + pairs.length + anchors.length;
   const lenOf = (p, k, c)=> p[NP*k + c.j] + (c.rel ? p[NP*k + 2] : 0);
   const logW0 = Math.log(fit.step.width), wSd = fit.step.widthLogSd;
@@ -696,7 +705,7 @@ export function windowProblem(t, y, win, fit, excluded = [], pStart = null){
     }
     for (let k = 0; k < nSoft; k++) r[o++] = w*X.fcSoft/p[NP*k + 4];
     for (const c of pairs) r[o++] = c.w*(lenOf(p, c.a, c) - lenOf(p, c.b, c));
-    for (const c of anchors) r[o++] = c.w*(p[NP*c.k + 2] + p[NP*c.k + c.j] - AL.mean);
+    for (const c of anchors) r[o++] = c.w*(p[NP*c.k + 2] + p[NP*c.k + c.j] - c.mean);
     return r;
   };
   const jacobian = p =>{

@@ -9,7 +9,8 @@
    - against the reference's fit on the same points: the cost lower / higher by more than 1, its total;
      the areas moved by ≥ 1 sd (H₂ + O₂);
    - above the best known minimum by more than 1: the lowest cost any free-fit run in OUT of the same
-     peak shape (today's, or the sawtooth: psaw in its tag) reached on the same points (every rule,
+     model (today's shape, or gc-fragile's psaw, p2a–p2d, pte, plugr by its tag, with the same time scale held, if any)
+     reached on the same points (every rule,
      twin and varied start);
    - the varied starts: all within 1 of each other (the starts agree);
    - the restarts (χ²ᵣ > 4 or the step 3 sd off its prior): made, won;
@@ -27,7 +28,8 @@ const TW = ['recip', 'scale', 'nudge', 'nudgeM', 'nudge7', 'nudge7M', 'nudge5'];
 const tagOf = (r, t)=> r ? `f-${r}${t ? `+${t}` : ''}` : `f0${t ? `-${t}` : ''}`;
 const has = tag => fs.existsSync(path.join(OUT, `${tag}.bin`));
 const keyOf = w => JSON.stringify([w.spikes, w.excluded]);
-const base = flat(load(OUT, tagOf(BASE))), shapeOf = tag => /psaw/.test(tag) ? 'psaw' : 'mix';
+// a run's model: its peak shape and any time scale it holds (gc-fragile's vf options), the classes of the best known
+const base = flat(load(OUT, tagOf(BASE))), shapeOf = tag =>{ const t = tag.replace(/\.bin$/, ''); return (t.match(/psaw|p2[a-d]|pte|plugr/) || ['mix'])[0] + (t.match(/(?:[-+]vf[^+]*)+/) || [''])[0].replace(/^-/, '+'); };
 // the best known: the lowest cost of any free-fit run of the same shape on each chromatogram's points
 const best = new Map();
 for (const f of fs.readdirSync(OUT).filter(f=> /^f(0|-).*\.bin$/.test(f))) flat(load(OUT, f.slice(0, -4))).forEach((x, i)=>{

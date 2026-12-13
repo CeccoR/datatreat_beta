@@ -3,29 +3,32 @@
    --fits noise fits a gas (the mix of free fits, noise fits and refits stays a real
    integration's); each round runs every engine once, the order rotated; a round's ratio is the
    engine's time over the reference's (< 1: faster), the median over the rounds kept with its range.
-     node bench.mjs DATA OUT --specs=";cs;cs,csNoWin" [--fits=4] [--rounds=5] [--per=2]
-   (a spec as run.mjs's --spec; the empty one: the engine). Prints timings only. */
+     node bench.mjs DATA OUT --specs=";cs;cs,csNoWin" [--fits=4] [--rounds=5] [--per=2] [--split2=REGEX]
+   (a spec as run.mjs's --spec; the empty one: the engine; --split2 as run.mjs's). Prints timings only. */
 import path from 'node:path';
 import { listFiles, readFile, planOf, now, fmt } from '../../gc-speed/scripts/lib.mjs';
 import { engine } from './engine.mjs';
 
 const arg = (k, d)=>{ const a = process.argv.find(s=> s.startsWith(`--${k}=`)); return a ? a.slice(k.length + 3) : d; };
 const [DATA, OUT] = process.argv.slice(2).filter(s=> !s.startsWith('--'));
-const specs = arg('specs', '').split(';'), fits = Number(arg('fits', 4)), rounds = Number(arg('rounds', 5)), per = Number(arg('per', 2));
+const specs = arg('specs', '').split(';'), fits = Number(arg('fits', 4)), rounds = Number(arg('rounds', 5)), per = Number(arg('per', 2)), re2 = new RegExp(arg('split2', '^$'));
 const engines = [];
 for (const s of specs) engines.push(await engine(s, path.join(OUT, 'engines')));
+// each engine's method at each split ratio (the same where its spec holds no time scale from the GC method)
+const methodAt = (en, split)=>{ if (!en.method.fit.x.vf) return en.method; const m = structuredClone(en.method); m.fit.x.vf.split = split; return m; };
+const M = engines.map(en=> ({ 1: methodAt(en, 1), 2: methodAt(en, 2) }));
 const jobs = [];
 for (const f of listFiles(DATA)){
   const d = readFile(DATA, f.file);
   if (d.error) continue;
   const plan = planOf(engines[0].E, d, f.std), n = d.cols.length, k = Math.min(per, n);
-  for (let i = 0; i < k; i++){ const c = Math.floor((i + 0.5)*n/k); jobs.push({ std: f.std, t: d.t, y: d.cols[c], plan: plan[c].fits ? { ...plan[c], fits: Math.min(plan[c].fits, fits) } : plan[c] }); }
+  for (let i = 0; i < k; i++){ const c = Math.floor((i + 0.5)*n/k); jobs.push({ std: f.std, split: re2.test(f.name) ? 2 : 1, t: d.t, y: d.cols[c], plan: plan[c].fits ? { ...plan[c], fits: Math.min(plan[c].fits, fits) } : plan[c] }); }
 }
 const GROUPS = { all: ()=> true, runs: j => !j.std, standards: j => j.std };
 const ms = engines.map(()=> Object.fromEntries(Object.keys(GROUPS).map(g=> [g, []])));
 for (let r = 0; r < rounds; r++) for (let q = 0; q < engines.length; q++){
-  const k = (q + r) % engines.length, { E, method } = engines[k], t = Object.fromEntries(Object.keys(GROUPS).map(g=> [g, 0]));
-  for (const j of jobs){ const t0 = now(); E.integrateChromatogram(j.t, j.y, method, j.plan); const dt = now() - t0; for (const g in GROUPS) if (GROUPS[g](j)) t[g] += dt; }
+  const k = (q + r) % engines.length, { E } = engines[k], t = Object.fromEntries(Object.keys(GROUPS).map(g=> [g, 0]));
+  for (const j of jobs){ const t0 = now(); E.integrateChromatogram(j.t, j.y, M[k][j.split], j.plan); const dt = now() - t0; for (const g in GROUPS) if (GROUPS[g](j)) t[g] += dt; }
   for (const g in GROUPS) ms[k][g].push(t[g]);
 }
 const med = a => a.slice().sort((x, y)=> x - y)[a.length >> 1];

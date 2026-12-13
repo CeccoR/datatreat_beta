@@ -15,7 +15,7 @@ const AT = "/* _fit's least-squares problem:";
 const EDITS = [
   ['  if (pStart){ const g = p0;', '  let csA0 = null;\n  if (pStart){ const g = p0;'],
   ['    if (X.astart) p0 = rawStart(p0, tw, yw, noise, peaks, kinds, K, fit, fixed);',
-    '    if (X.astart) p0 = rawStart(p0, tw, yw, noise, peaks, kinds, K, fit, fixed);\n    if (X.cs){ csA0 = p0[0]*(1 + (X.nudge || 0)); p0 = analyticStart(p0, tw, yw, tc, noise, peaks, stepsC, nb, fit, X.cs, kinds, K); }'],
+    '    if (X.astart) p0 = rawStart(p0, tw, yw, noise, peaks, kinds, K, fit, fixed);\n    if (X.cs){ csA0 = p0[0]*(1 + (X.nudge || 0)); p0 = analyticStart(p0, tw, yw, tc, noise, peaks, stepsC, nb, fit, X.cs, kinds); }'],
   ['const SC = [Math.max(Math.abs(x0[0]), 10*noise),', 'const SC = [Math.max(Math.abs(csA0 !== null && X.cs.keepScale !== false ? csA0 : x0[0]), 10*noise),'],
   // the gas a noise fit leaves out (analyticStart counts that peak's analytic starts apart)
   ['    if (!pk.gas) return null;\n    const bg = Float64Array.from(base,', '    if (!pk.gas) return null;\n    FIT_STATS.absent = pk.gas;\n    const bg = Float64Array.from(base,'],

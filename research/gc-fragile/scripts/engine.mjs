@@ -124,6 +124,10 @@ const OPTIONS = {
   // pulse.md: a negative second tail (w2 down to −0.5: an undershoot after the peak), for every peak
   // pulse.md §4: the constant held: the sloped plug's T/σ at 2.87 (every peak), the sawtooth's W at 1.65 s (every peak, sd 0.02 in its log)
   fixTs: { fix: { all: { dm: Math.log(2.87) } } }, absW: { absLen: { slot: 'dm', mean: Math.log(1.65), sd: 0.02 } },
+  // gc-final: a gas's time scale held at the loop's V/F (τ1; slot 3: the pulse's W, the plug's T, pte's τp; slot 4: pte's W),
+  // the column's 14 mL/min alone as F (vf14), one gas only (vfH, vfO), × a factor (vfx1.5, vfxO0.8 …); run.mjs --split2 sets each file's split ratio
+  vfT1: { vf: { slot: 'lr1' } }, vfS3: { vf: { slot: 'dm' } }, vfS4: { vf: { slot: 'fc' } }, vf14: { vf: { flow: 'column' } },
+  vfH: { vf: { gas: 'h2' } }, vfO: { vf: { gas: 'o2' } },
   neg: { lim: { all: { w2: [-0.5, 0.5] } }, prior: { all: { w2: [0, 0.1] } } }, noRob: { ctx: { noise: { noRobust: true }, held: { noRobust: true } } },
   tol6: { tol: { ftol: 1e-6, xtol: 1e-6, gtol: 1e-6 } }, tol7: { tol: { ftol: 1e-7, xtol: 1e-7, gtol: 1e-7 } }, tolF6: { tol: { ftol: 1e-6 } }, tolF7: { tol: { ftol: 1e-7 } }, tolN6: { ctx: { noise: { tol: { ftol: 1e-6, xtol: 1e-6, gtol: 1e-6 } } } },
   tolR4: { tolRobust: { ftol: 1e-4, xtol: 1e-4, gtol: 1e-4 } }, rob50: { robustNfev: 50 }, rob30: { robustNfev: 30 },
@@ -148,7 +152,12 @@ function replaceOnce(src, a, b){
    scale: the factor the data are multiplied by }, its file written under dir */
 export async function engine(spec, dir){
   const names = spec.split(',').filter(Boolean);
-  const from = { from270: 270, from272: 272 }, bad = names.filter(n=> n !== 'recip' && n !== 'scale' && !from[n] && !OPTIONS[n]);
+  // vfx1.5: the held time scale × 1.5 for every gas; vfxO0.8: O₂'s × 0.8 (vfxH H₂'s); vfsd0.15: a soft prior, sd 0.15 in the log, in place of the hold
+  const from = { from270: 270, from272: 272 }, factorOf = n =>{
+    const m = n.match(/^vfx([HO]?)(\d+(?:\.\d+)?)$/), d = n.match(/^vfsd(\d+(?:\.\d+)?)$/);
+    return m ? { vf: { factor: m[1] ? { [m[1] === 'H' ? 'h2' : 'o2']: Number(m[2]) } : Number(m[2]) } } : d ? { vf: { sd: Number(d[1]) } } : null;
+  };
+  const bad = names.filter(n=> n !== 'recip' && n !== 'scale' && !from[n] && !OPTIONS[n] && !factorOf(n));
   if (bad.length) throw new Error(`no option ${bad.join(', ')}`);
   let src = fs.readFileSync(new URL('gc-tcd.js', ROOT), 'utf8');
   const a = src.indexOf(FROM), b = src.indexOf(TO);
@@ -162,7 +171,7 @@ export async function engine(spec, dir){
   fs.writeFileSync(file, src);
   const url = pathToFileURL(file).href, E = await import(url);
   const method = structuredClone(E.DEFAULT_METHOD);
-  method.fit.x = names.filter(n=> OPTIONS[n]).map(n=> OPTIONS[n]).reduce(merge, {});
+  method.fit.x = names.map(n=> OPTIONS[n] || factorOf(n)).filter(Boolean).reduce(merge, {});
   for (const n of names) if (from[n]) method.windows[0].from = from[n];
   return { spec, E, url, method, scale: names.includes('scale') ? 1 + 1e-12 : 1 };
 }
