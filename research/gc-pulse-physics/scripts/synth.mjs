@@ -4,11 +4,14 @@
    - τ_max and σ_max (recover.mjs's rule) on G(σ) ⊗ ((1 − w2)Exp(τ1) + w2·Exp(τ2)): does a heavy second tail
      lengthen τ_max past τ1?
    - the transfer kernel (transfer.mjs's) between two stacks: an exponential stretched ×1.5 (its prediction
-     +τ_B² − τ_A², +2(τ_B³ − τ_A³)), and a Gaussian added (+s², 0).
+     +τ_B² − τ_A², +2(τ_B³ − τ_A³)), and a Gaussian added (+s², 0);
+   - the parametric kernel (kernel.mjs, scaling.mjs's models) between two stacks of 120: an exponential stretched ×1.5
+     or ×19/14, with or without a Gaussian added, and no change: the free fit's r, τA, Δσ², and how much worse the
+     inlet's and the cell's models fit (Δχ² in the units of the correlated noise, ÷ 2.75).
      node synth.mjs */
-import { design, refine, normal, solve, transferNormal, smooth, moments, edges, fmt } from './lib.mjs';
+import { design, refine, normal, solve, transferNormal, smooth, moments, edges, lcg, fmt } from './lib.mjs';
+import { problem, fit, R_INLET, R_CELL } from './kernel.mjs';
 
-const lcg = seed =>{ let s = seed >>> 0 || 1; return ()=>{ s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return (s + 0.5)/4294967296; }; };
 const u01 = lcg(20261214), gauss = ()=> Math.sqrt(-2*Math.log(u01()))*Math.cos(2*Math.PI*u01());
 const fine = edges(-4, 16, 0.02);
 // a shape's histogram on fine bins (area 1): G(σ) is the design's kernel; here the tails' mixture, or Exp ⊗ Exp
@@ -41,4 +44,12 @@ for (const [label, hA, hB, sA, sB, pv, pk] of [
   refine([{ items: B, kern: { sigma: 0.3 } }], e, { iters: 3 });
   const rA = refine([{ items: A, kern: { sigma: 0.25 } }], e, { iters: 3 }), eK = edges(-1.5, 4), r = smooth(transferNormal(B, rA.p, e, 0.25, eK)), m = moments(r.p, eK);
   console.log(`| ${label} | ${fmt(pv)}, ${fmt(pk)} | ${fmt(m.k2 - 0.1*0.1/12)}, ${fmt(m.k3)} |`);
+}
+console.log('\n| change (σ 0.45 s, w2 0.05, τ2 1.8 s) | free fit: r, τA (s), Δσ² (s²) | Δχ² (noise units): inlet (×1.5 from 0.357 s), cell (×19/14, τA free) |\n|---|---:|---:|');
+for (const [label, tA, r, ds2] of [['Exp ×1.5 from 0.357 s', 0.357, R_INLET, 0], ['Exp ×19/14 from 0.400 s', 0.4, R_CELL, 0], ['Exp ×1.5 from 0.357 s, Gaussian +0.03 s²', 0.357, R_INLET, 0.03], ['none', 0.357, 1, 0]]){
+  const A = stack(mixture(tA, 1.8, 0.05), 0.45, 120), B = stack(mixture(r*tA, 1.8, 0.05), Math.sqrt(0.45**2 + ds2), 120);
+  for (const items of [A, B]) refine([{ items, kern: { sigma: 0.3 } }], e, { iters: 3 });
+  const P = problem(refine([{ items: A, kern: { sigma: 0.25 } }], e, { iters: 2 }).p, e, B, 'o2');
+  const F = fit(P, {}, [{ r: 1.5, tB: 0.5 }, { r: 1.2, tB: 0.7 }, { r: 2, tB: 0.4 }]), U = fit(P, { r: R_INLET, tB: R_INLET*0.357 }, []), D = fit(P, { r: R_CELL }, [{ tB: 0.5 }, { tB: 0.8 }]);
+  console.log(`| ${label} | ${fmt(F.th.r, 2)}, ${fmt(F.th.tB/F.th.r)}, ${fmt(F.th.ds2)} | ${fmt((U.chi2 - F.chi2)/2.75, 1)}, ${fmt((D.chi2 - F.chi2)/2.75, 1)} |`);
 }

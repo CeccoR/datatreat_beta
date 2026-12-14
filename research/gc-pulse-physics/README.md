@@ -5,17 +5,50 @@ gc-fragile's harness and gc-starts' analytic start ([../gc-final/README.md](../g
 physical shapes are spliced into it by this folder's `scripts/engine.mjs`. The data are the user's 9 run files
 (420 chromatograms) and `CALS_filtrato` (21 standards); only aggregates, counts and file names are quoted. The
 two instruments as in gc-final: **A** (March, split 2:1, F = 42 mL/min, V/F = 0.357 s) and **B** (November and
-the standards, split 1:1, F = 28 mL/min, V/F = 0.536 s), V the 0.25 mL loop, F the flow through the inlet.
+the standards, split 1:1, F = 28 mL/min, V/F = 0.536 s), V the 0.25 mL loop, F the flow through the inlet. **The
+TCD's makeup was 5 mL/min in A and 0 in B** (the user's, after this study's first version took the downstream side
+as the same in both): the cell's flow F_cell is the column's 14 mL/min + 5 in A, + 0 in B. This version tests what
+that changes (§2.4–2.5) and revises the conclusions for it; 95 % intervals are a two-stage bootstrap (the files, then
+the chromatograms in each).
 
 **In short:**
-- **The injection delivers an exponential washout of time constant ≈ V/F, for every gas** (§2.3; by gas, O₂
-  0.9–1.1 and H₂ 1.0–1.3 V/F, §2.2). Between A and B
-  only F changes, by ×1.5; O₂'s peak changes from A to B by exactly what an exponential of τ = V/F stretched
-  ×1.5 adds: a free non-negative transfer kernel adds 0.170–0.191 s² of variance and 0.198–0.259 s³ of third
-  cumulant against the exponential's 0.160 and 0.217, which put the element at τ = 0.35–0.39 s in A (V/F
-  0.357), skewness 1.7–1.8 (an exponential's is 2, a plug's 0). The same tool on synthetic stacks reads an
-  exponential stretch within 2 % and a Gaussian change as κ₃ = 0. S310, which bypasses the injector, does not
-  change (0.03 s², 0.00 s³).
+- **From A to B two flows change, not one** (§1, §2.4). The inlet's, 42 → 28 mL/min, stretches the loop's and the
+  VI's times ×1.5; the cell's, 19 → 14 mL/min, stretches the cell's, the makeup tee's and any volume it sweeps
+  ×19/14 = 1.36; and the TCD, a concentration detector, gives A ×14/19 = 0.737 of B's area for the same moles. The
+  two stretches differ by 10 %: one A → B comparison tells them apart only for an element measured to a few per
+  cent, or with a control that passes one side alone.
+- **S310 is that control: a species that passes the cell and not the injector** (§2.5). Its area A/B is 0.74–0.76
+  [0.67, 0.81], the cell's dilution (undiluted, 1, is out); it does not follow the sample (ρ with O₂'s area −0.18 to
+  0.13; its τ1 does not stretch, ×0.94–1.08); the baseline step at 305 s, a flow or pressure change, goes 0.84–0.91.
+  So the downstream side is not the same in A and B, and S310's invariance never showed that it was: what S310 shows
+  is that the cell's flow changes nothing visible there but the areas. In its core, no exponential stretched (any
+  stirred volume at the cell ≤ 20–41 µL; the gases' washout put there costs 440 noise units) and no Gaussian added
+  beyond 0.019 s². It controls the gas-blind elements between valve 3 and the cell, not diffusion-weighted ones, nor
+  anything upstream of valve 3.
+- **The injection's exponential washout stays the loop's: τ1 ≈ V/F, the inlet's flow** (§2.4, §3.2). H₂'s τ1 is
+  V/F in both series (0.98–1.04 V/F in A, 1.01–1.08 in B, fits without a prior: a 0.24–0.27 mL loop; at the cell it
+  would be 0.11–0.13 mL, 30–40 times the cell and 3–6 times S310's bound) and stretches ×1.46–1.66 (95 % lower bounds
+  1.34–1.50). O₂'s change alone cannot tell the inlet from the cell (its stretch r = 1.35–1.41 [1.19, 2.54], ×19/14
+  and ×1.5 within 3 noise units); placed at the inlet by S310, its stretched part is 0.60–0.61 V/F [0.55, 0.87]: O₂'s
+  washout is shorter than H₂'s, as a partly stirred loop gives (§3.2). The first version read O₂'s change as
+  exactly V/F's exponential from its moments alone; with a Gaussian allowed to change too, that reading does not
+  hold (§2.3–2.4).
+- **σ grows from A to B, and not from the makeup** (§2.4–2.5). O₂'s peak gains a Gaussian of 0.045–0.060 s² [0.039,
+  0.069] (O₂'s standards against B's runs, the same hardware: 0.000–0.002), S310's 0.005–0.008 [−0.008, 0.019]: the
+  cell's side, which S310 shares, adds at most 0.02 s². One Δσ² for every peak is out (in v626's fits O₂ 0.058
+  [0.046, 0.068] s², S310 0.017 [0.008, 0.025]); one factor for every σ (×1.10–1.14 in v626's fits) fits, the pulse
+  shapes' fits do not say. The makeup's swept volumes add ≤ 0.004 s² (the cell 0.011 → 0.015 s, a stirred 20 µL
+  0.063 → 0.086 s); the data system's filter is the same (σ_h 0.19–0.20 s, the noise's high frequencies unchanged).
+  At least half of O₂'s broadening sits upstream of where S310 joins, in the columns or the injection; the hardware's
+  log since March has to say which (§6).
+- **H₂'s slow tail cannot be placed between the two flows** (§3.2). Its weight ×1.39–1.55 [1.09, 1.84] and its time
+  ×1.27–1.47 [1.19, 1.70] from A to B hold ×1.36 and ×1.5 alike. Not a gas-blind volume at the cell (S310's slow
+  fraction is lighter in B, ×0.84–0.90 [0.75, 1.00]); an F-scaled slow volume upstream, or a pocket at the column's
+  end that the makeup swept in A and that empties by diffusion in B (H₂ diffuses 4.1 times faster than O₂), remain.
+  The H₂ standards (B, no makeup) carry B's tail.
+- **The concentration response follows the makeup, as far as March's calibration says** (§2.5). A's H₂ area per %mol
+  is 0.455 [0.42, 0.46] of B's, against 0.491 for the split and the makeup and 0.667 for the split alone; O₂ has %mol
+  in B only. A calibration holds for the makeup it was made with (§5).
 - **The loop's own hydrodynamics predict a plug, not that exponential** (§1). At these flows the loop is deep in
   the Taylor–Aris regime (radial diffusion 6–880 times faster than the flush, Pe 80–17 000): it would deliver a
   rectangle of width V/F with edges of 0.005–0.23 s, whose variance (≤ 0.024 s²) the data cannot see beside the
@@ -24,30 +57,22 @@ the standards, split 1:1, F = 28 mL/min, V/F = 0.536 s), V the 0.25 mL loop, F t
   element of the chain that can is the switch itself (re-pressurising the loop from about 1 atm to the inlet's
   1.6–3.0 atm takes 0.16–0.50 mL of carrier in a surge); the VI's 35 µL (0.05–0.18 s) is too small. Hardware
   questions in §6.
-- **The rest of the peak does not scale with F, and is not the injection** (§2–3): the non-Gaussian core that the
-  sawtooth and `p2d` draw as a "pulse" is downstream (O₂'s A→B change is the exponential's within 20 %), as are σ
-  (column + the detector's FIR filter of σ_h 0.19–0.21 s, measured from the noise's correlation) and the long
-  tail of S310 and most of O₂'s. H₂'s long tail grows almost ×1.5 (its slow fraction w ×1.39–1.49, τ2 ×1.27–1.45; S310's
-  ×0.84–0.95): an H₂-weighted, F-scaled slow element upstream, which a poorly swept volume exchanging by
-  diffusion would give (H₂ diffuses 4.1 times faster than O₂ in Ar).
 - **Physics alone does not make the peak** (§3.3). The shape the known hardware predicts, the washout ⊗ the
   Gaussian ⊗ a slow fraction, fits B at χ²ᵣ 5.6 (23 parameters a window); with the washout cut where it ends
   (26) at 3.97 and the large O₂ standards at 61–92 (v626 2.57 and 3.5–4.5, `p2d` 2.22); two stirred volumes in
-  series fit no better (3.85; 142–151). The data
-  need a non-Gaussian core of 1–2 s that no element of the known chain explains.
-- **The physically grounded shape is therefore `p2d`'s structure, read physically** (§3.4): an empirical core
-  pulse (downstream) ⊗ the Gaussian σ (column + detector) ⊗ the injection's washout Exp(τ1), τ1 with its soft prior
-  at V/F (sd 0.1 in the log, every peak with a gas), ⊗ the slow fraction (1 − w)δ + w·Exp(c) — mathematically
-  `p2d`'s tails with w = w2(1 − τ1/τ2), c = τ2. One shape for every peak, no coupling. That is gc-final's
-  `p2d` + τ1 prior; the physics study supports its structure and explains its parameters, and adds nothing
-  that would make it cheaper. With gc-p2d-speed's exact speed-ups (the same doubles) it costs ×1.40 of v626's
-  time (the run files ×1.62), within the user's ×2 ([../gc-p2d-speed/README.md](../gc-p2d-speed/README.md)).
+  series fit no better (3.85; 142–151). The data need a non-Gaussian core of 1–2 s that no element of the known
+  chain explains (its width does not follow F, gc-final §3.1).
 - **O₂'s short τ1 and its rear growing with load are the column's, not the injection's** (§3.2): in the O₂
   standards the slow fraction w grows with the area (ρ 0.84–0.88) while τ1 shortens (ρ −0.79 to −0.89), with the
   front sharpening and the rear lengthening model-free (gc-fragile load.md §1.3): a convex isotherm on the column
-  (overload), which a fixed shape splits into a shorter τ1 and a heavier slow fraction. In the runs the slowest
-  exponential O₂'s peak can contain is 0.93–1.12 V/F, H₂'s 1.40 V/F in A and B alike (§2.2; 1.2–1.3 V/F once the
-  heavier tail's share is taken off): the washout is slightly gas-specific, H₂ the better stirred.
+  (overload), which a fixed shape splits into a shorter τ1 and a heavier slow fraction. In the runs O₂'s τ1 does not
+  follow the area (d ln τ1/d ln A ≤ 0.18).
+- **The recommended shape does not change** (§3.4): `p2d`'s structure read physically, an empirical core pulse (not
+  the injection's) ⊗ the Gaussian σ ⊗ the injection's washout Exp(τ1) with its soft prior ln τ1 ~ N(ln V/F, 0.1) for
+  every peak with a gas ⊗ the slow fraction; one shape for every peak, no coupling between peaks. The washout it ties
+  to V/F is the inlet's, so the makeup enters no prior; the σ broadening and H₂'s slow tail give no rule from either
+  flow. With gc-p2d-speed's exact speed-ups it costs ×1.40 of v626's time (the run files ×1.62), within the user's ×2
+  ([../gc-p2d-speed/README.md](../gc-p2d-speed/README.md)).
 
 ## 1. The chain, element by element (`scripts/chain.mjs`)
 
@@ -55,7 +80,8 @@ The plumbing (the user's): Ar EPC → valve 2 (10-port, two 0.25 mL loops) → B
 liner) → HP-PLOT-Q 15 m × 0.53 mm → valve 3 (molsieve 5A 30 m × 0.53 mm in line, or a restrictor) → TCD. The
 unknowns are taken over ranges: the loop's tubing (ID 0.51–2.16 mm), its temperature (25–150 °C), the oven
 (35–100 °C), the VI (100–250 °C), the inlet pressure (1.63–1.82 atm with PLOT-Q alone, 2.57–2.98 atm with the
-molsieve in line, from compressible Poiseuille flow of 14 mL/min of Ar), the TCD's makeup (0–5 mL/min).
+molsieve in line, from compressible Poiseuille flow of 14 mL/min of Ar), the detector's (150–250 °C). The TCD's
+makeup is known: 5 mL/min in A, 0 in B.
 Diffusion coefficients by Fuller, Ensley and Giddings: H₂–Ar 0.823, O₂–Ar 0.200 cm²/s at 25 °C and 1 atm (Marrero
 and Mason's recommended values 0.83 and 0.20).
 
@@ -70,12 +96,13 @@ and Mason's recommended values 0.83 and 0.20).
 | VI's volume (35 µL) | e^(−t/τ_VI) | 0.05–0.12 / 0.07–0.18 s (0.13–0.33 V/F) | F | small; O₂'s skewness 1.7–1.8 (< 2) leaves room for it |
 | the split | the column takes F_col/F of what passes | 1/3 / 1/2 | areas | — |
 | column (PLOT-Q, molsieve) | Gaussian (Golay), adsorption tails | continuous-elution Golay σ: H₂ 0.86, O₂ 1.56 s (molsieve in line) | gas, not F | fitted σ H₂ 0.44–0.63 s, O₂ 0.32–0.51 s: O₂ narrower than H₂, against Golay: the elution is not a continuous one (a stop or a valve-3 timetable, §6); a non-Gaussian core, downstream; the large O₂ standards' load-dependent rear |
-| TCD cell (3.5 µL) | e^(−t/τ_cell) | 0.011–0.015 s | column flow | invisible |
-| data system's filter (5 Hz) | symmetric FIR: lag correlations 0.80, 0.40, 0.08 (the user's clean stretches) | σ_h 0.19 (a [1, 2, 2, 1] filter) – 0.21 s (Gaussian) | — | part of σ; a single-pole filter (ρ 0.64, 0.51 at lags 2, 3) is rejected |
+| TCD cell (3.5 µL), swept by the column's 14 mL/min + the makeup (5 in A, 0 in B) | e^(−t/τ_cell); a concentration detector: the area ∝ moles/F_cell | 0.011 / 0.015 s | the cell's flow (×19/14) | invisible in time (Δvar 10⁻⁴ s²); in the areas S310's A/B 0.74–0.76, the dilution 14/19 (§2.5) |
+| the column's end and the makeup's tee | a stirred volume (V/F_cell); with no makeup, an unswept pocket emptying by diffusion | a stirred 20 µL: 0.063 / 0.086 s (Δvar 0.003 s²) | the cell's flow; diffusion in B | a stirred one ≤ 20–41 µL (S310, §2.4); a pocket, D-weighted, is a candidate for H₂'s slow tail (§3.2) |
+| data system's filter (5 Hz) | symmetric FIR: lag correlations 0.80, 0.40, 0.08 (the user's clean stretches) | σ_h 0.19 (a [1, 2, 2, 1] filter) – 0.21 s (Gaussian) | — | part of σ; a single-pole filter (ρ 0.64, 0.51 at lags 2, 3) is rejected; the same in A, B and the standards (σ_h 0.19–0.20 s, §2.5) |
 | the 0.19 min connection | a cut at 11.4 s | plug: nothing left; stirred: 10⁻¹³ / 10⁻⁹ | — | none |
-| S310 (from valve 3's bypass, gas null) | the path valve 3 → TCD | σ 0.22–0.32 s, τ1 0.15–0.20 s | not F | bounds the detector and the last stretch: σ ≤ 0.32, τ ≤ 0.2 s |
+| S310 (a species from valve 3, not the sample; gas null) | the path valve 3 → TCD | σ 0.22–0.32 s, τ1 0.14–0.20 s | not F; its area the cell's flow | bounds the detector and the last stretch: σ ≤ 0.32, τ ≤ 0.2 s; from A to B, in its core, no exponential stretched and a Gaussian ≤ 0.019 s² (§2.4) |
 
-## 2. The pulse recovered from the data (`scripts/lib.mjs`, `recover.mjs`, `transfer.mjs`, `synth.mjs`)
+## 2. The pulse recovered from the data (`scripts/lib.mjs`, `recover.mjs`, `transfer.mjs`, `kernel.mjs`, `scaling.mjs`, `synth.mjs`)
 
 **The tool.** Each peak isolated from a free fit's own model (the window less its baseline, its step and the other
 peaks; `p2c`'s fits, gc-final's best known minimum in 384 of 441 windows; v626's for the check), normalised by its fitted
@@ -92,13 +119,18 @@ large H₂ apart), the H₂ standards, the O₂ standards (small: 1 400–4 600;
   slowest exponential decay the peak contains — convolution commutes, so wherever it sits in the chain;
 - **the transfer kernel**: one stack as the other's recovered pulse ⊗ a free non-negative kernel, whose
   cumulants are what the change adds (a Gaussian adds only variance; an element of time scale ∝ 1/F adds 1.25
-  times its variance and 2.375 times its third cumulant from A to B). The third and higher cumulants are σ-free.
+  times its variance and 2.375 times its third cumulant from A to B). The third and higher cumulants are σ-free;
+- **the parametric transfer** (§2.4): the same with a kernel of the elements under test (an exponential stretched
+  by r, a Gaussian, a slow fraction), whose r says which flow the element follows (×1.5 the inlet's, ×19/14 the
+  cell's).
 
 **Synthetic check** (`synth.mjs`: stacks of 80 peaks at the runs' areas and noise, correlated as the detector's):
 σ_max returns the true σ (0.45, 0.50, 0.60); τ_max the true τ1 to the grid's 0.05 s when the second tail is light
 (w2 ≤ 0.06), and τ1 + 0.05–0.10 s with a tail as heavy as H₂'s (w2 0.11, τ2 3.2 s); the transfer kernel reads an
 exponential stretched 0.357 → 0.536 s as 0.157 s², 0.212 s³ (predicted 0.160, 0.217) and a Gaussian change of
-+0.100 s² as 0.100 s², 0.000 s³.
++0.100 s² as 0.100 s², 0.000 s³. The parametric transfer (stacks of 120) reads an exponential stretched ×1.5 from
+0.357 s as r 1.49, τA 0.369 s, and ×19/14 from 0.400 s as r 1.36, τA 0.390 s, the wrong flow's model worse by 590
+and 1 056 noise units; a Gaussian of +0.03 s² beside the stretch as 0.030 s²; no change as r 1.00.
 
 ### 2.1–2.2 Each stack (`recover.mjs`)
 
@@ -138,7 +170,7 @@ histograms, smoothed by the penalty, every 0.2 s from −2 s of the stack's alig
   to 3–4 s (the slow fraction); H₂'s keeps a rear skew in every stack (1.17–1.30, the standards 1.26) and a heavier
   shelf. The runs' H₂ core is wider than the standards' (§2.3).
 
-### 2.3 What changes with F, and what does not (`transfer.mjs`)
+### 2.3 What changes from A to B (`transfer.mjs`)
 
 | from → to | kernel χ²ᵣ | var (s²) | κ₃ (s³) | kernel every 0.1 s (% of its top) | if one element stretched ×1.5: var, κ₃ in A; τ from each; skewness |
 |---|---:|---:|---:|---|---:|
@@ -154,15 +186,18 @@ histograms, smoothed by the penalty, every 0.2 s from −2 s of the stack's alig
 (Isolated from v626's fits instead of `p2c`'s: H₂ A → B 0.452 s², 0.647 s³; O₂ A → B 0.191, 0.259; S310 0.027, 0.001;
 the standards and loads within 0.005 s² and 0.01 s³ of these.)
 
-- **O₂: what F changes is an exponential of τ = V/F, and nothing else.** The kernel's variance and third
-  cumulant are the exponential stretch's within 6–19 % and −9 to +19 % (synthetic check: 2 %), and either one
-  alone puts the element at τ = 0.35–0.39 s in A, V/F = 0.357 s. A rectangle of width V/F would add 0.013 s² and
-  no third cumulant; the kernel leaves ≤ 0.01–0.03 s² for it. Its skewness, 1.7–1.8, is an exponential's (2)
-  softened a little, as the VI's small volume or a plug of ≤ V/F in series would soften it.
-- **S310 does not change** (0.03 s², 0.00 s³: the kernel is a narrow spike): the column's last stretch, valve
-  3 and the detector are the same in A and B, and the change of the gases is upstream of the split.
+- **O₂: the moments of an exponential of τ = V/F stretched ×1.5, but not only those.** The kernel's variance and
+  third cumulant are that stretch's within 6–19 % and −9 to +19 % (synthetic check: 2 %), and either one alone puts
+  a single stretched element at τ = 0.35–0.39 s in A, V/F = 0.357 s. That reading took the change as one element; with
+  the makeup a Gaussian may change as well, and two moments cannot split the two: the parametric kernel (§2.4) finds a
+  shorter stretched exponential (0.60–0.61 V/F) beside a Gaussian of 0.05 s². A rectangle of width V/F would add
+  0.013 s² and no third cumulant.
+- **S310: a narrow symmetric kernel over its whole window** (0.03 s², 0.00 s³), which the first version read as an
+  identical downstream side. It is not one: S310's area carries the makeup's dilution (§2.5), and in its core S310 widens by a
+  Gaussian of 0.005–0.008 s², at most 0.019 (§2.4); the 0.03 s² here also holds the tails, A's S310 carrying a shelf
+  of 4–6 % of its top 2.2–3 s after its apex that B's lacks.
 - **H₂ changes by more**: 0.45 s² and 0.65 s³, 2.8–3.0 times the exponential's. Part of it is H₂'s slow tail,
-  which also grows almost ×1.5 (§3.2); part is H₂-specific and not about F at all: **the H₂ standards differ
+  which also grows ×1.4–1.5 (§3.2); part is H₂-specific and not about F at all: **the H₂ standards differ
   from B's runs at the same F** by 0.17–0.18 s² and 0.17–0.18 s³ (O₂'s small standards against B's runs:
   0.03 s², a spike; B's small against B's large H₂ runs: 0.006–0.008 s², no load effect): the runs' H₂ is
   broader than the standards', its core and its shelf (§2.2).
@@ -170,22 +205,120 @@ the standards and loads within 0.005 s² and 0.01 s³ of these.)
   at 10⁴ times the noise a kernel cannot draw what changes there (O₂'s front sharpens with the load, and a
   convolution can only widen); their moments are still the change's size.
 
+### 2.4 Which flow each element follows (`kernel.mjs`, `scaling.mjs`)
+
+With the makeup, A → B is two stretches: ×1.5 for what the inlet's flow sweeps, ×19/14 for what the cell's sweeps.
+An exponential element stretched by r is, as a transfer kernel, **(1/r)·δ + (1 − 1/r)·Exp(τB)** (the partial fractions
+of Exp(τB)/Exp(τA), τB = r·τA): its weight says r and its length τB, so a kernel can say which flow an element follows
+where two moments cannot. `kernel.mjs` fits B's stack as A's recovered pulse ⊗ δ(t − μ) ⊗ G(Δσ²) ⊗ that bracket ⊗ a
+slow fraction added, (1 − w)δ + w·Exp(c) with c ≥ 1.5 s, under five models: **inlet** (r 1.5, τA = V/F), **inlet,
+τA free**, **cell** (r 19/14, τA free: a stirred volume of τA × 19 mL/min at the cell), **free** (r and τA), **none**
+(r = 1). S310 is read in its core (≤ 1.8 s after its apex, no slow fraction), A's shelf at 2.2–3 s being absent from
+B's; there, also the gases' washout as a stirred volume at the cell (**cell, τA = V/F**), which S310 would then carry
+too.
+Δχ² against the free model (S310: against none) in the units of the detector's correlated noise (÷ 2.75); 95 %
+intervals from 60 two-stage bootstrap draws (A's pulse and B's equations redone, the alignment kept). Isolated from
+`p2c`'s fits; v626's in the text.
+
+| pair | model | Δχ² (noise units) | r | τA (s) | τA / V/F | Δσ² (s²) |
+|---|---|---:|---:|---:|---:|---:|
+| O₂ A → B | inlet | 1151 [287, 1774] | 1.5 | 0.357 | 1 | 0.046 [0.039, 0.049] |
+|  | inlet, τA free | 1.2 [−0.9, 365] | 1.5 | 0.218 [0.197, 0.312] | 0.61 | 0.055 [0.041, 0.061] |
+|  | cell | 0.8 [−0.0, 164] | 19/14 | 0.274 [0.240, 0.540] | 0.77 | 0.059 [0.048, 0.065] |
+|  | free | 0 | 1.41 [1.23, 2.54] | 0.247 [0.100, 0.664] | 0.69 | 0.057 [0.045, 0.064] |
+|  | none | 1065 [430, 4753] | 1 | — | — | 0.083 [0.076, 0.088] |
+| S310 A → B, core | none | 0 | 1 | — | — | 0.008 [−0.008, 0.019] |
+|  | free | 0.0 [−0.0, 0.0] | 1.00 [1.00, 1.04] | — | — | 0.008 [−0.008, 0.019] |
+|  | cell | 0.0 [−0.7, 0.1] | 19/14 | 0.015 [0.015, 0.063] | — | 0.007 [−0.008, 0.018] |
+|  | cell, τA = V/F | 443 [245, 646] | 19/14 | 0.357 | — | −0.013 [−0.027, −0.003] |
+| H₂ A → B | inlet | 553 [63, 1605] | 1.5 | 0.357 | 1 | 0.145 [0.134, 0.159] |
+|  | inlet, τA free | 423 [53, 1347] | 1.5 | 0.459 [0.351, 0.476] | 1.28 | 0.147 [0.136, 0.152] |
+|  | cell | 692 [83, 1913] | 19/14 | 0.474 [0.407, 0.572] | 1.33 | 0.156 [0.145, 0.168] |
+|  | free | 0 | 3.00 (its bound) | 0.183 [0.158, 0.198] | 0.51 | 0.093 [0.077, 0.102] |
+| H₂ std → H₂ B (the same hardware) | free; none | 0; 678 [195, 1246] | 3.00 (its bound) | 0.128 [0.117, 0.139] | — | 0.040 [0.025, 0.052] |
+| O₂ std small → O₂ B (the same hardware) | free; none | 0; 0.5 [−0.3, 31] | 1.03 [1.00, 1.17] | — | — | 0.000 [−0.007, 0.006] |
+
+O₂'s fit with r held (Δχ² against the free model, noise units; `p2c`'s isolation / v626's):
+
+| r | 1 | 1.1 | 1.2 | 1.3 | 19/14 | 1.4 | 1.5 | 1.6 | 1.8 | 2 | 2.4 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| O₂ A → B | 1064 / 952 | 271 / 231 | 39 / 29 | 4.3 / 1.3 | 0.8 / 0.0 | 0.0 / 0.6 | 1.2 / 3.1 | 4.0 / 5.6 | 10 / 11 | 15 / 15 | 22 / 21 |
+
+- **O₂ alone cannot tell the inlet from the cell.** Its stretch is r = 1.41 [1.23, 2.54] (v626's isolation: 1.35 [1.19,
+  2.21]); held at 19/14 or at 1.5 the fit is within 0.8–3.1 noise units of the best, and the cell's model beats the
+  inlet's (τA free) in 35 and 47 of the 60 draws. What O₂ does say: an exponential is stretched (r = 1 costs about
+  1 000), it is shorter than V/F (0.21–0.27 s in A; τA = V/F itself costs 1 151, v626 1 273 [412, 1961], once the
+  Gaussian and the slow fraction may change) and a Gaussian of 0.045–0.060 s² [0.039, 0.069] (v626 0.045–0.060)
+  changes beside it.
+- **S310 puts it at the inlet.** S310 passes the cell (§2.5) and in its core stretches no exponential (r 1.00 [1.00,
+  1.04]): a stirred volume at the cell is ≤ 0.063 s at 19 mL/min (v626: ≤ 0.129 s), ≤ 20–41 µL, where O₂'s cell model
+  needs 0.27 s (87 µL) and the gases' washout V/F (113 µL) costs S310 443 [245, 646] noise units (v626: 439 [138,
+  656]). So O₂'s stretched exponential is the inlet's: 0.21–0.22 s in A, 0.60–0.61 V/F [0.55, 0.87].
+- **H₂'s kernel is H₂'s own.** Every physical model misfits it by 400–1 800 noise units, and the free one runs to r's
+  bound: the H₂ standards against B's runs, the same hardware, need the same (678 [195, 1246] over no change). The
+  runs' H₂ differs from the standards' (§2.3), and that dominates H₂'s A → B kernel. Of the two flows the inlet's fits
+  better in all 60 draws (by 269 [29, 566], v626 251 [97, 485] noise units), but H₂'s case rests on its fitted τ1
+  (§3.2).
+- **The Gaussian is real, and not the cell's.** O₂'s small standards against B's runs (the same hardware) change by
+  nothing (Δσ² 0.000 [−0.007, 0.006], r 1.03); O₂ A → B by 0.045–0.060 s² in every model with a stretch; S310's
+  core by 0.005–0.008 [−0.008, 0.019] (v626 0.005 [−0.008, 0.017]). One Δσ² for both is out; the cell's side, which
+  S310 shares, carries at most 0.02 s² of O₂'s.
+
+### 2.5 The makeup's other marks: the areas and the noise (`areas.mjs`, `noise.mjs`)
+
+The areas (medians; A / B with its 95 % interval, v626's fits; `p2c`'s after the semicolon):
+
+| quantity | A | B | standards | A / B | predicted A / B |
+|---|---:|---:|---:|---:|---|
+| S310's area (≥ 10 sd) | 13.9 | 18.5 | 26.0 | 0.755 [0.686, 0.814]; 0.740 [0.670, 0.796] | 14/19 = 0.737 (a species in the cell); 1 (undiluted) |
+| the baseline step's height at ≈ 305 s | −11.2 | −12.4 | −10.9 | 0.909 [0.818, 1.013]; 0.841 [0.790, 0.895] | — |
+| H₂'s area per %mol (≥ 20 sd; the GC tables) | 30 730 | 67 580 | 67 600 | 0.455 [0.421, 0.464]; 0.452 [0.417, 0.464] | 2/3 × 14/19 = 0.491 (split and makeup); 2/3 (split alone) |
+| O₂'s area per %mol | — | 9 008 | 9 652 | — | — |
+
+The noise in the quiet stretch 520–1140 s (medians; 95 % intervals for the series):
+
+| series or files | ρ(1) | ρ(2) | ρ(3) | σ_h from ρ(1) (s) | noise sd | first differences' sd |
+|---|---:|---:|---:|---:|---:|---:|
+| A | 0.759 [0.754, 0.769] | 0.296 [0.276, 0.335] | −0.047 [−0.078, 0.003] | 0.190 [0.188, 0.195] | 2.46 | 1.72 |
+| B | 0.791 [0.781, 0.834] | 0.388 [0.353, 0.510] | 0.052 [0.009, 0.242] | 0.207 [0.201, 0.234] | 2.79 | 1.74 |
+| standards | 0.772 [0.765, 0.777] | 0.330 [0.309, 0.336] | −0.036 [−0.043, −0.019] | 0.196 [0.193, 0.199] | 2.73 | 1.87 |
+| B: 11.04, 11.10, 11.12 | 0.833–0.847 | 0.513–0.551 | 0.236–0.298 | 0.234–0.246 | 2.98–3.16 | 1.62–1.72 |
+| B: 11.16, 11.17, 11.19 | 0.774–0.786 | 0.336–0.364 | −0.027 to 0.014 | 0.198–0.204 | 2.58–2.74 | 1.70–1.81 |
+
+- **S310 is a species, diluted at the cell.** Its moles depend neither on the split (it does not pass the injector:
+  its τ1 does not stretch, ×0.94–1.08, §3.2) nor on the sample (Spearman ρ with O₂'s area 0.13 in A, −0.18 in B; O₂
+  comes with the sample's air), so its A/B is the cell's response alone: 0.74–0.76, the dilution 14/19 = 0.737, and 1
+  is out; every A file (13.0–14.5) lies below every B file (17.3–19.8). The step at 305 s, which a flow or pressure
+  change at the detector gives, scales 0.84–0.91, not as a concentration. In the standards S310 is larger (26–27)
+  and wider (σ 0.36–0.44 s): another gas joins it there, and the standards are left out of S310's tests.
+- **The concentration response.** B's runs and the standards agree (67 580 and 67 600 a %mol of H₂; O₂ 9 008 and
+  9 652), as one calibration on B's hardware gives. A's H₂ per %mol is 0.455 [0.42, 0.46] of B's, where the split
+  with the makeup predicts 0.491 and the split alone 0.667: the makeup's dilution is there, 7 % short, if March's
+  calibration was made on March's hardware; how it was made decides how much this says. O₂ has %mol in B only: A's
+  O₂ cannot be checked.
+- **The filter is the same.** σ_h 0.188–0.204 s in A, the standards and B's last three files. B's first three read
+  higher correlations (ρ(3) 0.24–0.30 where a 4-tap filter gives 0.1) but the same high-frequency noise (their first
+  differences' sd 1.62–1.72, A's 1.65–1.75), where a filter widened to their σ_h of 0.23–0.25 s would lower it by a
+  third: noise added at low frequencies (their sd 2.98–3.16 against 2.4–2.7), not another filter. The filter is not
+  why σ grows.
+
 ## 3. The match
 
 ### 3.1 The elements the data confirm
 
 | element | predicted | confirmed by |
 |---|---|---|
-| an exponential washout ∝ 1/F | e^(−t/τ), τ = V/F … 3 V/F (stirred) | **yes**: O₂'s A → B kernel (both cumulants, τ 0.35–0.39 s in A); H₂'s τ1 0.94–1.08 V/F in every series; the slowest exponential in each gas peak ∝ 1/F (H₂ 0.50 → 0.75 s, both 1.40 V/F) |
-| the loop's plug (Taylor–Aris) | a rectangle of ≤ V/F | **not resolvable**: ≤ 0.01–0.03 s² left for it by O₂'s kernel (a rectangle of V/F: 0.013 s²) |
+| an exponential washout ∝ 1/F (the inlet's flow) | e^(−t/τ), τ = V/F … 3 V/F (stirred) | **yes**: H₂'s τ1 0.94–1.08 V/F in every series, ×1.46–1.66 A → B (95 % lower bounds 1.34–1.50); the slowest exponential in each gas peak ∝ 1/F (H₂ 0.50 → 0.75 s, both 1.40 V/F); not at the cell, where S310 allows ≤ 20–41 µL (§2.4); O₂'s stretched part 0.60–0.61 V/F, its stretch alone not resolving ×1.5 from ×19/14 |
+| the loop's plug (Taylor–Aris) | a rectangle of ≤ V/F | **not resolvable**: stretched ×1.5 a rectangle of V/F adds 0.013 s², symmetric, which O₂'s Gaussian change of 0.05 s² (§2.4) would hold unseen |
 | laminar segregated washout | flat, then t⁻² | **excluded** by the diffusion numbers; nothing in the data needs it |
-| the VI's volume | e^(−t/τ_VI), 0.13–0.33 V/F | **compatible**: O₂'s F-scaled element is a little less skewed than an exponential (1.7–1.8 against 2) |
+| the VI's volume | e^(−t/τ_VI), 0.13–0.33 V/F | **compatible, not resolved**: inside O₂'s stretched exponential (0.60–0.61 V/F, §2.4) or beside it |
 | the switch: rotor, re-pressurisation | a ramp ≤ 0.2 s; a surge of 0.16–0.50 mL | the rotor invisible; the surge is the only candidate for the stirring (not testable from the data alone) |
 | the 0.19 min connection | a cut at 11.4 s | **none** needed (nothing left in the loop by then) |
 | the column's Gaussian | σ, gas-specific, not ∝ 1/F | **yes**: σ_max 0.45–0.50 s (O₂), 0.50–0.65 s (H₂); after removing Exp(V/F) O₂'s core is Gaussian to ±1 % in σ² over ±1.2 s; O₂ narrower than H₂, against continuous-elution Golay (§6) |
 | the column's slow fraction | (1 − w)δ + w·Exp(c) | **yes** (today's second tail, read physically; O₂'s grows with the load) |
-| an H₂-weighted slow element ∝ 1/F | (a poorly swept volume) | **suggested** by H₂'s slow fraction ×1.4–1.5 A → B (S310's ×0.9) |
-| the detector | cell τ 0.01 s; symmetric FIR σ_h 0.19–0.21 s | **yes**: the noise's correlation (a single pole rejected); S310 (σ ≤ 0.32 s, τ1 ≤ 0.20 s) bounds it |
+| an H₂-weighted slow element | a poorly swept volume upstream (∝ 1/F), or an unswept pocket at the column's end with no makeup (B) | **suggested** by H₂'s slow fraction ×1.39–1.55 [1.09, 1.84], τ2 ×1.27–1.47 [1.19, 1.70] A → B: ×1.5 and ×19/14 alike; not gas-blind at the cell (S310's ×0.84–0.90) |
+| the detector | cell τ 0.011 / 0.015 s; symmetric FIR σ_h 0.19–0.21 s; area ∝ moles/F_cell | **yes**: the noise's correlation (a single pole rejected), the same filter in A and B; S310 (σ ≤ 0.32 s, τ1 ≤ 0.20 s) bounds it; S310's area A/B 0.74–0.76, the makeup's dilution 14/19 (§2.5) |
+| a Gaussian broadening from A to B | (none from the makeup: ≤ 0.004 s² for swept volumes ≤ 20 µL) | **found, not the makeup's**: O₂ +0.045–0.060 s², S310's core ≤ 0.019 s² (§2.4); upstream of valve 3 (the columns, the injection), cause unknown (§6) |
 | a non-Gaussian core of 1–2 s | (nothing in the known chain) | **found, unexplained**: the physics-only shapes misfit B's H₂ (local χ²ᵣ 7.2–8.5 against 2.1) and the large standards (§3.3); H₂'s core stays rear-skewed after the washout (its 10 % point 1.17–1.30 times farther behind than in front), O₂'s does not (0.89–1.11) |
 
 ### 3.2 The tails read physically, and O₂'s τ1 (`scripts/params.mjs`)
@@ -201,36 +334,58 @@ physical structure, read so:
 | v626 | H₂ | A | 109 | 0.564 | 0.349 | 0.98 | 2.566 | 0.074 | 0.064 |
 | v626 | H₂ | B | 278 | 0.626 | 0.578 | 1.08 | 3.257 | 0.108 | 0.089 |
 | v626 | H₂ | standards | 3 | 0.610 | 0.517 | 0.97 | 3.169 | 0.104 | 0.087 |
-| v626 | H₂ | B over A | | ×1.11 | ×1.66 | | ×1.27 | ×1.46 | ×1.39 |
+| v626 | H₂ | B over A | | ×1.11 [1.08, 1.16] | ×1.66 [1.50, 1.88] | | ×1.27 [1.19, 1.58] | ×1.46 [1.18, 1.64] | ×1.39 [1.09, 1.55] |
+| v626 | H₂ | B − A: Δσ² (s²); τ1's slope with the area, A / B | | 0.074 [0.059, 0.103] | 0.00 / 0.01 | | | | |
 | v626 | O₂ | A | 119 | 0.448 | 0.308 | 0.86 | 1.705 | 0.053 | 0.041 |
 | v626 | O₂ | B | 300 | 0.508 | 0.430 | 0.80 | 2.026 | 0.065 | 0.050 |
 | v626 | O₂ | standards | 18 | 0.476 | 0.384 | 0.72 | 1.103 | 0.190 | 0.126 |
-| v626 | O₂ | B over A | | ×1.14 | ×1.40 | | ×1.19 | ×1.22 | ×1.21 |
+| v626 | O₂ | B over A | | ×1.14 [1.10, 1.16] | ×1.40 [1.28, 1.56] | | ×1.19 [1.07, 1.28] | ×1.22 [1.03, 1.46] | ×1.21 [1.00, 1.48] |
+| v626 | O₂ | B − A: Δσ² (s²); τ1's slope with the area, A / B | | 0.058 [0.046, 0.068] | 0.09 / 0.09 | | | | |
 | v626 | O₂ standards: ρ with the area | | 18 | -0.18 | -0.89 | | -0.70 | 0.87 | 0.88 |
 | v626 | S310 | A | 104 | 0.289 | 0.202 | 0.57 | 1.623 | 0.067 | 0.055 |
 | v626 | S310 | B | 287 | 0.318 | 0.190 | 0.36 | 1.535 | 0.055 | 0.046 |
 | v626 | S310 | standards | 20 | 0.442 | 0.167 | 0.31 | 2.910 | 0.107 | 0.097 |
-| v626 | S310 | B over A | | ×1.10 | ×0.94 | | ×0.95 | ×0.82 | ×0.84 |
+| v626 | S310 | B over A | | ×1.10 [1.04, 1.14] | ×0.94 [0.80, 1.08] | | ×0.95 [0.85, 1.09] | ×0.82 [0.72, 0.97] | ×0.84 [0.75, 0.99] |
+| v626 | S310 | B − A: Δσ² (s²); τ1's slope with the area, A / B | | 0.017 [0.008, 0.025] | 1.22 / 1.02 | | | | |
 | p2d + τ1 prior | H₂ | A | 111 | 0.437 | 0.353 | 0.99 | 2.075 | 0.076 | 0.063 |
 | p2d + τ1 prior | H₂ | B | 279 | 0.586 | 0.539 | 1.01 | 3.008 | 0.113 | 0.094 |
 | p2d + τ1 prior | H₂ | standards | 3 | 0.601 | 0.504 | 0.94 | 3.103 | 0.106 | 0.089 |
-| p2d + τ1 prior | H₂ | B over A | | ×1.34 | ×1.53 | | ×1.45 | ×1.49 | ×1.49 |
+| p2d + τ1 prior | H₂ | B over A | | ×1.34 [1.21, 1.56] | ×1.53 [1.48, 1.56] | | ×1.45 [1.31, 1.63] | ×1.49 [1.21, 1.76] | ×1.49 [1.16, 1.84] |
+| p2d + τ1 prior | H₂ | B − A: Δσ² (s²); τ1's slope with the area, A / B | | 0.152 [0.100, 0.203] | 0.01 / 0.00 | | | | |
 | p2d + τ1 prior | O₂ | A | 119 | 0.322 | 0.349 | 0.98 | 1.416 | 0.058 | 0.040 |
 | p2d + τ1 prior | O₂ | B | 300 | 0.378 | 0.484 | 0.90 | 1.849 | 0.055 | 0.038 |
 | p2d + τ1 prior | O₂ | standards | 18 | 0.442 | 0.399 | 0.74 | 1.173 | 0.174 | 0.116 |
-| p2d + τ1 prior | O₂ | B over A | | ×1.17 | ×1.39 | | ×1.31 | ×0.94 | ×0.96 |
+| p2d + τ1 prior | O₂ | B over A | | ×1.17 [1.07, 1.26] | ×1.39 [1.33, 1.45] | | ×1.31 [1.19, 1.41] | ×0.94 [0.78, 1.20] | ×0.96 [0.77, 1.19] |
+| p2d + τ1 prior | O₂ | B − A: Δσ² (s²); τ1's slope with the area, A / B | | 0.039 [0.019, 0.055] | 0.03 / -0.01 | | | | |
 | p2d + τ1 prior | O₂ standards: ρ with the area | | 18 | 0.76 | -0.79 | | -0.50 | 0.84 | 0.84 |
 | p2d + τ1 prior | S310 | A | 105 | 0.225 | 0.155 | 0.43 | 1.209 | 0.064 | 0.053 |
 | p2d + τ1 prior | S310 | B | 292 | 0.249 | 0.160 | 0.30 | 1.104 | 0.057 | 0.047 |
 | p2d + τ1 prior | S310 | standards | 21 | 0.358 | 0.147 | 0.27 | 2.706 | 0.104 | 0.094 |
-| p2d + τ1 prior | S310 | B over A | | ×1.10 | ×1.03 | | ×0.91 | ×0.89 | ×0.90 |
+| p2d + τ1 prior | S310 | B over A | | ×1.10 [0.98, 1.20] | ×1.03 [0.82, 1.19] | | ×0.91 [0.74, 1.08] | ×0.89 [0.81, 1.02] | ×0.90 [0.83, 1.00] |
+| p2d + τ1 prior | S310 | B − A: Δσ² (s²); τ1's slope with the area, A / B | | 0.011 [-0.002, 0.020] | 1.34 / 1.05 | | | | |
 
-- **H₂'s τ1 is V/F** (0.94–1.08 of it, both runs, every series), **O₂'s 0.72–0.98**, S310's 0.27–0.57 (it does
-  not pass the injector: its τ1, 0.15–0.20 s, is the same in A and B).
-- **H₂'s slow fraction scales with F** (w ×1.39–1.49, τ2 ×1.27–1.45 from A to B, ≈ 6 V/F), O₂'s partly (w
-  ×0.96–1.21, τ2 ×1.19–1.31), S310's not (×0.84–0.95): an H₂-weighted slow element upstream of the split.
-  A poorly swept volume that the sample enters by diffusion and that empties at a fraction of F would give
-  it (H₂ diffuses 4.1 times faster than O₂ and fills it more); where it is, the hardware has to say (§6).
+(`p2c`'s fits, without a prior: H₂ τ1 1.04 V/F in A, 1.01 in B, ×1.46 [1.34, 1.63]; O₂ τ1 ×1.31 [1.19, 1.46], σ ×1.24
+[1.09, 1.33]; H₂ w ×1.55 [1.16, 1.74], τ2 ×1.47 [1.31, 1.70]; S310 σ ×1.08 [0.95, 1.17], Δσ² 0.008 [−0.005, 0.016] s².)
+
+- **H₂'s τ1 is V/F, the inlet's** (0.94–1.08 of it, both fits, every series: a volume of 0.24–0.27 mL at F, the
+  loop; at F_cell it would be 0.11–0.13 mL, 30–40 times the cell, and S310 allows ≤ 20–41 µL there, §2.4). It
+  stretches ×1.46–1.66 from A to B, the cell's 1.36 below every 95 % interval but `p2c`'s (1.34). **O₂'s is
+  0.72–0.98 V/F**, stretching ×1.31–1.40 [1.19, 1.56], which holds 19/14 and, in v626's fits, 1.5; S310's 0.27–0.57
+  (it does not pass the injector: its τ1, 0.14–0.20 s, does not stretch, ×0.94–1.08 [0.80, 1.21]). In the runs τ1
+  does not follow the area (d ln τ1/d ln A ≤ 0.18; S310's ≈ 1 is its low S/N): the ratios are not loads'.
+- **σ grows ×1.10–1.14 for every peak in v626's fits**, Δσ² H₂ 0.074, O₂ 0.058, S310 0.017 s² (disjoint intervals
+  for O₂ and S310: one Δσ² for all is out, one factor for all fits); the pulse shapes' fits give σ more of H₂'s and
+  O₂'s change (×1.17–1.41) and S310 ×1.08–1.10 [0.95, 1.20]. The kernels say the same without a shape (§2.4): O₂
+  +0.045–0.060 s², S310's core ≤ 0.019 s². Not the makeup's (§2.4–2.5).
+- **H₂'s slow fraction grows ×1.39–1.55 in weight and ×1.27–1.47 in time** (95 % intervals 1.09–1.84 and
+  1.19–1.70; τ2 ≈ 6 V/F), O₂'s less (w ×0.96–1.21, τ2 ×1.19–1.31), S310's not (w ×0.84–0.90 [0.75, 1.00]): an
+  H₂-weighted slow element, which the data cannot place between the inlet's flow (×1.5) and the cell's (×19/14).
+  Two candidates: a poorly swept volume upstream that the sample enters by diffusion and that empties at a
+  fraction of F; or a pocket at the column's end (the makeup's own channel, closed in B) that the makeup swept in A
+  and that exchanges by diffusion in B (a dead leg of 1–4 cm holds H₂ for L²/2D = 0.2–5 s at 150–250 °C, B's
+  τ2 ≈ 3 s at about 3 cm; O₂ four times longer, and less of it). Either way H₂ diffuses 4.1 times faster than O₂
+  and fills it more; S310 rules out only a gas-blind volume at the cell. The H₂ standards (B) carry B's tail. Where
+  it is, the hardware has to say (§6).
 - **O₂'s short τ1 and its rear growing with the load are the column's.** In the O₂ standards w grows with the
   area (ρ 0.84–0.88, to w ≈ 0.12 against the runs' 0.04–0.05), τ2 shortens (ρ −0.50 to −0.70) and τ1 shortens
   (ρ −0.79 to −0.89, to 0.72–0.74 V/F); model-free, the front at 5 % shortens by 3 % and the rear at 5 % lengthens
@@ -238,8 +393,8 @@ physical structure, read so:
   isotherm on the column (overload sharpens the front and stretches the rear), a load effect downstream; a fixed
   shape splits it into a shorter τ1 (which also rounds the front) and a heavier slow fraction. The injection's
   washout cannot depend on the load: it is a flow time.
-- **In the runs O₂'s washout reads a little short of V/F** (0.80–0.90 V/F fitted; the slowest exponential its peak
-  can contain 0.93 V/F in B and 1.12 in A, §2.2), H₂'s a little long (1.31–1.40 V/F, or 1.2–1.3 once the heavier
+- **In the runs O₂'s washout reads short of V/F** (0.80–0.90 V/F fitted; the slowest exponential its peak can
+  contain 0.93 V/F in B and 1.12 in A, §2.2; the part that stretches from A to B 0.60–0.61 V/F, §2.4), H₂'s a little long (1.31–1.40 V/F, or 1.2–1.3 once the heavier
   tail's share is taken off, `synth.mjs`). A stirred volume is gas-blind; a partly stirred one is not: H₂
   (D 0.82 cm²/s) comes closer to the stirred limit than O₂ (0.20 cm²/s), whose washout is then a little narrower.
   The soft prior (sd 0.1 in the log) leaves both where their data put them (gc-final §3.3).
@@ -280,8 +435,8 @@ at V/F (sd 0.1, every gas). The free fits (window χ²ᵣ, median by series; the
   (4.5 against 6.9), and neither reaches the shapes with an empirical core pulse. The analytic start, calibrated
   where the cut leaves room (W/σ 8, `family.mjs`), sends `chain` to the uncut end (B 5.6): it is not used for it.
 - What is missing is a core of 1–2 s that is neither Gaussian nor exponential: front-heavy in H₂ (a jump and a decay, the
-  standards too), near-Gaussian with shoulders in O₂, visible only where the signal is large. It does not scale
-  with F (O₂'s A → B change is the washout's within 20 %) and it is not the injection's.
+  standards too), near-Gaussian with shoulders in O₂, visible only where the signal is large. Its width does not
+  scale with F (gc-final §3.1) and it is not the injection's.
 
 ### 3.4 The physically grounded shape
 
@@ -291,26 +446,31 @@ What physics fixes, and what it leaves to the data:
 
 | factor | physical element | parameters (each peak its own) | prior |
 |---|---|---|---|
-| Exp(τ1) | the injection's washout (the loop's content leaving as from a stirred volume) | τ1 | **soft prior ln τ1 ~ N(ln(V/F), 0.1)** for every peak with a gas (V the loop's volume, F = column × (1 + split) + purge, the method's inputs); a system peak (S310) none; beside today's ln(τ1/σ) ~ N(0, 0.7) |
-| G(σ) | the column's band broadening and the detector's FIR filter | σ | ln σ ~ N(ln 0.5, 0.5), 0.05–1.2 s (today's) |
-| P_core | the downstream core of 1–2 s (column, valve 3, not identified) | `p2d`'s pulse: W, u, q₀ (a jump to q₀·h, a line to h at uW, a line to 0 at W) | W/σ ln 3 ± 1, u 0.5 ± 0.3, q₀ 0.5 ± 5 (gc-fragile load.md §5.1) |
-| (1 − w)δ + w·Exp(c) | the slow fraction (the column's adsorption tail; for H₂ also an upstream slow volume) | w, c (as w2 = w·c/(c − τ1), τ2 = c) | today's w2 0.07 ± 0.03, (τ2 − τ1)/σ ln 4 ± 0.5 |
+| Exp(τ1) | the injection's washout (the loop's content leaving as from a stirred volume; the inlet's flow, not the cell's: §2.4) | τ1 | **soft prior ln τ1 ~ N(ln(V/F), 0.1)** for every peak with a gas (V the loop's volume, F = column × (1 + split) + purge, the method's inputs); a system peak (S310) none; beside today's ln(τ1/σ) ~ N(0, 0.7) |
+| G(σ) | the column's band broadening and the detector's FIR filter, with what widened every gas peak from March to November upstream of valve 3 (§2.4) | σ | ln σ ~ N(ln 0.5, 0.5), 0.05–1.2 s (today's) |
+| P_core | the core of 1–2 s (not the injection's: column, valve 3, not identified) | `p2d`'s pulse: W, u, q₀ (a jump to q₀·h, a line to h at uW, a line to 0 at W) | W/σ ln 3 ± 1, u 0.5 ± 0.3, q₀ 0.5 ± 5 (gc-fragile load.md §5.1) |
+| (1 − w)δ + w·Exp(c) | the slow fraction (the column's adsorption tail; for H₂ also a slow volume upstream or a pocket at the column's end, §3.2) | w, c (as w2 = w·c/(c − τ1), τ2 = c) | today's w2 0.07 ± 0.03, (τ2 − τ1)/σ ln 4 ± 0.5 |
 
 That is **gc-final's `p2d` with τ1's soft prior at V/F** (`p2d,tolF6,rebound,cs,csWinSteps,vfT1,vfsd0.1`, 9 parameters
 a peak, 32 a window), now with each factor's physical identity:
 - τ1 is the one time scale the hardware sets: a method input, V/F, ties it on any instrument (the prior gives way
   where the data hold τ1: O₂'s standards keep 0.74 V/F);
 - the pulse is not the injection: it should not be given a prior from V/F, the loop's or the inlet's (its width
-  does not scale with F: gc-final §3.1; O₂'s A → B change carries none of it);
+  does not scale with F: gc-final §3.1);
 - the slow fraction's weight w = w2(1 − τ1/τ2) is the physically meaningful number (the fraction held on the column,
   or in a slow volume), not w2;
 - one shape for every peak, no coupling between peaks; S310 the same shape without the V/F prior.
 
+**The makeup changes nothing in it.** τ1's prior is on V/F with F the inlet's flow, the flow H₂'s τ1 and S310's bound
+tie the washout to (§2.4, §3.2); the cell's flow sets no time the data can see (the cell 0.011–0.015 s, a stirred
+volume ≤ 20–41 µL), so it gives no prior; the broadening from March to November follows neither flow; and H₂'s slow
+tail is not placed between them. The makeup belongs to the calibration, not to the shape (§5).
+
 The physics adds no cheaper option: the pulse cannot be dropped (§3.3), and a prior from the method on τ2 (H₂'s
-slow fraction ≈ 6 V/F) would hold for H₂ only (O₂'s and S310's do not scale), so it is not one rule for every peak.
-Its cost, with gc-p2d-speed's exact speed-ups: ×1.40 of v626 (the run files ×1.62). If the budget is the
-sawtooth's (×1), the sawtooth core with the same τ1 prior is gc-final's verdict, the same physics with a cruder
-core (the H₂ standards +0.12 to +0.24 %).
+slow fraction ≈ 6 V/F) would hold for H₂ only (O₂'s and S310's do not scale), so it is not one rule for every peak;
+with the makeup it is not even sure to follow F. Its cost, with gc-p2d-speed's exact speed-ups: ×1.40 of v626 (the
+run files ×1.62). If the budget is the sawtooth's (×1), the sawtooth core with the same τ1 prior is gc-final's
+verdict, the same physics with a cruder core (the H₂ standards +0.12 to +0.24 %).
 
 ## 4. The comparison (`scripts/table.mjs`, `bench.mjs`)
 
@@ -359,6 +519,12 @@ Empty: no prior, the same shape with its generic or analytic start. The inlet pr
 would turn V/F into the stirred loop's own time (V·p/(F·1 atm)·298 K/T) if the hardware confirms that reading
 (§6); they are not inputs of the shape, and the soft prior does not need them.
 
+The TCD's makeup is not an input of the shape either: it moves no time the fit can see (§2.4). It is one of the
+calibration's: an area is the moles over the cell's flow (the column's + the makeup), so a response factor holds for
+the makeup and the split it was measured with. The standards (makeup 0, split 1:1) calibrate B's runs; March's runs
+(makeup 5, split 2:1) take ×2/3 × 14/19 = 0.491 of that response, by the physics (0.455 [0.42, 0.46] by March's own
+tables, §2.5), or a calibration of their own.
+
 ## 6. What would settle the rest: questions for the user
 
 1. **The loop.** Is the 0.25 mL loop a coil of tubing (its OD and ID, its length) or a bored block? In the inject
@@ -372,12 +538,24 @@ would turn V/F into the stirred loop's own time (V·p/(F·1 atm)·298 K/T) if th
 4. **Valve 3's timetable.** When it switches (each time), whether the molsieve is in line while H₂ and O₂ elute,
    and whether it is isolated (no flow) between the injection and 287 s; the oven's program over 0–310 s. The
    peaks' widths do not follow a continuous elution (O₂ narrower than H₂, against Golay), and the core of 1–2 s
-   that no known element explains is downstream: a stop, a re-connection or a flow transient at valve 3 are the
-   candidates.
-5. **The detector.** The TCD's data rate and filter setting ("peak width"), its reference and makeup flows.
+   that no known element explains is not the injection's: a stop, a re-connection or a flow transient at valve 3 are
+   the candidates.
+5. **The detector.** Answered: the makeup was 5 mL/min in A and 0 in B (§2.4–2.5). Still open: the reference flow
+   and the detector's temperature in March and in November; how the column's end sits in the detector (its position
+   in the makeup's adapter), and whether the makeup's channel stays joined to the column's end, closed, when the
+   makeup is 0: a dead leg that empties by diffusion, a candidate for H₂'s heavier slow tail in B (§3.2). The data
+   rate and filter need no check: the noise says the same filter in A and B (§2.5). Was March's calibration (the
+   tables' %mol) made with the makeup at 5 mL/min?
 6. **The runs' gas against the standards'.** Do both reach the loop the same way (the same line, flow and
    pressure)? Is the runs' gas wet (the reactor's water and TEOA)? The runs' H₂ is broader than the H₂ standards' by
    0.17 s² at the same F; O₂'s runs and standards are the same shape.
+7. **What else changed between March and November.** Every gas peak widens from A to B (O₂ by a Gaussian of
+   0.05 s², σ ×1.10–1.14) while S310, which shares the path from valve 3 to the cell, does not (≤ 0.019 s²), and the
+   retention times are the same: a column replaced, cut or conditioned, the molsieve's state (the runs' gas is wet),
+   the loop or the VI, valve 3's timing? And S310's source: what valve 3 does at ≈ 305 s (the baseline step) and what
+   gas fills the bypass or restrictor S310 comes from (a species, diluted by the makeup like the gases); A's S310
+   carries a shelf 2.2–3 s after it that B's lacks (a transient of the makeup's own flow controller after valve 3's
+   switch would give one).
 
 ## 7. Scripts
 
@@ -386,12 +564,16 @@ prints only aggregates, counts and file names. The fixtures of `synth.mjs`, `che
 
 | script | what it does |
 |---|---|
-| `scripts/chain.mjs` | §1: each element's time scale from the hardware's numbers and their ranges (no data) |
-| `scripts/lib.mjs` | the free-form recovery: each peak isolated by a free fit's model, the stacks, the bins' responses (Gaussian, ⊗ exponential, ⊗ rectangle) in closed form, non-negative least squares (Lawson–Hanson), the alignment, the transfer kernel |
+| `scripts/chain.mjs` | §1: each element's time scale from the hardware's numbers and their ranges, the detector with the makeup (no data) |
+| `scripts/lib.mjs` | the free-form recovery: each peak isolated by a free fit's model, the stacks, the bins' responses (Gaussian, ⊗ exponential, ⊗ rectangle) in closed form, non-negative least squares (Lawson–Hanson), the alignment, the stacks' equations in q (a histogram ⊗ a kernel) and the transfer kernel, a parametric kernel's bins, the two-stage bootstrap draw |
 | `scripts/recover.mjs` | §2.1–2.2: σ_max, τ_max and the recovered pulse of each stack |
 | `scripts/transfer.mjs` | §2.3: the kernel between two stacks and its cumulants |
+| `scripts/kernel.mjs` | §2.4: the parametric transfer kernel (an exponential stretched by r, a Gaussian, a slow fraction), its χ², the simplex fit |
+| `scripts/scaling.mjs` | §2.4: which flow each element follows: the models by pair, their bootstrap intervals, O₂'s profile in r |
+| `scripts/areas.mjs` | §2.5: S310's area, the baseline step, the gases' area per %mol (the GC tables, the app's reader) by series, A / B with its interval |
+| `scripts/noise.mjs` | §2.5: the noise's correlation by lag, σ_h and the first differences, by series and file |
 | `scripts/synth.mjs` | §2: the tools on synthetic stacks of known shape |
-| `scripts/params.mjs` | §3.2: the fitted tails read physically, by series and gas; the O₂ standards against the load |
+| `scripts/params.mjs` | §3.2: the fitted tails read physically, by series and gas, B over A with its interval, Δσ², τ1's slope with the area; the O₂ standards against the load |
 | `scripts/phys.part.js` | §3.3: the physical shapes (`chain`, `chainE`, `chain2`) with analytic derivatives, their priors, limits and analytic-start classes |
 | `scripts/engine.mjs` | gc-starts' engine with `phys.part.js` spliced in (no option of this study: gc-starts' own, the app's doubles) |
 | `scripts/check.mjs` | the shapes' derivatives against central differences, their areas, the EMG limit |
@@ -411,7 +593,9 @@ for m in psaw p2d; do r $m,$P f-$m+${P//,/+}; for t in $TW; do r $m,$P,$t f-$m+$
 for s in chainE,tolF6,rebound chain,tolF6,rebound chain,$P chain2,tolF6,rebound chain2,tolF6,rebound,vfT1,vfsd0.1; do r $s f-${s//,/+}; done
 C=chain,tolF6,rebound,vfT1,vfsd0.1; r $C f-${C//,/+}; for t in $TW; do r $C,$t f-${C//,/+}+$t; done
 node recover.mjs OUT; node transfer.mjs OUT; node transfer.mjs OUT --run=f0
-node params.mjs OUT --runs=f0,f-p2d+${P//,/+}
+node scaling.mjs OUT --boot=60; node scaling.mjs OUT --run=f0 --boot=60
+node areas.mjs DATA OUT; node areas.mjs DATA OUT --run=f-p2c+tolF6+rebound; node noise.mjs OUT
+node params.mjs OUT --runs=f0,f-p2d+${P//,/+}; node params.mjs OUT --runs=f-p2c+tolF6+rebound
 node bench.mjs DATA OUT --specs=";psaw,$P;p2d,$P;$C;chain2,tolF6,rebound,vfT1,vfsd0.1" --rounds=3 --split2="$A2" > bench.md
 node table.mjs OUT --rows="v626:f0,sawtooth:f-psaw+${P//,/+},p2d:f-p2d+${P//,/+},physics only:f-${C//,/+},two stirred volumes:f-chain2+tolF6+rebound+vfT1+vfsd0.1" --bench=bench.md
 ```

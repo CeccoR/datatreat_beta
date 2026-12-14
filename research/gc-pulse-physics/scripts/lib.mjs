@@ -47,6 +47,17 @@ export function design(u, e, { sigma, tau = 0, T = 0 }){
   }
   return B;
 }
+/* The bin masses on edges e of G(σ) ⊗ Σ c_j·Exp(τ_j) shifted by μ (τ_j = 0: the Gaussian itself), from the kernel's
+   step response (its CDF): a parametric kernel as a histogram on the transfer's bins (kernel.mjs) */
+export function mixBins(e, mu, sigma, terms){
+  const K = e.length - 1, p = new Float64Array(K);
+  for (const [c, tau] of terms){
+    const { K1 } = responses(sigma, tau);
+    let prev = K1(e[0] - mu);
+    for (let k = 0; k < K; k++){ const v = K1(e[k + 1] - mu); p[k] += c*(v - prev); prev = v; }
+  }
+  return p;
+}
 /* A stack's normal equations for a kernel: { M (K×K), b, ss, n (points) }; each item's offset eliminated
    by centring its rows, its weight (A/noise)². Items: { u, z (the isolated points over the fitted area), A,
    noise, and from refine(): d (its shift), a (its scale) }: the item's model a·Σ p_k B_k(u − d) + c. */
@@ -144,32 +155,53 @@ export function refine(groups, e, { iters = 6, lambda = null, dchi = 11 } = {}){
   }
   return r;
 }
-/* The transfer between two stacks (README §2.3): the second stack's points as the first one's recovered
-   pulse (histogram pA on edges eA, ⊗ the Gaussian σ) convolved with a non-negative kernel, itself a
-   histogram on edges eK (same bin width). A box ⊗ a box is a triangle, ⊗ the Gaussian three ramp
-   responses: T_m(u) = (K2(u − s) − 2K2(u − s − h) + K2(u − s − 2h))/h², s = eA[0] + eK[0] + m·h; the
-   kernel's column j is Σ_k pA_k·T_(k+j). → the kernel's normal equations (normal()'s layout). */
-export function transferNormal(items, pA, eA, sigma, eK){
-  const h = eA[1] - eA[0], KA = pA.length, KK = eK.length - 1, { K2 } = responses(sigma, 0), M = new Float64Array(KK*KK), b = new Float64Array(KK);
+/* A stack's normal equations in q (README §2.3–2.4): each item's points as a·Σ_m q_m·T_m(u − d) + c, T_m the triangle
+   (a box of width h ⊗ a box of width h, both of unit area) ⊗ the Gaussian σ, starting at s0 + m·h, m = 0 … KQ − 1:
+   T_m(u) = (K2(u − s) − 2K2(u − s − h) + K2(u − s − 2h))/h², s = s0 + m·h. Each item's offset eliminated by centring,
+   its weight (a·A/noise)², as normal(). A histogram ⊗ a kernel, both on bins of h, is such a q (their discrete
+   convolution): the transfer's kernel below and the parametric kernels (kernel.mjs) are linear maps into it. */
+export function qNormal(items, s0, KQ, sigma, h){
+  const { K2 } = responses(sigma, 0), M = new Float64Array(KQ*KQ), b = new Float64Array(KQ), g = new Float64Array(KQ + 2);
   let ss = 0, n = 0;
   for (const it of items){
-    const d = it.d || 0, a = it.a || 1, m = it.u.length, w = (a*it.A/it.noise)**2, C = new Float64Array(m*KK), cm = new Float64Array(KK);
+    const d = it.d || 0, a = it.a || 1, m = it.u.length, w = (a*it.A/it.noise)**2, C = new Float64Array(m*KQ), cm = new Float64Array(KQ);
     for (let i = 0; i < m; i++){
-      const u = it.u[i] - d, T = Float64Array.from({ length: KA + KK - 1 }, (_, q)=>{ const s0 = eA[0] + eK[0] + q*h; return (K2(u - s0) - 2*K2(u - s0 - h) + K2(u - s0 - 2*h))/(h*h); });
-      for (let j = 0; j < KK; j++){ let v = 0; for (let k = 0; k < KA; k++) v += pA[k]*T[k + j]; C[i*KK + j] = v; cm[j] += v; }
+      const u = it.u[i] - d;
+      for (let q = 0; q < KQ + 2; q++) g[q] = K2(u - s0 - q*h);
+      for (let q = 0; q < KQ; q++){ const v = (g[q] - 2*g[q + 1] + g[q + 2])/(h*h); C[i*KQ + q] = v; cm[q] += v; }
     }
     let zm = 0;
     for (let i = 0; i < m; i++) zm += it.z[i];
-    zm /= m; for (let j = 0; j < KK; j++) cm[j] /= m;
+    zm /= m; for (let q = 0; q < KQ; q++) cm[q] /= m;
     for (let i = 0; i < m; i++){
-      const zi = (it.z[i] - zm)/a;
+      const zi = (it.z[i] - zm)/a, o = i*KQ;
       ss += w*zi*zi;
-      for (let j = 0; j < KK; j++){ const cj = C[i*KK + j] - cm[j]; b[j] += w*cj*zi; for (let l = j; l < KK; l++) M[j*KK + l] += w*cj*(C[i*KK + l] - cm[l]); }
+      for (let q = 0; q < KQ; q++){ const cq = C[o + q] - cm[q]; b[q] += w*cq*zi; for (let l = q; l < KQ; l++) M[q*KQ + l] += w*cq*(C[o + l] - cm[l]); }
     }
     n += m;
   }
-  for (let j = 0; j < KK; j++) for (let l = 0; l < j; l++) M[j*KK + l] = M[l*KK + j];
-  return { M, b, ss, n, K: KK };
+  for (let q = 0; q < KQ; q++) for (let l = 0; l < q; l++) M[q*KQ + l] = M[l*KQ + q];
+  return { M, b, ss, n, K: KQ };
+}
+// the discrete convolution of two histograms on bins of the same width: (p ⊗ k)_m = Σ p_i·k_(m − i)
+export function conv(p, k){
+  const q = new Float64Array(p.length + k.length - 1);
+  for (let i = 0; i < p.length; i++) if (p[i]) for (let j = 0; j < k.length; j++) q[i + j] += p[i]*k[j];
+  return q;
+}
+/* The transfer between two stacks (README §2.3): the second stack's points as the first one's recovered pulse
+   (histogram pA on edges eA, ⊗ the Gaussian σ) convolved with a non-negative kernel, itself a histogram on edges eK
+   (same bin width): q = pA ⊗ kernel, so the kernel's normal equations are qNormal's projected, M = PᵀN·P and
+   b = Pᵀb_q with P_(i + j, j) = pA_i. → normal()'s layout. */
+export function transferNormal(items, pA, eA, sigma, eK){
+  const h = eA[1] - eA[0], KA = pA.length, KK = eK.length - 1, KQ = KA + KK - 1, N = qNormal(items, eA[0] + eK[0], KQ, sigma, h);
+  const NP = new Float64Array(KQ*KK), M = new Float64Array(KK*KK), b = new Float64Array(KK);
+  for (let q = 0; q < KQ; q++) for (let j = 0; j < KK; j++){ let v = 0; for (let i = 0; i < KA; i++) v += N.M[q*KQ + i + j]*pA[i]; NP[q*KK + j] = v; }
+  for (let j = 0; j < KK; j++){
+    for (let l = 0; l < KK; l++){ let v = 0; for (let i = 0; i < KA; i++) v += pA[i]*NP[(i + j)*KK + l]; M[j*KK + l] = v; }
+    for (let i = 0; i < KA; i++) b[j] += pA[i]*N.b[i + j];
+  }
+  return { M, b, ss: N.ss, n: N.n, K: KK };
 }
 // a histogram's model at the offsets u: Σ p_k B_k(u)
 function model(u, e, kern, p){
@@ -244,3 +276,14 @@ export async function stackOf(OUT, tag, name){
 }
 export const edges = (a, b, h = 0.1)=> Float64Array.from({ length: Math.round((b - a)/h) + 1 }, (_, k)=> a + k*h);
 export const fmt = (v, d = 3)=> !Number.isFinite(v) ? '—' : v.toFixed(d);
+// a seeded uniform generator on (0, 1) (a linear congruential one: the scripts' draws reproducible)
+export const lcg = seed =>{ let s = seed >>> 0 || 1; return ()=>{ s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return (s + 0.5)/4294967296; }; };
+/* A two-stage bootstrap draw (the run-to-run spread with the chromatograms'): the groups (keyOf: a chromatogram's
+   file) drawn with replacement, then within each drawn group its members with replacement */
+export function resample(list, keyOf, rnd){
+  const by = new Map();
+  for (const x of list){ const k = keyOf(x); if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
+  const groups = [...by.values()], out = [];
+  for (let g = 0; g < groups.length; g++){ const G = groups[Math.floor(rnd()*groups.length)]; for (let i = 0; i < G.length; i++) out.push(G[Math.floor(rnd()*G.length)]); }
+  return out;
+}

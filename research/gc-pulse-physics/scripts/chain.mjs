@@ -3,8 +3,9 @@
      node chain.mjs
    The unknowns and the ranges taken: the loop's tubing (ID 0.51–2.16 mm), its temperature (25–150 °C),
    the oven's (35–100 °C), the VI's (100–250 °C), whether the molsieve is in line (the inlet pressure),
-   the TCD's makeup flow (0–5 mL/min). Prints markdown tables. */
-const ATM = 101325, TSTD = 298.15, V = 0.25, FCOL = 14, SERIES = [['A', 42], ['B', 28]];
+   the detector's (150–250 °C). Known: the TCD's makeup, 5 mL/min in A and 0 in B (the user's). Prints markdown
+   tables. */
+const ATM = 101325, TSTD = 298.15, V = 0.25, FCOL = 14, SERIES = [['A', 42, 5], ['B', 28, 0]];
 const fmt = (v, d = 3)=> !Number.isFinite(v) ? '—' : Math.abs(v) >= 1e4 || (Math.abs(v) < 1e-3 && v !== 0) ? v.toExponential(1) : v.toFixed(d);
 const span = (a, b, d = 3)=> `${fmt(Math.min(a, b), d)}–${fmt(Math.max(a, b), d)}`;
 
@@ -74,13 +75,34 @@ for (const [name, seg] of [['PLOT-Q alone', [PLOTQ]], ['PLOT-Q + molsieve', [PLO
   }
 }
 
-/* The detector: the cell's 3.5 µL swept by the column's flow (+ 0–5 mL/min of makeup); the data system's filter
-   from the noise's correlation by lag in the user's clean stretches (0.80, 0.40, 0.08; gc-fragile's inflation.mjs):
-   a Gaussian impulse response of σ_h gives ρ(k) = exp(−k²Δ²/4σ_h²), a 4-tap [1, 2, 2, 1] gives 0.80, 0.40, 0.10. */
+/* The detector: the column's flow joined by the makeup (A 5 mL/min, B 0) sweeps the cell's 3.5 µL. A concentration
+   detector: an area is the moles over the cell's flow. Elements tied to that flow stretch ×19/14 from A to B: the cell,
+   a stirred volume at the column's end (V/F_cell: its variance τ², third cumulant 2τ³), Taylor–Aris dispersion in the
+   bore between the column's end and the cell (σ² = L·r²/(24·D·u), u ∝ F_cell: ×19/14 in σ², gas-specific); with no
+   makeup, a dead leg off the column's end (the makeup's channel) empties by diffusion, in L²/2D. */
+console.log('\n## The detector and the makeup\n');
+const cell = SERIES.map(([, , mk])=> FCOL + mk), tauV = (vul, Fc)=> 60*vul*1e-3/Fc;
+console.log(`| element | A (makeup 5 mL/min) | B (makeup 0) | B − A or B / A |\n|---|---:|---:|---:|`);
+console.log(`| the cell's flow (mL/min) | ${cell[0]} | ${cell[1]} | ×${fmt(cell[1]/cell[0], 3)}: the same moles give B ×${fmt(cell[0]/cell[1], 3)} the area |`);
+for (const vul of [3.5, 20]){
+  const t = cell.map(Fc=> tauV(vul, Fc));
+  console.log(`| ${vul === 3.5 ? 'the cell (3.5 µL)' : `a stirred ${vul} µL at the column's end`}: τ (s) | ${fmt(t[0])} | ${fmt(t[1])} | Δvar ${fmt(t[1]**2 - t[0]**2, 4)} s², Δκ₃ ${fmt(2*(t[1]**3 - t[0]**3), 4)} s³ |`);
+}
+for (const Td of [423, 523]) for (const g of ['H2', 'O2']){
+  const r = 0.05, L = 5, sg = cell.map(Fc=>{ const u = Fc/60*(Td/TSTD)/(Math.PI*r*r); return L*r*r/(24*fuller(g, 'Ar', Td, 1)*u); });
+  console.log(`| Taylor–Aris, 5 cm of 1 mm bore at ${Td - 273} °C, ${g}: σ² (s²) | ${fmt(sg[0], 6)} | ${fmt(sg[1], 6)} | Δσ² ${fmt(sg[1] - sg[0], 6)} |`);
+}
+for (const L of [1, 4]) console.log(`| a dead leg of ${L} cm emptying by diffusion (no makeup), L²/2D at 150–250 °C (s): H₂, O₂ | — | ${['H2', 'O2'].map(g=> span(L*L/(2*fuller(g, 'Ar', 523, 1)), L*L/(2*fuller(g, 'Ar', 423, 1)), 2)).join(', ')} | — |`);
+console.log(`| a stirred volume at the column's end with the gases' washout (τ = V/F = ${fmt(60*V/42)} s in A) | ${fmt(60*V/42*cell[0]/60*1000, 0)} µL | — | — |`);
+const need = 0.03, tA = Math.sqrt(need/((cell[0]/cell[1])**2 - 1));
+console.log(`| a stirred volume adding Δvar ${need} s² from A to B | τ ${fmt(tA)} s, ${fmt(tA*cell[0]/60*1000, 0)} µL | τ ${fmt(tA*cell[0]/cell[1])} s | Δκ₃ ${fmt(2*tA**3*((cell[0]/cell[1])**3 - 1), 4)} s³ |`);
+
+/* The data system's filter, from the noise's correlation by lag in the user's clean stretches (0.80, 0.40, 0.08;
+   gc-fragile's inflation.mjs; by series: noise.mjs): a Gaussian impulse response of σ_h gives
+   ρ(k) = exp(−k²Δ²/4σ_h²), a 4-tap [1, 2, 2, 1] gives 0.80, 0.40, 0.10. */
 const RHO = [0.80, 0.40, 0.08], DT = 0.2, sh = Math.sqrt(-DT*DT/(4*Math.log(RHO[0])));
 const fir = [1, 2, 2, 1], fs = fir.reduce((q, v)=> q + v, 0), fm = fir.reduce((q, v, i)=> q + i*v, 0)/fs, fv = fir.reduce((q, v, i)=> q + v*(i - fm)**2, 0)/fs;
 const acf = k => fir.slice(k).reduce((q, v, i)=> q + v*fir[i], 0)/fir.reduce((q, v)=> q + v*v, 0);
-console.log('\n## The detector\n');
-console.log(`- the cell (3.5 µL) at ${FCOL}–${FCOL + 5} mL/min: τ_cell ${span(60*3.5e-3/(FCOL + 5), 60*3.5e-3/FCOL)} s;`);
-console.log(`- the filter: a Gaussian of σ_h ${fmt(sh)} s gives ρ(1, 2, 3) = ${[1, 2, 3].map(k=> fmt(Math.exp(-k*k*DT*DT/(4*sh*sh)), 2)).join(', ')} (measured ${RHO.join(', ')}); the 4-tap [1, 2, 2, 1] at 0.2 s gives ${[1, 2, 3].map(k=> fmt(acf(k), 2)).join(', ')} and σ_h ${fmt(DT*Math.sqrt(fv))} s;`);
+console.log('\n## The data system\'s filter\n');
+console.log(`- a Gaussian of σ_h ${fmt(sh)} s gives ρ(1, 2, 3) = ${[1, 2, 3].map(k=> fmt(Math.exp(-k*k*DT*DT/(4*sh*sh)), 2)).join(', ')} (measured ${RHO.join(', ')}); the 4-tap [1, 2, 2, 1] at 0.2 s gives ${[1, 2, 3].map(k=> fmt(acf(k), 2)).join(', ')} and σ_h ${fmt(DT*Math.sqrt(fv))} s;`);
 console.log(`- an exponential (single-pole) filter would give ρ(2) = ρ(1)² = ${fmt(RHO[0]**2, 2)}, ρ(3) = ${fmt(RHO[0]**3, 2)}: rejected by the measured ${RHO[1]}, ${RHO[2]}.`);
