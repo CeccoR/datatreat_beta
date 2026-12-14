@@ -1,0 +1,438 @@
+# GC fit: the injection pulse from physics — what each element of the chain does, and what the data confirm
+
+Research, not part of the app: no app file is changed. The engine is `gc-tcd.js` at v626 (`tcd-7`) with
+gc-fragile's harness and gc-starts' analytic start ([../gc-final/README.md](../gc-final/README.md) §8); the
+physical shapes are spliced into it by this folder's `scripts/engine.mjs`. The data are the user's 9 run files
+(420 chromatograms) and `CALS_filtrato` (21 standards); only aggregates, counts and file names are quoted. The
+two instruments as in gc-final: **A** (March, split 2:1, F = 42 mL/min, V/F = 0.357 s) and **B** (November and
+the standards, split 1:1, F = 28 mL/min, V/F = 0.536 s), V the 0.25 mL loop, F the flow through the inlet.
+
+**In short:**
+- **The injection delivers an exponential washout of time constant ≈ V/F, for every gas** (§2.3; by gas, O₂
+  0.9–1.1 and H₂ 1.0–1.3 V/F, §2.2). Between A and B
+  only F changes, by ×1.5; O₂'s peak changes from A to B by exactly what an exponential of τ = V/F stretched
+  ×1.5 adds: a free non-negative transfer kernel adds 0.170–0.191 s² of variance and 0.198–0.259 s³ of third
+  cumulant against the exponential's 0.160 and 0.217, which put the element at τ = 0.35–0.39 s in A (V/F
+  0.357), skewness 1.7–1.8 (an exponential's is 2, a plug's 0). The same tool on synthetic stacks reads an
+  exponential stretch within 2 % and a Gaussian change as κ₃ = 0. S310, which bypasses the injector, does not
+  change (0.03 s², 0.00 s³).
+- **The loop's own hydrodynamics predict a plug, not that exponential** (§1). At these flows the loop is deep in
+  the Taylor–Aris regime (radial diffusion 6–880 times faster than the flush, Pe 80–17 000): it would deliver a
+  rectangle of width V/F with edges of 0.005–0.23 s, whose variance (≤ 0.024 s²) the data cannot see beside the
+  column's σ² ≈ 0.2–0.4 s². Laminar segregated flow (flat, then τ²/4t²) is excluded for the same reason, and the
+  0.19 min connection leaves nothing behind. **Something stirs the loop's content as it leaves**: the only
+  element of the chain that can is the switch itself (re-pressurising the loop from about 1 atm to the inlet's
+  1.6–3.0 atm takes 0.16–0.50 mL of carrier in a surge); the VI's 35 µL (0.05–0.18 s) is too small. Hardware
+  questions in §6.
+- **The rest of the peak does not scale with F, and is not the injection** (§2–3): the non-Gaussian core that the
+  sawtooth and `p2d` draw as a "pulse" is downstream (O₂'s A→B change is the exponential's within 20 %), as are σ
+  (column + the detector's FIR filter of σ_h 0.19–0.21 s, measured from the noise's correlation) and the long
+  tail of S310 and most of O₂'s. H₂'s long tail grows almost ×1.5 (its slow fraction w ×1.39–1.49, τ2 ×1.27–1.45; S310's
+  ×0.84–0.95): an H₂-weighted, F-scaled slow element upstream, which a poorly swept volume exchanging by
+  diffusion would give (H₂ diffuses 4.1 times faster than O₂ in Ar).
+- **Physics alone does not make the peak** (§3.3). The shape the known hardware predicts, the washout ⊗ the
+  Gaussian ⊗ a slow fraction, fits B at χ²ᵣ 5.6 (23 parameters a window); with the washout cut where it ends
+  (26) at 3.97 and the large O₂ standards at 61–92 (v626 2.57 and 3.5–4.5, `p2d` 2.22); two stirred volumes in
+  series fit no better (3.85; 142–151). The data
+  need a non-Gaussian core of 1–2 s that no element of the known chain explains.
+- **The physically grounded shape is therefore `p2d`'s structure, read physically** (§3.4): an empirical core
+  pulse (downstream) ⊗ the Gaussian σ (column + detector) ⊗ the injection's washout Exp(τ1), τ1 with its soft prior
+  at V/F (sd 0.1 in the log, every peak with a gas), ⊗ the slow fraction (1 − w)δ + w·Exp(c) — mathematically
+  `p2d`'s tails with w = w2(1 − τ1/τ2), c = τ2. One shape for every peak, no coupling. That is gc-final's
+  `p2d` + τ1 prior; the physics study supports its structure and explains its parameters, and adds nothing
+  that would make it cheaper.
+- **O₂'s short τ1 and its rear growing with load are the column's, not the injection's** (§3.2): in the O₂
+  standards the slow fraction w grows with the area (ρ 0.84–0.88) while τ1 shortens (ρ −0.79 to −0.89), with the
+  front sharpening and the rear lengthening model-free (gc-fragile load.md §1.3): a convex isotherm on the column
+  (overload), which a fixed shape splits into a shorter τ1 and a heavier slow fraction. In the runs the slowest
+  exponential O₂'s peak can contain is 0.93–1.12 V/F, H₂'s 1.40 V/F in A and B alike (§2.2; 1.2–1.3 V/F once the
+  heavier tail's share is taken off): the washout is slightly gas-specific, H₂ the better stirred.
+
+## 1. The chain, element by element (`scripts/chain.mjs`)
+
+The plumbing (the user's): Ar EPC → valve 2 (10-port, two 0.25 mL loops) → Back Volatiles Interface (split, no
+liner) → HP-PLOT-Q 15 m × 0.53 mm → valve 3 (molsieve 5A 30 m × 0.53 mm in line, or a restrictor) → TCD. The
+unknowns are taken over ranges: the loop's tubing (ID 0.51–2.16 mm), its temperature (25–150 °C), the oven
+(35–100 °C), the VI (100–250 °C), the inlet pressure (1.63–1.82 atm with PLOT-Q alone, 2.57–2.98 atm with the
+molsieve in line, from compressible Poiseuille flow of 14 mL/min of Ar), the TCD's makeup (0–5 mL/min).
+Diffusion coefficients by Fuller, Ensley and Giddings: H₂–Ar 0.823, O₂–Ar 0.200 cm²/s at 25 °C and 1 atm (Marrero
+and Mason's recommended values 0.83 and 0.20).
+
+| element | functional form | time scale, A / B | scales with | what the data say |
+|---|---|---:|---|---|
+| loop, Taylor–Aris (D·t/r² = 6–880 ≫ 1, Pe 80–17 000) | a plug of the sample's moles: rectangle of width V/F·(p_fill/1 atm)(298 K/T_loop), erf edges σ_t | width 0.25–0.36 / 0.38–0.54 s; edges 0.005–0.13 / 0.007–0.23 s | F (inlet) | invisible: its variance ≤ 0.024 s² beside σ² 0.2–0.4 s²; O₂'s A→B change leaves ≤ 0.01–0.03 s² for it |
+| loop, laminar without diffusion | flat to τ/2, then τ²/(4t²) (a t⁻² tail) | τ 0.41–1.07 / 0.61–1.60 s; 0.9–3.5 % left at 11.4 s | F | excluded: radial diffusion is 6–880 times faster than the flush |
+| loop, stirred | e^(−t/τ), τ = V/F·(p_loop/1 atm)(298 K/T_loop) | 0.41–1.07 / 0.61–1.60 s (1.15–3.0 V/F) | F | **an exponential washout of τ ≈ V/F is what the data show** (§2.3); its magnitude needs the low end of this range (a hot loop, PLOT-Q alone) or a stirred volume holding the loop's gas at 1 atm, 25 °C |
+| Dean flow in a coil (radius 1 cm) | secondary vortices: less Taylor dispersion | De 5–20 | — | does not turn the plug into a washout |
+| valve 2's rotor | a ramp in time | ~0.05–0.2 s (assumed, typical pneumatic rotor) | — | invisible (variance ≤ 0.003 s²) |
+| valve 2: re-pressurising the loop | a surge of 0.16–0.50 mL (std) into a loop at ≈ 1 atm | 0.22–0.71 / 0.34–1.06 s at F; 0.34–1.06 / 0.67–2.12 s at F − F_col | F | the only element able to stir the loop's content |
+| VI's volume (35 µL) | e^(−t/τ_VI) | 0.05–0.12 / 0.07–0.18 s (0.13–0.33 V/F) | F | small; O₂'s skewness 1.7–1.8 (< 2) leaves room for it |
+| the split | the column takes F_col/F of what passes | 1/3 / 1/2 | areas | — |
+| column (PLOT-Q, molsieve) | Gaussian (Golay), adsorption tails | continuous-elution Golay σ: H₂ 0.86, O₂ 1.56 s (molsieve in line) | gas, not F | fitted σ H₂ 0.44–0.63 s, O₂ 0.32–0.51 s: O₂ narrower than H₂, against Golay: the elution is not a continuous one (a stop or a valve-3 timetable, §6); a non-Gaussian core, downstream; the large O₂ standards' load-dependent rear |
+| TCD cell (3.5 µL) | e^(−t/τ_cell) | 0.011–0.015 s | column flow | invisible |
+| data system's filter (5 Hz) | symmetric FIR: lag correlations 0.80, 0.40, 0.08 (the user's clean stretches) | σ_h 0.19 (a [1, 2, 2, 1] filter) – 0.21 s (Gaussian) | — | part of σ; a single-pole filter (ρ 0.64, 0.51 at lags 2, 3) is rejected |
+| the 0.19 min connection | a cut at 11.4 s | plug: nothing left; stirred: 10⁻¹³ / 10⁻⁹ | — | none |
+| S310 (from valve 3's bypass, gas null) | the path valve 3 → TCD | σ 0.22–0.32 s, τ1 0.15–0.20 s | not F | bounds the detector and the last stretch: σ ≤ 0.32, τ ≤ 0.2 s |
+
+## 2. The pulse recovered from the data (`scripts/lib.mjs`, `recover.mjs`, `transfer.mjs`, `synth.mjs`)
+
+**The tool.** Each peak isolated from a free fit's own model (the window less its baseline, its step and the other
+peaks; `p2c`'s fits, gc-final's best known minimum in 384 of 441 windows; v626's for the check), normalised by its fitted
+area, and the chromatograms of a stack fitted together as a **free non-negative histogram** (bins of 0.1 s over
+−4 … +13 s for H₂, −4 … +11 s for O₂, −2 … +4 s for S310) ⊗ a kernel, by non-negative least squares (Lawson and
+Hanson) with a light penalty on second differences (the largest that costs ≤ 11 × χ²ᵣ in χ², four in the units of
+the detector's correlated noise); each chromatogram's shift, scale and offset refitted (alignment to a fraction of
+a sample). The stacks: A's and B's runs (B's H₂ below 3 000 in area, to keep the stacks at comparable S/N; B's
+large H₂ apart), the H₂ standards, the O₂ standards (small: 1 400–4 600; large: 96 500), S310 in A and B.
+
+**The pulse–σ degeneracy**, handled three ways instead of fixing σ:
+- **σ_max**: the widest Gaussian kernel a free histogram still fits (how much of the peak may be Gaussian);
+- **τ_max**: the longest exponential a free histogram still takes as a factor (kernel G 0.2 s ⊗ Exp(τ)): the
+  slowest exponential decay the peak contains — convolution commutes, so wherever it sits in the chain;
+- **the transfer kernel**: one stack as the other's recovered pulse ⊗ a free non-negative kernel, whose
+  cumulants are what the change adds (a Gaussian adds only variance; an element of time scale ∝ 1/F adds 1.25
+  times its variance and 2.375 times its third cumulant from A to B). The third and higher cumulants are σ-free.
+
+**Synthetic check** (`synth.mjs`: stacks of 80 peaks at the runs' areas and noise, correlated as the detector's):
+σ_max returns the true σ (0.45, 0.50, 0.60); τ_max the true τ1 to the grid's 0.05 s when the second tail is light
+(w2 ≤ 0.06), and τ1 + 0.05–0.10 s with a tail as heavy as H₂'s (w2 0.11, τ2 3.2 s); the transfer kernel reads an
+exponential stretched 0.357 → 0.536 s as 0.157 s², 0.212 s³ (predicted 0.160, 0.217) and a Gaussian change of
++0.100 s² as 0.100 s², 0.000 s³.
+
+### 2.1–2.2 Each stack (`recover.mjs`)
+
+Each stack's first row: the histogram with the kernel the Gaussian 0.2 s (the detector's own filter); its second
+row: with the washout Exp(V/F) taken out too (Exp(τ_max) where τ_max is shorter). The profiles are the recovered
+histograms, smoothed by the penalty, every 0.2 s from −2 s of the stack's alignment, in % of their top.
+
+| stack | n | χ²ᵣ | V/F (s) | σ_max (s) | τ_max (s; V/F) | kernel | var (s²) | κ₃ (s³) | 10 % → apex (s) | apex → 50 / 10 / 5 % (s) | 10 %: behind / in front | profile every 0.2 s from −2 s (% of the top) |
+|---|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|---|
+| H2 A | 108 | 2.91 | 0.357 | 0.50 | 0.50; 1.40 | G 0.2 | 1.097 | 3.976 | 1.25 | 0.85 / 1.65 / 2.05 | 1.32 | 0 1 3 7 16 29 48 68 87 98 99 92 77 61 44 31 20 13 9 6 4 3 2 2 2 2 1 1 1 1 1 1 1 1 0 0 1 1 0 0 0 0 0 0 0 0 |
+|  |  |  |  |  |  | G 0.2 ⊗ Exp 0.357 | 0.974 | 3.973 | 1.15 | 0.75 / 1.35 / 1.55 | 1.17 | 0 2 7 16 31 51 73 91 100 96 81 62 43 26 15 8 5 3 2 2 2 1 1 1 2 1 1 1 1 0 1 1 0 0 0 0 1 1 0 0 0 0 0 1 0 0 |
+| H2 B | 80 | 3.30 | 0.536 | 0.65 | 0.75; 1.40 | G 0.2 | 1.936 | 7.105 | 1.55 | 1.05 / 2.35 / 2.95 | 1.52 | 2 5 10 19 31 46 63 79 92 99 99 94 86 74 62 50 39 31 23 18 13 10 8 6 5 4 4 3 3 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 |
+|  |  |  |  |  |  | G 0.2 ⊗ Exp 0.536 | 1.876 | 9.278 | 1.35 | 0.85 / 1.75 / 2.15 | 1.30 | 6 13 24 39 57 75 90 99 99 90 77 62 48 35 24 16 11 8 5 4 3 3 2 2 3 2 1 1 2 2 2 2 1 1 1 1 1 1 1 1 1 1 1 1 0 0 |
+| H2 B large | 131 | 9.52 | 0.536 | 0.55 | 0.70; 1.31 | G 0.2 | 2.059 | 8.782 | 1.45 | 1.05 / 2.35 / 2.95 | 1.62 | 2 5 10 18 30 46 63 79 91 99 100 95 86 75 62 50 39 30 23 18 13 10 8 6 5 4 4 3 3 3 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1 1 |
+|  |  |  |  |  |  | G 0.2 ⊗ Exp 0.536 | 1.867 | 9.540 | 1.35 | 0.85 / 1.75 / 2.15 | 1.30 | 6 13 23 38 56 75 90 99 99 92 79 64 48 35 24 16 11 7 5 4 3 3 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 |
+| H2 std | 3 | 6.69 | 0.536 | 0.60 | 0.65; 1.21 | G 0.2 | 1.902 | 8.830 | 1.35 | 0.95 / 2.05 / 2.65 | 1.52 | 1 2 6 12 22 36 54 72 88 98 100 93 82 67 53 41 31 23 17 12 9 7 6 5 4 3 3 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1 1 1 1 |
+|  |  |  |  |  |  | G 0.2 ⊗ Exp 0.536 | 1.712 | 9.619 | 1.15 | 0.75 / 1.45 / 1.75 | 1.26 | 3 7 14 26 43 64 83 97 100 92 75 55 37 23 14 8 5 3 3 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 1 1 1 0 0 0 |
+| O2 A | 119 | 2.68 | 0.357 | 0.45 | 0.40; 1.12 | G 0.2 | 0.738 | 2.688 | 0.95 | 0.65 / 1.35 / 1.65 | 1.42 | 0 0 0 1 4 12 27 51 78 96 99 86 65 43 27 17 10 7 5 3 2 2 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 |
+|  |  |  |  |  |  | G 0.2 ⊗ Exp 0.357 | 0.933 | 5.804 | 0.95 | 0.45 / 0.85 / 0.95 | 0.89 | 0 0 1 3 10 26 51 81 99 95 72 43 20 7 3 2 2 2 1 1 1 1 1 1 1 1 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 |
+| O2 B | 300 | 2.35 | 0.536 | 0.50 | 0.50; 0.93 | G 0.2 | 0.858 | 2.592 | 1.05 | 0.75 / 1.65 / 2.05 | 1.57 | 0 1 1 4 10 22 40 62 84 97 100 90 74 56 40 27 19 13 9 6 4 3 3 2 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 |
+|  |  |  |  |  |  | G 0.2 ⊗ Exp 0.500 | 0.867 | 5.198 | 1.05 | 0.55 / 0.95 / 1.15 | 0.90 | 1 1 4 11 24 45 70 92 100 91 69 43 22 9 3 1 1 1 1 1 1 1 1 0 0 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 |
+| O2 std small | 6 | 3.24 | 0.536 | 0.50 | 0.50; 0.93 | G 0.2 | 0.750 | 1.730 | 1.05 | 0.75 / 1.65 / 2.15 | 1.57 | 0 0 1 4 10 21 39 62 83 97 100 91 74 56 40 27 19 13 9 7 5 4 3 2 2 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 |
+|  |  |  |  |  |  | G 0.2 ⊗ Exp 0.500 | 0.523 | 1.751 | 1.05 | 0.55 / 0.95 / 1.15 | 0.90 | 0 1 4 10 23 45 71 92 100 91 69 44 22 9 3 1 1 1 1 1 1 1 1 1 1 1 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 |
+| O2 std large | 3 | 35.38 | 0.536 | 0.45 | 0.50; 0.93 | G 0.2 | 0.637 | 0.858 | 1.05 | 0.75 / 1.65 / 2.15 | 1.57 | 0 0 1 3 8 20 38 61 83 98 99 91 75 57 41 29 20 14 10 7 5 4 3 2 2 2 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 |
+|  |  |  |  |  |  | G 0.2 ⊗ Exp 0.500 | 0.393 | 0.670 | 0.95 | 0.55 / 1.05 / 1.15 | 1.11 | 0 1 3 9 22 43 70 92 100 90 68 44 24 11 4 2 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 |
+| S310 A | 104 | 3.04 | 0.357 | 0.35 | 0.40; 1.12 | G 0.2 | 1.630 | 3.695 | 0.45 | 0.45 / 0.75 / 0.95 | 1.67 | 0 0 0 0 0 0 0 6 65 96 100 79 41 15 5 3 0 0 0 0 0 5 4 4 6 4 |
+| S310 B | 291 | 2.36 | 0.536 | 0.35 | 0.25; 0.47 | G 0.2 | 0.749 | 2.164 | 0.65 | 0.35 / 0.75 / 0.85 | 1.15 | 0 0 0 0 0 0 0 24 63 93 100 78 44 22 6 0 0 0 0 0 0 0 0 0 0 0 |
+
+- **How much is Gaussian:** σ_max 0.45–0.50 s for O₂, 0.50–0.65 s for H₂, 0.35 s for S310. A free histogram ⊗ a
+  wider Gaussian no longer fits: the rest is the pulse (the washout, the core, the tails), whatever σ the fits
+  choose inside that bound (the fits' σ–pulse trade, gc-fragile).
+- **The slowest exponential scales with F.** H₂: 0.50 s in A, 0.75 s in B, **1.40 V/F in both**; O₂: 0.40 and
+  0.50 s (1.12 and 0.93 V/F); S310 does not scale (0.40 s in A, 0.25 s in B). With H₂'s heavy tail τ_max reads
+  0.05–0.10 s above the true washout (`synth.mjs`): H₂'s washout is then 1.2–1.3 V/F, O₂'s 0.9–1.1.
+- **What is left after the washout:** O₂'s core is symmetric (its 10 % points 0.89–0.90 behind against in front,
+  1.11 in the large standards) and Gaussian to about ±1 % in σ² over ±1.2 s, with a shelf of 1–2 % of its top out
+  to 3–4 s (the slow fraction); H₂'s keeps a rear skew in every stack (1.17–1.30, the standards 1.26) and a heavier
+  shelf. The runs' H₂ core is wider than the standards' (§2.3).
+
+### 2.3 What changes with F, and what does not (`transfer.mjs`)
+
+| from → to | kernel χ²ᵣ | var (s²) | κ₃ (s³) | kernel every 0.1 s (% of its top) | if one element stretched ×1.5: var, κ₃ in A; τ from each; skewness |
+|---|---:|---:|---:|---|---:|
+| H2 A → H2 B | 3.40 | 0.451 | 0.645 | 0 0 0 0 0 0 0 17 50 79 96 100 99 98 100 100 95 84 66 47 31 21 19 22 27 30 28 21 12 4 0 0 0 0 0 2 7 9 6 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 10 | 0.361, 0.271; 0.601, 0.514; 1.25 |
+| O2 A → O2 B | 2.37 | 0.170 | 0.198 | 1 0 0 0 0 0 0 0 2 13 33 57 80 95 100 94 80 62 43 26 15 8 6 6 6 6 4 2 1 0 0 0 0 1 2 2 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 | 0.136, 0.083; 0.368, 0.347; 1.67 |
+| S310 A → S310 B | 2.51 | 0.030 | 0.002 | 0 0 0 0 0 0 0 0 0 0 0 12 46 81 100 95 71 39 13 1 0 1 2 0 0 0 0 0 0 0 0 0 0 0 0 | 0.024, 0.001; 0.156, 0.081; 0.28 |
+| H2 std → H2 B | 3.32 | 0.176 | 0.175 | 0 0 0 0 0 0 0 0 0 9 37 70 94 100 88 65 40 21 12 12 17 23 24 19 11 4 0 0 0 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 | — |
+| H2 std → H2 B large | 10.62 | 0.169 | 0.167 | 0 0 0 0 0 0 0 0 0 0 0 0 100 4 0 0 0 0 22 36 0 0 0 0 0 0 0 2 2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 | — |
+| H2 B → H2 B large | 72.65 | 0.008 | 0.020 | 0 0 0 0 0 0 0 0 0 0 0 0 0 0 70 100 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 | — |
+| O2 std small → O2 B | 2.40 | 0.028 | 0.089 | 0 0 0 0 0 0 0 0 0 0 0 0 0 0 100 85 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 | — |
+| O2 std small → O2 std large | 6883.36 | 0.017 | 0.027 | 0 0 0 0 0 0 0 0 0 0 0 0 0 0 70 100 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 | — |
+
+(Isolated from v626's fits instead of `p2c`'s: H₂ A → B 0.452 s², 0.647 s³; O₂ A → B 0.191, 0.259; S310 0.027, 0.001;
+the standards and loads within 0.005 s² and 0.01 s³ of these.)
+
+- **O₂: what F changes is an exponential of τ = V/F, and nothing else.** The kernel's variance and third
+  cumulant are the exponential stretch's within 6–19 % and −9 to +19 % (synthetic check: 2 %), and either one
+  alone puts the element at τ = 0.35–0.39 s in A, V/F = 0.357 s. A rectangle of width V/F would add 0.013 s² and
+  no third cumulant; the kernel leaves ≤ 0.01–0.03 s² for it. Its skewness, 1.7–1.8, is an exponential's (2)
+  softened a little, as the VI's small volume or a plug of ≤ V/F in series would soften it.
+- **S310 does not change** (0.03 s², 0.00 s³: the kernel is a narrow spike): the column's last stretch, valve
+  3 and the detector are the same in A and B, and the change of the gases is upstream of the split.
+- **H₂ changes by more**: 0.45 s² and 0.65 s³, 2.8–3.0 times the exponential's. Part of it is H₂'s slow tail,
+  which also grows almost ×1.5 (§3.2); part is H₂-specific and not about F at all: **the H₂ standards differ
+  from B's runs at the same F** by 0.17–0.18 s² and 0.17–0.18 s³ (O₂'s small standards against B's runs:
+  0.03 s², a spike; B's small against B's large H₂ runs: 0.006–0.008 s², no load effect): the runs' H₂ is
+  broader than the standards', its core and its shelf (§2.2).
+- The large stacks fit their kernels at χ²ᵣ 10–73 and the large O₂ standards against the small ones at 6 900:
+  at 10⁴ times the noise a kernel cannot draw what changes there (O₂'s front sharpens with the load, and a
+  convolution can only widen); their moments are still the change's size.
+
+## 3. The match
+
+### 3.1 The elements the data confirm
+
+| element | predicted | confirmed by |
+|---|---|---|
+| an exponential washout ∝ 1/F | e^(−t/τ), τ = V/F … 3 V/F (stirred) | **yes**: O₂'s A → B kernel (both cumulants, τ 0.35–0.39 s in A); H₂'s τ1 0.94–1.08 V/F in every series; the slowest exponential in each gas peak ∝ 1/F (H₂ 0.50 → 0.75 s, both 1.40 V/F) |
+| the loop's plug (Taylor–Aris) | a rectangle of ≤ V/F | **not resolvable**: ≤ 0.01–0.03 s² left for it by O₂'s kernel (a rectangle of V/F: 0.013 s²) |
+| laminar segregated washout | flat, then t⁻² | **excluded** by the diffusion numbers; nothing in the data needs it |
+| the VI's volume | e^(−t/τ_VI), 0.13–0.33 V/F | **compatible**: O₂'s F-scaled element is a little less skewed than an exponential (1.7–1.8 against 2) |
+| the switch: rotor, re-pressurisation | a ramp ≤ 0.2 s; a surge of 0.16–0.50 mL | the rotor invisible; the surge is the only candidate for the stirring (not testable from the data alone) |
+| the 0.19 min connection | a cut at 11.4 s | **none** needed (nothing left in the loop by then) |
+| the column's Gaussian | σ, gas-specific, not ∝ 1/F | **yes**: σ_max 0.45–0.50 s (O₂), 0.50–0.65 s (H₂); after removing Exp(V/F) O₂'s core is Gaussian to ±1 % in σ² over ±1.2 s; O₂ narrower than H₂, against continuous-elution Golay (§6) |
+| the column's slow fraction | (1 − w)δ + w·Exp(c) | **yes** (today's second tail, read physically; O₂'s grows with the load) |
+| an H₂-weighted slow element ∝ 1/F | (a poorly swept volume) | **suggested** by H₂'s slow fraction ×1.4–1.5 A → B (S310's ×0.9) |
+| the detector | cell τ 0.01 s; symmetric FIR σ_h 0.19–0.21 s | **yes**: the noise's correlation (a single pole rejected); S310 (σ ≤ 0.32 s, τ1 ≤ 0.20 s) bounds it |
+| a non-Gaussian core of 1–2 s | (nothing in the known chain) | **found, unexplained**: the physics-only shapes misfit B's H₂ (local χ²ᵣ 7.2–8.5 against 2.1) and the large standards (§3.3); H₂'s core stays rear-skewed after the washout (its 10 % point 1.17–1.30 times farther behind than in front), O₂'s does not (0.89–1.11) |
+
+### 3.2 The tails read physically, and O₂'s τ1 (`scripts/params.mjs`)
+
+Every shape here draws its tails as a mixture, (1 − w2)·Exp(τ1) + w2·Exp(τ2). That is the same family as
+the chain's Exp(τ1) ⊗ ((1 − w)δ + w·Exp(c)) — the injection's washout for every molecule, then a fraction w
+held once more for an exponential time c on the column — with c = τ2 and **w = w2·(1 − τ1/τ2)**: a
+reparametrisation, not a new fit (the partial fractions of Exp(τ1) ⊗ Exp(c)). So today's tails already have the
+physical structure, read so:
+
+| run | peak | series | n | σ (s) | τ1 (s) | τ1 / V/F | τ2 (s) | w2 | w = w2(1 − τ1/τ2) |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|
+| v626 | H₂ | A | 109 | 0.564 | 0.349 | 0.98 | 2.566 | 0.074 | 0.064 |
+| v626 | H₂ | B | 278 | 0.626 | 0.578 | 1.08 | 3.257 | 0.108 | 0.089 |
+| v626 | H₂ | standards | 3 | 0.610 | 0.517 | 0.97 | 3.169 | 0.104 | 0.087 |
+| v626 | H₂ | B over A | | ×1.11 | ×1.66 | | ×1.27 | ×1.46 | ×1.39 |
+| v626 | O₂ | A | 119 | 0.448 | 0.308 | 0.86 | 1.705 | 0.053 | 0.041 |
+| v626 | O₂ | B | 300 | 0.508 | 0.430 | 0.80 | 2.026 | 0.065 | 0.050 |
+| v626 | O₂ | standards | 18 | 0.476 | 0.384 | 0.72 | 1.103 | 0.190 | 0.126 |
+| v626 | O₂ | B over A | | ×1.14 | ×1.40 | | ×1.19 | ×1.22 | ×1.21 |
+| v626 | O₂ standards: ρ with the area | | 18 | -0.18 | -0.89 | | -0.70 | 0.87 | 0.88 |
+| v626 | S310 | A | 104 | 0.289 | 0.202 | 0.57 | 1.623 | 0.067 | 0.055 |
+| v626 | S310 | B | 287 | 0.318 | 0.190 | 0.36 | 1.535 | 0.055 | 0.046 |
+| v626 | S310 | standards | 20 | 0.442 | 0.167 | 0.31 | 2.910 | 0.107 | 0.097 |
+| v626 | S310 | B over A | | ×1.10 | ×0.94 | | ×0.95 | ×0.82 | ×0.84 |
+| p2d + τ1 prior | H₂ | A | 111 | 0.437 | 0.353 | 0.99 | 2.075 | 0.076 | 0.063 |
+| p2d + τ1 prior | H₂ | B | 279 | 0.586 | 0.539 | 1.01 | 3.008 | 0.113 | 0.094 |
+| p2d + τ1 prior | H₂ | standards | 3 | 0.601 | 0.504 | 0.94 | 3.103 | 0.106 | 0.089 |
+| p2d + τ1 prior | H₂ | B over A | | ×1.34 | ×1.53 | | ×1.45 | ×1.49 | ×1.49 |
+| p2d + τ1 prior | O₂ | A | 119 | 0.322 | 0.349 | 0.98 | 1.416 | 0.058 | 0.040 |
+| p2d + τ1 prior | O₂ | B | 300 | 0.378 | 0.484 | 0.90 | 1.849 | 0.055 | 0.038 |
+| p2d + τ1 prior | O₂ | standards | 18 | 0.442 | 0.399 | 0.74 | 1.173 | 0.174 | 0.116 |
+| p2d + τ1 prior | O₂ | B over A | | ×1.17 | ×1.39 | | ×1.31 | ×0.94 | ×0.96 |
+| p2d + τ1 prior | O₂ standards: ρ with the area | | 18 | 0.76 | -0.79 | | -0.50 | 0.84 | 0.84 |
+| p2d + τ1 prior | S310 | A | 105 | 0.225 | 0.155 | 0.43 | 1.209 | 0.064 | 0.053 |
+| p2d + τ1 prior | S310 | B | 292 | 0.249 | 0.160 | 0.30 | 1.104 | 0.057 | 0.047 |
+| p2d + τ1 prior | S310 | standards | 21 | 0.358 | 0.147 | 0.27 | 2.706 | 0.104 | 0.094 |
+| p2d + τ1 prior | S310 | B over A | | ×1.10 | ×1.03 | | ×0.91 | ×0.89 | ×0.90 |
+
+- **H₂'s τ1 is V/F** (0.94–1.08 of it, both runs, every series), **O₂'s 0.72–0.98**, S310's 0.27–0.57 (it does
+  not pass the injector: its τ1, 0.15–0.20 s, is the same in A and B).
+- **H₂'s slow fraction scales with F** (w ×1.39–1.49, τ2 ×1.27–1.45 from A to B, ≈ 6 V/F), O₂'s partly (w
+  ×0.96–1.21, τ2 ×1.19–1.31), S310's not (×0.84–0.95): an H₂-weighted slow element upstream of the split.
+  A poorly swept volume that the sample enters by diffusion and that empties at a fraction of F would give
+  it (H₂ diffuses 4.1 times faster than O₂ and fills it more); where it is, the hardware has to say (§6).
+- **O₂'s short τ1 and its rear growing with the load are the column's.** In the O₂ standards w grows with the
+  area (ρ 0.84–0.88, to w ≈ 0.12 against the runs' 0.04–0.05), τ2 shortens (ρ −0.50 to −0.70) and τ1 shortens
+  (ρ −0.79 to −0.89, to 0.72–0.74 V/F); model-free, the front at 5 % shortens by 3 % and the rear at 5 % lengthens
+  by 5 % over 1 400–96 500 with the apex fixed (gc-fragile load.md §1.3). That is the first sign of a convex
+  isotherm on the column (overload sharpens the front and stretches the rear), a load effect downstream; a fixed
+  shape splits it into a shorter τ1 (which also rounds the front) and a heavier slow fraction. The injection's
+  washout cannot depend on the load: it is a flow time.
+- **In the runs O₂'s washout reads a little short of V/F** (0.80–0.90 V/F fitted; the slowest exponential its peak
+  can contain 0.93 V/F in B and 1.12 in A, §2.2), H₂'s a little long (1.31–1.40 V/F, or 1.2–1.3 once the heavier
+  tail's share is taken off, `synth.mjs`). A stirred volume is gas-blind; a partly stirred one is not: H₂
+  (D 0.82 cm²/s) comes closer to the stirred limit than O₂ (0.20 cm²/s), whose washout is then a little narrower.
+  The soft prior (sd 0.1 in the log) leaves both where their data put them (gc-final §3.3).
+
+### 3.3 Physics alone: the shapes the known chain predicts (`phys.part.js`)
+
+Three shapes built from the chain alone, each one shape for every peak (S310 included), no coupling, in closed form
+with analytic derivatives (`check.mjs`: within 10⁻⁷ of central differences, each column against its own scale, and
+2.5·10⁻⁵ where two decays meet; area 1; the EMG limit to 2·10⁻¹⁶):
+- **`chainE`, the washout ⊗ the Gaussian ⊗ the slow fraction**: G(σ) ⊗ Exp(τ) ⊗ ((1 − w)δ + w·Exp(c)), 6 parameters
+  a peak (23 a window): the EMG chain the hardware predicts;
+- **`chain`**: the same with the washout cut at W (a stirred loop interrupted: the pulse ends), 7 a peak (26 a
+  window, its unused slot held);
+- **`chain2`, two stirred volumes in series**: G ⊗ Exp(a) ⊗ Exp(b) ⊗ the slow fraction (the loop and a second
+  volume: the VI, or the second loop if it is in the path), 7 a peak.
+
+Priors: σ, τ (as today's τ1/σ) and w today's; W/σ ln 4 ± 1, c/σ ln 5 ± 0.5, b/σ ln 1 ± 0.7; with `vfT1`, τ's soft prior
+at V/F (sd 0.1, every gas). The free fits (window χ²ᵣ, median by series; the six largest standards):
+
+| shape | A | B | standards | H₂ standards | O₂ standards 96 500 |
+|---|---:|---:|---:|---:|---:|
+| v626 | 2.924 | 2.574 | 2.747 | 2.17–2.76 | 3.48–4.53 |
+| `p2d` + τ1 prior (analytic start) | 2.889 | 2.225 | 2.784 | 2.58–2.97 | 4.41–19.6 |
+| `p2c` (generic start) | 2.848 | 2.194 | 2.734 | 2.56–2.94 | 3.07–3.33 |
+| `chainE` | 2.930 | 5.615 | 6.926 | 6.60–7.59 | 518–558 |
+| `chain` | 2.896 | 3.922 | 6.903 | 6.90–9.50 | 60–590 |
+| `chain` + τ prior | 2.929 | 3.970 | 6.916 | 6.92–10.2 | 61–92 |
+| `chain` + τ prior + analytic start | 2.929 | 5.586 | 6.917 | 6.76–7.65 | 503–542 |
+| `chain2` | 2.942 | 3.851 | 4.483 | 4.09–4.55 | 143–149 |
+| `chain2` + τ prior | 2.953 | 3.847 | 4.557 | 4.09–4.56 | 142–151 |
+
+- **Physics alone fits the small peaks and nothing else.** In A, whose peaks are small, the chain fits as v626
+  (2.90–2.93), and the chain family is the best known minimum in 56 windows where the signal is small (22 of A's
+  120, 31 of B's 300, 3 standards), but in B and in the standards it
+  misfits by 50–150 % in χ²ᵣ, and the large O₂ standards by one or two orders of magnitude. By peak (§4): B's
+  H₂ at a local χ²ᵣ of 8.5 (two volumes: 7.2) against `p2d`'s 2.1, B's O₂ at 1.53 (1.73) against 1.35.
+- **The cut helps** (`chain` against `chainE`: B 3.9 against 5.6), **a second stirred volume helps the standards**
+  (4.5 against 6.9), and neither reaches the shapes with an empirical core pulse. The analytic start, calibrated
+  where the cut leaves room (W/σ 8, `family.mjs`), sends `chain` to the uncut end (B 5.6): it is not used for it.
+- What is missing is a core of 1–2 s that is neither Gaussian nor exponential: front-heavy in H₂ (a jump and a decay, the
+  standards too), near-Gaussian with shoulders in O₂, visible only where the signal is large. It does not scale
+  with F (O₂'s A → B change is the washout's within 20 %) and it is not the injection's.
+
+### 3.4 The physically grounded shape
+
+What physics fixes, and what it leaves to the data:
+
+**F(t) = A · [P_core ⊗ G(σ) ⊗ Exp(τ1) ⊗ ((1 − w)δ + w·Exp(c))](t − μ)**
+
+| factor | physical element | parameters (each peak its own) | prior |
+|---|---|---|---|
+| Exp(τ1) | the injection's washout (the loop's content leaving as from a stirred volume) | τ1 | **soft prior ln τ1 ~ N(ln(V/F), 0.1)** for every peak with a gas (V the loop's volume, F = column × (1 + split) + purge, the method's inputs); a system peak (S310) none; beside today's ln(τ1/σ) ~ N(0, 0.7) |
+| G(σ) | the column's band broadening and the detector's FIR filter | σ | ln σ ~ N(ln 0.5, 0.5), 0.05–1.2 s (today's) |
+| P_core | the downstream core of 1–2 s (column, valve 3, not identified) | `p2d`'s pulse: W, u, q₀ (a jump to q₀·h, a line to h at uW, a line to 0 at W) | W/σ ln 3 ± 1, u 0.5 ± 0.3, q₀ 0.5 ± 5 (gc-fragile load.md §5.1) |
+| (1 − w)δ + w·Exp(c) | the slow fraction (the column's adsorption tail; for H₂ also an upstream slow volume) | w, c (as w2 = w·c/(c − τ1), τ2 = c) | today's w2 0.07 ± 0.03, (τ2 − τ1)/σ ln 4 ± 0.5 |
+
+That is **gc-final's `p2d` with τ1's soft prior at V/F** (`p2d,tolF6,rebound,cs,csWinSteps,vfT1,vfsd0.1`, 9 parameters
+a peak, 32 a window), now with each factor's physical identity:
+- τ1 is the one time scale the hardware sets: a method input, V/F, ties it on any instrument (the prior gives way
+  where the data hold τ1: O₂'s standards keep 0.74 V/F);
+- the pulse is not the injection: it should not be given a prior from V/F, the loop's or the inlet's (its width
+  does not scale with F: gc-final §3.1; O₂'s A → B change carries none of it);
+- the slow fraction's weight w = w2(1 − τ1/τ2) is the physically meaningful number (the fraction held on the column,
+  or in a slow volume), not w2;
+- one shape for every peak, no coupling between peaks; S310 the same shape without the V/F prior.
+
+The physics adds no cheaper option: the pulse cannot be dropped (§3.3), and a prior from the method on τ2 (H₂'s
+slow fraction ≈ 6 V/F) would hold for H₂ only (O₂'s and S310's do not scale), so it is not one rule for every peak.
+If the budget is the sawtooth's (×1), the sawtooth core with the same τ1 prior is gc-final's verdict, the same
+physics with a cruder core (the H₂ standards +0.12 to +0.24 %).
+
+## 4. The comparison (`scripts/table.mjs`, `bench.mjs`)
+
+gc-final §7's tooling and rules (`table.mjs`, its code with this study's engine): every configuration's free fits
+on the user's data and its seven twins; the areas against v626's free fit; for the runs a local χ²ᵣ over μ ± 3 FWHM
+of each fitted peak (peaks ≥ 10 sd in v626's fit); fragile: a twin moving that peak's area by > 0.1 of its sd or
+its sd by > 0.1 of itself (≥ 1 sd in brackets). The time from `bench.mjs` (20 chromatograms, their noise fits capped
+at 4 a gas, interleaved on one thread, 3 rounds, under `nice`); the best known minimum over every free-fit run made
+here. v626, the sawtooth and `p2d` reproduce gc-final §7's rows to the digit (its time: ×0.99 and ×2.22–2.32).
+
+| configuration | parameters a window | time: all, run files | H₂ standards: χ²ᵣ median, max | H₂ standards: ΔA % median [range] | O₂ standards: χ²ᵣ median, max | O₂ standards: ΔA % | H₂ runs, A / B: local χ²ᵣ; ΔA % | O₂ runs, A / B: local χ²ᵣ; ΔA % | S310, runs / standards: local χ²ᵣ; ΔA % median [range]; negative before the rebound | fragile: H₂ standards / O₂ standards / run H₂ / run O₂ / S310 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| v626 | 29 | ×1.000, ×1.000 | 2.51, 2.76 | 0 [0, 0] | 2.75, 5.73 | 0 [0, 0] | 2.02; 0 / 3.20; 0 | 1.79; 0 / 1.38; 0 | 2.08; 0 [0, 0]; 4 / 2.48; 0 [0, 0]; 1 | 0 (0) / 8 (6) / 15 (4) / 15 (8) / 19 (6) |
+| sawtooth + τ1 prior | 29 | ×0.936, ×1.126 | 5.91, 6.12 | 0.165 [0.120, 0.236] | 3.08, 20.79 | -0.006 [-1.792, 0.120] | 2.03; -0.339 / 3.36; -0.020 | 1.69; -0.167 / 1.45; -0.470 | 2.05; -0.269 [-7.022, 11.494]; 1 / 3.25; -1.571 [-42.492, 22.453]; 2 | 0 (0) / 6 (5) / 1 (1) / 2 (0) / 9 (5) |
+| p2d + τ1 prior (the physical reading) | 32 | ×2.222, ×2.535 | 2.87, 2.97 | -0.041 [-0.058, -0.040] | 2.78, 19.58 | -0.025 [-1.789, 0.144] | 2.01; -0.462 / 2.06; -0.144 | 1.68; -0.281 / 1.35; -0.375 | 1.94; 0.275 [-9.625, 45.405]; 1 / 2.85; -0.250 [-43.318, 22.483]; 3 | 0 (0) / 9 (8) / 3 (0) / 2 (1) / 10 (9) |
+| physics only (the washout, cut, ⊗ Gaussian ⊗ slow fraction) + τ prior | 26 | ×1.460, ×1.187 | 8.93, 10.17 | -0.267 [-0.299, 0.358] | 5.88, 92.47 | -0.143 [-2.317, 0.100] | 2.09; 0.206 / 8.46; -0.810 | 1.84; 0.001 / 1.53; -0.673 | 1.91; 1.733 [-17.308, 453.913]; 0 / 5.53; 0.558 [-86.067, 98.744]; 0 | 0 (0) / 5 (3) / 3 (1) / 7 (3) / 9 (4) |
+| two stirred volumes + τ prior | 26 | ×1.469, ×1.709 | 4.48, 4.56 | 0.072 [0.051, 0.110] | 5.16, 151.22 | 0.072 [-1.594, 0.330] | 2.15; 0.344 / 7.22; 0.441 | 1.88; 0.015 / 1.73; 1.974 | 2.35; -1.215 [-25.759, 124.800]; 6 / 3.28; -5.548 [-68.116, 28.739]; 0 | — |
+| best known minimum | — | — | 2.51, 2.76 | 2.6e-6 [1.8e-7, 1.1e-5] | 2.65, 5.73 | -0.031 [-2.317, 0.030] | 1.91; -0.276 / 2.01; -0.145 | 1.54; -0.180 / 1.27; -0.327 | 1.90; 0.413 [-9.797, 595.831]; 2 / 2.36; -0.001 [-13.884, 96.641]; 4 | — |
+
+- **The physically structured shape is `p2d` + τ1's prior** (row 3): the fewest fragile run peaks after the
+  sawtooth (3 (0) H₂, 2 (1) O₂), the H₂ standards at −0.04 to −0.06 % of v626 with χ²ᵣ 2.9–3.0 (the sawtooth
+  +0.12 to +0.24 %, 5.9–6.1), B's H₂ at a local χ²ᵣ of 2.06 (v626 3.20, the sawtooth 3.36), its areas within 0.19 %
+  (A's H₂), 0.10 % (A's O₂) and ≤ 0.05 % elsewhere of the best known minimum; ×2.22 of v626's time (the run files ×2.54).
+- **Physics alone** (row 4: 26 parameters a window, ×1.46): B's H₂ at 8.46, the H₂ standards at χ²ᵣ 8.9 (median; max 10.2)
+  and −0.27 %, the large O₂ standards up to 92, B's O₂ −0.67 % against v626 (`p2d` −0.38 %); its fragility in the
+  runs 3 (1) / 7 (3) against `p2d`'s 3 (0) / 2 (1): fewer parameters buy it nothing. **Two stirred
+  volumes** (row 5) fit the H₂ standards better (4.5) but B's runs no better (H₂ 7.2, O₂ 1.73 and +1.97 %); its
+  twins were not run (a rejected shape).
+- So the chain's known elements cannot replace the empirical core, and the core's form decides the large peaks:
+  `p2d`'s (32 parameters) or the sawtooth's (29, ×0.94, the H₂ standards +0.17 %). The choice between them is
+  gc-final's (the budget); the physics fixes the rest of the shape the same way for both.
+
+## 5. The method inputs
+
+The same four as gc-final §6, each through the app's one shared numeric helper; nothing new is needed:
+
+| input | unit | role |
+|---|---|---|
+| sample loop volume V | mL | the washout's τ1 prior: ln(V/F), sd 0.1 |
+| column flow | mL/min | F = column × (1 + split) + purge |
+| split ratio | x:1 | 0 for splitless |
+| inlet purge (septum or other flow through the inlet) | mL/min | default 0 (here 0 ± 2 from H₂'s τ1) |
+
+Empty: no prior, the same shape with its generic or analytic start. The inlet pressure and the loop's temperature
+would turn V/F into the stirred loop's own time (V·p/(F·1 atm)·298 K/T) if the hardware confirms that reading
+(§6); they are not inputs of the shape, and the soft prior does not need them.
+
+## 6. What would settle the rest: questions for the user
+
+1. **The loop.** Is the 0.25 mL loop a coil of tubing (its OD and ID, its length) or a bored block? In the inject
+   position, does the carrier pass through the **second 0.25 mL loop** too, in series with the first? (Two volumes
+   in series would give two washouts; the data show one of τ ≈ V/F.)
+2. **The valve box.** Its temperature (the loop's), and the loop's pressure when it is filled: does the reactor's
+   1 sccm vent to the atmosphere straight after the loop, or through a restriction or a bubbler?
+3. **The inlet.** The head pressure the method shows during the injection, and whether the VI has a septum
+   purge or another flow (and its value) and gas saver. With the pressure and the loop temperature, V·p/(F·1 atm)·
+   298 K/T says whether the stirred loop's own time is the 1.0–1.4 V/F the peaks show.
+4. **Valve 3's timetable.** When it switches (each time), whether the molsieve is in line while H₂ and O₂ elute,
+   and whether it is isolated (no flow) between the injection and 287 s; the oven's program over 0–310 s. The
+   peaks' widths do not follow a continuous elution (O₂ narrower than H₂, against Golay), and the core of 1–2 s
+   that no known element explains is downstream: a stop, a re-connection or a flow transient at valve 3 are the
+   candidates.
+5. **The detector.** The TCD's data rate and filter setting ("peak width"), its reference and makeup flows.
+6. **The runs' gas against the standards'.** Do both reach the loop the same way (the same line, flow and
+   pressure)? Is the runs' gas wet (the reactor's water and TEOA)? The runs' H₂ is broader than the H₂ standards' by
+   0.17 s² at the same F; O₂'s runs and standards are the same shape.
+
+## 7. Scripts
+
+Every script that reads the user's data takes its folder as an argument, writes outside the repository (OUT) and
+prints only aggregates, counts and file names. The fixtures of `synth.mjs`, `check.mjs` and `family.mjs` are synthetic.
+
+| script | what it does |
+|---|---|
+| `scripts/chain.mjs` | §1: each element's time scale from the hardware's numbers and their ranges (no data) |
+| `scripts/lib.mjs` | the free-form recovery: each peak isolated by a free fit's model, the stacks, the bins' responses (Gaussian, ⊗ exponential, ⊗ rectangle) in closed form, non-negative least squares (Lawson–Hanson), the alignment, the transfer kernel |
+| `scripts/recover.mjs` | §2.1–2.2: σ_max, τ_max and the recovered pulse of each stack |
+| `scripts/transfer.mjs` | §2.3: the kernel between two stacks and its cumulants |
+| `scripts/synth.mjs` | §2: the tools on synthetic stacks of known shape |
+| `scripts/params.mjs` | §3.2: the fitted tails read physically, by series and gas; the O₂ standards against the load |
+| `scripts/phys.part.js` | §3.3: the physical shapes (`chain`, `chainE`, `chain2`) with analytic derivatives, their priors, limits and analytic-start classes |
+| `scripts/engine.mjs` | gc-starts' engine with `phys.part.js` spliced in (no option of this study: gc-starts' own, the app's doubles) |
+| `scripts/check.mjs` | the shapes' derivatives against central differences, their areas, the EMG limit |
+| `scripts/family.mjs` | the analytic start's classes for these shapes (gc-starts' rule) |
+| `scripts/run.mjs`, `bench.mjs` | gc-starts' run and bench with this study's engine |
+| `scripts/table.mjs` | §4: gc-final's comparison table with this study's engine and the parameters a window |
+
+To reproduce, from `scripts/` (DATA the user's folder, OUT a scratch folder; `A2="^(2026\.03|HG)"`; TW the seven
+twins `recip scale nudge nudgeM nudge7 nudge7M nudge5`; P=`tolF6,rebound,cs,csWinSteps,vfT1,vfsd0.1`):
+
+```sh
+node chain.mjs; node check.mjs OUT; node family.mjs OUT --check; node synth.mjs
+r(){ node run.mjs DATA OUT --free --spec=$1 --save=$2 --workers=1 --split2="$A2"; }
+r "" f0; for t in $TW; do r $t f0-$t; done
+r p2c,tolF6,rebound f-p2c+tolF6+rebound
+for m in psaw p2d; do r $m,$P f-$m+${P//,/+}; for t in $TW; do r $m,$P,$t f-$m+${P//,/+}+$t; done; done
+for s in chainE,tolF6,rebound chain,tolF6,rebound chain,$P chain2,tolF6,rebound chain2,tolF6,rebound,vfT1,vfsd0.1; do r $s f-${s//,/+}; done
+C=chain,tolF6,rebound,vfT1,vfsd0.1; r $C f-${C//,/+}; for t in $TW; do r $C,$t f-${C//,/+}+$t; done
+node recover.mjs OUT; node transfer.mjs OUT; node transfer.mjs OUT --run=f0
+node params.mjs OUT --runs=f0,f-p2d+${P//,/+}
+node bench.mjs DATA OUT --specs=";psaw,$P;p2d,$P;$C;chain2,tolF6,rebound,vfT1,vfsd0.1" --rounds=3 --split2="$A2" > bench.md
+node table.mjs OUT --rows="v626:f0,sawtooth:f-psaw+${P//,/+},p2d:f-p2d+${P//,/+},physics only:f-${C//,/+},two stirred volumes:f-chain2+tolF6+rebound+vfT1+vfsd0.1" --bench=bench.md
+```
+
+## References
+
+- G. I. Taylor, Dispersion of soluble matter in solvent flowing slowly through a tube, Proc. R. Soc. A 219 (1953) 186;
+  R. Aris, On the dispersion of a solute in a fluid flowing through a tube, Proc. R. Soc. A 235 (1956) 67.
+- V. Ananthakrishnan, W. N. Gill, A. J. Barduhn, Laminar dispersion in capillaries, AIChE J. 11 (1965) 1063 (the
+  regimes: convection alone, the transition, Taylor–Aris; D·t/r² ≳ 0.8 for the last).
+- W. R. Dean, Note on the motion of fluid in a curved pipe, Phil. Mag. 4 (1927) 208.
+- O. Levenspiel, Chemical Reaction Engineering, 3rd ed., Wiley 1999, ch. 11–15 (residence times: the laminar
+  tube's E = τ²/2t³ past τ/2, the stirred tank, the dispersion model).
+- E. N. Fuller, P. D. Schettler, J. C. Giddings, Ind. Eng. Chem. 58 (1966) 18; E. N. Fuller, K. Ensley, J. C.
+  Giddings, J. Phys. Chem. 73 (1969) 3679 (binary diffusion coefficients, the diffusion volumes used here).
+- T. R. Marrero, E. A. Mason, Gaseous diffusion coefficients, J. Phys. Chem. Ref. Data 1 (1972) 3 (H₂–Ar, O₂–Ar).
+- M. J. E. Golay, in Gas Chromatography 1958, Butterworths 1958, p. 36 (the open tube's plate height).
+- J. C. Giddings, H. Eyring, A molecular dynamic theory of chromatography, J. Phys. Chem. 59 (1955) 416 (the
+  adsorption–desorption tail: a fraction held for exponential times).
+- G. Guiochon, A. Felinger, D. G. Shirazi, A. M. Katti, Fundamentals of Preparative and Nonlinear Chromatography,
+  2nd ed., Academic Press 2006 (overload with a convex isotherm: a sharp front, a stretched rear).
+- C. L. Lawson, R. J. Hanson, Solving Least Squares Problems, Prentice-Hall 1974, ch. 23 (NNLS).
+- Agilent, [Understanding the inlets: how to choose the right one](https://www.agilent.com/cs/library/eseminars/Public/Understanding%20the%20Inlets%20How%20to%20Choose%20the%20Right%20One.pdf)
+  (the Volatiles Interface's internal volume, about 35 µL: a seminar's slide, not confirmed in a manual);
+  [the single-filament TCD's 3.5 µL cell](https://www.agilent.com/cs/library/applications/5988-9260en.pdf);
+  [TCD troubleshooting](https://www.agilent.com/library/support/documents/a16093.pdf) (the two streams switched
+  over the filament about five times a second).
