@@ -5,22 +5,12 @@
    the oven's (35–100 °C), the VI's (100–250 °C), whether the molsieve is in line (the inlet pressure),
    the detector's (150–250 °C). Known: the TCD's makeup, 5 mL/min in A and 0 in B (the user's). Prints markdown
    tables. */
-const ATM = 101325, TSTD = 298.15, V = 0.25, FCOL = 14, SERIES = [['A', 42, 5], ['B', 28, 0]];
+import { ATM, TSTD, FCOL, fuller, etaAr, PLOTQ, MS5A, headPressure } from './gas.mjs';
+
+const V = 0.25, SERIES = [['A', 42, 5], ['B', 28, 0]];
 const fmt = (v, d = 3)=> !Number.isFinite(v) ? '—' : Math.abs(v) >= 1e4 || (Math.abs(v) < 1e-3 && v !== 0) ? v.toExponential(1) : v.toFixed(d);
 const span = (a, b, d = 3)=> `${fmt(Math.min(a, b), d)}–${fmt(Math.max(a, b), d)}`;
 
-/* Binary diffusion coefficients (cm²/s) by Fuller, Ensley and Giddings (1969): the diffusion volumes
-   H₂ 6.12, O₂ 16.3, Ar 16.2; T in K, p in atm */
-const DV = { H2: [2.016, 6.12], O2: [31.999, 16.3], Ar: [39.948, 16.2] };
-const fuller = (a, b, T, p)=> 1.013e-3*T**1.75*Math.sqrt(1/DV[a][0] + 1/DV[b][0])/(p*(DV[a][1]**(1/3) + DV[b][1]**(1/3))**2);
-// argon's viscosity (Pa·s), Sutherland's law from 2.27e-5 at 300 K, C = 144 K
-const etaAr = T => 2.27e-5*(T/300)**1.5*(300 + 144)/(T + 144);
-// the inlet pressure (atm, absolute) for the column flow at the outlet through open tubes in series (compressible Poiseuille: p² falls by 16ηL·p_o·F_o/(πr⁴) along each)
-function headPressure(segments, Tov){
-  const pF = ATM*(FCOL*1e-6/60)*(Tov/TSTD);   // p·F (Pa·m³/s), the same along the column
-  return Math.sqrt(ATM**2 + segments.reduce((s, [L, r])=> s + 16*etaAr(Tov)*L*pF/(Math.PI*r**4), 0))/ATM;
-}
-const PLOTQ = [15, 0.225e-3], MS5A = [30, 0.215e-3];   // length (m), radius inside the porous layer (m): 0.53 mm ID less 40 and 50 µm
 const heads = [[PLOTQ], [PLOTQ, MS5A]].flatMap(seg=> [308, 373].map(T=> headPressure(seg, T)));
 const pLo = Math.min(...heads), pHi = Math.max(...heads);
 
