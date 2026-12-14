@@ -23,7 +23,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import v8 from 'node:v8';
-import { load, flat, fragility, costUnder, bestKnown, todayRuns, finitePoints, strideOf, slotsOf, eig, e, med, quant, sdOf, mean } from './lib.mjs';
+import { load, flat, fragility, costUnder, bestKnown, todayRuns, finitePoints, strideOf, slotsOf, modelSpec, eig, e, med, quant, sdOf, mean } from './lib.mjs';
 import { engine } from './engine.mjs';
 
 const arg = k =>{ const a = process.argv.find(s=> s.startsWith(`--${k}=`)); return a ? a.slice(k.length + 3).split(',').filter(Boolean) : []; };
@@ -86,7 +86,7 @@ const rowsOf = {}, red = [];
 for (const M of ['', ...MODELS]){
   const tag = M ? `f-${M}` : 'f0', run = load(OUT, tag), R = flat(run), F = TW.length ? fragility(run, TW.map(t=> load(OUT, M ? `f-${M}+${t}` : `f0-${t}`))) : null;
   const own = M ? ownBest(M) : (i, w)=> B0.of(i, w).w, V = has(`f-${M ? `${M}+` : ''}startsVar`) ? flat(load(OUT, `f-${M ? `${M}+` : ''}startsVar`)) : null;
-  const { E, method } = await engine(M.replace(/\+/g, ','), path.join(OUT, 'engines'));
+  const { E, method } = await engine(modelSpec(M), path.join(OUT, 'engines'));
   rowsOf[M] = R;
   for (const [s, inS] of SETS){
     const I = R.map((x, i)=> i).filter(i=> inS(R[i]) && R[i].w && R[i].w.p && base[i].w && base[i].w.p);

@@ -85,6 +85,8 @@ export function costUnder(E, method, files){
 export const todayRuns = OUT => fs.readdirSync(OUT).filter(f=> /^f(0|-).*\.bin$/.test(f) && !/^f-(bg|tri|plug|one|psaw|ptri|ptrap|pdexp|p2[a-d]|pte)/.test(f) && !/vf/.test(f)).map(f=> f.slice(0, -4));
 // a window entry's slots a peak (8, or 10 in the wide engines of load.md): its vector less the steps' and the baseline's
 export const strideOf = w => (w.p.length - 3*w.steps.length - 2)/w.peaks.length;
+// a run's model as this harness's engine spec: its tag's names less gc-starts' start options (cs…), which change the start only
+export const modelSpec = M => M.split('+').filter(n=> n && !/^cs/.test(n)).join(',');
 // a model's slot names (today's: '' or mix), the two-slope pulses' q0, q2 last
 export const slotsOf = M =>{ const k = M.split('+')[0]; return ['A', 'μ', 'σ', ...(k === '' || k === 'mix' ? ['dm', 'fc'] : k.startsWith('plug') ? ['T', 'κ'] : k === 'pte' ? ['τp', 'W'] : ['W', k.startsWith('p2') ? 'u' : 'ρ']), 'τ1', 'τ2', 'w2', 'q0', 'q2']; };
 /* The best known minimum of each chromatogram on each set of points: the lowest engine's cost
