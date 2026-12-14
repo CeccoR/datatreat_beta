@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import v8 from 'node:v8';
-import { load, flat, finitePoints, strideOf, slotsOf, e, med } from './lib.mjs';
+import { load, flat, finitePoints, strideOf, slotsOf, modelSpec, e, med } from './lib.mjs';
 import { engine } from './engine.mjs';
 
 const arg = k =>{ const a = process.argv.find(s=> s.startsWith(`--${k}=`)); return a ? a.slice(k.length + 3).split(',').filter(Boolean) : []; };
@@ -22,7 +22,7 @@ console.log('|---|---|---:|---:|---:|---:|---:|---:|---|');
 for (const M of MODELS){
   const tag = `f-${M}+startsVar`;
   if (!fs.existsSync(path.join(OUT, `${tag}.bin`))) continue;
-  const { E, method } = await engine(M.replace(/\+/g, ','), path.join(OUT, 'engines'));
+  const { E, method } = await engine(modelSpec(M), path.join(OUT, 'engines'));
   const fit = E.fitDefaults(method.fit), win = method.windows[0], R = flat(load(OUT, tag)), SLOT = slotsOf(M);
   // each slot's unit: the shape priors' sd (windowProblem's, on any chromatogram), 0.1 s for μ
   const d0 = files.find(f=> !f.d.error).d, { t, y } = finitePoints(d0, 0), PS = E.windowProblem(t, y, win, fit).PS;

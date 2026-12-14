@@ -34,7 +34,8 @@ the standards were made as B.
   more power (§2).
 - **Below the 20 × gate there is nothing to mend:** no fragile run at 10–20 × for the sawtooth and
   `p2d`; the fragile ones left are at ≥ 20 × or the O₂ standards' absent H₂ (§4).
-- **The step** (valve 3's switch, likely) at 304.8 s in A and 305.6 s in B and the standards, ±0.4 s within each (§3.5).
+- **The step** (valve 3's switch, likely) at 304.8 s in A and 305.6 s in B and the standards, ±0.4 s
+  within each (§3.5).
 - **The method needs four inputs** for the prior (loop volume, column flow, split ratio, purge; empty:
   no prior, the same engine as with the analytic start alone), through the shared numeric helper (§6).
 
@@ -49,6 +50,7 @@ on each shape's own family by `family.mjs`:
 | class (`CS_MAPS`) | the unit shape | largest error: lr1, ln(W50/σ), apex offset, ln(Hσ/A) | asymmetry range a |
 |---|---|---:|---:|
 | `psaw` (gc-starts) | W/σ 3, ρ 0.5 | 0.078, 2.2e−3, 0.018, 1.9e−3 | 0.07–0.94 |
+| `p2c` (§7) | W/σ 3, the joint at 0.5, q₀ and q₂ 0.5 | 0.096, 2.3e−3, 0.024, 2.2e−3 | 0.06–0.86 |
 | `p2d` (new) | W/σ 3, the joint at 0.5, q₀ 0.5 | 0.088, 2.4e−3, 0.021, 2.2e−3 | 0.08–0.91 |
 | `pte` (new) | τp/σ 1, W/σ 4 | 0.15, 9.1e−3, 0.045, 7.9e−3 | 0.32–0.97 |
 
@@ -515,7 +517,65 @@ decisions, the lines and k as in §5), and the bench under ×2 (here ×0.99).
 ending at 0 (load.md §5.1: the jump at the front, `NP` 9 with q₀, its priors W/σ ln 3 ± 1, u 0.5 ±
 0.3, q₀ 0.5 ± 5 within 0–100), item 2 takes `CS_MAPS`' `p2d` class; the rest is the same.
 
-## 7. Scripts
+## 7. The comparison table (`scripts/table.mjs`)
+
+Every configuration's free fits on the user's data (no noise fit, no refit), with its seven twins;
+the areas against v626's free fit. **χ²ᵣ**: the window's for the standards (a standard's window holds
+one large gas); for the runs a **local χ²ᵣ over μ ± 3 FWHM of each fitted peak** (the residuals over
+the noise, squared, summed over the points there and divided by their number; FWHM from the fitted
+component), so that H₂ (≈ 287 s), O₂ (≈ 302 s) and S310 (≈ 310 s) get their own. The runs' columns
+take the peaks ≥ 10 sd in v626's fit, S310's area column where v626's S310 is ≥ 10 sd. **Fragile**:
+a twin moving that peak's area by more than 0.1 of its sd or its sd by 0.1 of itself (≥ 1 sd in
+brackets), counted under the peak that moves (a window can count under more than one); H₂ in the 3
+H₂ standards, O₂ in the 18 O₂ standards, every run's H₂ and O₂, every window's S310. **Time**:
+gc-starts' bench (20 chromatograms with their noise fits capped at 4 a gas, interleaved, 3 rounds;
+another agent's benches shared the machine, so the ratios carry a few % of noise: the sawtooth's was
+×0.99 in §5's quieter bench). **Best known minimum**: on each window the fit of lowest χ²ᵣ among
+every free-fit run made for this table (v626's fit, its 7 twins and gc-fragile's 5-pass multi-start;
+each pulse row's fit, 7 twins and 5 varied starts; the sawtooth's and `p2d`'s generic fits), its
+areas and χ²ᵣ. Cut for the CPU: the truncated exponential, `p2a`, `p2b`, today's varied starts and a
+multi-start on the pulses.
+
+| configuration | time: all, run files | H₂ standards: χ²ᵣ median, max; ΔA % median [range] | O₂ standards: the same | runs' H₂, A / B: local χ²ᵣ; ΔA % | runs' O₂, A / B | S310, runs / standards: local χ²ᵣ; ΔA % median [range]; negative before the rebound | fragile: H₂ standards / O₂ standards / runs' H₂ / runs' O₂ / S310 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| v626 | ×1, ×1 | 2.51, 2.76; 0 | 2.75, 5.73; 0 | 2.02; 0 / 3.20; 0 | 1.79; 0 / 1.38; 0 | 2.08; 0; 4 / 2.48; 0; 1 (no rebound: left negative) | 0 (0) / 8 (6) / 15 (4) / 15 (8) / 19 (6) |
+| sawtooth, analytic + τ1 prior | ×1.15, ×1.34 | 5.91, 6.12; +0.17 [+0.12, +0.24] | 3.08, 20.8; −0.01 [−1.79, +0.12] | 2.03; −0.34 / 3.36; −0.02 | 1.69; −0.17 / 1.45; −0.47 | 2.05; −0.27 [−7.0, +11.5]; 1 / 3.25; −1.57 [−42, +22]; 2 | 0 (0) / 6 (5) / 1 (1) / 2 (0) / 9 (5) |
+| `p2d`, analytic + τ1 prior | ×2.43, ×2.74 | 2.87, 2.97; −0.04 [−0.06, −0.04] | 2.78, 19.6; −0.03 [−1.79, +0.14] | 2.01; −0.46 / 2.06; −0.14 | 1.68; −0.28 / 1.35; −0.38 | 1.94; +0.28 [−9.6, +45]; 1 / 2.85; −0.25 [−43, +22]; 3 | 0 (0) / 9 (8) / 3 (0) / 2 (1) / 10 (9) |
+| **`p2c`, analytic + τ1 prior** | ×2.35, ×2.86 | 2.87, 2.94; −0.04 [−0.07, −0.04] | 2.70, 8.69; −0.03 [−1.80, +0.12] | 1.97; −0.30 / 2.02; −0.14 | 1.58; −0.05 / 1.33; −0.28 | 1.92; +0.18 [−9.9, +63]; 2 / 2.37; +1.23 [−11, +65]; 2 | 2 (0) / 10 (7) / 36 (5) / 29 (6) / 23 (8) |
+| `p2c`, generic | ×2.53, ×2.79 | 2.89, 2.94; −0.04 [−0.08, −0.04] | 2.73, 5.73; −0.03 [−1.61, +0.08] | 1.94; −0.33 / 2.02; −0.15 | 1.58; −0.21 / 1.27; −0.33 | 1.91; +0.15 [−7.4, +596]; 2 / 2.36; +0.41 [−40, +97]; 7 | 0 (0) / 13 (10) / 53 (10) / 43 (9) / 36 (12) |
+| best known minimum | — | 2.51, 2.76; 0.00 | 2.54, 5.73; −0.05 [−1.61, +0.12] | 1.94; −0.33 / 2.00; −0.15 | 1.54; −0.21 / 1.27; −0.34 | 1.91; +0.21 [−7.4, +596]; 2 / 2.09; 0.00 [−11, +820]; 6 | — |
+
+(The best known minimum comes from `p2c`'s runs in 384 of the 441 windows: 310 from its generic start
+and its twins and varied starts, 74 with the analytic start and the prior; then gc-fragile's
+multi-start of today's shape 19, `p2d` 25, v626 12, the sawtooth 1. Its H₂ standards are v626's own
+fits. S310's area ranges are wide where v626's S310 is small against its sd.)
+
+`p2c` (gc-fragile load.md §5.1's variant c, both heights free) against itself, the generic start and
+the analytic start with the prior (gc-fragile's `minima.mjs` and `shape.mjs`, runs):
+
+| `p2c` | competing minima (varied starts) | varied starts all within 1 | single run > 1 above its best | fragile (any move > 0.1, ≥ 1 sd) | heights at their limit 0: q₀, q₂ (of 315) | most correlated pair | fits with a pair > 0.99 (of 105) | JᵀJ condition |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| generic | 159 | 265 | 45 | 67 (14) | 35, 69 | W–q₂ 0.82 | 40 | 4.7·10⁷ |
+| analytic + τ1 prior | 102 | 323 | 27 | 47 (10) | 32, 67 | σ–τ1 0.92; W–q₂ 0.81 | 41 | 4.6·10⁷ |
+
+- **The analytic start and the prior take about a third off `p2c`'s fragility, not its redundancy.**
+  Competing minima 159 → 102, single runs above their best 45 → 27, fragile run H₂ 53 (10) → 36 (5),
+  O₂ 43 (9) → 29 (6), S310 36 (12) → 23 (8). But its heights sit at 0 as often (q₀ 32, q₂ 67 of 315
+  peaks), W and q₂ stay correlated at 0.81 and 41 of 105 fits keep a pair above 0.99: the redundancy
+  is the model's, and no start removes it. (gc-fragile's 152 minima and 43 fragile were `p2c` without
+  ftol 1e−6 and the rebound; here 159 and 67 (14) by its any-move rule.)
+- **`p2c` is the best known minimum almost everywhere** (384 of 441 windows; its generic fits' run
+  areas within 0.01 % of it, with the analytic start and the prior A's O₂ 0.16 % higher), at
+  ×2.4–2.5 of v626's time and with 15–36 times the sawtooth's fragile run peaks.
+- **The sawtooth is the farthest from the best**: the H₂ standards at χ²ᵣ 5.9 against 2.5 and +0.17 %,
+  B's H₂ at a local χ²ᵣ of 3.36 against 2.00, B's O₂ −0.47 % against −0.34 %. `p2d` is within 0.15 %
+  of the best known in every area column, at the cost of `p2c` but with the fragility of the sawtooth.
+- **Today's v626 is the best on the H₂ standards** (χ²ᵣ 2.51, the best known there) and poor on B's H₂
+  (local 3.20; the sawtooth 3.36, the two-slope pulses 2.02–2.06). S310 comes out negative before the
+  rebound in 1–3 windows with every pulse (v626, without the rebound, leaves 5 negative); its local χ²ᵣ
+  in the standards is lowest with `p2c` (2.37) and highest with the sawtooth (3.25).
+
+## 8. Scripts
 
 Every script that reads the user's data takes its folder as an argument, writes outside the
 repository (OUT) and prints only aggregates, counts and file names.
@@ -525,6 +585,7 @@ repository (OUT) and prints only aggregates, counts and file names.
 | `scripts/timescale.mjs` | §3: the free fits' time scales against V/F by series and peak; a held scale against the same shape free; O₂'s τ1 against what it may trade with; the baseline step's time |
 | `scripts/snr.mjs` | §1, §4: the fragile gas peaks by their height over the noise (< 10, 10–20, ≥ 20 ×) |
 | `scripts/verdict.mjs` | §5: a full integration against v626's by series (χ²ᵣ, T, U, reported areas, decisions, cpu) and the six largest standards one by one |
+| `scripts/table.mjs` | §7: the comparison table (the local χ²ᵣ by peak, the areas against v626's, the fragile fits by peak, the bench's time) and the best known minimum |
 | gc-fragile `fit-core.part.js`, `engine.mjs` | the time scale held from the GC method (`vf`: `vfT1`, `vfS3`, `vfS4`, `vf14`, `vfH`, `vfO`, `vfx…`: the loop's volume, the column's flow, the split ratio, the flow that sweeps the loop, a factor, the gases it applies to), the held length started at its value |
 | gc-starts `starts.part.js`, `family.mjs` | the analytic start's classes `p2d` and `pte` (`CS_MAPS`), the two-slope pulse's heights in `csUnit` |
 | gc-starts `run.mjs`, `synth.mjs`, `bench.mjs` | `--split2`: the files run at a split of 2:1, each file's method with its split ratio; `synth.mjs` also the false rate by series |
@@ -572,5 +633,15 @@ node snr.mjs OUT psaw+tolF6+rebound psaw+tolF6+rebound+cs+csWinSteps psaw+tolF6+
 node timescale.mjs OUT --free=f0,f-psaw+tolF6+rebound,f-p2d+tolF6+rebound,f-pte+tolF6+rebound,f-plugr+limR+flat --held=FREE:HELD,…
 node verdict.mjs OUT core full-psaw+tolF6+rebound+cs+csWinSteps full-psaw+tolF6+rebound+cs+csWinSteps+vfT1+vfsd0.1 \
   full-p2d+tolF6+rebound full-p2d+tolF6+rebound+cs+csWinSteps+vfT1+vfsd0.1 full-p2d+tolF6+rebound+cs+csWinSteps+vfT1+vfH
+# §7, the comparison table (its runs, from ../gc-starts/scripts/; TW the seven twins)
+#   for t in "" $TW; do node run.mjs DATA OUT --free --spec=$t --save=f0${t:+-$t}; done; node run.mjs DATA OUT --free --spec=startsEsc --save=f-startsEsc
+#   P=,tolF6,rebound,cs,csWinSteps,vfT1,vfsd0.1
+#   for m in psaw$P p2d$P p2c$P p2c,tolF6,rebound; do for t in "" $TW startsVar; do
+#     node run.mjs DATA OUT --free --spec=$m${t:+,$t} --save=f-${m//,/+}${t:++$t} --split2="$A2"; done; done
+#   for m in psaw,tolF6,rebound p2d,tolF6,rebound; do node run.mjs DATA OUT --free --spec=$m --save=f-${m//,/+}; done
+#   node bench.mjs DATA OUT --specs=";psaw$P;p2d$P;p2c$P;p2c,tolF6,rebound" --rounds=3 --split2="$A2" > bench.md
+node table.mjs OUT --rows="v626:f0,sawtooth:f-psaw+tolF6+rebound+cs+csWinSteps+vfT1+vfsd0.1,p2d:f-p2d+tolF6+rebound+cs+csWinSteps+vfT1+vfsd0.1,\
+p2c:f-p2c+tolF6+rebound+cs+csWinSteps+vfT1+vfsd0.1,p2c generic:f-p2c+tolF6+rebound" --bench=bench.md
+(cd ../../gc-fragile/scripts && node minima.mjs OUT --models=p2c+tolF6+rebound,p2c+tolF6+rebound+cs+csWinSteps+vfT1+vfsd0.1 && \
+  node shape.mjs OUT --models=p2c+tolF6+rebound,p2c+tolF6+rebound+cs+csWinSteps+vfT1+vfsd0.1 --twins=recip,scale,nudge,nudgeM,nudge7,nudge7M,nudge5 --lengths=)
 ```
-
