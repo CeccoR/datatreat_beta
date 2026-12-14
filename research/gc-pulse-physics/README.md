@@ -40,7 +40,8 @@ the standards, split 1:1, F = 28 mL/min, V/F = 0.536 s), V the 0.25 mL loop, F t
   at V/F (sd 0.1 in the log, every peak with a gas), ⊗ the slow fraction (1 − w)δ + w·Exp(c) — mathematically
   `p2d`'s tails with w = w2(1 − τ1/τ2), c = τ2. One shape for every peak, no coupling. That is gc-final's
   `p2d` + τ1 prior; the physics study supports its structure and explains its parameters, and adds nothing
-  that would make it cheaper.
+  that would make it cheaper. With gc-p2d-speed's exact speed-ups (the same doubles) it costs ×1.40 of v626's
+  time (the run files ×1.62), within the user's ×2 ([../gc-p2d-speed/README.md](../gc-p2d-speed/README.md)).
 - **O₂'s short τ1 and its rear growing with load are the column's, not the injection's** (§3.2): in the O₂
   standards the slow fraction w grows with the area (ρ 0.84–0.88) while τ1 shortens (ρ −0.79 to −0.89), with the
   front sharpening and the rear lengthening model-free (gc-fragile load.md §1.3): a convex isotherm on the column
@@ -307,8 +308,9 @@ a peak, 32 a window), now with each factor's physical identity:
 
 The physics adds no cheaper option: the pulse cannot be dropped (§3.3), and a prior from the method on τ2 (H₂'s
 slow fraction ≈ 6 V/F) would hold for H₂ only (O₂'s and S310's do not scale), so it is not one rule for every peak.
-If the budget is the sawtooth's (×1), the sawtooth core with the same τ1 prior is gc-final's verdict, the same
-physics with a cruder core (the H₂ standards +0.12 to +0.24 %).
+Its cost, with gc-p2d-speed's exact speed-ups: ×1.40 of v626 (the run files ×1.62). If the budget is the
+sawtooth's (×1), the sawtooth core with the same τ1 prior is gc-final's verdict, the same physics with a cruder
+core (the H₂ standards +0.12 to +0.24 %).
 
 ## 4. The comparison (`scripts/table.mjs`, `bench.mjs`)
 
@@ -338,8 +340,9 @@ here. v626, the sawtooth and `p2d` reproduce gc-final §7's rows to the digit (i
   volumes** (row 5) fit the H₂ standards better (4.5) but B's runs no better (H₂ 7.2, O₂ 1.73 and +1.97 %); its
   twins were not run (a rejected shape).
 - So the chain's known elements cannot replace the empirical core, and the core's form decides the large peaks:
-  `p2d`'s (32 parameters) or the sawtooth's (29, ×0.94, the H₂ standards +0.17 %). The choice between them is
-  gc-final's (the budget); the physics fixes the rest of the shape the same way for both.
+  `p2d`'s (32 parameters) or the sawtooth's (29, ×0.94, the H₂ standards +0.17 %). The physics fixes the rest of
+  the shape the same way for both; `p2d`'s ×2.22 here is the harness's, and gc-p2d-speed brings it to ×1.40
+  (run files ×1.62) with the same results to the bit, so the budget no longer decides against it.
 
 ## 5. The method inputs
 
