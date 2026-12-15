@@ -14,10 +14,30 @@ interleaved.
 **R** is gc-p2d-speed's fast engine in the configuration
 `p2d,tolF6,rebound,cs,csWinSteps,vfT1,vfsd0.1,cache,red,reuse,jacobi` (`scripts/lib.mjs` `R_SPEC`),
 bit-identical to gc-final's `p2d` with the analytic start and the τ1 prior (gc-p2d-speed §3; here
-again: R's 22 quick-subset results are the same to the bit as gc-p2d-speed's stored run). The data
+again: R's 442 results are the same to the bit as gc-p2d-speed's stored run). The data
 are the user's 9 run files (421 chromatograms) and `CALS_filtrato` (21 standards), in the container
 only (no other file of standards is read: `loadFiles` takes `CALS_filtrato` alone); this page
 quotes only aggregates, counts, timings and file names.
+
+**In short:**
+- **The gate** (`gate.mjs`, criteria (a)–(f) below) judges a candidate against R on the minima,
+  the areas against the best known minima, k, the decisions with T and U against a high-precision
+  reference, the fragility and synthetic series; every tolerance is the magnitude of R's own
+  scatter, measured on R's six twins and three nulls (§ The tolerances). Every null passes; a
+  probe that is more precise (ftol 1e−7) passes, one that is less (the robust pass capped at 30
+  evaluations) fails.
+- **R's numbers** (§ R): its fragility is gc-final's (24 fits, 18 by ≥ 1 sd: 9 (8) in the O₂
+  standards, 10 (9) S310); it sits 0.02–0.04 SE from its best known minima in the runs' gases but
+  2.9 SE in the O₂ standards; synthetic false detections 6.3 % (H₂) and 1.6 % (O₂); R's T is +0.77
+  of its sampling sd above the high-precision one, a different draw of noise pieces +0.19.
+- **The time** (`bench.mjs`, quick subset, 5 rounds interleaved, a shared machine): R costs
+  ×1.59 [1.52, 1.63] of v626's cpu (run files ×1.68, standards ×1.40).
+- **Where it goes** (`profile.mjs`): the noise fits are 95 % of it, their robust pass alone 63 %;
+  by operation the SVD is 63 % (its QR 24 %, its Jacobi sweeps 39 %), the model 11 %, the shapes'
+  derivatives 8 %, the rest of the trust-region loop 11 %. The analytic start is 0.1 %, the
+  decisions nothing; τ1's prior costs nothing a evaluation but 2 % more evaluations in the runs
+  (17 % in the standards). **Free, the noise fits' robust pass would make the whole ×2.7, the SVD
+  ×2.7; the model, the derivatives and the rest of the loop each ×1.09–1.13.**
 
 ## How to judge a candidate
 
@@ -54,7 +74,7 @@ there):
 node ref.mjs $D $O --quick --tag=NAME --engine=PATH --spec=SPEC     # parts full, twins, synth
 node gate.mjs $D $O --quick --cand=NAME --list
 node bench.mjs $D $O --quick --cands="PATH::SPEC" --rounds=5
-# 2. full: all 442 chromatograms, about 30 min on 2 workers
+# 2. full: all 442 chromatograms, about 35 min on 2 workers of a shared machine
 node ref.mjs $D $O --tag=NAME --engine=PATH --spec=SPEC
 node gate.mjs $D $O --cand=NAME --list
 ```
@@ -106,13 +126,12 @@ one-sided.
 In quick mode (k, T and U need whole files) (c) and (d)'s T and U are not judged; quick is for
 iterating, full for the verdict.
 
-**The gate checked on the quick subset** (R's six twins and three nulls; probes of
-gc-fragile's and gc-p2d-speed's options as candidates): each null against R with the other two as
-nulls, PASS; ftol 1e−7 in place of 1e−6 (more precise: better in all 6 free fits and 4 refits that
-move, Σ −11), PASS; the robust pass stopped at ftol 1e−6 (`robF6`), PASS here, ×0.92 of R's cpu;
-the robust pass capped at 30 evaluations (`rob30`), **FAIL** on (a) (5 windows worse beyond R's
-scatter, against 3 for a twin), (b) (the H₂ standard twice as far from its best known minimum)
-and (e) (6 fragile fits, 6 by ≥ 1 sd, against R's 3 (2)).
+**The gate checked on the quick subset** (R's six twins and three nulls; probes of gc-fragile's
+and gc-p2d-speed's options as candidates): each null against R with the other two as nulls, PASS;
+ftol 1e−7 in place of 1e−6 (more precise: better in all 6 free fits and 4 refits that move, Σ −11),
+PASS; the robust pass stopped at ftol 1e−6 (`robF6`), PASS, ×0.92 of R's cpu; the robust pass
+capped at 30 evaluations (`rob30`), **FAIL** on (a) (5 windows worse beyond R's scatter, against 3
+for a twin) and (e) (6 fragile fits, 6 by ≥ 1 sd, against R's 3 (2)).
 
 ## R, the reference (`ref.mjs`, full mode)
 
@@ -136,8 +155,9 @@ fragility is gc-final §7's `p2d` row exactly.
   S310 10 (9): 24 (18) in all.
 - **The best known minima** (R's model, every run in `gcfast`: R, its twins, varied starts and nulls):
   R's mean |A − A_best| / SE is 0.004 in the H₂ standards, 0.019 and 0.036 for the runs' H₂ and O₂,
-  0.12 for S310, but **2.7 in the O₂ standards**, where six of R's fits sit above a minimum
-  another run found (four by more than 10 in cost: Σ 2 366). The varied starts alone find a
+  0.12 for S310, but **2.7–2.9 in the O₂ standards** (the pool grows as candidates are run), where
+  six of R's fits sit above a minimum another run found (four by more than 10 in cost: Σ 2 366).
+  The varied starts alone find a
   lower cost in 270 of 441 windows, by more than 1 in 13. **gc-final's best known minima** (the
   lowest χ²ᵣ of any model among the gc-final runs still kept: v626 and its twins, `p2c`, the
   sawtooth and `p2d` with their twins): R is 0.39 and 0.47 SE from their areas in the runs' H₂ and
@@ -154,6 +174,136 @@ fragility is gc-final §7's `p2d` row exactly.
   O₂ 1 (1.6 %); at 10 sd the bias +0.43 sd (H₂) and +0.14 sd (O₂), RMSE 1.85 and 1.96 sd; at the
   fitted level −0.05 and +0.21 sd, RMSE 2.38 and 1.96 sd; detected at 3 sd 21 and 6 of 32, at
   10 sd 32 and 31.
+
+## The tolerances, calibrated (`gate.mjs --cand=R --calib`)
+
+Each of R's perturbations against R, full mode (the nulls' free fits and refits are their twins'
+to the bit, so they speak only for k, the decisions, T and U):
+
+| statistic | scale | nudge | nudgeM | nudge7 | nudge7M | nudge5 | R-n7 | R-nM | R-sc | tolerance |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| (a) free fits: Σ Δcost | +198 | −1 898 | −1 755 | +1 407 | −1 502 | +445 | | | | ≤ 1 898 |
+| … worse beyond the others' scatter (by > 1) | 1 (0) | 9 (0) | 14 (0) | 30 (2) | 23 (2) | 36 (2) | | | | 36 (2) |
+| (a) refits: Σ Δcost | −71 | −137 | −119 | −168 | −4 483 | +2 477 | | | | ≤ 4 483 |
+| … worse beyond the others' scatter (by > 1) | 0 (0) | 1 (0) | 1 (0) | 7 (0) | 7 (0) | 21 (3) | | | | 21 (3) |
+| (b) mean \|A − A_best\| / SE against R's 0.098 | +0.002 | −0.028 | −0.017 | +0.121 | −0.027 | −0.022 | | | | + 0.121 |
+| (b) bias, O₂ standards (SE) | −0.08 | −1.51 | −1.00 | −11.36 | −1.77 | −1.01 | | | | 11.36 |
+| (b) bias, the runs' H₂; O₂ (SE) | 2e−5; −8e−6 | 0.001; −2e−4 | 9e−5; −1e−4 | −1e−4; −1e−4 | −5e−5; 1e−4 | −8e−4; −0.007 | | | | 0.001; 0.007 |
+| (c) largest \|Δk\| / sd(k) | 0.002 | 0.008 | 0.007 | 0.007 | 0.006 | 0.005 | 0.007 | 0.007 | 0.002 | 1 |
+| (d) decisions changed (unexplained) | | | | | | | 1 (0) | 0 (0) | 3 (0) | 0 |
+| (d) noise areas moved by > 0.1 (> 1) RMS | | | | | | | 2.7 (0.7) % | 1.8 (0.5) % | 90 (36) % | — |
+| (d) T against hp: RMS; mean (R: 1.30; +0.77) | | | | | | | 1.12; +0.74 | 1.32; +0.87 | 0.79; +0.19 | + 0.50; + 0.58 |
+| (d) U against hp: RMS; mean (R: 0.99; +0.51) | | | | | | | 0.84; +0.49 | 1.04; +0.61 | 0.92; −0.09 | + 0.15; + 0.41 |
+
+- **R's own minima are not one point**: under a start nudged by 1e−9 the free fits' costs move by
+  Σ −1 898 (mostly the large O₂ standards finding lower minima), so the aggregate test is loose;
+  the sharp ones are the sign test, the count of windows worse by more than 1 in cost beyond R's
+  scatter (2 for free fits, 3 for refits) and the fragility counts.
+- **The O₂ standards are R's weak spot**: a twin moves their mean area by up to 11 SE, and R sits
+  2.9 SE from their best known minima in mean. A candidate that reaches lower minima there passes
+  (b) by being nearer the best known.
+- **T and U**: R's own draw of noise pieces puts its T +0.77 sampling sd above the reference;
+  another draw (`R-sc`) +0.19; so a candidate may differ from R's RMS and mean by about half a
+  sampling sd. A changed decision counts as borderline within 3 sd of T's sampling scatter: `R-sc`
+  flips three, at 2.0, 0.7 and 2.1 sd.
+- Every null, gated against R with the other two as nulls, passes; so do R against itself, and
+  in quick mode ftol 1e−7 and `robF6`, while `rob30` fails (a) and (e).
+
+## Where R's time goes (`profile.mjs`)
+
+gc-p2d-speed's timers (`prof`) and this study's (the SVD's QR apart from its sweeps, the analytic
+start, each fit's set-up outside the solver, the integration outside the fits) on 36 run
+chromatograms (4 a file) and 7 standards (every third), their noise plans as the app makes them
+(not capped: the real mix), a warm-up and 2 rounds on one thread; the whole set weights the run
+files and the standards by their chromatograms (421 and 21). The machine was shared (load 5–6 on
+4 cores): the shares and counts hold, the milliseconds are slow.
+
+**By fit and pass** (a chromatogram):
+
+| | run files | standards |
+|---|---:|---:|
+| time | 2.93 s | 7.42 s |
+| residuals / Jacobians / SVDs (Jacobi sweeps each) | 2 389 / 1 936 / 1 888 (8.24) | 6 291 / 5 100 / 4 996 (8.51) |
+| free fit: share; evaluations (residuals) | 4.4 %; 114 | 3.6 %; 242 |
+| noise fits: number; share | 22.5; 95.0 % | 38; 93.7 % |
+| a noise fit's robust pass: evaluations (Jacobians); share of the time | 69.6 (56.3); 65.8 % | 65.6 (53.1); 41.5 % |
+| … its least-squares pass | 26.1 (21.2); 22.7 % | 42.7 (34.9); 25.3 % |
+| … the χ²ᵣ > 4 restart: its rate; evaluations; share | 10.1 %; 39.0; 3.8 % | 37.6 %; 61.1; 13.9 % |
+| … S310's rebound: its rate; share | 0.5 %; 0.6 % | 9.4 %; 11.1 % |
+| refits: number; share | 0.25; 0.4 % | 1; 2.6 % |
+| the analytic start: calls; share | 26.3; 0.1 % | 62.7; 0.1 % |
+
+**By layer** (the whole set, 3.14 s a chromatogram here), and what each would gain if it cost
+nothing (Amdahl, 1/(1 − share)):
+
+| layer | share | free: × |
+|---|---:|---:|
+| the noise fits (all of them) | 94.9 % | ×19.5 |
+| … their robust pass (solver) | 63.0 % | ×2.70 |
+| … their least-squares pass (solver) | 23.0 % | ×1.30 |
+| the χ²ᵣ > 4 restarts (every kind) | 5.2 % | ×1.055 |
+| S310's rebound (every pass) | 2.0 % | ×1.020 |
+| the free fits; the refits | 4.3 %; 0.7 % | ×1.045; ×1.007 |
+| solver: SVD, Householder QR | 24.3 % | ×1.32 |
+| solver: SVD, Jacobi sweeps | 39.1 % | ×1.64 |
+| **solver: the SVD in all** | **63.4 %** | **×2.73** |
+| solver: the window's model | 11.4 % | ×1.13 |
+| solver: the shapes' derivatives | 8.0 % | ×1.09 |
+| solver: filling J; J's reduction | 2.1 %; 1.7 % | ×1.02; ×1.02 |
+| solver: the residuals' vector, priors, reduction | 0.3 % | ×1.003 |
+| solver: the rest of the trust-region loop | 10.7 % | ×1.12 |
+| the fits' set-up and wrap-up outside the solver (windowProblem, the sd) | 2.0 % | ×1.02 |
+| the analytic start | 0.1 % | ×1.001 |
+| the integration outside the fits (clean stretches, backgrounds, entries) | 0.2 % | ×1.002 |
+| the decisions (decideSeries: 0.011 ms a chromatogram) | 0.0 % | ×1.000 |
+
+**The start and the prior** (one round each, evaluations a chromatogram; these change the results):
+
+| | run files: residuals, Jacobians | standards |
+|---|---:|---:|
+| R | 2 389, 1 936 | 6 291, 5 100 |
+| without τ1's prior | 2 338, 1 908 (−2.1 %) | 5 356, 4 296 (−14.9 %) |
+| without the analytic start | 2 394, 1 936 (+0.2 %) | 7 049, 5 649 (+12.0 %) |
+
+The prior's rows cost nothing a evaluation (all of the priors and the residual vector: 0.3 %); what it
+costs is iterations, 2 % in the runs and 17 % in the standards. The analytic start costs 0.1 % and
+saves 11 % of the standards' evaluations.
+
+## What dominates, and where the headroom is
+
+- **The noise fits are the time** (95 %), as for every engine since gc-speed: each chromatogram
+  has 2 × its plan's pieces, each a robust pass and a least-squares pass, and the robust pass,
+  whose only use in a noise fit is the glitch mask, is two thirds of their evaluations (69.6 of
+  ~100 in the runs). **Made free it gives ×2.7**; any work on it must keep the noise areas
+  (criterion (d): T, U, the decisions) and the masking where a glitch sits on a noise piece.
+- **The SVD is the operation** (63 % of everything: 39 % the Jacobi sweeps on the 32 × 32 R, 24 %
+  the Householder QR of the augmented J, about 350 × 32): each iteration takes one, 1 900 a run
+  chromatogram, 5 000 a standard. **Free, ×2.7**: the largest single headroom in the solver. A cheaper factorisation
+  of the trust-region step (the normal equations' Cholesky, an incremental QR) changes the rounding
+  and so the path, which (a), (b) and (e) will judge.
+- **Fewer iterations act on all of it**: 2 389 residuals a run chromatogram for 23.75 fits, about
+  100 a fit; the χ²ᵣ > 4 restart is 10 % of the runs' noise fits (38 % in the standards) and 5 % of
+  the time; the rebound is 2 % (13 % of the standards').
+- **The model and its derivatives** are 19 % (the derivatives already take the kept terms,
+  gc-p2d-speed's `cache`): free, ×1.24 together. The rest of the trust-region loop 11 %.
+- **Nothing else matters**: the analytic start (0.1 %), the fits' set-up (2 %), the integration
+  around the fits (0.2 %) and the decisions (0.0004 %) together are under 2.5 %.
+
+## The time (`bench.mjs`)
+
+The quick subset (22 chromatograms, the noise fits capped at 4 a gas), v626, R and one probe
+(`robF6`, the robust pass stopped at ftol 1e−6) interleaved in one process, 5 rounds, on the shared
+machine (load 5–6): the cpu ratios are the reliable ones (the wall ratios compress under load).
+
+| engine | cpu s a round | × v626, cpu: all [range] | run files | standards | × v626, wall |
+|---|---:|---:|---:|---:|---:|
+| v626 | 17.4 | ×1 | ×1 | ×1 | ×1 |
+| R | 27.9 | ×1.591 [1.518, 1.633] | ×1.683 | ×1.402 | ×1.349 |
+| `robF6` | 25.7 | ×1.447 [1.358, 1.476] (R's ×0.894 [0.886, 0.920]) | ×1.467 | ×1.360 | ×1.204 |
+
+(gc-p2d-speed's bench, on an idle machine and its own 20 chromatograms, gave R ×1.40 of v626 in wall
+time, run files ×1.62.) The final timing, on an idle machine, is `bench.mjs` without `--quick`
+(`--procs=2`).
 
 ## Scripts (`scripts/`)
 
