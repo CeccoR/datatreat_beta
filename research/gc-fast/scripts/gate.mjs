@@ -116,7 +116,10 @@ const AW = items.flatMap((_, q)=> ['', ...Object.keys(cR.held[q] || {})].map(k=>
 const view = (wins, held, c)=> ({ win: w => w.k ? (held && held[w.q] ? held[w.q][w.k] : null) : wins[w.q], cost: w => w.k ? (c.held && c.held[w.q] ? c.held[w.q][w.k] : null) : c.free[w.q] });
 const heldOf = run => run.full.results.map(r=> r && r.held && r.held[0]);
 const VR = view(R.free, heldOf(R), cR), VC = view(C.free, heldOf(C), cC);
-const PERT = [...Object.keys(R.twins).map(t=> ({ tag: `twin-${t}`, v: view(R.twins[t], R.twinHeld[t], twinCosts(R, t)) })), ...N0.map(n=> ({ tag: n.tag, v: view(n.free, heldOf(n), fullCosts(n)) }))];
+/* (a null's free fits and refits are its twin's: R-n7's are twin-nudge7's, to the bit; the nulls stand
+   in for the twins only where R has none) */
+const TW = Object.keys(R.twins), PERT = TW.length ? TW.map(t=> ({ tag: `twin-${t}`, v: view(R.twins[t], R.twinHeld[t], twinCosts(R, t)) }))
+  : N0.map(n=> ({ tag: n.tag, v: view(n.free, heldOf(n), fullCosts(n)) }));
 const samePts = (a, b)=> a && b && a.p && b.p && pointsKey(a) === pointsKey(b);
 // R's perturbation scatter on window w: the largest |Δcost| of its perturbations on R's points (but `skip`)
 const scatterOf = (w, skip)=> Math.max(0, ...PERT.filter(P=> P.tag !== skip && samePts(P.v.win(w), VR.win(w)) && ok(P.v.cost(w))).map(P=> Math.abs(P.v.cost(w) - VR.cost(w))));
@@ -163,9 +166,9 @@ function areasOf(wins){
     return { dist: mean(d), bias: mean(b), n: d.length };
   });
 }
-const AR = areasOf(R.free), AC = areasOf(C.free), AT = Object.keys(R.twins).map(t=> areasOf(R.twins[t])).concat(N0.map(n=> areasOf(n.free)));
+const AR = areasOf(R.free), AC = areasOf(C.free), PB = TW.length ? TW.map(t=> [`twin-${t}`, R.twins[t]]) : N0.map(n=> [n.tag, n.free]), AT = PB.map(([, w])=> areasOf(w));
 const allOf = A => mean(A.flatMap((x)=> Array(x.n).fill(x.dist)));
-[...Object.keys(R.twins).map(t=> `twin-${t}`), ...N0.map(n=> n.tag)].forEach((tag, u)=> cal('(b) distance excess (all); bias by type', tag, `${e(allOf(AT[u]) - allOf(AR), 4)}; ${AT[u].map(x=> e(x.bias, 3)).join(', ')}`));
+PB.forEach(([tag], u)=> cal('(b) distance excess (all); bias by type', tag, `${e(allOf(AT[u]) - allOf(AR), 4)}; ${AT[u].map(x=> e(x.bias, 3)).join(', ')}`));
 const tolDist = Math.max(0, ...AT.map(A=> Math.abs(allOf(A) - allOf(AR)))), tolType = TYPES.map((_, i)=> Math.max(0, ...AT.map(A=> Math.abs(A[i].dist - AR[i].dist))));
 const tolBias = TYPES.map((_, i)=> Math.max(0, ...AT.map(A=> Math.abs(A[i].bias))));
 const bOk = allOf(AC) <= allOf(AR) + tolDist && TYPES.every((_, i)=> !(AC[i].n > 0) || AC[i].dist <= AR[i].dist + tolType[i]);
