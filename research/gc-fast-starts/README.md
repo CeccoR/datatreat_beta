@@ -105,7 +105,8 @@ chromatograms (the runs' noise fits; the standards' noise fits; the refits, runs
 **Time**: gc-fast's `bench.mjs --quick`, v626, R and the ten candidates passing the quick gate interleaved
 in one process, 5 rounds, the thread's cpu, median [min, max] over the rounds (a shared machine, load
 5–6 on 4 cores: only these interleaved ratios count). **Gate**: gc-fast's `gate.mjs --quick` (22
-chromatograms; (c) and (d)'s T and U need full mode), as updated in c18474f; (a) better / worse than
+chromatograms; (c) and (d)'s T and U need full mode), as updated in c18474f (every verdict here the
+same under e935d1c's); (a) better / worse than
 R (> 1e−6 of the cost) and Σ Δcost, (b) the mean distance to the best known minima C / R and the bias
 against R by type (H₂ standards, O₂ standards, runs' H₂, runs' O₂, S310), (d) decisions changed (all
 explained), (e) fragile C / R. The best combination's full-mode verdict is §3.
