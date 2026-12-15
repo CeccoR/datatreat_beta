@@ -8,8 +8,9 @@ start and τ1's soft prior; its reference **R** is gc-p2d-speed's fast engine in
 (a robust pass with the soft-L1 loss, a least-squares pass from its solution, a restart where
 χ²ᵣ > 4), noise fits included. The user's rule: results need not be bit-identical, but **any
 variant at least as precise as R is kept**, however small its gain; one that loses precision is
-documented and dropped. Every verdict below is gc-fast's gate (`gate.mjs` at c18474f: quick mode,
-22 chromatograms, for every candidate; full mode, 442, for the two best combinations) and every
+documented and dropped. Every verdict below is gc-fast's gate (`gate.mjs` at c18474f, every one the same, to the
+numbers, at e935d1c: quick mode, 22 chromatograms, for every candidate; full mode, 442, for the
+two best combinations) and every
 time its bench (`bench.mjs`, interleaved in one process, 5 rounds). The
 data are the user's 9 run files and `CALS_filtrato`, in the container only; this page quotes only
 aggregates, counts, timings and file names.
@@ -115,7 +116,8 @@ that file's header). With none, the solver is R's to the bit (191 of 191 problem
 
 ## 4. The candidates, judged
 
-All verdicts from one final pass of `gate.mjs --quick` (gc-fast at c18474f); the bench ratios from three benches (A: the single variants, B: combinations and algorithms, C: H and `geo`), each with v626 and R, 5 rounds; "replay" is the solver-level screen of §3 (R's ratio unless the base is named). "beyond" counts the windows worse than R by more than R's own scatter there, against the tolerance.
+All verdicts from one final pass of `gate.mjs --quick` (gc-fast at c18474f; again at e935d1c, the
+same); the bench ratios from three benches (A: the single variants, B: combinations and algorithms, C: H and `geo`), each with v626 and R, 5 rounds; "replay" is the solver-level screen of §3 (R's ratio unless the base is named). "beyond" counts the windows worse than R by more than R's own scatter there, against the tolerance.
 
 | candidate | bench: cpu × R [range] (× v626) | replay: solver × R | (a) free fits: better/worse, Σ Δcost, beyond R's scatter/tol. | (a) refits | (b) mean \|A − A_best\|/SE C/R; bias | (d) decisions | (e) fragile C / R | (f) | gate (quick) | verdict |
 |---|---|---|---|---|---|---|---|---|---|---|
