@@ -1,4 +1,4 @@
-/* The method's events in the data (README §8.1): valve 3's switches against the timetable, valve 2's, and what
+/* The method's events in the data (README §6.1): valve 3's switches against the timetable, valve 2's, and what
    follows each reconnection of the molsieve, by series. From run.mjs's OUT/data.bin (the chromatograms as read) and
    a free fit's run (the sample's O₂ and H₂, S310 and the step; f0, v626's, by default).
      node events.mjs OUT [--run=f0]

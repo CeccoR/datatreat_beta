@@ -11,40 +11,70 @@ as the same in both): the cell's flow F_cell is the column's 14 mL/min + 5 in A,
 that changes (§2.4–2.5) and revises the conclusions for it; 95 % intervals are a two-stage bootstrap (the files, then
 the chromatograms in each). **The method's valve table** (its events, the user's) is taken in by §6: when valve 3
 isolates the molsieve and when it puts it back, what the data show at each event, what the stop and the reconnection do.
+**The method's parameters** (the user's screenshots of every tab: the inlet, the column, the oven, the detector, the
+valves) are taken in by §8, with the carrier argon and the software's gas type nitrogen (a fixed setting): the flows
+the EPC shows are nitrogen's, and wherever the physics depends on a flow this version uses argon's real one.
 
 **In short:**
+- **The method's parameters, read (§8).** The cylinder is argon and the software is set to nitrogen (it has no pure
+  argon: a fixed setting); the head pressure 11.6 psi gauge in constant flow (1.79 atm), the loops at 100 °C, the
+  septum purge 0, the gas saver from 2 min, the oven at 40 °C until 300 s, then 10 °C/min. The EPC computes the
+  column's flow from its own model of a 45 m × 0.53 mm nitrogen column (that model's head pressure, 11.63 psi, is the
+  method's 11.60): through the real PLOT-Q and molsieve, argon takes **about 5.4 mL/min, 0.38 of the 14 shown** (open
+  tubes; 7.2 with a 25 µm sieve layer, 11.7 at most at the bare 0.53 mm), and every other stream differs from what is
+  shown by its controller's factor: the inlet's total ×1.40 if a thermal sensor meters it, the reference and the
+  makeup ×0.79 through restrictors (§8.3; the kinds assumed, a flowmeter checks them). The real column flow explains
+  what the shown one could not (inference): §6.2's PLOT-Q clock (k_Q 0.33, not 1.43), the sieve's selectivity (k N₂/O₂
+  1.94), S310's width (Golay 0.33 s, fitted 0.22–0.32) and H₂ wider than O₂ (longitudinal diffusion at a low flow). One
+  misfit is left: the air peaks' dilution (0.74–0.76) needs 1.3–2.6 mL/min of makeup beside 5.4, not 3.9. A flowmeter
+  at the split vent and at the detector's exit measures every real flow (§7, R1).
+- **The step at ≈ 305 s is the oven's ramp** (§8.2, measured; the cause inferred): it starts 3.4–3.6 s after the
+  program does (300 s) and falls in about 3 s, in every file, with every sample. The detector reads more flow through
+  the cell as negative (the sealed molsieve's outflow at each reconnection: −0.8 to −1.1 units per %), so the step is
+  +8 to +16 % of the flow, what the ramp's start makes in constant flow (the path's gas expanding out, +3 %; argon off
+  the sieve's layer; the pressure ahead of a lagging column). The climb after it (0.22–0.24 units/s in all ten files,
+  A/B 0.94) falls to 0.16–0.32 of itself when valve 3 isolates the molsieve at 480 s: what the warming sieve releases,
+  not the flow. The gas saver leaves nothing at 120 s (≤ 0.3–0.6 units). Inside the fit's window the ramp moves S310 by
+  ≤ 0.07 s and compresses O₂'s rear by ≤ 1 %: nothing for the slow tails or the overload reading (§8.6).
+- **τ1 is the fully stirred loop, if the inlet meters argon thermally** (§8.4, inference). At 1.79 atm and 100 °C a
+  stirred loop washes out in 1.43 V/F_real, which is 1.02 V/F as shown with argon's ×1.40: H₂'s τ1 (0.94–1.08) is it,
+  O₂'s 0.70–0.96 of it. A plug (0.57 V/F wide, variance 0.03 (V/F)²) cannot make an exponential of variance (V/F)². The
+  prior ln τ1 ~ N(ln V/F, 0.1), F as the method shows it, stays as an empirical prior; tcd-8 needs the loop's volume
+  and the inlet's flow as shown, no loop temperature or inlet pressure.
+- **The unswept septum region acts as a diffusive pocket** (§8.5). It takes H₂ 4.1 times more than O₂ and gives O₂
+  back 4.1 times slower: H₂'s 3.0–3.3 s tail in B predicts an O₂ tail of 12–14 s and 2.2 %, and the O₂ standards show
+  one, 13 s and 1.0–1.5 %, proportional to the load (measured; the pocket inferred). Its weight follows 1/F (×1.5 from
+  A to B, H₂'s ×1.39–1.55), its time does not (H₂'s τ2 ×1.27–1.47): part of H₂'s slow tail, not all of its change.
 - **Valve 3 stops the molsieve from 126 to 216 s, with the permanent gases in it** (§6). The time axis is the run's:
   valve 3's switches show at 0, 48, 126, 216, 480 and 1170 s in all 439 chromatograms (March, November, the standards
   alike), within one sample of the table; "off" is the molsieve in line. The sample's O₂ and N₂ had crossed valve 3
-  only ≈ 8 s before 126 s (H₂ 8–42 s), so the bands sit in the molsieve's first 5–30 % during the 90 s stop; nothing
-  is cut at 126 s beyond ≈ 0.1–0.2 % of H₂'s area, and valve 2 (60.6 s, 72 s) leaves no trace at the detector. The
-  stop adds a Gaussian by diffusion, H₂ 0.025–0.041 s², O₂ 0.007–0.008 s² (H₂-weighted, ×4.1), the same in A and B;
-  the pressure evens out in ≤ 9 s and the reconnection moves every band 1.6–1.9 s earlier as a whole (≤ 0.004 s
-  across a band). So the stop explains 13–28 % of H₂'s excess σ² over O₂'s, nothing of the growth from A to B, and
-  not the 1–2 s core.
+  only ≈ 8 s before 126 s (H₂ 8–22 s at the real flow), so the bands sit in the molsieve's first 5–25 % during the 90 s
+  stop; nothing is cut at 126 s beyond ≈ 0.1–0.2 % of H₂'s area, and valve 2 (60.6 s, 72 s) leaves no trace at the
+  detector. At the real flow the stop adds a Gaussian by diffusion, H₂ 0.066–0.078 s², O₂ 0.019 s² (0.025–0.036 and
+  0.007 at 14 mL/min), the same in A and B; the pressure evens out in 10 s and the reconnection moves every band
+  2.2–2.4 s earlier as a whole (≤ 0.003 s across a band). So the stop explains 36–49 % of H₂'s excess σ² over O₂'s,
+  nothing of the growth from A to B, and not the 1–2 s core.
 - **S310 is air gathered at valve 3 while the molsieve is isolated: its O₂** (§6.1, inference the data support from four
   sides). Every reconnection releases a pair: S310 and a peak at 340 s (S340) after 216 s, 7.7–8.4 s behind the
   sample's O₂ and N₂ (the same lag for both: a release at the molsieve's inlet), N₂/O₂ in area 3.2–3.3 (air 3.73 by
   moles), both diluted by the makeup (A/B 0.75, 0.77), not the sample's; the 0–48 s isolation's pair at 233 and 265 s,
   0.45–0.61 of it (48/90 = 0.53), and the 480–1170 s isolation's at 1243–1245 s, 3–6 times it (7.7 in proportion).
-  About 2.5 nL of O₂ per 90 s (8 nL/min of air), 0.6 ppm when the column flows. **The step at ≈ 305 s is no valve's**:
-  no event then; it is the front of a fall of 9–13 units that lasts to ≈ 330 s, then a steady climb (+30–40 by 480 s),
-  the same with every sample, a flow or pressure change (A/B 0.84–0.91), started 89 s after the reconnection or by a
-  clock outside the valve table (the oven's or the inlet's program); E1 and E4 (§6.5) tell which.
-- **From A to B two flows change, not one** (§1, §2.4). The inlet's, 42 → 28 mL/min, stretches the loop's and the
-  VI's times ×1.5; the cell's, 19 → 14 mL/min, stretches the cell's, the makeup tee's and any volume it sweeps
-  ×19/14 = 1.36; and the TCD, a concentration detector, gives A ×14/19 = 0.737 of B's area for the same moles. The
-  two stretches differ by 10 %: one A → B comparison tells them apart only for an element measured to a few per
-  cent, or with a control that passes one side alone.
+  About 2.5 nL of O₂ per 90 s (8 nL/min of air), 1.5 ppm when the column flows at its real 5.4 mL/min.
+- **From A to B two flows change, not one** (§1, §2.4). The inlet's, 42 → 28 mL/min as shown, stretches the loop's and
+  the VI's times ×1.5, whatever argon's factor; the cell's stretches the cell's, the makeup tee's and any volume it
+  sweeps ×1.32–1.35 by S310's dilution (19/14 = 1.36 as shown); and the TCD, a concentration detector, gives A 0.74–0.76
+  of B's area for the same moles. The two stretches differ by 10 %: one A → B comparison tells them apart only for an
+  element measured to a few per cent, or with a control that passes one side alone.
 - **S310 is that control: a species that passes the cell and not the injector** (§2.5). Its area A/B is 0.74–0.76
   [0.67, 0.81], the cell's dilution (undiluted, 1, is out); it does not follow the sample (ρ with O₂'s area −0.18 to
-  0.13; its τ1 does not stretch, ×0.94–1.08); the baseline step at 305 s, a flow or pressure change, goes 0.84–0.91.
-  So the downstream side is not the same in A and B, and S310's invariance never showed that it was: what S310 shows
-  is that the cell's flow changes nothing visible there but the areas. In its core, no exponential stretched (any
-  stirred volume at the cell ≤ 20–41 µL; the gases' washout put there costs 440 noise units) and no Gaussian added
-  beyond 0.019 s². It controls what lies between valve 3 and the cell, the molsieve's moving part included (S310 is O₂
-  released at the molsieve's inlet at 216 s, §6.1), not anything upstream of valve 3, nor the stop.
-- **The injection's exponential washout stays the loop's: τ1 ≈ V/F, the inlet's flow** (§2.4, §3.2). H₂'s τ1 is
+  0.13; its τ1 does not stretch, ×0.94–1.08); the baseline step at 305 s, the oven's flow rise, goes 0.70 [0.60, 0.95]
+  without the fits' prior (0.84–0.91 with it). So the downstream side is not the same in A and B, and S310's invariance
+  never showed that it was: what S310 shows is that the cell's flow changes nothing visible there but the areas. In its
+  core, no exponential stretched (any stirred volume at the cell ≤ 20–41 µL; the gases' washout put there costs 440
+  noise units) and no Gaussian added beyond 0.019 s². It controls what lies between valve 3 and the cell, the
+  molsieve's moving part included (S310 is O₂ released at the molsieve's inlet at 216 s, §6.1), not anything upstream
+  of valve 3, nor the stop.
+- **The injection's exponential washout stays the loop's: τ1 ≈ V/F, the inlet's flow** (§2.4, §3.2, §8.4). H₂'s τ1 is
   V/F in both series (0.98–1.04 V/F in A, 1.01–1.08 in B, fits without a prior: a 0.24–0.27 mL loop; at the cell it
   would be 0.11–0.13 mL, 30–40 times the cell and 3–6 times S310's bound) and stretches ×1.46–1.66 (95 % lower bounds
   1.34–1.50). O₂'s change alone cannot tell the inlet from the cell (its stretch r = 1.35–1.41 [1.19, 2.54], ×19/14
@@ -60,23 +90,24 @@ isolates the molsieve and when it puts it back, what the data show at each event
   0.063 → 0.086 s); the data system's filter is the same (σ_h 0.19–0.20 s, the noise's high frequencies unchanged).
   At least half of O₂'s broadening sits upstream of where S310 joins, the molsieve's inlet: in the PLOT-Q, the VI or
   the injection (S310 crosses the moving molsieve as the sample's O₂ does; the stop is the same in A and B, §6.3); the
-  hardware's log since March has to say which (§7).
+  hardware's log since March has to say which (§7: R5, E9).
 - **H₂'s slow tail cannot be placed between the two flows** (§3.2). Its weight ×1.39–1.55 [1.09, 1.84] and its time
   ×1.27–1.47 [1.19, 1.70] from A to B hold ×1.36 and ×1.5 alike. Not a gas-blind volume at the cell (S310's slow
   fraction is lighter in B, ×0.84–0.90 [0.75, 1.00]); an F-scaled slow volume upstream, or a pocket at the column's
-  end that the makeup swept in A and that empties by diffusion in B (H₂ diffuses 4.1 times faster than O₂), remain.
-  The H₂ standards (B, no makeup) carry B's tail.
+  end that the makeup swept in A and that empties by diffusion in B (H₂ diffuses 4.1 times faster than O₂), remain;
+  the unswept septum region is the first of the upstream kind (§8.5). The H₂ standards (B, no makeup) carry B's tail.
 - **The concentration response follows the makeup, as far as March's calibration says** (§2.5). A's H₂ area per %mol
-  is 0.455 [0.42, 0.46] of B's, against 0.491 for the split and the makeup and 0.667 for the split alone; O₂ has %mol
-  in B only. A calibration holds for the makeup it was made with (§5).
+  is 0.455 [0.42, 0.46] of B's, against 0.50 for the split (2/3, whatever argon's factor) and S310's dilution (0.491
+  with the dilution as shown) and 0.667 for the split alone; O₂ has %mol in B only. A calibration holds for the makeup
+  it was made with (§5).
 - **The loop's own hydrodynamics predict a plug, not that exponential** (§1). At these flows the loop is deep in
   the Taylor–Aris regime (radial diffusion 6–880 times faster than the flush, Pe 80–17 000): it would deliver a
   rectangle of width V/F with edges of 0.005–0.23 s, whose variance (≤ 0.024 s²) the data cannot see beside the
   column's σ² ≈ 0.2–0.4 s². Laminar segregated flow (flat, then τ²/4t²) is excluded for the same reason, and the
   0.19 min connection leaves nothing behind. **Something stirs the loop's content as it leaves**: the only
   element of the chain that can is the switch itself (re-pressurising the loop from about 1 atm to the inlet's
-  1.6–3.0 atm takes 0.16–0.50 mL of carrier in a surge; the detector sees no trace of it, §6.1); the VI's 35 µL
-  (0.05–0.18 s) is too small. Hardware questions in §7.
+  1.79 atm takes 0.16 mL of carrier in a surge, 0.45 V/F as shown; the detector sees no trace of it, §6.1); the VI's
+  35 µL (0.05–0.18 s) is too small. With the method's numbers the stirred loop's own τ is what H₂'s τ1 is (§8.4).
 - **Physics alone does not make the peak** (§3.3). The shape the known hardware predicts, the washout ⊗ the
   Gaussian ⊗ a slow fraction, fits B at χ²ᵣ 5.6 (23 parameters a window); with the washout cut where it ends
   (26) at 3.97 and the large O₂ standards at 61–92 (v626 2.57 and 3.5–4.5, `p2d` 2.22); two stirred volumes in
@@ -91,7 +122,7 @@ isolates the molsieve and when it puts it back, what the data show at each event
   the injection's) ⊗ the Gaussian σ ⊗ the injection's washout Exp(τ1) with its soft prior ln τ1 ~ N(ln V/F, 0.1) for
   every peak with a gas ⊗ the slow fraction; one shape for every peak, no coupling between peaks. The washout it ties
   to V/F is the inlet's, so the makeup enters no prior; the σ broadening and H₂'s slow tail give no rule from either
-  flow. With gc-p2d-speed's exact speed-ups it costs ×1.40 of v626's time (the run files ×1.62), within the user's ×2
+  flow; the prior is empirical in the flows the method shows (§8.4). With gc-p2d-speed's exact speed-ups it costs ×1.40 of v626's time (the run files ×1.62), within the user's ×2
   ([../gc-p2d-speed/README.md](../gc-p2d-speed/README.md)).
 
 ## 1. The chain, element by element (`scripts/chain.mjs`)
@@ -101,7 +132,10 @@ liner) → HP-PLOT-Q 15 m × 0.53 mm → valve 3 (molsieve 5A 30 m × 0.53 mm in
 unknowns are taken over ranges: the loop's tubing (ID 0.51–2.16 mm), its temperature (25–150 °C), the oven
 (35–100 °C), the VI (100–250 °C), the inlet pressure (1.63–1.82 atm with PLOT-Q alone, 2.57–2.98 atm with the
 molsieve in line, from compressible Poiseuille flow of 14 mL/min of Ar), the detector's (150–250 °C). The TCD's
-makeup is known: 5 mL/min in A, 0 in B.
+makeup is known: 5 mL/min in A, 0 in B. **The method's parameters (§8) have since made these ranges values**: the loop
+at 100 °C, the oven at 40 °C until 300 s, the VI and the detector at 250 °C, the head pressure 1.79 atm in constant
+flow; and they show the column's real flow to be about 5.4 mL/min of argon, not 14 (§8.3). The table is kept as first
+computed; its rows on the loop, the switch and the columns are read again by §8.4 and §6.3.
 Diffusion coefficients by Fuller, Ensley and Giddings: H₂–Ar 0.823, O₂–Ar 0.200 cm²/s at 25 °C and 1 atm (Marrero
 and Mason's recommended values 0.83 and 0.20).
 
@@ -109,14 +143,14 @@ and Mason's recommended values 0.83 and 0.20).
 |---|---|---:|---|---|
 | loop, Taylor–Aris (D·t/r² = 6–880 ≫ 1, Pe 80–17 000) | a plug of the sample's moles: rectangle of width V/F·(p_fill/1 atm)(298 K/T_loop), erf edges σ_t | width 0.25–0.36 / 0.38–0.54 s; edges 0.005–0.13 / 0.007–0.23 s | F (inlet) | invisible: its variance ≤ 0.024 s² beside σ² 0.2–0.4 s²; O₂'s A→B change leaves ≤ 0.01–0.03 s² for it |
 | loop, laminar without diffusion | flat to τ/2, then τ²/(4t²) (a t⁻² tail) | τ 0.41–1.07 / 0.61–1.60 s; 0.9–3.5 % left at 11.4 s | F | excluded: radial diffusion is 6–880 times faster than the flush |
-| loop, stirred | e^(−t/τ), τ = V/F·(p_loop/1 atm)(298 K/T_loop) | 0.41–1.07 / 0.61–1.60 s (1.15–3.0 V/F) | F | **an exponential washout of τ ≈ V/F is what the data show** (§2.3); its magnitude needs the low end of this range (a hot loop, PLOT-Q alone) or a stirred volume holding the loop's gas at 1 atm, 25 °C |
+| loop, stirred | e^(−t/τ), τ = V/F·(p_loop/1 atm)(298 K/T_loop) | 0.41–1.07 / 0.61–1.60 s (1.15–3.0 V/F) | F | **an exponential washout of τ ≈ V/F is what the data show** (§2.3); with the method's 1.79 atm and 100 °C, 1.43 V/F_real: 1.02 V/F as shown with argon's thermal-sensor factor, H₂'s τ1 (§8.4) |
 | Dean flow in a coil (radius 1 cm) | secondary vortices: less Taylor dispersion | De 5–20 | — | does not turn the plug into a washout |
 | valve 2's rotor | a ramp in time | ~0.05–0.2 s (assumed, typical pneumatic rotor) | — | invisible (variance ≤ 0.003 s²) |
-| valve 2: re-pressurising the loop | a surge of 0.16–0.50 mL (std) into a loop at ≈ 1 atm | 0.22–0.71 / 0.34–1.06 s at F; 0.34–1.06 / 0.67–2.12 s at F − F_col | F | the only element able to stir the loop's content |
+| valve 2: re-pressurising the loop | a surge of 0.16–0.50 mL (std) into a loop at ≈ 1 atm | 0.22–0.71 / 0.34–1.06 s at F; 0.34–1.06 / 0.67–2.12 s at F − F_col | F | the only element able to stir the loop's content; with the method's numbers 0.16 mL, 0.45 V/F as shown (§8.4) |
 | VI's volume (35 µL) | e^(−t/τ_VI) | 0.05–0.12 / 0.07–0.18 s (0.13–0.33 V/F) | F | small; O₂'s skewness 1.7–1.8 (< 2) leaves room for it |
 | the split | the column takes F_col/F of what passes | 1/3 / 1/2 | areas | — |
 | column (PLOT-Q, molsieve) | Gaussian (Golay), adsorption tails | Golay's gas phase with the timetable (injection at 60.6 s, the molsieve stopped 126–216 s, §6.3): σ H₂ 0.45–0.50, O₂ 0.70–0.74, S310 0.56–0.59 s with the filter (continuous elution over 287 and 302 s: 0.86, 1.56 s) | gas, not F | fitted σ H₂ 0.44–0.63 s, O₂ 0.32–0.51 s, S310 0.22–0.32 s: O₂ narrower than H₂, and S310 (O₂ through the molsieve alone) narrower than Golay by ≥ 3× in σ²: the open tube's gas-phase term does not describe this molsieve (§6.3); a non-Gaussian core, downstream; the large O₂ standards' load-dependent rear |
-| valve 3: the molsieve stopped, 126–216 s (§6) | longitudinal diffusion, σ² = 2·D₁·p̄·t·(1 + k)/u₀²; the pressure evens out (sealed), then the surge at the reconnection | H₂ 0.025–0.041, O₂ 0.007–0.008 s²; even within 1 % in 9 s; every band 1.6–1.9 s earlier, ≤ 0.004 s across a band | gas (∝ D), not F | the same in A and B: 13–28 % of H₂'s excess over O₂ in σ², none of the growth A → B, no core |
+| valve 3: the molsieve stopped, 126–216 s (§6) | longitudinal diffusion, σ² = 2·D₁·p̄·t·(1 + k)/u₀²; the pressure evens out (sealed), then the surge at the reconnection | at 40 °C, 14 / 5.4 mL/min (§6.3): H₂ 0.025–0.036 / 0.066–0.078, O₂ 0.007 / 0.019 s²; even within 1 % in 8.7 / 10 s; every band 1.6–1.9 / 2.2–2.4 s earlier, ≤ 0.004 s across a band | gas (∝ D), not F | the same in A and B: 36–49 % of H₂'s excess over O₂ in σ² at the real flow, none of the growth A → B, no core |
 | TCD cell (3.5 µL), swept by the column's 14 mL/min + the makeup (5 in A, 0 in B) | e^(−t/τ_cell); a concentration detector: the area ∝ moles/F_cell | 0.011 / 0.015 s | the cell's flow (×19/14) | invisible in time (Δvar 10⁻⁴ s²); in the areas S310's A/B 0.74–0.76, the dilution 14/19 (§2.5) |
 | the column's end and the makeup's tee | a stirred volume (V/F_cell); with no makeup, an unswept pocket emptying by diffusion | a stirred 20 µL: 0.063 / 0.086 s (Δvar 0.003 s²) | the cell's flow; diffusion in B | a stirred one ≤ 20–41 µL (S310, §2.4); a pocket, D-weighted, is a candidate for H₂'s slow tail (§3.2) |
 | data system's filter (5 Hz) | symmetric FIR: lag correlations 0.80, 0.40, 0.08 (the user's clean stretches) | σ_h 0.19 (a [1, 2, 2, 1] filter) – 0.21 s (Gaussian) | — | part of σ; a single-pole filter (ρ 0.64, 0.51 at lags 2, 3) is rejected; the same in A, B and the standards (σ_h 0.19–0.20 s, §2.5) |
@@ -310,8 +344,9 @@ The noise in the quiet stretch 520–1140 s (medians; 95 % intervals for the ser
   its τ1 does not stretch, ×0.94–1.08, §3.2) nor on the sample (Spearman ρ with O₂'s area 0.13 in A, −0.18 in B; O₂
   comes with the sample's air), so its A/B is the cell's response alone: 0.74–0.76, the dilution 14/19 = 0.737, and 1
   is out; every A file (13.0–14.5) lies below every B file (17.3–19.8). Which species: the O₂ of air that valve 3
-  gathers while the molsieve is isolated (§6.1). The step at 305 s, which a flow or pressure change at the detector
-  gives, scales 0.84–0.91, not as a concentration; no valve switches then (§6.1). In the standards S310 is larger
+  gathers while the molsieve is isolated (§6.1). The step at 305 s, the cell's flow rising as the oven's ramp starts
+  (§8.2), scales 0.84–0.91 in the fits (their prior on the step pulls both series to −13) and 0.70 [0.60, 0.95]
+  without them; no valve switches then (§6.1). In the standards S310 is larger
   (26–27) and wider (σ 0.36–0.44 s): another gas joins it there, and the standards are left out of S310's tests.
 - **The concentration response.** B's runs and the standards agree (67 580 and 67 600 a %mol of H₂; O₂ 9 008 and
   9 652), as one calibration on B's hardware gives. A's H₂ per %mol is 0.455 [0.42, 0.46] of B's, where the split
@@ -330,18 +365,20 @@ The noise in the quiet stretch 520–1140 s (medians; 95 % intervals for the ser
 
 | element | predicted | confirmed by |
 |---|---|---|
-| an exponential washout ∝ 1/F (the inlet's flow) | e^(−t/τ), τ = V/F … 3 V/F (stirred) | **yes**: H₂'s τ1 0.94–1.08 V/F in every series, ×1.46–1.66 A → B (95 % lower bounds 1.34–1.50); the slowest exponential in each gas peak ∝ 1/F (H₂ 0.50 → 0.75 s, both 1.40 V/F); not at the cell, where S310 allows ≤ 20–41 µL (§2.4); O₂'s stretched part 0.60–0.61 V/F, its stretch alone not resolving ×1.5 from ×19/14 |
+| an exponential washout ∝ 1/F (the inlet's flow) | e^(−t/τ), τ = V/F … 3 V/F (stirred); with the method's numbers 1.43 V/F_real, 1.02 V/F as shown (argon, a thermal sensor: §8.4) | **yes**: H₂'s τ1 0.94–1.08 V/F in every series, the fully stirred loop if the inlet meters argon thermally; ×1.46–1.66 A → B (95 % lower bounds 1.34–1.50); the slowest exponential in each gas peak ∝ 1/F (H₂ 0.50 → 0.75 s, both 1.40 V/F); not at the cell, where S310 allows ≤ 20–41 µL (§2.4); O₂'s stretched part 0.60–0.61 V/F, its stretch alone not resolving ×1.5 from ×19/14 |
 | the loop's plug (Taylor–Aris) | a rectangle of ≤ V/F | **not resolvable**: stretched ×1.5 a rectangle of V/F adds 0.013 s², symmetric, which O₂'s Gaussian change of 0.05 s² (§2.4) would hold unseen |
 | laminar segregated washout | flat, then t⁻² | **excluded** by the diffusion numbers; nothing in the data needs it |
 | the VI's volume | e^(−t/τ_VI), 0.13–0.33 V/F | **compatible, not resolved**: inside O₂'s stretched exponential (0.60–0.61 V/F, §2.4) or beside it |
-| the switch: rotor, re-pressurisation | a ramp ≤ 0.2 s; a surge of 0.16–0.50 mL | the rotor invisible; the surge is the only candidate for the stirring (not testable from the data alone) |
+| the switch: rotor, re-pressurisation | a ramp ≤ 0.2 s; a surge of 0.16 mL (1 → 1.79 atm at 100 °C) | the rotor invisible; the surge is the only candidate for the stirring (E6 tests it, §7) |
 | the 0.19 min connection | a cut at 11.4 s | **none** needed (nothing left in the loop by then); valve 2's switches leave no trace (§6.1) |
-| the column's Gaussian | σ, gas-specific, not ∝ 1/F | **yes**: σ_max 0.45–0.50 s (O₂), 0.50–0.65 s (H₂); after removing Exp(V/F) O₂'s core is Gaussian to ±1 % in σ² over ±1.2 s; O₂ narrower than H₂, against Golay's gas-phase term even with the timetable; S310 shows that term overestimates this molsieve (§6.3) |
-| the molsieve's 90 s stop (valve 3, §6) | a Gaussian ∝ D: H₂ 0.025–0.041, O₂ 0.007–0.008 s²; a common shift of 1.6–1.9 s | **compatible, small**: 13–28 % of H₂'s excess over O₂ in σ²; the same in A and B |
+| the column's Gaussian | σ, gas-specific, not ∝ 1/F; Golay's gas phase with the timetable at the real 5.4 mL/min: H₂ 0.49–0.51, O₂ 0.42–0.43, S310 0.33–0.34 s (§6.3, §8.3) | **yes**: σ_max 0.45–0.50 s (O₂), 0.50–0.65 s (H₂); after removing Exp(V/F) O₂'s core is Gaussian to ±1 % in σ² over ±1.2 s; the fitted σ (H₂ 0.44–0.63, O₂ 0.32–0.51, S310 0.22–0.32 s) in Golay's order and size at the real flow: H₂ wider through longitudinal diffusion (at the 14 shown, O₂ 0.73 and S310 0.58 s) |
+| the molsieve's 90 s stop (valve 3, §6) | a Gaussian ∝ D: H₂ 0.066–0.078, O₂ 0.019 s² at the real flow; a common shift of 2.2–2.4 s | **compatible**: 36–49 % of H₂'s excess over O₂ in σ²; the same in A and B |
 | the column's slow fraction | (1 − w)δ + w·Exp(c) | **yes** (today's second tail, read physically; O₂'s grows with the load) |
-| an H₂-weighted slow element | a poorly swept volume upstream (∝ 1/F), or an unswept pocket at the column's end with no makeup (B) | **suggested** by H₂'s slow fraction ×1.39–1.55 [1.09, 1.84], τ2 ×1.27–1.47 [1.19, 1.70] A → B: ×1.5 and ×19/14 alike; not gas-blind at the cell (S310's ×0.84–0.90) |
+| an H₂-weighted slow element | a poorly swept volume upstream (∝ 1/F): the septum region with no purge, a diffusive pocket (weight ∝ D/F, time ∝ 1/D); or an unswept pocket at the column's end with no makeup (B) | **suggested** by H₂'s slow fraction ×1.39–1.55 [1.09, 1.84], τ2 ×1.27–1.47 [1.19, 1.70] A → B: ×1.5 and ×19/14 alike; not gas-blind at the cell (S310's ×0.84–0.90); a pocket's O₂ tail, 13 s and 1.0–1.5 % ∝ the load, in the O₂ standards (§8.5); the pocket's time does not grow with 1/F as τ2 does |
 | the detector | cell τ 0.011 / 0.015 s; symmetric FIR σ_h 0.19–0.21 s; area ∝ moles/F_cell | **yes**: the noise's correlation (a single pole rejected), the same filter in A and B; S310 (σ ≤ 0.32 s, τ1 ≤ 0.20 s) bounds it; S310's area A/B 0.74–0.76, the makeup's dilution 14/19 (§2.5) |
 | a Gaussian broadening from A to B | (none from the makeup: ≤ 0.004 s² for swept volumes ≤ 20 µL; none from the stop, the same in A and B) | **found, not the makeup's**: O₂ +0.045–0.060 s², S310's core ≤ 0.019 s² (§2.4); S310 crosses the moving molsieve, so upstream of valve 3 (the PLOT-Q, the VI, the injection), cause unknown (§7) |
+| the oven's ramp from 300 s (constant flow) | the cell's flow rising: the path's gas expanding out (+3 %), argon off the sieve, the pressure ahead of a lagging column; S310 ≤ 0.07 s earlier, O₂'s rear ≤ 1 % shorter | **yes**: the step at 303.4–306.8 s, +8 to +16 % of the flow by the reconnections' outflow (§8.2); the climb to 480 s is the sieve's release, not the flow; nothing in the window's shapes (§8.6) |
+| the gas saver at 120 s | a transient of the inlet's pressure | **none**: ≤ 0.3–0.6 units (§8.2) |
 | a non-Gaussian core of 1–2 s | (nothing in the known chain; not valve 3's stop or reconnection, which move a band as a whole, §6.3) | **found, unexplained**: the physics-only shapes misfit B's H₂ (local χ²ᵣ 7.2–8.5 against 2.1) and the large standards (§3.3); H₂'s core stays rear-skewed after the washout (its 10 % point 1.17–1.30 times farther behind than in front), O₂'s does not (0.89–1.11) |
 
 ### 3.2 The tails read physically, and O₂'s τ1 (`scripts/params.mjs`)
@@ -407,8 +444,9 @@ physical structure, read so:
   fraction of F; or a pocket at the column's end (the makeup's own channel, closed in B) that the makeup swept in A
   and that exchanges by diffusion in B (a dead leg of 1–4 cm holds H₂ for L²/2D = 0.2–5 s at 150–250 °C, B's
   τ2 ≈ 3 s at about 3 cm; O₂ four times longer, and less of it). Either way H₂ diffuses 4.1 times faster than O₂
-  and fills it more; S310 rules out only a gas-blind volume at the cell. The H₂ standards (B) carry B's tail. Where
-  it is, the hardware has to say (§7). Valve 3 cuts at most ≈ 0.2 % of H₂ from it: H₂ crossed valve 3 8–42 s before
+  and fills it more; S310 rules out only a gas-blind volume at the cell. The H₂ standards (B) carry B's tail. The
+  unswept septum region (the purge at 0) is a pocket of the first kind; the O₂ standards carry its O₂ tail, and its
+  time does not grow with 1/F as H₂'s τ2 does (§8.5). Where it is, E7 and E8 say (§7). Valve 3 cuts at most ≈ 0.2 % of H₂ from it: H₂ crossed valve 3 8–42 s before
   the isolation, and what B's H₂-rich files show after the 126 s switch does not follow H₂ (§6.2).
 - **O₂'s short τ1 and its rear growing with the load are the column's.** In the O₂ standards w grows with the
   area (ρ 0.84–0.88, to w ≈ 0.12 against the runs' 0.04–0.05), τ2 shortens (ρ −0.50 to −0.70) and τ1 shortens
@@ -540,9 +578,13 @@ The same four as gc-final §6, each through the app's one shared numeric helper;
 | split ratio | x:1 | 0 for splitless |
 | inlet purge (septum or other flow through the inlet) | mL/min | default 0 (here 0 ± 2 from H₂'s τ1) |
 
-Empty: no prior, the same shape with its generic or analytic start. The inlet pressure and the loop's temperature
-would turn V/F into the stirred loop's own time (V·p/(F·1 atm)·298 K/T) if the hardware confirms that reading
-(§7); they are not inputs of the shape, and the soft prior does not need them.
+Empty: no prior, the same shape with its generic or analytic start. The flows are the method's as it shows them
+(nitrogen's, on this instrument, for argon: §8.3): the prior is empirical in them, and with the method's numbers the
+physics agrees for H₂ (the stirred loop at 1.79 atm and 100 °C, 1.43 V/F_real, is 1.02 V/F as shown with argon's
+thermal-sensor factor 1.40, §8.4). The column flow, split ratio and purge can be one number, the inlet's flow at the
+injection as the method shows it (here the total flow, 28 or 42 mL/min, the gas saver starting after the injection).
+The inlet pressure and the loop's temperature are not inputs: they would move the prior's centre by 1.43 here, which
+the data reject unless argon's factor goes in too (§8.4).
 
 The TCD's makeup is not an input of the shape either: it moves no time the fit can see (§2.4). It is one of the
 calibration's: an area is the moles over the cell's flow (the column's + the makeup), so a response factor holds for
@@ -612,106 +654,114 @@ first jump (8 times its quiet stretch's step-to-step sd), and what follows each 
   less than O₂). Both are diluted by the makeup (A/B 0.75, 0.77 against 14/19 = 0.737) and do not follow the sample
   (ρ −0.22 to 0.13); N₂/O₂ in area is 3.2–3.3 (air: 3.73 by moles, the TCD's response to the two in Ar close). The
   0–48 s isolation releases the same pair at 48 s: it moves 78 s in the molsieve, stops with it from 126 to 216 s,
-  and elutes at 233 and 265 s (P232, P265), 74.7–77.4 s before S310 and S340 (the moles' frame gives 78 + 1.6–1.8 s,
-  `valve3.mjs`: the flow between 48 and 126 s a few per cent slower, or a slower release, would take the 2–5 s), with
+  and elutes at 233 and 265 s (P232, P265), 74.7–77.4 s before S310 and S340 (the moles' frame gives 78 + 1.6–1.8 s
+  at 14 mL/min, 78 + 2.2–2.3 s at the real 5.4, `valve3.mjs`: the flow between 48 and 126 s a few per cent slower, or
+  a slower release, would take the 2–5 s), with
   0.45–0.61 of their areas against the isolations' 48/90 = 0.53. The 480–1170 s isolation (690 s) gives a pair 73.0
   and 74.7 s after 1170 s, 3–6 times the 90 s one (7.7 in proportion; its N₂/O₂ 3.8–5.4), nearly unresolved: the
-  molsieve is hotter by then (the baseline climbs by ≈ 300 units after 1170 s; the oven's program is not in the event
-  table). Inference, from these four sides: **S310 and S340 are the O₂ and N₂ of air that enters valve 3's molsieve
+  molsieve is hotter by then (185 °C, §8.1; the baseline climbs by ≈ 300 units after 1170 s). Inference, from these four sides: **S310 and S340 are the O₂ and N₂ of air that enters valve 3's molsieve
   side while the molsieve is isolated** and collects there in proportion to the time, ≈ 2.5 nL of O₂ in 90 s (by B's
-  O₂ calibration; air ≈ 8 nL/min, 1.4·10⁻⁷ mbar·L/s), 0.6 ppm and invisible once the column flows.
-- **The step at ≈ 305 s is no valve's.** No event falls near it (the last is at 216 s). In the median chromatograms
+  O₂ calibration; air ≈ 8 nL/min, 1.4·10⁻⁷ mbar·L/s), 1.5 ppm at the column's real 5.4 mL/min (0.6 at 14) and
+  invisible once the column flows.
+- **The step at ≈ 305 s is no valve's: it is the oven's** (§8.2). No event falls near it (the last is at 216 s). In the median chromatograms
   the level falls by 9–13 units between 240–282 s and 312–328 s, the fall at 304.8 (A) – 305.6 s (B, standards) by the
   fit, and climbs back steadily from ≈ 330 s (+30–40 units by 470–478 s, ≈ 0.25 a second). It is the same with every
   sample (−10 to −12; ρ with O₂ ≈ 0), and not a concentration (A/B 0.91 [0.82, 1.02], `p2c`'s 0.84 [0.79, 0.90], the
-  dilution's 0.737 outside): a flow or pressure change at the detector.
+  dilution's 0.737 outside): a flow or pressure change at the detector. It is the oven's: its ramp starts at 300 s
+  (§8.2).
 
 ### 6.2 Where the bands are at 126 and 216 s (`valve3.mjs`)
 
-The flow model (14 mL/min of Ar through both columns as open tubes, the oven 35–100 °C): inlet 2.57–2.98 atm, valve 3
-(the molsieve's inlet) 2.22–2.56 atm, the isolated molsieve even at 1.69–1.90 atm; hold-ups t_Q 22.7–23.7 s (PLOT-Q)
-and t0 28.3–30.5 s (molsieve). Each band's time moving in the molsieve, T, is the data's: after 216 s to its apex,
-plus what it had before 126 s (the 8 s of §6.1 for O₂ and N₂; for H₂, which leaves the PLOT-Q first, between 8 s and
-42 s, the PLOT-Q not retaining it); k = T/t0 − 1:
+The flow model (argon through both columns as open tubes, the oven at the method's 40 °C), at the 14 mL/min the method
+shows and at the 5.4 mL/min its head pressure really pushes (§8.3), "14 / 5.4" below: inlet 2.60 / 1.79 atm, valve 3
+(the molsieve's inlet) 2.25 / 1.60 atm, the isolated molsieve even at 1.71 / 1.32 atm; hold-ups t_Q 23.7 / 43.1 s
+(PLOT-Q) and t0 30.3 / 61.3 s (molsieve). Each band's time moving in the molsieve, T, is the data's: after 216 s to its
+apex, plus what it had before 126 s (the 8 s of §6.1 for O₂ and N₂; for H₂, which leaves the PLOT-Q first, between
+8 s and the PLOT-Q's hold-up after the injection, the PLOT-Q not retaining it); k = T/t0 − 1:
 
-| band | T (s) | k, 35 / 100 °C | the PLOT-Q stage, from the injection (s) | at 126 s: the molsieve's moles passed | its length passed, flowing → sealed |
+| band | T (s) | k, 14 / 5.4 | the PLOT-Q stage, from the injection (s); k_Q, 14 / 5.4 | at 126 s: the molsieve's moles passed | its length passed, flowing → sealed, 14 / 5.4 |
 |---|---:|---:|---:|---:|---:|
-| H₂, leaving the PLOT-Q with O₂ | 79 | 1.60 / 1.80 | 57 | 0.10 | 0.08 → 0.10 |
-| H₂, not retained by the PLOT-Q | 113 | 2.70 / 3.03 | 24 | 0.37 | 0.30 → 0.37 |
-| O₂ | 94 | 2.08 / 2.32 | 57 | 0.085 | 0.066 → 0.085 |
-| N₂ | 124 | 3.08 / 3.40 | 57 | 0.064 | 0.049 → 0.064 |
+| H₂, leaving the PLOT-Q with O₂ | 79 | 1.61 / 0.29 | 57; 1.43 / 0.33 | 0.10 | 0.08 / 0.085 → 0.10 |
+| H₂, not retained by the PLOT-Q | 113 / 94 | 2.73 / 0.53 | 24 / 43; 0 | 0.37 / 0.24 | 0.30 → 0.37 / 0.20 → 0.24 |
+| O₂ | 94 | 2.10 / 0.53 | 57; 1.43 / 0.33 | 0.085 | 0.066 / 0.071 → 0.085 |
+| N₂ | 124 | 3.10 / 1.03 | 57; 1.43 / 0.33 | 0.064 | 0.049 / 0.054 → 0.064 |
 | S310, S340 (air of the isolation) | 94, 124 | as O₂, N₂ | — | do not exist yet | at valve 3 at 216 s |
 
-- **At 126 s every permanent gas is in the molsieve, near its inlet**: O₂ and N₂ 1.5–2 m in (5–7 % of 30 m), H₂ 2.3–9 m;
-  at 216 s the same places in moles (stopped); while sealed the pressure evens out and moves them 0.45–2.1 m
-  downstream, and the reconnection moves them back. S310 and S340 are born at valve 3 during the stop and enter the
-  molsieve at 216 s.
-- **How uncertain.** The oven's temperature moves t_Q and t0 by < 10 %; the flow is held at 10–21 mL/min by the
-  makeup's dilution (§2.5). The data's own clock disagrees with the model: O₂ and N₂ crossed valve 3 57 s after the
-  injection, 2.4 times the model's PLOT-Q hold-up, so either the PLOT-Q retains them (k_Q ≈ 1.4 at 35 °C, more than
-  a porous polymer near ambient usually does) or the hold-ups are about twice the open-tube model's (higher pressures
-  at the same flow: a narrower bore than the layers' nominal, or a restriction after the molsieve). §6.3 points the
-  same way. The head pressure the method shows, with the molsieve in line and in bypass, settles it (E3).
+- **At 126 s every permanent gas is in the molsieve, near its inlet**: O₂ and N₂ 1.5–2.1 m in (5–7 % of 30 m), H₂
+  2.3–9 m at 14 mL/min, 2.6–6.1 m at 5.4; at 216 s the same places in moles (stopped); while sealed the pressure evens
+  out and moves them downstream (0.45–2.1 m at 14, 0.32–1.05 m at 5.4), and the reconnection moves them back. S310 and
+  S340 are born at valve 3 during the stop and enter the molsieve at 216 s.
+- **The clock agrees with the real flow, not the shown one.** O₂ and N₂ crossed valve 3 57 s after the injection, 2.4
+  times the PLOT-Q's hold-up at 14 mL/min (k_Q 1.43, more than a porous polymer gives the permanent gases near
+  ambient); at the real flow the hold-up is 43 s and k_Q 0.33, and the sieve's k N₂/O₂ is 1.94 (1.48 at 14), the 5A's
+  usual 2–3: the factor 2.4 was the flow the EPC shows (§8.3; inference, the bores the layers' nominal ones). H₂ not
+  retained by the PLOT-Q would have O₂'s k on the sieve at 5.4 mL/min (0.53), which a 5A does not give: H₂ crosses
+  valve 3 nearer O₂'s time than the hold-up's, 8–22 s before 126 s. The oven's temperature is the method's 40 °C until
+  300 s, and the molsieve has barely warmed by 336 s (§8.6).
 - **Can a band be cut at 126 s?** O₂ and N₂ cross valve 3 only ≈ 8 s before it: their Gaussian part and washout are
   in, and of the slow fraction (w 0.04–0.05, τ2 1.7–2.0 s) about e^(−8/1.85) stays behind, ≈ 0.06 % of the area,
   sent through the restrictor at 126 s; of H₂ (w 0.06–0.09, τ2 2.6–3.3 s) up to 0.3–0.5 % if it crossed with O₂,
-  nothing if 42 s before. In B's H₂-rich files (H₂ 4 400–19 000) the feature after the 126 s switch moves with H₂'s
+  ≈ 0.01 % if 22 s before. In B's H₂-rich files (H₂ 4 400–19 000) the feature after the 126 s switch moves with H₂'s
   area by +0.06 ± 0.03, +0.14 ± 0.03, −0.74 ± 0.38, −0.76 ± 0.24 % of it: mixed in sign, no cut above ≈ 0.2 %. A
   cut would end a tail ≈ 8 s after its apex; it cannot shape the 1–2 s around it. The margin is thin for anything
   the PLOT-Q retains more than O₂ and N₂ (CH₄, CO): E5 measures it.
 
 ### 6.3 The stop and the reconnection, quantitatively (`valve3.mjs`)
 
+At the method's 40 °C, "14 / 5.4" the flow shown and the real one (§8.3):
+
 | what | H₂ | O₂ | N₂ | S310 (O₂, never stopped) |
 |---|---:|---:|---:|---:|
-| the stop's diffusion, σ² = 2·D₁·p̄·t·(1 + k)/u₀² (s²), 35–100 °C | 0.025–0.041 | 0.007–0.008 | 0.009–0.011 | 0 |
-| Golay's gas phase with the timetable, σ with the filter (s) | 0.45–0.50 | 0.70–0.74 | 0.88–0.93 | 0.56–0.59 |
+| the stop's diffusion, σ² = 2·D₁·p̄·t·(1 + k)/u₀² (s²), 14 / 5.4 | 0.025–0.036 / 0.066–0.078 | 0.007 / 0.019 | 0.010 / 0.025 | 0 |
+| Golay's gas phase with the timetable, σ with the filter (s), 14 / 5.4 | 0.45–0.50 / 0.49–0.51 | 0.73 / 0.42–0.43 | 0.92 / 0.53–0.54 | 0.58–0.59 / 0.33–0.34 |
 | continuous elution over 287 and 302 s (§1's first estimate), σ (s) | 0.86 | 1.56 | — | — |
 | fitted σ (s; v626, `p2d`; with the filter) | 0.44–0.63 | 0.32–0.51 | — | 0.22–0.32 |
-| the stop and the reconnection: shift of the exit (s); its change across ± 0.005 of the column's moles (s) | −1.92; ≤ 0.002 | −1.92; 0.001 | −1.93; 0.000 | — |
+| the stop and the reconnection: shift of the exit (s), 14 / 5.4; its change across ± 0.005 of the column's moles (s) | −1.93 / −2.34 to −2.36; ≤ 0.003 | −1.93 / −2.35; ≤ 0.002 | −1.94 / −2.38; ≤ 0.001 | — |
 
-- **Diffusion during the stop is small and H₂-weighted.** At the isolated column's even pressure p̄ for 90 s, with the
-  k of §6.2: H₂ 0.025–0.041 s², O₂ 0.007–0.008 s² (D: ×4.1 for H₂). Against the fitted σ² (H₂ 0.32–0.39, O₂ 0.20–0.26
-  s², v626) it is 6–13 % of H₂'s and 3–4 % of O₂'s; of H₂'s excess over O₂ (0.12–0.13 s²) it gives 13–28 %. It is the
-  same in A and B (the same 90 s, column flow and pressures; the apexes of A and B agree within 0.5 s), so it gives
-  nothing of O₂'s +0.045–0.060 s² from A to B; S310, which crosses the moving molsieve and is never stopped, changes by
-  ≤ 0.019 s², so that growth sits upstream of valve 3 (the PLOT-Q, the VI, the injection).
-- **Golay redone.** §1's continuous elution took 287 and 302 s of moving at k 4.1–4.4. With the injection at 60.6 s,
-  the stop and the k the data give, the gas-phase term (Golay's open tube, as §1) still makes O₂ broader than H₂ (0.70–
-  0.74 against 0.45–0.50 s), and S310 — O₂ through the molsieve alone — 0.56–0.59 s where the fits give 0.22–0.32 s
-  (σ_max 0.35 s, ≤ 0.29 s without the filter): this molsieve broadens O₂ ≥ 3 times less in σ² than the open tube's
-  gas-phase term at the model's k. That term, C(k)·F/(πD₁), does not depend on the bore: at the same flow only a
-  smaller k lowers it, which for S310's width takes a hold-up of ≈ 80 s or more (k_O ≤ 0.2; 2.6 times the model, the
-  way §6.2's clock points), and even then it broadens O₂ more than H₂ (at 75 s: 0.11 against 0.06 s², the stop's
-  included). So "O₂ narrower than H₂" is no evidence of a stop and no contradiction of the molsieve: what widens H₂
-  is H₂'s own — the stop (up to a quarter), the B term, and the H₂-specific broadening of the runs (§2.3, 0.17 s² over
-  the H₂ standards at the same F).
+- **Diffusion during the stop is H₂-weighted, and larger at the real flow.** At the isolated column's even pressure p̄
+  for 90 s, with the k of §6.2: at 5.4 mL/min H₂ 0.066–0.078 s², O₂ 0.019 s² (D: ×4.1 for H₂), 2.6 times the nominal
+  flow's (a slower sieve at a lower pressure, its smaller k aside). Against the fitted σ² (H₂ 0.32–0.39, O₂ 0.20–0.26
+  s², v626) it is 17–24 % of H₂'s and 7–10 % of O₂'s; of H₂'s excess over O₂ (0.12–0.13 s²) it gives 36–49 % (14–24 %
+  at 14). It is the same in A and B (the same 90 s, column flow and pressures; the apexes of A and B agree within
+  0.5 s), so it gives nothing of O₂'s +0.045–0.060 s² from A to B; S310, which crosses the moving molsieve and is never
+  stopped, changes by ≤ 0.019 s², so that growth sits upstream of valve 3 (the PLOT-Q, the VI, the injection).
+- **Golay at the real flow fits.** At the 14 mL/min shown, the gas-phase term (Golay's open tube, as §1) made O₂
+  broader than H₂ (0.73 against 0.45–0.50 s) and S310 — O₂ through the molsieve alone — 0.58–0.59 s, where the fits
+  give 0.22–0.32 s (σ_max 0.35 s): the first version read that as a molsieve broadening ≥ 3 times less than the open
+  tube. At the real 5.4 mL/min the same term gives S310 0.33–0.34, O₂ 0.42–0.43 and H₂ 0.49–0.51 s: the fitted order
+  and, within their ranges' top, their sizes. The low flow makes longitudinal diffusion (2D/u) H₂'s main term and
+  lowers the transfer term (∝ u, and the smaller k): "O₂ narrower than H₂" needs nothing H₂-specific in the column. What
+  stays H₂'s own is the runs' broadening over the H₂ standards (§2.3, 0.17 s² at the same F).
 - **The pressure: sealed, then the reconnection.** Sealed, the isolated molsieve's pressure evens out within 1 % in
-  8.7 s (open tube, the carrier not adsorbed; Ar on the 5A layer slows it by 1 + k_Ar, still ≪ 90 s), moving the bands
-  downstream by 0.45–2.1 m at constant moles. At 216 s the outlet lets out 1.76 s of steady flow in a surge (the
-  detector's spike and its transient to ≈ 225 s); every band leaves 1.6–1.9 s earlier than the moles' frame says, the
-  same within 0.3 s for bands from 6 % to 83 % of the column, and within ≤ 0.004 s across ± 0.005 of the column's
-  moles (a band is 0.002–0.006 wide): the stop and the reconnection move a band as a whole. They make no jump, no two
-  slopes, no width: **not the 1–2 s core.** The column's flow is 14 mL/min in both series, which agrees with the core
-  not following F, but the core is not theirs.
+  8.7 s at 14 mL/min, 10.0 s at 5.4 (open tube, the carrier not adsorbed; argon on the 5A layer slows it by 1 + k_Ar,
+  still ≪ 90 s), moving the bands downstream at constant moles. At 216 s the outlet lets out 1.77 / 2.26 s of steady
+  flow in a surge (the detector's undershoot to ≈ 226 s: it calibrates the detector's response to the flow, §8.2);
+  every band leaves 1.6–1.9 / 2.2–2.4 s earlier than the moles' frame says, the same within 0.3 s for bands from 6 % to
+  83 % of the column, and within ≤ 0.004 s across ± 0.005 of the column's moles (a band is 0.002–0.006 wide): the stop
+  and the reconnection move a band as a whole. They make no jump, no two slopes, no width: **not the 1–2 s core.** The
+  column's flow is the same in both series, which agrees with the core not following F, but the core is not theirs.
+- **Valve 3's two paths at one pressure.** In constant flow the EPC holds its model's pressure whichever way valve 3
+  sends the PLOT-Q's flow, so the real flow changes with valve 3's state: with the PLOT-Q alone (the restrictor's own
+  resistance left out) argon would flow 18 mL/min, 3.4 times the molsieve path's. The level falls by 25 units when the
+  restrictor takes over (126 s) and by 23–42 units at 480 s, which the reconnections' calibration (§8.2) reads as
+  +23–31 % and +21–48 % more flow through the restrictor (inference): the bypass restrictor is not matched to the
+  molsieve. It does not touch §6's timeline or the stop: the permanent gases are in the sealed molsieve from 126 to
+  216 s, its even pressure set by its in-line profile before 126 s; only what the PLOT-Q still holds (CO₂, C₂) moves
+  faster then, and at the reconnection the molsieve's inlet goes from the restrictor path's pressure to its own in a
+  few seconds, changing the shift by tenths of a second at most.
 - **S310 with events from 216 s.** Of the three candidates, (a) a slug gathered at valve 3 during the isolation fits
   every fact: its lag equal to S340's (one release at the molsieve's inlet), N₂/O₂ ≈ air's, areas ∝ the isolation's
   length (48 s: 0.45–0.61 of 90 s; 690 s: 3–6 times), and §2.5's facts — A/B 0.74–0.76 (a species: O₂, diluted at the
   cell), not the split's (it never passes the injector), τ1 not stretched (no loop), narrower than the sample's O₂ (no
   PLOT-Q, no stop, no injection). (b) The front of the fresh carrier that enters at 216 s would arrive one hold-up
-  later (≈ 247 s by the model), as a step, not a peak: nothing is there. (c) A system peak of the pressure jump at the
+  later (≈ 247 s at 14 mL/min, ≈ 277 s at 5.4), as a step, not a peak: nothing is there. (c) A system peak of the pressure jump at the
   reconnection would not grow with the isolation's length (the column is even after 9 s, so the jump is the same after
   48, 90 or 690 s): out.
-- **The step with events from 216 s.** 89 s after the reconnection, 5 s before S310: (i) a front the reconnection starts
-  through the molsieve would need k ≈ 1.9 and a self-sharpening isotherm, and it carries −10 units for ≥ 25 s, 15
-  times S310's area: not the nL of air; (ii) the front of the fresh carrier (and of what the PLOT-Q still elutes) comes
-  one molsieve hold-up after 216 s: 89 s would take a hold-up three times the model's, and O₂ and N₂ would then differ
-  7-fold in k (0.06, 0.40) where 5A sieves give about 2–3 (not checked here): unlikely, not excluded (E3 measures
-  the hold-up); (iii) a clock outside the event table: the inlet's gas saver or the oven's or the pressure's program
-  (the molsieve is hotter by 1170 s; the steady climb from ≈ 330 s is what a ramp gives a TCD's baseline); its A/B,
-  0.84–0.91, is a flow or pressure change's. A's step comes 0.8 s before B's, where the inlet's flow is 42 mL/min
-  against 28 (an inlet event reaching the column sooner would do that: inference). The data do not choose; E1 and E4
-  do.
+- **The step: the oven's ramp** (§8.2). Of the readings the first version kept open — (i) a front the reconnection
+  starts through the molsieve, (ii) the fresh carrier's front one hold-up after 216 s, (iii) a clock outside the event
+  table — the method's parameters settle (iii): the oven's ramp starts at 300 s, the fall 3.4–3.6 s later, in every
+  chromatogram. (i) and (ii) go: a front of the same carrier carries nothing, and the sieve's hold-up at the real flow,
+  61 s, is not 89 s.
 - **Valve 2's return at 72 s** (the 10-port's second loop): nothing at the detector (§6.1), as §1 found for the 0.19 min
   connection.
 
@@ -743,57 +793,308 @@ plus what it had before 126 s (the 8 s of §6.1 for O₂ and N₂; for H₂, whi
 
 - **E1, the isolation's length.** Two blank runs (no sample) with valve 3's 3.6 min "off" at 3.3 and at 4.0 min (72
   and 114 s of isolation): S310 and S340 should keep 94 and 124 s after the reconnection and scale with the isolation
-  (0.8 and 1.27 times); the step moves with the reconnection if the molsieve starts it, stays at ≈ 305 s if a clock
-  does.
+  (0.8 and 1.27 times). (The step at 305 s, which this was also to place, is the oven's: §8.2.)
 - **E2, the leak.** Ar (or He) blown over valve 3's body during the isolation: S310 and S340 shrink if air comes in
   there; He shows as a positive peak one molsieve hold-up after 216 s, which also measures t0. A new rotor seal or
   tightened fittings at valve 3 should remove S310 and S340.
-- **E3, the flow model.** The head pressure the method shows with the molsieve in line and in bypass, and t0 from E2's
-  He (or a neon or an unretained marker): §6.2's factor 2.4 and §6.3's hold-up.
-- **E4, the clocks.** The method's oven, pressure and inlet (gas saver) tables over 0–480 s; a run with the gas saver
-  off: the step goes if it is the gas saver's.
+- **E3, the flow model.** Answered in part by the method (§8.3): the head pressure is 1.79 atm in constant flow, and
+  through the open tubes argon flows 5.4 mL/min, which gives §6.2's factor 2.4. To measure it: the flowmeter readings
+  of §7 (R1), or t0 from E2's He (or neon, or an unretained marker): 104 s to the detector at 5.4 mL/min, 54 s at 14.
+- **E4, the clocks.** Read (§8.1): the gas saver acts at 120 s and leaves nothing (§8.2); the oven's ramp from 300 s
+  makes the step. To confirm: the ramp started at 6 min moves the step to ≈ 365 s; an isothermal run through 480 s
+  has neither the step nor the climb.
 - **E5, the margin at 126 s.** Valve 3's 2.1 min "on" at 2.0 min: if O₂ and N₂ cross valve 3 ≈ 8 s before 126 s, part
   of them goes through the restrictor (a peak right after the switch, smaller O₂ and N₂ areas); a CH₄ or CO standard
   shows whether they are cut at 126 s already.
 
-## 7. What would settle the rest: questions for the user, and the experiments of §6.5
+## 7. What would settle the rest: readings, and experiments
 
-1. **The loop.** Is the 0.25 mL loop a coil of tubing (its OD and ID, its length) or a bored block? Answered by the
-   data: the second 0.25 mL loop is not in this channel's path (one washout of τ ≈ V/F, and the loops' return at 72 s
-   injects nothing here, §6.1).
-2. **The valve box.** Its temperature (the loop's), and the loop's pressure when it is filled: does the reactor's
-   1 sccm vent to the atmosphere straight after the loop, or through a restriction or a bubbler?
-3. **The inlet.** The head pressure the method shows during the injection, with the molsieve in line and in bypass
-   (E3), and whether the VI has a septum purge or another flow (and its value) and a gas saver, and when it starts
-   (E4: a candidate for the step at ≈ 305 s). With the pressure and the loop temperature, V·p/(F·1 atm)·298 K/T says
-   whether the stirred loop's own time is the 1.0–1.4 V/F the peaks show.
-4. **Valve 3.** Answered by the method's event table (§6): the molsieve in line at 48–126 s and 216–480 s, isolated
-   at 126–216 s, with H₂, O₂ and N₂ in it. Still open: what valve 3 does to the molsieve's ends in bypass (sealed, as
-   §6.3 takes it, or open on one side), and the oven's program over the run (the release after 1170 s says the
-   molsieve is hotter by then; E4). The air it lets in while the molsieve is isolated: E2.
-5. **The detector.** Answered: the makeup was 5 mL/min in A and 0 in B (§2.4–2.5). Still open: the reference flow
-   and the detector's temperature in March and in November; how the column's end sits in the detector (its position
-   in the makeup's adapter), and whether the makeup's channel stays joined to the column's end, closed, when the
-   makeup is 0: a dead leg that empties by diffusion, a candidate for H₂'s heavier slow tail in B (§3.2). The data
-   rate and filter need no check: the noise says the same filter in A and B (§2.5). Was March's calibration (the
-   tables' %mol) made with the makeup at 5 mL/min?
-6. **The runs' gas against the standards'.** Do both reach the loop the same way (the same line, flow and
-   pressure)? Is the runs' gas wet (the reactor's water and TEOA)? The runs' H₂ is broader than the H₂ standards' by
-   0.17 s² at the same F; O₂'s runs and standards are the same shape.
-7. **What else changed between March and November.** Every gas peak widens from A to B (O₂ by a Gaussian of
-   0.05 s², σ ×1.10–1.14) while S310, which crosses the moving molsieve and the path from valve 3 to the cell, does
-   not (≤ 0.019 s²), the retention times are the same and the timetable too (§6.1): the PLOT-Q replaced, cut or
-   conditioned, the loop or the VI? A's S310 carries a shelf 2.2–3 s after it that B's lacks; valve 3 switched 94 s
-   before, so it is no transient of the switch.
+The method's screenshots answer most of the first version's questions to the user; what is left is a few readings
+off the instrument and a few runs.
 
-## 8. Scripts
+| first version's question | answered by |
+|---|---|
+| 1. the loop: a coil or a block; the second loop in the path | the second loop is not in this channel's path (§6.1); the loop's geometry no longer decides τ1, a stirred volume at the inlet's pressure (§8.4) |
+| 2. the valve box's temperature; the loop's filling pressure | 100 °C (§8.1); the filling pressure the barometric one (assumed: R3) |
+| 3. the inlet: the head pressure, a septum purge, a gas saver | 11.6 psi gauge in constant flow, 1.79 atm; septum purge 0; gas saver 25 mL/min from 2.0 min (§8.1); the step at 305 s is the oven's, not the gas saver's (§8.2) |
+| 4. valve 3; the oven's program | the event table (§6); 40 °C to 300 s, then 10 °C/min (§8.1) |
+| 5. the detector: makeup, reference, temperature, filter | makeup 5 / 0, reference 15 mL/min (nitrogen's: argon's by §8.3), 250 °C; the filter the same in A and B (§2.5) |
+
+**Readings** (no runs):
+- **R1, the real flows.** A volumetric flowmeter at the split vent, and at the TCD's exit with the reference and the
+  makeup off, valve 3 off then on (the column through the molsieve, then through the restrictor), then the makeup and
+  the reference on in turn (§8.3): the column's flow (5.4 mL/min by open tubes), the restrictor's, the makeup's (the
+  dilution wants 1.3–2.6), the inlet's real total.
+- **R2, each stream's controller.** The manual's kind for the inlet's total flow and the detector's reference and
+  makeup, a thermal mass-flow sensor or a pressure across a restrictor: it fixes argon's factor (1.40 or 0.79) and
+  §8.4's reading of τ1 (the fully stirred loop if the inlet's is thermal).
+- **R3, the barometric pressure** on the series' dates: the loop's moles follow it (the calibration's transfer, §5).
+- **R4, the hardware.** The molsieve's layer (25 or 50 µm: its part number) and whether the makeup's channel stays
+  joined to the column's end when the makeup is 0 (a dead leg: E8).
+- **R5, since March.** Whether the runs' gas reaches the loop as the standards' does (the same line, flow and
+  pressure; the reactor's water), and the log (the PLOT-Q replaced, cut or conditioned, the sieve regenerated): the
+  runs' H₂ is broader than the standards' by 0.17 s² at the same F, and every gas peak widened from A to B upstream of
+  valve 3 (§2.3–2.4); A's S310 carries a shelf 2.2–3 s after it that B's lacks.
+
+**Experiments** (runs; E1–E5 as §6.5):
+- **E6, the stirring.** Valve 2's return at 0.01–0.05 min instead of 0.19 (a stirred loop delivers 1 − e^(−t/τ) of
+  its area by then, a plug all of it after its width), or the head pressure scanned at the same flow (a stirred τ1
+  follows p, §8.4).
+- **E7, the septum pocket.** The septum purge at 3 mL/min, the column's and the total flow unchanged: a septum pocket
+  loses its tails (H₂'s w falls by up to half; the O₂ standards' 13 s tail goes, §8.5).
+- **E8, the column's end.** The makeup at 5 against 0 at the same split: H₂'s tail with the makeup's channel swept or
+  not, and the cell's dilution measured again (0.74 by S310).
+- **E9, March replicated.** Split 2:1 with the makeup at 5, today: what of σ's growth from A to B is the configuration
+  and what is time (§2.4).
+- **E10, the ramp's lag.** The ramp started at 6 min, or the oven's actual temperature logged at 1 Hz from 300 s: the
+  step and the S340 − N₂ lag place the column's warming (§8.6).
+
+## 8. The method's parameters (`scripts/method.mjs`, `ramp.mjs`, `pocket.mjs`)
+
+The GC method "TCD Solo NoMet split", as the user's screenshots of every tab show it. This channel is the back one,
+the back inlet into the back TCD (the front channel, helium through a PLOT-Q into an FID, is another). **The carrier is
+argon** (the user's; the data agree: N₂ elutes at 332 s, O₂ is large, H₂, O₂ and N₂ are all positive with the signal
+inverted), **and the software is set to nitrogen**, for the inlet and for the detector's reference and makeup. It
+offers no pure-argon gas type, so the setting is fixed, and the user chose the flow values with argon in mind. The
+EPC computes and meters every flow as nitrogen's, so **the flows it shows are not argon's** (§8.3). What is read here,
+what is measured and what is inferred: the parameters are read (the screenshots); the step's, the climb's and the far
+tail's numbers are measured on the data (aggregates, `ramp.mjs`, `pocket.mjs`); the real flows are derived, each
+controller's kind assumed (`method.mjs`), and every conclusion drawn from them is marked as an inference.
+
+**The series (an assumption).** The screenshots show split 1:1 with the makeup at 5 mL/min, which is neither series.
+A (March) is taken as split 2:1 with the makeup at 5, B (November) and the standards as split 1:1 with the makeup at
+0 (the user says it is 0 today), everything else as shown.
+
+### 8.1 What each parameter changes
+
+| parameter | value | what it changes here |
+|---|---|---|
+| carrier; the software's gas type | argon; nitrogen (inlet, reference, makeup) | every flow the EPC shows is nitrogen's: argon's by each controller's factor (§8.3) |
+| back inlet | 250 °C; split; septum purge 0 | D at 250 °C and the head pressure (H₂–Ar 1.23, O₂–Ar 0.30 cm²/s); no purge: the septum region is unswept, a diffusive pocket (§8.5); F = column × (1 + split), no purge term |
+| head pressure | 11.599 psi gauge at the start, constant flow | 1.79 atm absolute at 40 °C (barometric 1 atm assumed), 1.90 at 480 s, 2.29 at 1170 s; what the loop re-pressurises to at the injection (§8.4) |
+| total flow; split | 28 mL/min, 1:1 (B, standards); 42, 2:1 (A, assumed) | the flow through the loop: V/F 0.536 s (B), 0.357 s (A) as shown; their ratio, ×1.5, whatever the gas factor |
+| gas saver | 25 mL/min from 2.0 min | after the injection (1.01 min) and its washout: the inlet's flow falls at 120 s (B 28 → 25, A 42 → 25 as shown); nothing at the detector (§8.2) |
+| column in the EPC | "45 m × 530 µm × 4 µm", constant flow 14 mL/min | the head pressure is that model's for nitrogen (11.63 psi computed at 25 °C, 1 atm; 11.48 at 20 °C, 10.86 at 0 °C): the real path (PLOT-Q 15 m, then the molsieve or the restrictor) and argon take what it pushes: 5.4 mL/min through the molsieve (§8.3); the restrictor's flow (valve 3 on) unknown |
+| valve box | 100 °C | the loops at 373 K: their moles 0.80 of 25 °C's (§8.4) |
+| valves | 1 always on; 2 on at 1.01, off at 1.2 min; 3 as §6; a GSV entry (slot 10) the event table does not use | §6's table holds |
+| oven | 40 °C for 5 min, 10 °C/min to 220 °C, run 23 min, post-run 50 °C | §6's timeline and the peaks' elution all at 40 °C; the ramp from 300 s: the step at 305 s and the climb (§8.2); 70 °C at 480 s, 185 °C at 1170 s |
+| TCD | 250 °C; reference 15; makeup 5 (A), 0 (B); constant makeup; signal inverted | argon's reference and makeup by the module's factor (§8.3); the gases read positive, more flow through the cell negative (§8.2) |
+| data rate | 5 Hz | the filter of §2.5 |
+
+### 8.2 The oven's ramp: the step at 305 s and the climb (`ramp.mjs`)
+
+Measured (medians by series; the step from the trace with none of the sample: each time's level regressed on the
+sample's O₂ and H₂ areas over a series' chromatograms, the intercept; the standards' peaks, up to 10⁵ and 3·10⁴, leave
+no such trace near their apexes):
+
+| what | A | B | standards |
+|---|---:|---:|---:|
+| the gas saver at 120 s: the median chromatogram less a line, largest residual within ± 1.5 s (its sd elsewhere) | 0.64 (0.26) | 0.29 (0.20) | 1.65 (0.74) |
+| the reconnections: the sealed molsieve's outflow as read, after 48 s; 216 s (units·s, 2–12 s after) | −154; −188 | −169; −229 | −161; −229 |
+| the same per % of the flow (valve3.mjs: 2.26 s of steady flow at 5.4 mL/min; 1.77 s at 14) | −0.76; −0.97 | −0.88; −1.13 | −0.86; −1.10 |
+| the step: its fall, 293–298 → 312–326 s (units) | −9.2 | −13.1 | −14.2 |
+| 10 / 50 / 90 % of the fall at (s) | 303.4 / 304.4 / 306.2 | 303.6 / 305.0 / 306.8 | — |
+| the climb, the molsieve in line, 350–470 s (units/s) | 0.218 | 0.231 | 0.237 |
+| the climb, the molsieve isolated, 700–1160 s (units/s) | 0.069 | 0.036 | 0.048 |
+| at 480 s (valve 3 on), less 470–478 s: the top within 486–520 s; the level over 650–700 s | 33; −23 | 92; −31 | −5; −42 |
+
+A / B: the fall 0.70 [0.60, 0.95] (the fits' 0.84–0.91 are held near −13 by their prior on the step); the climb in line
+0.944 [0.914, 0.978], isolated 1.93 [1.77, 2.20]. By file: the fall −9.8 to −16.5, the climb 0.216–0.238 in all ten
+files (isolated 0.030–0.070).
+
+- **The clock is the oven's ramp** (inference, strongly supported). No valve switches near 305 s; the program starts
+  heating at 300.0 s; the fall begins 3.4–3.6 s later and takes about 3 s (10–90 %), as a column's thermal and
+  pneumatic response would, where valve 3's switches take one sample; it is the same in every file, series and sample.
+  §6.3's other candidates go: the front the reconnection would send through the molsieve has nothing to carry (the
+  same carrier) and would be a band's width, not 3 s; the gas saver acts at 120 s and leaves ≤ 0.3–0.6 units there,
+  A's vent changing 5.7 times more than B's (0.64 against its sd 0.26). §6.3 saw A's step 0.8 s before B's (the fits'
+  t0); without the prior it is 0.2–0.6 s, and both inlets run 25 mL/min from 120 s, so the inlet's flow is not why.
+- **The step is a rise in the cell's flow.** Put back in line, the sealed molsieve lets out the gas it gathered at its
+  even pressure: 2.26 s of steady flow over about 10 s at the real flow (valve3.mjs). The detector reads it as an
+  undershoot that recovers in 8–10 s, after 48 s and 216 s alike: −0.8 to −1.1 units per % of the flow, more flow
+  reading negative (valve 3's other switch, at 126 s, which lets nothing out, shows no such undershoot). So the step, −9 to
+  −13 units, is +8 to +16 % of the flow (the calibration good to a factor of about 1.5). In constant flow the ramp's
+  start makes a rise of that size (`method.mjs`; inference): the program raises the head pressure by 5.8·10⁻⁴ atm/s,
+  the path's gas expands out of it as it warms (+3.0 % at the outlet while the ramp runs), a column behind the
+  program runs ahead of it in pressure (+0.5 % at 5 s behind, +2.4 % at 25 s), and the argon adsorbed on the sieve's
+  layer comes off (about +7 % for k_Ar ≈ 0.5 and 13 kJ/mol, neither measured). These would last as long as the ramp;
+  the level is back by 345 s, so how the rise ends (an oven that catches up with its program after a slow start
+  would end it; §8.6 points that way) is not settled.
+- **The climb is not the flow.** Read as one it would be −30 % in 150 s, at constant flow. It falls to 0.16–0.32 of
+  itself once valve 3 isolates the molsieve at 480 s, and its A / B, 0.94, is neither the makeup's dilution nor the
+  flow's: the warming sieve releasing what it holds (water or CO₂ from the samples' gas: inference). With the sieve
+  isolated the PLOT-Q's path climbs 0.03–0.07 units/s, A's twice B's.
+- **What it changes.** The step in the window's model is the oven's, at the same place in every chromatogram
+  (303.4–306.8 s): its prior (t0 305.6 ± 0.6 s, h −13 ± 3) is right and needs no valve or inlet behind it. E1 and E4
+  no longer have to decide it (§6.5).
+
+### 8.3 The flows: argon under nitrogen's settings (`method.mjs`)
+
+The EPC's own model reproduces the method's head pressure: nitrogen through 45 m × 0.522 mm at 40 °C, 14 mL/min at
+25 °C and 1 atm, needs 11.63 psi gauge (the method's 11.599; at 20 °C 11.48, at 0 °C 10.86): **the EPC refers its
+flows to 25 °C and 1 atm, and computes them with nitrogen's viscosity and that model's bore** (inference, within the
+0.1 psi the viscosity's 1 % gives). Its pressure is measured, so it is right whatever the gas; every flow it derives
+from it, or meters, is nitrogen's:
+
+| stream | how it is set | argon's real flow over the flow shown | shown, A / B (mL/min) | real, A / B (mL/min) | how sure |
+|---|---|---:|---:|---:|---|
+| column | the head pressure from the EPC's model | 0.38 = 0.787 (viscosity) × 0.49 (bores) | 14 / 14 | 5.4 / 5.4 | the viscosity part sure (η_Ar/η_N₂ 1.27); the bores' part from the layers' nominal thickness: 0.51 with a 25 µm sieve layer (7.2 mL/min), 0.84 at the bare 0.53 mm (11.7) at most |
+| inlet total (through the loop) | metered: a thermal mass-flow sensor (assumed) | 1.40 (the molar heat capacities' ratio) | 42 / 28 | 58.8 / 39.2 | the sensor's kind assumed; ×0.79 if a restrictor sets it |
+| split vent | the total less the column (no septum purge) | — | 28 / 14 | 53.5 / 33.8 | follows the two above: a split of 10:1 (A) and 6.3:1 (B) |
+| reference | the detector's module: a pressure across a fixed restrictor (assumed) | 0.79 (the viscosities) | 15 / 15 | 11.8 / 11.8 | the kind assumed; ×1.40 if a thermal sensor |
+| makeup | the same | 0.79 | 5 / 0 | 3.9 / 0 | as the reference; the dilution rules out the thermal sensor (below) |
+
+What each kind of controller predicts where the data can check it:
+
+| inlet; detector | real split, A / B | the column's share, A / B (A/B) | cell flow, A / B (mL/min) | dilution A / B | reference / cell, A / B |
+|---|---:|---:|---:|---:|---:|
+| as shown | 2.0 / 1.0 | 0.333 / 0.500 (0.667) | 19.0 / 14.0 | 0.737 | 0.79 / 1.07 |
+| thermal; restrictor | 10.0 / 6.3 | 0.091 / 0.137 (0.667) | 9.3 / 5.4 | 0.577 | 1.27 / 2.20 |
+| thermal; thermal | 10.0 / 6.3 | 0.091 / 0.137 (0.667) | 12.4 / 5.4 | 0.434 | 1.70 / 3.91 |
+| restrictor; restrictor | 5.2 / 3.1 | 0.162 / 0.243 (0.667) | 9.3 / 5.4 | 0.577 | 1.27 / 2.20 |
+
+- **The column flows about 5.4 mL/min of argon, not 14** (inference: open tubes inside the nominal layers, no other
+  resistance). Four things the nominal flow left unexplained now agree with it: (a) the PLOT-Q's hold-up is 43 s, so
+  §6.2's 57 s stage for O₂ and N₂ is k_Q 0.33, what a porous polymer gives the permanent gases near ambient (1.43 at
+  14); (b) the molsieve's 61 s gives k O₂ 0.53, N₂ 1.03, their ratio 1.94, the 5A's usual 2–3 (1.48 at 14); (c)
+  Golay's gas-phase term with the timetable (§6.3) gives S310 0.33–0.34 s against the fitted 0.22–0.32 (0.58–0.59 at
+  14), O₂ 0.42–0.43 against 0.32–0.51 (0.73) and H₂ 0.49–0.51 against 0.44–0.63: H₂ wider than O₂, through the term
+  of longitudinal diffusion (2D/u, large at a low flow).
+ 
+- **The dilution does not fit these flows with the makeup as set.** The air peaks' A / B (S310 0.74–0.76, 95 %
+  0.67–0.81) pins the column over the makeup at 2.85–3.17 (2.0–4.3): beside 5.4 mL/min the makeup's real flow is
+  1.7–1.9 mL/min (1.3–2.6), where a restrictor gives 3.9 (a dilution of 0.58) and a thermal sensor 7.0 (0.43, out).
+  Either the column passes more than the open tubes say, or the makeup less than set; a flowmeter settles which. §2's
+  conclusions rest only on what the data pin, the cell's stretch ×1.32–1.35 (S310) and the inlet's ×1.5 (any gas
+  factor), so they stand.
+- **The split's real ratio** is 6.3:1 (B) and 10:1 (A) with a thermal inlet sensor; the column's share A / B is 0.667
+  whatever the factor, so §5's transfer of the calibration (×2/3 for the split) stands.
+- **The reference's ratio** to the cell's flow changes ×1.7 from A to B (1.27 and 2.20, restrictors). A sensitivity
+  that followed it would scale S310 and H₂ alike; they differ (S310 0.74–0.76; H₂'s area per %mol over the split's
+  2/3, 0.68 [0.63, 0.70]), so it is not what makes March's H₂ 9 % short: that is H₂'s or March's calibration's.
+- **How to check the real flows** (readings, minutes each): a flowmeter (volumetric, read as it is) at the split vent
+  (the inlet's real total less the column), and at the TCD's exit with the reference and the makeup off, valve 3 off
+  then on (the column through the molsieve, then through the restrictor), then with the makeup and the reference on in
+  turn; or the hold-up of an unretained marker (He or Ne through the loop): 104 s to the detector at 5.4 mL/min, 54 s
+  at 14. The manual says which kind of sensor each stream has, and so its factor.
+- **Which flows this study uses where.** The physics (the hold-ups and k, Golay, the stop, the loop's τ, the pocket,
+  the ramp) uses the real flows; the τ1 prior and the method's inputs (§5, §8.4) use the flows as shown, being
+  empirical. Valve 3's stop and timeline at the real flow are in §6.2–6.3.
+
+### 8.4 The loop at 100 °C and the inlet at 1.79 atm: τ1 again (`method.mjs`)
+
+The loop is filled at the barometric pressure p_fill and joined at the injection to the inlet at its head pressure p.
+A plug carries the sample's moles out in (p_fill/1 atm)(T₀/T_loop)·V/F; a stirred loop at p washes out with
+τ = (p/1 atm)(T₀/T_loop)·V/F; refilling it from p_fill to p takes ((p − p_fill)/1 atm)(T₀/T_loop)·V of carrier: T₀ the
+flows' reference (25 °C, §8.3), p's absolute, F the real flow. With T_loop 373 K, p 1.79 atm and p_fill 1 atm, in V/F as
+shown:
+
+| the inlet's real flow over the flow shown | plug: width (mean; variance, (V/F)²) | stirred loop τ | refilling (the surge) | H₂'s τ1 (0.94–1.08) over the stirred τ | O₂'s (0.72–0.98) over it |
+|---|---:|---:|---:|---:|---:|
+| 1.40 (argon, a thermal sensor) | 0.57 (0.29; 0.027) | 1.02 | 0.45 | 0.92–1.06 | 0.70–0.96 |
+| 1.00 (as shown) | 0.80 (0.40; 0.053) | 1.43 | 0.63 | 0.66–0.75 | 0.50–0.68 |
+| 0.79 (argon, a restrictor) | 1.01 (0.51; 0.086) | 1.81 | 0.80 | 0.52–0.60 | 0.40–0.54 |
+
+(Flows referred to 0 °C would scale every time by 0.92.)
+
+- **Not a plug.** A plug of any of these widths has a variance of 0.03–0.09 (V/F)² and no third cumulant; τ1 ≈ V/F is
+  an exponential, its variance (V/F)² and its third cumulant 2τ³ (§2.3–2.4). A plug's width can equal V/F as a number,
+  but its mean is half of it and its variance a twelfth.
+- **With argon metered by a thermal sensor, H₂'s τ1 is the fully stirred loop** (0.92–1.06 of its τ, which is 1.02 V/F
+  as shown), and O₂'s 0.70–0.96 of it: a partly stirred loop in which H₂, diffusing 4.1 times faster, comes closer to
+  the stirred limit (§3.2's reading). With the flows as shown H₂ would sit at 0.66–0.75 of the stirred loop. Inference,
+  resting on the inlet's sensor kind.
+- **From A to B** every reading stretches ×1.5 (the head pressure and the loop's temperature are the same in A and B at
+  60.6 s; the gas saver comes later): the ×1.46–1.66 places τ1 at the inlet's flow, as before, and cannot tell how
+  stirred.
+- **What τ1 can tell now:** that the loop washes out as a stirred volume at the inlet's pressure, and, once the inlet's
+  sensor kind is read, how far H₂ and O₂ are stirred. What it cannot: what stirs it. The refilling surge (0.16 mL of
+  carrier, 0.45 V/F as shown) is still the only candidate in the chain; a scan of the head pressure at the same flow
+  (a stirred τ follows p) or of valve 2's return time (an area against the time the loop stays in line) would test it.
+- **The prior and the method's inputs (a recommendation).** Keep ln τ1 ~ N(ln(V/F), 0.1) with F as the method shows
+  it: it is an empirical prior (H₂ 0.94–1.08 of it, O₂ 0.72–0.98), and on this instrument, whose nitrogen setting is
+  fixed, the physics agrees for H₂ (1.43/1.40 = 1.02). For tcd-8: the loop's volume and the inlet's flow at the
+  injection as the method shows it (column × (1 + split) + septum purge, which is the total flow on the inlet's page as
+  long as the gas saver starts after the injection; here 28 or 42 mL/min). No loop temperature and no inlet pressure:
+  they would multiply the prior's centre by 1.43 here, which the data reject unless the gas factor (1/1.40) goes in
+  too, three numbers to learn one constant the data already give. On another instrument, or another gas setting, H₂'s
+  free τ1 on its first runs says whether V/F still holds.
+
+### 8.5 The septum region with no purge (`method.mjs`, `pocket.mjs`)
+
+With the septum purge at 0 the inlet's septum region is unswept: a dead end joined to the flow, which takes in what
+passes by diffusion and gives it back slowly. It takes the fraction w = G/F_v (G = D·A/ℓ its conductance, F_v the
+inlet's volumetric flow) and returns it with τ = 4ℓ²/(π²D) (its slowest mode), D at the inlet's 250 °C and 1.79 atm
+(H₂–Ar 1.23, O₂–Ar 0.30 cm²/s, ×4.11). Taken as all of H₂'s slow tail in B (τ2 3.0–3.3 s, w 0.089–0.094), it is
+3.0–3.2 cm deep, 0.04–0.06 mL/s of conductance and 0.12–0.20 mL: a septum head's size.
+
+| prediction | a diffusive pocket | with a boundary layer at its mouth (G ∝ D^(2/3)F^(1/3)) | the data |
+|---|---:|---:|---|
+| H₂, A → B: w | ×1.50 | ×1.31 | ×1.39–1.55 [1.09, 1.84] |
+| H₂, A → B: τ | ×1.00 | ×1.14 | ×1.27–1.47 [1.19, 1.70] |
+| O₂ beside H₂ (B): w; τ | 0.022–0.023; 12.3–13.6 s | 0.035; 8 s | the runs' slow tail 0.038–0.050 at 1.8–2.0 s (another element, §3.2); a tail of 1.0–1.5 % at ≈ 13 s in the O₂ standards (below) |
+
+The O₂ standards less the small ones (O₂ 1 000–5 000: the same step, S310 and baseline), by load (`pocket.mjs`):
+
+| O₂'s area | excess at 312 / 316 / 320 / 324 s (units) | the exponential from O₂'s apex that fits it: τ (s); w |
+|---:|---:|---:|
+| 9 367 | 5.3 / 4.2 / 0.4 / 0.7 | 6.0; 0.014 |
+| 19 060 | 9.9 / 6.8 / 7.8 / 1.3 | 17.5; 0.015 |
+| 48 238 | 18.4 / 14.5 / 9.6 / 4.8 | 13.0; 0.010 |
+| 96 490 | 36.0 / 25.8 / 17.0 / 12.6 | 13.0; 0.010 |
+
+- **The weight's growth from A to B fits a pocket** (w ∝ D/F: ×1.5 for H₂, ×1.39–1.55 observed); **its time's does
+  not** (the pocket's ×1.00–1.14 against τ2's 95 % lower bound 1.19): it is not all of H₂'s change from A to B.
+- **One pocket for both gases' fitted slow tails is out** (a pocket makes O₂'s 4.1 times longer than H₂'s; the fits'
+  O₂ τ2 is 0.6 of H₂'s). **But the pocket's own O₂ tail is there**: in the O₂ standards (B: no makeup, purge 0) a
+  tail of ≈ 13 s (6–17.5 by load) and 1.0–1.5 % of O₂'s area, proportional to the load from 9 400 to 96 500, at 4.1
+  times H₂'s 3.0–3.3 s and with half to two-thirds of the weight a pocket holding all of H₂'s slow fraction would give
+  it (0.022). The excess is measured; that it is a D-weighted pocket shared with H₂ is inference (a slow site on the
+  column would saturate rather than grow with the load, and the overload's rear lies within 2–3 s of the apex). In the
+  runs (O₂ 100–1 300) it is below the noise, and the window, ending 24 s after O₂'s apex, lends its part to the
+  baseline and the step.
+- **Where:** the septum region (purge 0 in A and B: its weight ∝ 1/F, as H₂'s), or the column end's makeup channel
+  (closed in B only). The septum purge at 3 mL/min with the column's and the total flow unchanged empties a septum
+  pocket's tails (H₂'s w falls, O₂'s 13 s tail goes: E7); the makeup at 5 against 0 tests the column's end (E8, §7).
+
+### 8.6 The ramp inside the fit window (`method.mjs`)
+
+H₂ (287 s) and O₂ (302 s) elute at 40 °C; O₂'s rear, S310 (310 s) and S340 (340 s) as the oven starts. A band in the
+warming molsieve moves faster by d ln(t0(1 + k))/dT, the sieve's hold-up shortening at constant flow (−2.0·10⁻³ /K)
+and k falling with the isosteric heat (assumed H₂ 8, O₂ 15, N₂ 19 kJ/mol): H₂ −4.2, O₂ −8.4, N₂ −13.8·10⁻³ /K.
+
+| the column's lag behind the program (s) | ΔT at 305 / 310 / 320 / 336 s (K) | O₂'s apex earlier by (s) | S310 earlier by (s); compressed by | S340 − N₂ shorter than S310 − O₂ by (s) |
+|---:|---:|---:|---:|---:|
+| 0 | 0.83 / 1.67 / 3.33 / 6.00 | 0.003 | 0.070; 1.4 % | 0.60 |
+| 5 | 0 / 0.83 / 2.50 / 5.17 | 0.000 | 0.017; 0.7 % | 0.56 |
+| 25 | 0 / 0 / 0 / 1.83 | 0 | 0; 0 | 0.20 |
+
+- **Nothing for the slow tails or the overload reading.** At most S310 moves 0.07 s and O₂'s rear (304–310 s) is
+  compressed by ≤ 1 %, below the slow-tail parameters' intervals (§3.2); the overload reading rests on a rear that
+  grows with the load, and the ramp is the same at every load and compresses the rear rather than stretching it.
+- **The sieve warms late.** S340 − N₂ equals S310 − O₂ within 0.13 s (§6.1), where a column 0–5 s behind the program
+  would shorten it by 0.56–0.60 s: the molsieve has warmed by ≲ 1–2 K at 336 s, a lag of ≈ 25 s or more at the ramp's
+  start (inference; the heats assumed).
+- **What the ramp puts into the window is the step** (§8.2): a fall of about 3 s at 303.4–306.8 s, under O₂'s rear and
+  before S310. The fits' logistic takes 2.0–3.1 s for it (median widths 0.45–0.70 s) with its prior; where they differ
+  it trades with O₂'s slow tail and S310's area only in small peaks (O₂ 100–1 300 in the runs against a step of
+  9–13 units), a bias the same at every load, not the overload's signature.
+
+### 8.7 What the parameters change elsewhere in this study
+
+- §6.2–6.3 are redone at the method's 40 °C, with the nominal 14 mL/min and the real 5.4 side by side.
+- §1's ranges (the loop's temperature, the oven, the inlet's pressure, the VI's temperature, the detector's) are now
+  values: 100 °C, 40 °C until 300 s, 1.79 atm, 250 °C, 250 °C. Its rows on the loop are read again by §8.4.
+- §3.1's map, §5's inputs and §7's questions follow §8.2–8.5.
+
+## 9. Scripts
 
 Every script that reads the user's data takes its folder as an argument, writes outside the repository (OUT) and
 prints only aggregates, counts and file names. The fixtures of `synth.mjs`, `check.mjs` and `family.mjs` are synthetic.
 
 | script | what it does |
 |---|---|
-| `scripts/gas.mjs` | the carrier and the columns, shared by `chain.mjs` and `valve3.mjs`: argon's viscosity, the gases' diffusion coefficients in argon, the bores, the compressible Poiseuille flow (no data) |
+| `scripts/gas.mjs` | the carrier and the columns, shared by `chain.mjs`, `valve3.mjs` and `method.mjs`: argon's and nitrogen's viscosities, the gases' diffusion coefficients in argon, the bores, the compressible Poiseuille flow both ways (the head pressure for a flow, the flow for a head pressure), the mean pressure and a segment's hold-up (no data) |
 | `scripts/chain.mjs` | §1: each element's time scale from the hardware's numbers and their ranges, the detector with the makeup (no data) |
 | `scripts/lib.mjs` | the free-form recovery: each peak isolated by a free fit's model, the stacks, the bins' responses (Gaussian, ⊗ exponential, ⊗ rectangle) in closed form, non-negative least squares (Lawson–Hanson), the alignment, the stacks' equations in q (a histogram ⊗ a kernel) and the transfer kernel, a parametric kernel's bins, the two-stage bootstrap draw |
 | `scripts/recover.mjs` | §2.1–2.2: σ_max, τ_max and the recovered pulse of each stack |
@@ -811,13 +1112,16 @@ prints only aggregates, counts and file names. The fixtures of `synth.mjs`, `che
 | `scripts/run.mjs`, `bench.mjs` | gc-starts' run and bench with this study's engine |
 | `scripts/table.mjs` | §4: gc-final's comparison table with this study's engine and the parameters a window |
 | `scripts/events.mjs` | §6.1: valve 3's and valve 2's switches against the timetable, what follows each reconnection (apexes, areas, A / B, ρ with O₂), the level around the step, the feature after 126 s against H₂ |
-| `scripts/valve3.mjs` | §6.2–6.3: the flow model with the molsieve in line, each band's place at 126 and 216 s, the sealed column's pressure and the reconnection (a pressure field and the bands riding it), the stop's diffusion and Golay with the timetable, the air of one isolation (no data; the medians it uses quoted) |
+| `scripts/valve3.mjs` | §6.2–6.3: the flow model with the molsieve in line at the method's 40 °C and a column flow (`--flow`, the 14 shown by default; `method.mjs` gives the real one), each band's place at 126 and 216 s, the sealed column's pressure and the reconnection (a pressure field and the bands riding it), the stop's diffusion and Golay with the timetable, the air of one isolation (no data; the medians it uses quoted) |
+| `scripts/method.mjs` | §8: the EPC's model against the method's head pressure, the column's real flow through the bores, each stream's factor for argon under nitrogen's setting and what each kind of controller predicts at the cell and the split, the loop at 100 °C and 1.79 atm (plug, stirred, refilling), the oven's ramp (the outflow, a lagging column, the bands in the warming sieve), the septum pocket (no data; the fitted numbers it compares with quoted) |
+| `scripts/ramp.mjs` | §8.2: the gas saver at 120 s, the reconnections' outflow as the detector reads it, the step without the sample (its fall, its times, A / B, by file), the climb with the molsieve in line and isolated (by series and file, A / B), the level at 480 s |
+| `scripts/pocket.mjs` | §8.5: the O₂ standards less the small ones by load, the far tail's exponential from O₂'s apex, beside a shared pocket's prediction from H₂'s tail in B |
 
 To reproduce, from `scripts/` (DATA the user's folder, OUT a scratch folder; `A2="^(2026\.03|HG)"`; TW the seven
 twins `recip scale nudge nudgeM nudge7 nudge7M nudge5`; P=`tolF6,rebound,cs,csWinSteps,vfT1,vfsd0.1`):
 
 ```sh
-node chain.mjs; node valve3.mjs; node check.mjs OUT; node family.mjs OUT --check; node synth.mjs
+node chain.mjs; node valve3.mjs; node valve3.mjs --flow=5.37; node method.mjs; node check.mjs OUT; node family.mjs OUT --check; node synth.mjs
 r(){ node run.mjs DATA OUT --free --spec=$1 --save=$2 --workers=1 --split2="$A2"; }
 r "" f0; for t in $TW; do r $t f0-$t; done
 r p2c,tolF6,rebound f-p2c+tolF6+rebound
@@ -827,6 +1131,7 @@ C=chain,tolF6,rebound,vfT1,vfsd0.1; r $C f-${C//,/+}; for t in $TW; do r $C,$t f
 node recover.mjs OUT; node transfer.mjs OUT; node transfer.mjs OUT --run=f0
 node scaling.mjs OUT --boot=60; node scaling.mjs OUT --run=f0 --boot=60
 node areas.mjs DATA OUT; node areas.mjs DATA OUT --run=f-p2c+tolF6+rebound; node noise.mjs OUT; node events.mjs OUT
+node ramp.mjs OUT; node pocket.mjs OUT; node pocket.mjs OUT --run=f-p2d+${P//,/+}
 node params.mjs OUT --runs=f0,f-p2d+${P//,/+}; node params.mjs OUT --runs=f-p2c+tolF6+rebound
 node bench.mjs DATA OUT --specs=";psaw,$P;p2d,$P;$C;chain2,tolF6,rebound,vfT1,vfsd0.1" --rounds=3 --split2="$A2" > bench.md
 node table.mjs OUT --rows="v626:f0,sawtooth:f-psaw+${P//,/+},p2d:f-p2d+${P//,/+},physics only:f-${C//,/+},two stirred volumes:f-chain2+tolF6+rebound+vfT1+vfsd0.1" --bench=bench.md
