@@ -197,7 +197,7 @@ own options were screened there (against R's stored run):
 
 Every candidate is this study's `scripts/engine.mjs` with R's spec and its options (gc-fast's
 factory contract; the twins pass through). gc-fast's gate at c18474f, its tolerances from R's own
-perturbations; the full mode on all 442 chromatograms, the quick mode (22) where only the quick
+perturbations (checked again at e935d1c: the same verdicts, to the numbers); the full mode on all 442 chromatograms, the quick mode (22) where only the quick
 runs were made. The bench: gc-fast's `bench.mjs`, the quick subset, one process, v626, R and the
 candidates interleaved, 5 rounds, median [range] of the rounds' cpu ratios; with the noise fits
 capped at 4 a gas (gc-fast's default) and as the plan has them (`--fits=0`: 9–20 a gas, a real
