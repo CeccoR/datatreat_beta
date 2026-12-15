@@ -1,7 +1,7 @@
 /* The acceptance gate: is candidate C at least as precise as the reference R? (README "How to judge
    a candidate".)
-     node gate.mjs DATA OUT --cand=C [--ref=R] [--quick] [--nulls=TAG,…] [--list]
-   Reads ref.mjs's runs in OUT/R and OUT/C (the same chromatograms: both full, or both --quick) and
+     node gate.mjs DATA OUT --cand=C [--ref=R] [--quick] [--nulls=TAG,…] [--list] [--gcfinal=DIR] [--calib]
+   (--calib: each of R's perturbations' own values, the tolerances' sources.) Reads ref.mjs's runs in OUT/R and OUT/C (the same chromatograms: both full, or both --quick) and
    prints PASS or FAIL for each criterion with its numbers, then the verdict. The tolerances come
    from R's own scatter: its six twins (the free fits perturbed: lib.mjs TWINS) are perturbations of
    R as harmless as any, so each statistic's tolerance is the largest value a twin of R reaches
@@ -10,20 +10,22 @@
    Without nulls, those use the provisional constants of TOL0. Every cost is R's (its windowProblem: model, priors, limits) on
    the fit's own points. The criteria:
    (a) minima: per window (free fits; refits by gas held), C's cost against R's: better / worse by
-       more than a relative 1e−6, and Σ Δcost, not above what a twin reaches (max |Σ|); no window
+       more than a relative 1e−6 (a sign test), and Σ Δcost, not above the largest |Σ| of R's
+       perturbations; no window
        worse by more than R's own perturbation scatter there (the twins' and nulls' largest |Δcost|,
-       at least 1e−6 of it) beyond the count a twin itself shows against the others (leave one out);
+       at least 1e−6 of it) beyond the count a twin itself shows against the others (leave one out),
+       nor by more than 1 in cost (Δχ² > 2: another minimum) beyond that count either;
    (b) areas: mean |A − A_best| / SE (A_best the best known minimum: the lowest cost any run in OUT
        reached on those points; SE R's fit sd) by type (H₂ and O₂ standards, the runs' H₂ and O₂,
-       S310), not above R's by more than a twin's excess; and C's bias against R (mean ΔA / SE) by
+       S310), not above R's by more than a perturbation's largest |difference|; and C's bias against R (mean ΔA / SE) by
        type within the twins' largest, unless C is nearer the best known there;
    (c) k (transferK over each run file's GC table, by gas): |Δk| within 1 of its sd (the areas
        drawn again with their uncertainty, 100 times), or the twins' and nulls' largest if larger;
-   (d) decisions: every change explained, borderline (the area within 2 sd of T's sampling scatter
+   (d) decisions: every change explained, borderline (the area within 3 sd of T's sampling scatter
        of both thresholds) or where R's own decision is unstable (a twin's area on the other side of
        R's threshold, a null deciding otherwise), no more others than a null shows; T and U against R's high-precision ones (hp: × --hp-mult noise fits) in units of
        their sampling sd at the plan's size: C's RMS and |mean| not above R's by more than the
-       nulls' (else TOL0);
+       nulls' largest |difference| (else TOL0);
    (e) fragility (gc-final §7: a twin moving a peak's area by > 0.1 of its sd or its sd by > 0.1 of
        itself, ≥ 1 sd in brackets; the H₂ standards' H₂, the O₂ standards' O₂, every run's H₂ and
        O₂, every window's S310): C's total and ≥ 1 sd counts ≤ R's;
@@ -33,15 +35,19 @@
    Prints aggregates, counts and file names with injection numbers only. */
 import fs from 'node:fs';
 import path from 'node:path';
+import v8 from 'node:v8';
 import { transferK, DEFAULT_METHOD } from '../../../gc-tcd.js';
 import { arg, flag, positional, modeOf, loadFiles, candidate, costEval, load, loadOr, has, partFile, metaOf, freeWin, pointsKey, itemKey,
   TWINS, GASES, fin, sum, mean, sdOf, rms, e, rng, verdictTU } from './lib.mjs';
 
 const [DATA, OUT] = positional(), mode = modeOf(), RT = arg('ref', 'R'), CT = arg('cand'), LIST = flag('list');
-if (!DATA || !OUT || !CT){ console.error('node gate.mjs DATA OUT --cand=C [--ref=R] [--quick] [--nulls=TAG,…] [--list]'); process.exit(1); }
+if (!DATA || !OUT || !CT){ console.error('node gate.mjs DATA OUT --cand=C [--ref=R] [--quick] [--nulls=TAG,…] [--list] [--gcfinal=DIR]'); process.exit(1); }
 // the provisional tolerances, where no null run calibrates them (in units of the sampling sd)
 const TOL0 = { tRms: 0.5, tMean: 0.5, unexplained: 0 };
-const REL = 1e-6, GN = { h2: 'H₂', o2: 'O₂' };
+/* REL: a cost's relative change counted; Z_T: a decision within so many sd of T's sampling scatter
+   is borderline (3: under R's own perturbations, a null, a pooled T moves by up to 2.3 of them; the
+   noise fits are that fragile, README) */
+const REL = 1e-6, Z_T = 3, GN = { h2: 'H₂', o2: 'O₂' };
 const files = loadFiles(DATA, OUT), rm = metaOf(OUT, RT), TAGS = fs.readdirSync(OUT).filter(d=> fs.existsSync(path.join(OUT, d, 'meta.json')));
 // the nulls: --nulls, else every run ref.mjs made with --null (R perturbed), but the candidate
 const NULLS = (arg('nulls') ? arg('nulls').split(',') : TAGS.filter(t=> metaOf(OUT, t).null)).filter(t=> t && t !== CT);
@@ -51,12 +57,13 @@ if (!rm) throw new Error(`no run ${RT} in ${OUT}`);
 const REN = await candidate(rm.engine === 'gc-p2d-speed' ? '' : rm.engine, rm.spec, OUT), ev = costEval(REN, files);
 
 // a run's parts in this mode
-function runOf(tag){
+function runOf(tag, light = false){
   const full = loadOr(OUT, tag, 'full', mode);
   if (!full) return null;
   const tw = Object.fromEntries(TWINS.filter(t=> has(OUT, tag, `twin-${t}`, mode)).map(t=> [t, load(OUT, tag, `twin-${t}`, mode)]));
   const twins = Object.fromEntries(Object.entries(tw).map(([t, v])=> [t, v.windows])), twinHeld = Object.fromEntries(Object.entries(tw).map(([t, v])=> [t, v.held || null]));
-  return { tag, full, free: full.results.map(freeWin), twins, twinHeld, starts: loadOr(OUT, tag, 'starts', mode), synth: loadOr(OUT, tag, 'synth', mode), hp: mode === 'f' ? loadOr(OUT, tag, 'hp', mode) : null };
+  return { tag, full, free: full.results.map(freeWin), twins, twinHeld, starts: loadOr(OUT, tag, 'starts', mode),
+    synth: light ? null : loadOr(OUT, tag, 'synth', mode), hp: mode === 'f' && !light ? loadOr(OUT, tag, 'hp', mode) : null };
 }
 const R = runOf(RT), C = runOf(CT), N0 = NULLS.map(runOf).filter(Boolean);
 if (!R || !C) throw new Error(`no full run of ${R ? CT : RT} in this mode (${mode === 'q' ? '--quick' : 'full'})`);
@@ -82,7 +89,7 @@ const ok = v => v !== null && fin(v);
    (full, twins, varied starts) of these chromatograms */
 const best = items.map(()=> new Map());
 for (const tag of TAGS){
-  const run = tag === RT ? R : tag === CT ? C : runOf(tag);
+  const run = tag === RT ? R : tag === CT ? C : runOf(tag, true);
   if (!run || !same(run)) continue;
   const parts = [['full', run.free, fullCosts(run).free], ...Object.keys(run.twins).map(t=> [`twin-${t}`, run.twins[t], twinCosts(run, t).free]),
     ...(run.starts ? [['starts', run.starts.windows, costsOf(tag, 'starts', run.starts.windows).free]] : [])];
@@ -93,7 +100,9 @@ for (const tag of TAGS){
   });
 }
 
-const verdicts = [];
+const verdicts = [], CAL = {};
+// R's perturbations' own values of each statistic, by perturbation (--calib prints them)
+const cal = (stat, tag, v)=>{ (CAL[tag] ||= {})[stat] = v; };
 const pass = (name, okv, line)=>{ verdicts.push([name, okv]); console.log(`| ${name} | ${okv === null ? 'n/a' : okv ? 'PASS' : '**FAIL**'} | ${line} |`); };
 console.log(`# ${CT} against ${RT}: ${items.length} chromatograms (${mode === 'q' ? 'quick subset' : 'all'})\n`);
 console.log(`${CT}: ${C.full.items.length} chromatograms, cpu ${e(sum(C.full.cpu.filter(fin))/1000, 1)} s; ${RT}: cpu ${e(sum(R.full.cpu.filter(fin))/1000, 1)} s (the full integration, workers' thread time)\n`);
@@ -125,11 +134,13 @@ function minima(V, W){
 const beyondOf = (V, W, skip)=> W.filter(w=> ok(VR.cost(w)) && ok(V.cost(w)) && samePts(V.win(w), VR.win(w)) && V.cost(w) - VR.cost(w) > Math.max(scatterOf(w, skip), REL*VR.cost(w)));
 const listed = [];
 for (const [label, W] of [['free fits', AW.filter(w=> !w.k)], ['refits', AW.filter(w=> w.k)]]){
-  const a = minima(VC, W), b = beyondOf(VC, W, null), nl = PERT.map(P=> ({ s: minima(P.v, W).sum, b: beyondOf(P.v, W, P.tag).length }));
-  const tolSum = Math.max(0, ...nl.map(v=> Math.abs(v.s))), tolBeyond = Math.max(0, ...nl.map(v=> v.b)), pSign = signP(a.worse, a.better + a.worse);
+  // (material: worse by more than 1 in cost, Δχ² > 2, gc-starts' threshold for another minimum)
+  const big = (V, ws)=> ws.filter(w=> V.cost(w) - VR.cost(w) > 1).length;
+  const a = minima(VC, W), b = beyondOf(VC, W, null), nl = PERT.map(P=>{ const bo = beyondOf(P.v, W, P.tag), v = { s: minima(P.v, W).sum, b: bo.length, m: big(P.v, bo) }; cal(`(a) ${label}: Σ, beyond, > 1`, P.tag, `${e(v.s, 3)}, ${v.b}, ${v.m}`); return v; });
+  const tolSum = Math.max(0, ...nl.map(v=> Math.abs(v.s))), tolBeyond = Math.max(0, ...nl.map(v=> v.b)), tolBig = Math.max(0, ...nl.map(v=> v.m)), pSign = signP(a.worse, a.better + a.worse);
   listed.push(...b);
-  pass(`(a) minima, ${label}`, a.n ? a.sum <= tolSum && b.length <= tolBeyond && pSign >= 0.05 : null,
-    `${a.n} on R's points: better ${a.better}, worse ${a.worse} (> 1e−6; sign test p ${e(pSign, 3)}, ≥ 0.05); Σ Δcost ${e(a.sum, 3)} (tolerance ≤ ${e(tolSum, 3)}: R's perturbations' max |Σ|, ${PERT.length} of them); worse beyond R's scatter ${b.length} (tolerance ${tolBeyond}: a perturbation's own count against the others); other points ${a.diffPts}`);
+  pass(`(a) minima, ${label}`, a.n ? a.sum <= tolSum && b.length <= tolBeyond && big(VC, b) <= tolBig && pSign >= 0.05 : null,
+    `${a.n} on R's points: better ${a.better}, worse ${a.worse} (> 1e−6; sign test p ${e(pSign, 3)}, ≥ 0.05); Σ Δcost ${e(a.sum, 3)} (tolerance ≤ ${e(tolSum, 3)}: the largest |Σ| of R's ${PERT.length} perturbations); worse beyond R's scatter ${b.length} (tolerance ${tolBeyond}: a perturbation's own count against the others), of them by > 1 in cost ${big(VC, b)} (tolerance ${tolBig}); other points ${a.diffPts}`);
 }
 if (LIST && listed.length) console.log(`\n(a) worse beyond R's scatter: ${listed.map(w=> `${nameOf(w.q)}${w.k ? ` (${w.k} held)` : ''} +${e(VC.cost(w) - VR.cost(w), 3)} (scatter ${e(scatterOf(w, null), 3)})`).join('; ')}\n`);
 
@@ -154,12 +165,28 @@ function areasOf(wins){
 }
 const AR = areasOf(R.free), AC = areasOf(C.free), AT = Object.keys(R.twins).map(t=> areasOf(R.twins[t])).concat(N0.map(n=> areasOf(n.free)));
 const allOf = A => mean(A.flatMap((x)=> Array(x.n).fill(x.dist)));
-const tolDist = Math.max(0, ...AT.map(A=> allOf(A) - allOf(AR))), tolType = TYPES.map((_, i)=> Math.max(0, ...AT.map(A=> A[i].dist - AR[i].dist)));
+[...Object.keys(R.twins).map(t=> `twin-${t}`), ...N0.map(n=> n.tag)].forEach((tag, u)=> cal('(b) distance excess (all); bias by type', tag, `${e(allOf(AT[u]) - allOf(AR), 4)}; ${AT[u].map(x=> e(x.bias, 3)).join(', ')}`));
+const tolDist = Math.max(0, ...AT.map(A=> Math.abs(allOf(A) - allOf(AR)))), tolType = TYPES.map((_, i)=> Math.max(0, ...AT.map(A=> Math.abs(A[i].dist - AR[i].dist))));
 const tolBias = TYPES.map((_, i)=> Math.max(0, ...AT.map(A=> Math.abs(A[i].bias))));
 const bOk = allOf(AC) <= allOf(AR) + tolDist && TYPES.every((_, i)=> !(AC[i].n > 0) || AC[i].dist <= AR[i].dist + tolType[i]);
 pass('(b) areas: distance to the best known', bOk, `mean |A − A_best| / SE: C ${e(allOf(AC), 4)}, R ${e(allOf(AR), 4)} (tolerance + ${e(tolDist, 4)}); by type C / R: ${TYPES.map((t, i)=> `${t[0]} ${e(AC[i].dist, 3)} / ${e(AR[i].dist, 3)} (+${e(tolType[i], 3)})`).join(', ')}`);
 const biasOk = TYPES.map((_, i)=> !(AC[i].n > 0) || Math.abs(AC[i].bias) <= tolBias[i] || AC[i].dist < AR[i].dist);
 pass('(b) areas: bias against R', biasOk.every(Boolean), `mean ΔA / SE by type (tolerance: the twins' largest |bias|; or nearer the best known): ${TYPES.map((t, i)=> `${t[0]} ${e(AC[i].bias, 4)} (${e(tolBias[i], 4)})${biasOk[i] ? '' : ' ✗'}`).join(', ')}`);
+/* gc-final's best known minima (information): on each chromatogram the fit of lowest χ²ᵣ among the
+   free-fit runs of gc-final's models kept in --gcfinal (gc-starts run.mjs's layout: v626 f0 and its
+   twins, p2c, p2d, the sawtooth and their twins; another model's χ²ᵣ, as gc-final §7 compares
+   them), and R's and C's distance to its areas */
+if (arg('gcfinal')){
+  const DIR = arg('gcfinal'), runs = fs.readdirSync(DIR).filter(f=> /^f(0|-(p2c|p2d|psaw))[^/]*\.bin$/.test(f));
+  const at = new Map(items.map((it, q)=> [`${files[it.fi].name}|${it.j}`, q])), gb = items.map(()=> null);
+  for (const f of runs) for (const fr of v8.deserialize(fs.readFileSync(path.join(DIR, f)))) fr.results.forEach((r, j)=>{
+    const q = at.get(`${fr.name}|${j}`), w = r && r.windows && r.windows[0];
+    if (q !== undefined && w && w.p && fin(w.chi2r) && (!gb[q] || w.chi2r < gb[q].chi2r)) gb[q] = w;
+  });
+  const dist = wins => TYPES.map(([, k, sel])=> mean(items.map((_, q)=> sel(q) && wins[q] && wins[q].p && gb[q] && se(q, k) > 0 ? Math.abs(wins[q].peaks[k].area - gb[q].peaks[k].area)/se(q, k) : NaN)));
+  const dR = dist(R.free), dC = dist(C.free), chi = wins => mean(items.map((_, q)=> wins[q] && wins[q].p && gb[q] ? wins[q].chi2r - gb[q].chi2r : NaN));
+  console.log(`| (b) info: gc-final's best known minima (${runs.length} runs of DIR, lowest χ²ᵣ of any model) | — | mean |A − A_best| / SE by type C / R: ${TYPES.map((t, u)=> `${t[0]} ${e(dC[u], 3)} / ${e(dR[u], 3)}`).join(', ')}; χ²ᵣ above it, mean: C ${e(chi(C.free), 4)}, R ${e(chi(R.free), 4)} |`);
+}
 
 /* (c) k by run file and gas */
 {
@@ -175,14 +202,15 @@ pass('(b) areas: bias against R', biasOk.every(Boolean), `mean ΔA / SE by type 
     const pool = qs.flatMap(q=> (R.full.results[q].gases[g] || {}).noise || []), noiseRms = rms(pool);
     const sds = qs.map(q=> Math.max(fin(R.full.decided[q][g].sd) ? R.full.decided[q][g].sd : 0, fin(noiseRms) ? noiseRms : 0));
     const draws = Array.from({ length: 100 }, ()=> kOf(dec(R).map((a, i)=> a + sds[i]*R0.n()))), sdK = sdOf(draws);
-    z.push({ name: `${files[fi].name.slice(0, 10)} ${GN[g]}`, v: Math.abs(kOf(dec(C)) - kR)/sdK, rel: sdK/kR });
+    z.push({ name: `${files[fi].name.slice(0, 10)} ${GN[g]}`, g, v: Math.abs(kOf(dec(C)) - kR)/sdK, rel: sdK/kR });
     // the twins' free areas where R detected the gas, else 0; the nulls' decided areas
     const det = qs.map(q=> R.full.decided[q][g].det);
-    for (const t of Object.keys(R.twins)) zN.push(Math.abs(kOf(qs.map((q, i)=> det[i] && R.twins[t][q] && R.twins[t][q].p ? R.twins[t][q].peaks[GASES.indexOf(g)].area : 0)) - kR)/sdK);
-    for (const n of N0) zN.push(Math.abs(kOf(dec(n)) - kR)/sdK);
+    for (const t of Object.keys(R.twins)) zN.push({ tag: `twin-${t}`, v: Math.abs(kOf(qs.map((q, i)=> det[i] && R.twins[t][q] && R.twins[t][q].p ? R.twins[t][q].peaks[GASES.indexOf(g)].area : 0)) - kR)/sdK });
+    for (const n of N0) zN.push({ tag: n.tag, v: Math.abs(kOf(dec(n)) - kR)/sdK });
   }
-  const tol = Math.max(1, ...zN.filter(fin)), worst = Math.max(0, ...z.map(x=> x.v).filter(fin));
-  pass('(c) k', z.length ? worst <= tol : null, z.length ? `|Δk| / sd(k), largest ${e(worst, 3)} (tolerance ${e(tol, 3)}: 1, or the twins'/nulls' largest); sd(k)/k median ${e(100*mean(z.map(x=> x.rel)), 4)} %; ${z.map(x=> `${x.name} ${e(x.v, 2)}`).join(', ')}`
+  for (const tag of new Set(zN.map(x=> x.tag))) cal('(c) largest |Δk| / sd', tag, e(Math.max(...zN.filter(x=> x.tag === tag && fin(x.v)).map(x=> x.v)), 3));
+  const tol = Math.max(1, ...zN.map(x=> x.v).filter(fin)), worst = Math.max(0, ...z.map(x=> x.v).filter(fin));
+  pass('(c) k', z.length ? worst <= tol : null, z.length ? `|Δk| / sd(k), largest ${e(worst, 3)} (tolerance ${e(tol, 3)}: 1, or the twins'/nulls' largest); sd(k)/k ${GASES.map(g=>{ const r = z.filter(x=> x.g === g).map(x=> 100*x.rel); return r.length ? `${GN[g]} ${e(Math.min(...r), 3)}–${e(Math.max(...r), 3)} %` : ''; }).filter(Boolean).join(', ')}; ${z.map(x=> `${x.name} ${e(x.v, 2)}`).join(', ')}`
     : 'needs every chromatogram of a run file (full mode)');
 }
 
@@ -200,7 +228,7 @@ pass('(b) areas: bias against R', biasOk.every(Boolean), `mean ΔA / SE by type 
     if (!sdT.has(key)){ const a = poolOf(run, q, g); sdT.set(key, a.length ? sdOf(Array.from({ length: 200 }, ()=> verdictTU(a.map(()=> a[Math.floor(R1.u()*a.length)])).T)) : NaN); }
     return sdT.get(key);
   };
-  /* a changed decision is explained when it is borderline (the area within 2 sd of T's sampling
+  /* a changed decision is explained when it is borderline (the area within Z_T sd of T's sampling
      scatter of both thresholds) or R's own decision there is unstable: a twin's free area on the
      other side of R's threshold, or a null deciding otherwise (other than `skip`) */
   const unstable = (q, g, skip)=>{
@@ -213,13 +241,26 @@ pass('(b) areas: bias against R', biasOk.every(Boolean), `mean ΔA / SE by type 
     items.forEach((_, q)=> GASES.forEach(g=>{
       const a = R.full.decided[q] && R.full.decided[q][g], b = run.full.decided[q] && run.full.decided[q][g];
       if (!a || !b || a.det === b.det) return;
-      const border = Math.abs(a.free - a.T) <= 2*tSd(R, q, g) && Math.abs(b.free - b.T) <= 2*tSd(run, q, g), fr = unstable(q, g, run.tag);
+      const border = Math.abs(a.free - a.T) <= Z_T*tSd(R, q, g) && Math.abs(b.free - b.T) <= Z_T*tSd(run, q, g), fr = unstable(q, g, run.tag);
       out.push({ q, g, explained: border || fr, m: `${nameOf(q)} ${GN[g]}: ${a.det ? 'det' : 'not'} → ${b.det ? 'det' : 'not'}, (A − T) / sd(T) ${e((a.free - a.T)/tSd(R, q, g), 2)} → ${e((b.free - b.T)/tSd(run, q, g), 2)}${border ? ' (borderline)' : fr ? ' (R unstable there)' : ' ✗'}` });
     }));
     return out;
   };
+  N0.forEach(n=>{ const c = changes(n); cal('(d) decisions changed (unexplained)', n.tag, `${c.length} (${c.filter(x=> !x.explained).length})`); });
   const ch = changes(C), un = ch.filter(x=> !x.explained), tolU = N0.length ? Math.max(0, ...N0.map(n=> changes(n).filter(x=> !x.explained).length)) : TOL0.unexplained;
   const sus = items.reduce((s, _, q)=> s + GASES.filter(g=> R.full.decided[q] && R.full.decided[q][g] && C.full.decided[q][g] && R.full.decided[q][g].sus !== C.full.decided[q][g].sus).length, 0);
+  // how far the candidate's noise areas moved from R's, piece by piece (the same pieces), in units of each pool's RMS
+  const moved = run =>{
+    let n = 0, m01 = 0, m1 = 0;
+    items.forEach((_, q)=> GASES.forEach(g=>{
+      const a = (R.full.results[q].gases[g] || {}).noise || [], b = (run.full.results[q].gases[g] || {}).noise || [], s = rms(poolOf(R, q, g));
+      if (a.length !== b.length || !(s > 0)) return;
+      a.forEach((v, i)=>{ const d = Math.abs(b[i] - v)/s; n++; m01 += d > 0.1; m1 += d > 1; });
+    }));
+    return `${e(100*m01/n, 1)} %, ${e(100*m1/n, 1)} %`;
+  };
+  N0.forEach(n=> cal('(d) noise areas moved > 0.1, > 1 RMS', n.tag, moved(n)));
+  console.log(`| (d) info: the noise areas, piece by piece, moved by > 0.1 and > 1 of their RMS | — | C ${moved(C)}${N0.length ? `; R's nulls ${N0.map(n=> `${n.tag} ${moved(n)}`).join(', ')}` : ''} |`);
   pass('(d) decisions', un.length <= tolU, `${ch.length} of ${items.length*2} changed, ${un.length} unexplained (neither borderline nor where R is unstable) (tolerance ${tolU}${N0.length ? ': the nulls\'' : ''}); sus changed ${sus}${ch.length ? `; ${ch.map(x=> x.m).join('; ')}` : ''}`);
   // T and U against R's high-precision ones (hp)
   if (!R.hp) pass('(d) T and U against the high-precision reference', null, mode === 'q' ? 'full mode only' : `no hp part in ${RT} (ref.mjs --parts=hp)`);
@@ -244,7 +285,8 @@ pass('(b) areas: bias against R', biasOk.every(Boolean), `mean ΔA / SE by type 
     const st = (key, who)=> ({ rms: rms(units.map(u=> who(u)[key])), mean: mean(units.map(u=> who(u)[key])) });
     const res = ['T', 'U'].map(key =>{
       const r = st(key, u=> u.R), c = st(key, u=> u.C), nl = N0.map((_, i)=> st(key, u=> u.N[i]));
-      const tR = nl.length ? Math.max(0, ...nl.map(x=> x.rms - r.rms)) : TOL0.tRms, tM = nl.length ? Math.max(0, ...nl.map(x=> Math.abs(x.mean) - Math.abs(r.mean))) : TOL0.tMean;
+      N0.forEach((n, i)=> cal(`(d) ${key} against hp: RMS, mean (R: ${e(r.rms, 3)}, ${e(r.mean, 3)})`, n.tag, `${e(nl[i].rms, 3)}, ${e(nl[i].mean, 3)}`));
+      const tR = nl.length ? Math.max(0, ...nl.map(x=> Math.abs(x.rms - r.rms))) : TOL0.tRms, tM = nl.length ? Math.max(0, ...nl.map(x=> Math.abs(Math.abs(x.mean) - Math.abs(r.mean)))) : TOL0.tMean;
       return { key, ok: c.rms <= r.rms + tR && Math.abs(c.mean) <= Math.abs(r.mean) + tM, line: `${key}: RMS C ${e(c.rms, 3)} / R ${e(r.rms, 3)} (+${e(tR, 2)}), mean C ${e(c.mean, 3)} / R ${e(r.mean, 3)} (+${e(tM, 2)})` };
     });
     pass('(d) T and U against the high-precision reference', units.length ? res.every(x=> x.ok) : null, `${units.length} thresholds (file or standard, gas), (X − X_hp) / sampling sd at the plan's size; ${res.map(x=> x.line).join('; ')}${N0.length ? '' : ' (tolerances provisional: no nulls)'}`);
@@ -297,6 +339,11 @@ else {
   pass('(f) synthetic', oks.every(Boolean), `${pairs.length} synthetic chromatograms; ${lines.join('; ')}`);
 }
 
+if (flag('calib')){
+  const stats = [...new Set(Object.values(CAL).flatMap(o=> Object.keys(o)))], tags = Object.keys(CAL);
+  console.log(`\n## R's perturbations against R (the tolerances' sources)\n\n| statistic | ${tags.join(' | ')} |\n|---|${tags.map(()=> '---:').join('|')}|`);
+  for (const st of stats) console.log(`| ${st} | ${tags.map(t=> CAL[t][st] ?? '—').join(' | ')} |`);
+}
 const failed = verdicts.filter(([, v])=> v === false).map(([n])=> n.split(' ')[0]), na = verdicts.filter(([, v])=> v === null).length;
 console.log(`\nGATE: ${failed.length ? `FAIL (${[...new Set(failed)].join(', ')})` : 'PASS'}${na ? ` (${na} not judged in this mode)` : ''}${N0.length ? '' : '; no nulls: (a) refits, (d) on provisional tolerances'}`);
 process.exit(0);

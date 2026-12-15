@@ -81,21 +81,25 @@ node gate.mjs $D $O --cand=NAME --list
 ### The criteria
 
 Every cost is R's: ½Σr² of R's own `windowProblem` (the model, its priors, τ1's prior, the limits)
-on the fit's own points, whatever engine made the fit. A **twin** of R (its free fits perturbed, as
-above) is a change of path as harmless as any: so each tolerance is **the largest value R's six
-twins reach against R** (computed in each gate call from R's runs), and for what the twins cannot
-show (the refits, the decisions, T and U), the largest a **null** reaches: a full integration of R
-perturbed (`ref.mjs --null`: `R-n7` the start × (1 + 1e−7), `R-sc` the data × (1 + 1e−12), `R-nM`
-the start × (1 − 1e−9); the gate takes every run made with `--null`). A candidate that does better
-than R anywhere gains by it: every test is one-sided.
+on the fit's own points, whatever engine made the fit. A **twin** of R (its free fits and its
+refits made again, perturbed as above) is a change of path as harmless as any: so each tolerance is
+**the largest value R's perturbations reach against R** (in magnitude, so that a candidate may differ from R as much as R differs from itself) (computed in each gate call from R's runs,
+`gate.mjs --calib` prints them), and for what the twins cannot show (the decisions, T and U), the
+largest a **null** reaches: a full integration of R perturbed (`ref.mjs --null`: `R-n7` the start ×
+(1 + 1e−7), `R-sc` the data × (1 + 1e−12), `R-nM` the start × (1 − 1e−9); the gate takes every run
+made with `--null`). `R-sc` is also a different draw of the noise pieces: the app seeds their
+places from the chromatogram's own bits (`seededBy`), so 90 % of its noise areas differ from R's
+(36 % by more than their RMS), against 2.7 % (0.7 %) for `R-n7`: it is T's and U's sampling
+scatter, measured. A candidate that does better than R anywhere gains by it: every test is
+one-sided.
 
 | | criterion | PASS when | tolerance from |
 |---|---|---|---|
-| (a) | **minima**: per window (each free fit; each refit by the gases held), C's cost against R's | Σ Δcost ≤ the twins' largest \|Σ\|; the sign test of worse against better (by > 1e−6 of the cost) p ≥ 0.05; windows worse than R by more than R's own scatter there (the twins' and nulls' largest \|Δcost\| on that window, ≥ 1e−6 of its cost) no more than a twin shows against the other perturbations | R's twins (free fits); the nulls (refits) |
-| (b) | **areas**: mean \|A − A_best\| / SE, A_best the best known minimum (the lowest cost any run in OUT reached on those points: R, its twins, starts, nulls, every candidate), SE R's fit sd, by type (the H₂ standards' H₂, the O₂ standards' O₂, the runs' H₂ and O₂, S310) | C's ≤ R's + the twins' largest excess, overall and by type; C's bias against R (mean ΔA / SE) by type within the twins' largest \|bias\|, unless C is nearer the best known there | R's twins |
+| (a) | **minima**: per window (each free fit; each refit by the gases held), C's cost against R's | Σ Δcost ≤ the largest \|Σ\| of R's perturbations; the sign test of worse against better (by > 1e−6 of the cost) p ≥ 0.05; windows worse than R by more than R's own scatter there (the twins' and nulls' largest \|Δcost\| on that window, ≥ 1e−6 of its cost) no more than a perturbation shows against the others, and of them those worse by > 1 in cost (Δχ² > 2: another minimum) no more either | R's twins and nulls |
+| (b) | **areas**: mean \|A − A_best\| / SE, A_best the best known minimum (the lowest cost any run in OUT reached on those points: R, its twins, starts, nulls, every candidate), SE R's fit sd, by type (the H₂ standards' H₂, the O₂ standards' O₂, the runs' H₂ and O₂, S310) | C's ≤ R's + the largest \|difference\| of R's perturbations, overall and by type; C's bias against R (mean ΔA / SE) by type within the twins' largest \|bias\|, unless C is nearer the best known there | R's twins |
 | (c) | **k** (transferK over each run file's GC table, by gas) | \|Δk\| ≤ 1 sd of k (the areas drawn again with their uncertainty, the larger of the fit's sd and the noise areas' RMS, 100 times), or the twins' and nulls' largest if larger | R's twins, nulls |
-| (d) | **decisions** | every changed decision explained: borderline (the area within 2 sd of T's sampling scatter, the noise areas resampled, of both R's and C's threshold), or where R's own decision is unstable (a twin's free area on the other side of R's threshold, or a null deciding otherwise); no more unexplained ones than a null shows | nulls |
-| (d) | **T and U** against R's high-precision ones (`hp`: the noise fits × 8 on 2026.03.02, 2026.11.17, 2026.11.19 and the four quick standards), in units of their sampling sd at the plan's size (the hp pool subsampled) | C's RMS and \|mean\| over the thresholds ≤ R's + the nulls' largest excess | nulls (without: 0.5 sd, provisional) |
+| (d) | **decisions** | every changed decision explained: borderline (the area within 3 sd of T's sampling scatter, the noise areas resampled, of both R's and C's threshold), or where R's own decision is unstable (a twin's free area on the other side of R's threshold, or a null deciding otherwise); no more unexplained ones than a null shows | nulls |
+| (d) | **T and U** against R's high-precision ones (`hp`: the noise fits × 8 on 2026.03.02, 2026.11.17, 2026.11.19 and the four quick standards), in units of their sampling sd at the plan's size (the hp pool subsampled) | C's RMS and \|mean\| over the thresholds ≤ R's + the nulls' largest \|difference\| | nulls (without: 0.5 sd, provisional) |
 | (e) | **fragility** (gc-final §7: a twin moving a peak's area by > 0.1 of its sd or its sd by > 0.1 of itself; ≥ 1 sd in brackets) | C's total and ≥ 1 sd counts ≤ R's | strict |
 | (f) | **synthetic** (`synth.mjs`: series made from R's fits of 8 run chromatograms, 4 of A and 4 of B, 20 chromatograms each; the gases at 0, 3 sd, 10 sd and their fitted area; the detector's noise; integrated as the app does) | false detections: the one-sided sign test on the blanks C and R decide differently, p ≥ 0.05; \|bias\| and mean squared error at 10 sd and at the fitted level ≤ R's + 1.96 se of the paired difference | sampling (paired) |
 
@@ -110,6 +114,47 @@ the robust pass capped at 30 evaluations (`rob30`), **FAIL** on (a) (5 windows w
 scatter, against 3 for a twin), (b) (the H₂ standard twice as far from its best known minimum)
 and (e) (6 fragile fits, 6 by ≥ 1 sd, against R's 3 (2)).
 
+## R, the reference (`ref.mjs`, full mode)
+
+R's runs, kept in the scratchpad (`gcfast/R`, 3 MB): the full integration of the 442
+chromatograms, the free fits and refits under the six twins, the varied starts, the synthetic
+series and the high-precision noise fits; and the full integrations of its nulls `R-n7`, `R-sc`,
+`R-nM`. R's full results are the same to the bit as gc-p2d-speed's stored run (442 of 442), and its
+fragility is gc-final §7's `p2d` row exactly.
+
+| | A (120) | B (300) | standards (21) |
+|---|---:|---:|---:|
+| free fits: χ²ᵣ median (> 4) | 2.89 (4) | 2.23 (12) | 2.78 (6) |
+| restarted (χ²ᵣ > 4 or the step 3 sd off its prior); S310's rebound | 6; 1 | 12; 0 | 8; 3 |
+| noise fits, refits a chromatogram | 24.9, 0.72 | 20.0, 0.37 | 38.0, 0.95 |
+| cpu a chromatogram (the worker's thread, a shared machine) | 2.06 s | 2.45 s | 6.89 s |
+| above its best known minimum (R's own model) by > 1 in cost (by > 10) | 4 (0) | 6 (1) | 6 (4) |
+
+- **Time:** 1 127 s of cpu for the whole set (gc-p2d-speed's 969 s was on an idle machine; the
+  shared one here makes every engine 10–20 % slower in cpu, so only interleaved ratios count).
+- **Fragility** (gc-final §7): H₂ standards 0 (0), O₂ standards 9 (8), the runs' H₂ 3 (0), O₂ 2 (1),
+  S310 10 (9): 24 (18) in all.
+- **The best known minima** (R's model, every run in `gcfast`: R, its twins, varied starts and nulls):
+  R's mean |A − A_best| / SE is 0.004 in the H₂ standards, 0.019 and 0.036 for the runs' H₂ and O₂,
+  0.12 for S310, but **2.7 in the O₂ standards**, where six of R's fits sit above a minimum
+  another run found (four by more than 10 in cost: Σ 2 366). The varied starts alone find a
+  lower cost in 270 of 441 windows, by more than 1 in 13. **gc-final's best known minima** (the
+  lowest χ²ᵣ of any model among the gc-final runs still kept: v626 and its twins, `p2c`, the
+  sawtooth and `p2d` with their twins): R is 0.39 and 0.47 SE from their areas in the runs' H₂ and
+  O₂, 2.1 and 3.3 in the H₂ and O₂ standards, 0.44 for S310, its χ²ᵣ 0.09 above theirs in mean
+  (`gate.mjs --gcfinal=DIR`, information only: another model's minimum is not R's to reach).
+- **k:** its sd (the areas drawn again with their uncertainty) is 0.020–0.078 % for H₂ (B's four
+  files with H₂ in the table) and 0.70–1.40 % for O₂; R's twins move it by at most 0.008 of it.
+- **T and U against the high-precision reference** (`hp`: 127 chromatograms with their noise fits
+  × 8, 2 586 s of cpu; 14 thresholds: 3 run files × 2 gases, 4 standards × 2): R's T sits
+  +0.77 of its sampling sd above the reference in mean (RMS 1.30), U +0.51 (RMS 0.99): R's own
+  draw of noise pieces is on the high side; `R-sc`, another draw, +0.19 (0.79) and −0.09 (0.92);
+  `R-n7`, the same draw on another path, +0.74 (1.12) and +0.49 (0.84).
+- **Synthetic** (64 blanks a gas, 32 chromatograms at each level): false detections H₂ 4 (6.3 %),
+  O₂ 1 (1.6 %); at 10 sd the bias +0.43 sd (H₂) and +0.14 sd (O₂), RMSE 1.85 and 1.96 sd; at the
+  fitted level −0.05 and +0.21 sd, RMSE 2.38 and 1.96 sd; detected at 3 sd 21 and 6 of 32, at
+  10 sd 32 and 31.
+
 ## Scripts (`scripts/`)
 
 Every script that reads the user's data takes its folder as an argument, writes outside the
@@ -122,3 +167,4 @@ repository (OUT, in the scratchpad) and prints only aggregates, counts, timings 
 | `synth.mjs` | the synthetic series, made once from R's full run (no fit of their own) |
 | `gate.mjs` | the gate: (a)–(f) against R, the tolerances from R's twins and nulls, PASS or FAIL |
 | `bench.mjs` | v626, R and candidates timed in one process, interleaved, cpu and wall |
+| `profile.mjs` | where R's time goes: the fits, their passes, the solver's parts (the SVD's QR and sweeps apart), the analytic start, the fits' set-up; the layers' shares and what each would gain if free |
