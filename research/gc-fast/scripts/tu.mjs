@@ -9,7 +9,8 @@
      of (X − X*) / sd, X* from R's noise fits × m less the plan's own set, sd T's sampling sd at the
      plan's size (the standards': less their largest tenth, a standard's T being the largest of its 19
      noise areas, which one stuck noise fit moves by tens of sd); C's RMS no larger than R's by more
-     than the nulls' largest difference.
+     than the nulls' largest difference beyond 1.96 of its se (the thresholds resampled: the RMS of
+     a few dozen thresholds moves by several hundredths under any change of path).
    - (dS) signed and paired, threshold by threshold against R: the sign tests (two-sided) of
      ln(T_C/T_R), of the Harrell–Davis 95th percentile's ln ratio and of the top 10 %'s move over the
      run files' thresholds, and of T and HD over the standards', each p ≥ 0.01 (five tests: a
@@ -111,12 +112,13 @@ export function critT(TH, C, nulls){
     const L = TH.filter(th=> th.std === std && th.hp);
     if (!L.length){ rows.push({ name: `(dT) T and U against the hp, ${fam}`, ok: null, line: 'no reference' }); continue; }
     const err = (x, key)=> L.map(th=>{ const v = x === 'R' ? th.R : th.runs[x]; return (v[key] - th.hp[key])/th.hp[`s${key}`]; });
-    const st = (x, key)=>{ const v = err(x, key); return { rms: std ? trimmedRms(v) : rms(v), mean: mean(v) }; };
+    const agg = v => std ? trimmedRms(v) : rms(v), st = (x, key)=>{ const v = err(x, key); return { rms: agg(v), mean: mean(v), v }; }, u = rng(std ? 41 : 43).u;
+    const picks = Array.from({ length: 2*NB }, ()=> L.map(()=> Math.floor(u()*L.length)));
     const res = ['T', 'U'].map(key =>{
-      const r = st('R', key), c = st(C, key), nl = nulls.map(n=> st(n, key));
+      const r = st('R', key), c = st(C, key), nl = nulls.map(n=> st(n, key)), se = sdOf(picks.map(ix=> agg(ix.map(i=> c.v[i])) - agg(ix.map(i=> r.v[i]))));
       nulls.forEach((n, i)=>{ (cal[n] ||= {})[`(dT) ${fam}: ${key} RMS, mean (R ${e(r.rms, 3)}, ${e(r.mean, 3)})`] = `${e(nl[i].rms, 3)}, ${e(nl[i].mean, 3)}`; });
-      const tol = Math.max(0, ...nl.map(x=> Math.abs(x.rms - r.rms)));
-      return { ok: c.rms <= r.rms + tol, line: `${key}: RMS C ${e(c.rms, 3)} / R ${e(r.rms, 3)} (+${e(tol, 3)}), signed mean C ${e(c.mean, 3)} / R ${e(r.mean, 3)}` };
+      const tol = Math.max(0, ...nl.map(x=> Math.abs(x.rms - r.rms))), ok = c.rms - r.rms - Z95*se <= tol;
+      return { ok, line: `${key}: RMS C ${e(c.rms, 3)} / R ${e(r.rms, 3)} (C − R ± se ${e(c.rms - r.rms, 3)} ± ${e(se, 3)}; tolerance ${e(tol, 3)})${ok ? '' : ' ✗'}, signed mean C ${e(c.mean, 3)} / R ${e(r.mean, 3)}` };
     });
     rows.push({ name: `(dT) T and U against the hp, ${fam}`, ok: res.every(x=> x.ok), line: `${L.length} thresholds, (X − X*) / sampling sd${std ? ', the RMS less the largest tenth' : ''}; ${res.map(x=> x.line).join('; ')}` });
   }

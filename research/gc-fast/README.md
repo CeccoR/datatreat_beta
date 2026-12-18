@@ -258,18 +258,20 @@ R-nM and R-feTscale, on R's own noise pieces; R-sc is another draw of the pieces
 | (b) | v1's distance; **the bias by type less its own worst window**, C's and each twin's | the twins' largest such bias: H₂ standards 0.0037, **O₂ standards 0.94** (v1 11.4: one window of `nudge7`), the runs' H₂ 3.6e−4 and O₂ 4.4e−4, S310 0.027 SE (v1 0.167) | a shift of the free areas of a type by those SE; one window on another minimum is (a)'s |
 | (c), (e), (f) | as v1 | | |
 | (d) | decisions, as v1 | no unexplained flip | outliers only: a shift of T below 3 sd(T) shows in (dS), (dF), (f2) |
-| (dT) | **T and U against the reference, every run file (18 thresholds) and standard (42)**, (X − X*) / T's sampling sd at the plan's size (the standards' RMS less their largest tenth: a standard's T is its largest of 19 noise areas, which one stuck noise fit moves by tens of sd) | C's RMS ≤ R's + the nulls' largest difference | a loss of accuracy of T or U as large as another draw of the pieces: ±5 % of T on every threshold |
+| (dT) | **T and U against the reference, every run file (18 thresholds) and standard (42)**, (X − X*) / T's sampling sd at the plan's size (the standards' RMS less their largest tenth: a standard's T is its largest of 19 noise areas, which one stuck noise fit moves by tens of sd) | C's RMS − R's − 1.96 se ≤ the nulls' largest difference (se: the thresholds resampled) | a gross loss of accuracy only (T 10 % off on every threshold): a shift is (dS)'s, (dF)'s, (dC)'s and (f2)'s to see |
 | (dS) | **signed and paired, threshold by threshold against R**: two-sided sign tests of ln(T_C/T_R), of the Harrell–Davis 95th percentile's ln ratio and of the top 10 %'s move (of both runs' mean, in the pool's RMS) over the 18 run-file thresholds, and of T and HD over the 42 standards'; the mean ln(HD ratio), overall and by gas | each p ≥ 0.01 (five tests: family-wise 0.05); \|mean\| − 1.96 se ≤ the path nulls' largest \|mean\| (se: the paired bootstrap, chromatograms resampled in their file) | a systematic shift of the upper tail: ±0.5 % of T on every threshold (with `nRobF4`'s own path scatter beside it) for the sign tests, ±1–2 % for the mean |
 | (dF) | **the false-alarm rate**: the share of R's reference pieces (not the plan's) above each run-file T, C's mean excess over R's | excess − 1.96 se ≤ the path nulls' largest (one-sided) | T 0.5 % low on every threshold (beside `nRobF4`'s own scatter: its excess 0.06 → 0.12 points) |
-| (dC) | **against the converged noise fits** (6 thresholds): mean \|ln(HD / HD_tight)\| and mean \|top 10 % move\| against the tight run, C's excess over R's | excess − 1.96 se ≤ the path nulls' largest | a tail stopped short (or overshot) by 1 % of T |
-| (f2) | **synthetic with power** (`synth2.mjs`): 8 templates × 4 series × 40 chromatograms, the tested gas alternating, **512 blanks a gas**, 32 chromatograms at each of 1, 2, 3, 5 sd; a blank pool of 150 a template and gas | the blanks C only detects against R only, one-sided exact p ≥ 0.05; the smoothed rate (each series' T against its template's blank pool, each engine's own free fits) C − R − 1.96 se ≤ the nulls' largest; the detections at 1–5 sd not fewer (one-sided p ≥ 0.05) | the sign test a rise of the rate by about one point (5 % → 6 %); the smoothed rate a few tenths of a point |
+| (dC) | **against the converged noise fits** (6 thresholds): mean \|ln(HD / HD_tight)\| and mean \|top 10 % move\| against the tight run, C's excess over R's | excess − 1.96 se ≤ the path nulls' largest | a tail stopped 1 % short (or 2 % long) |
+| (f2) | **synthetic with power** (`synth2.mjs`): 8 templates × 4 series × 40 chromatograms, the tested gas alternating, **512 blanks a gas**, 32 chromatograms at each of 1, 2, 3, 5 sd; a blank pool of 150 a template and gas | the blanks C only detects against R only, one-sided exact p ≥ 0.05; the smoothed rate (each series' T against its template's blank pool, each engine's own free fits) C − R − 1.96 se ≤ the nulls' largest; the detections at 1–5 sd not fewer (one-sided p ≥ 0.05) | the smoothed rate T 2 % low on every series (+0.23 points of false detections); the blanks' sign test a rise of about one point (T some 8 % low); the detections T 3 % high |
 
 **Calibrated** (`gate.mjs --v2 --calib`, full mode; each null judged as a candidate with the other
-three as its nulls): R-n7, R-sc, R-nM and R-feTscale **PASS** every criterion; the noise study's
-`nRobF4,nTolF5,nNoSd` (whose `nTolF5` the review found biases T low) **FAILS** (dS) (HD 15 down /
-3 up, p 0.008; top 10 % 17 / 1, p 1.4e−4; mean ln(HD ratio) −1.28 % ± 0.48 % against 0.12 %) and
-(dC) (its top 10 % 0.035 of the RMS from the converged fits against R's 0.0015); its runner-up
-`nRobF4,nNoSd` **PASSES** (T 8 / 8, HD 9 / 9, top 10 % 13 / 5, p 0.096; mean −0.19 % ± 0.39 %).
+three as its nulls; R-n7, R-sc and R-nM with their synthetic series with power): R-n7, R-sc, R-nM
+and R-feTscale **PASS** every criterion; the noise study's `nRobF4,nTolF5,nNoSd` (whose `nTolF5`
+the review found biases T low) **FAILS** (dS) (HD 15 down / 3 up, p 0.008; top 10 % 17 / 1,
+p 1.4e−4; mean ln(HD ratio) −1.28 % ± 0.48 % against 0.12 %), (dC) (its top 10 % 0.035 of the RMS
+from the converged fits against R's 0.0015) and (f2) (the smoothed false-detection rate
++0.125 ± 0.042 points against the nulls' 0.010); its runner-up `nRobF4,nNoSd` **PASSES** (T 8 / 8,
+HD 9 / 9, top 10 % 13 / 5, p 0.096; mean −0.19 % ± 0.39 %; (f2) +0.031 ± 0.044 points).
 With the reference out of the plan's own pieces R's T is +0.075 of its sampling sd from it on the
 run files (RMS 1.06; v1: +0.77, 1.30), so a fall no longer reads as a gain. Of the starts study's
 K5, gate v1 passed; v2 **fails** it on (dS) (mean ln(HD ratio) +3.5 % ± 1.2 %: `wNoiseAll`'s

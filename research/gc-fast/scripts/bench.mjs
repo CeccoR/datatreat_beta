@@ -1,6 +1,7 @@
 /* The time: v626, R and candidates, interleaved in one process (gc-p2d-speed's bench.mjs, with the
    threads' cpu time beside the wall time):
-     node bench.mjs DATA OUT [--cands="[PATH::]SPEC;…"] [--quick] [--rounds=5] [--fits=4] [--procs=1]
+     node bench.mjs DATA OUT [--cands="[PATH::]SPEC;…"] [--quick] [--rounds=5] [--fits=4] [--procs=1] [--offset=0] [--save=FILE]
+     node bench.mjs DATA OUT [--cands=…] --merge=FILE,FILE,…
    (a candidate: an engine factory's path and its spec, '::' between; the spec alone takes
    gc-p2d-speed's engine.mjs.) The chromatograms: the quick subset (2 a run file, 4 standards) or
    every one, each with its file's noise plan (the app's) capped at --fits noise fits a gas (0: as
@@ -10,14 +11,17 @@
    every engine alike; a round's ratio is an engine's time over v626's (and over R's) in that round,
    the median over the rounds kept with its range. --procs=2: the chromatograms split between two
    processes, each interleaving every engine, their rounds summed (for the full set; each process
-   one core). Prints timings only. */
+   one core). --save keeps the rounds' times (JSON) and --merge prints the rounds of several runs
+   together (the same engines): a long bench made a round at a time, each with its own --offset of
+   the rotation, survives a restart. Prints timings only. */
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { arg, flag, positional, modeOf, loadFiles, itemsOf, candidate, methodOf, R_SPEC, med, e } from './lib.mjs';
 import { planOf } from '../../gc-speed/scripts/lib.mjs';
 
-const [DATA, OUT] = positional(), mode = modeOf(), rounds = Number(arg('rounds', 5)), cap = Number(arg('fits', 4)), procs = Number(arg('procs', 1)), shard = arg('shard', '');
-if (!DATA || !OUT){ console.error('node bench.mjs DATA OUT [--cands="[PATH::]SPEC;…"] [--quick] [--rounds=5] [--fits=4] [--procs=1]'); process.exit(1); }
+import fs from 'node:fs';
+const [DATA, OUT] = positional(), mode = modeOf(), nRounds = Number(arg('rounds', 5)), cap = Number(arg('fits', 4)), procs = Number(arg('procs', 1)), shard = arg('shard', ''), offset = Number(arg('offset', 0));
+if (!DATA || !OUT){ console.error('node bench.mjs DATA OUT [--cands="[PATH::]SPEC;…"] [--quick] [--rounds=5] [--fits=4] [--procs=1] [--offset=0] [--save=FILE] [--merge=FILE,…]'); process.exit(1); }
 const CANDS = arg('cands', '').split(';').filter(Boolean).map(s=>{ const [a, b] = s.includes('::') ? s.split('::') : ['', s]; return { path: a, spec: b }; });
 const LIST = [{ path: '', spec: 'v626', name: 'v626' }, { path: '', spec: R_SPEC, name: 'R' }, ...CANDS.map((c, i)=> ({ ...c, name: `C${i + 1}` }))];
 const GROUPS = ['all', 'runs', 'standards'];
@@ -37,10 +41,10 @@ async function measure(part){
   // a warm-up: the first three chromatograms by every engine
   for (const j of jobs.slice(0, 3)) engines.forEach((en, k)=> en.E.integrateChromatogram(j.t, j.y, methodFor(k, j.f), j.plan));
   const out = [];
-  for (let r = 0; r < rounds; r++){
+  for (let r = 0; r < nRounds; r++){
     const t = engines.map(()=> Object.fromEntries(GROUPS.map(g=> [g, { wall: 0, cpu: 0 }])));
     jobs.forEach((j, i)=>{ for (let q = 0; q < engines.length; q++){
-      const k = (q + r + i) % engines.length, t0 = performance.now(), c0 = process.threadCpuUsage();
+      const k = (q + r + offset + i) % engines.length, t0 = performance.now(), c0 = process.threadCpuUsage();
       engines[k].E.integrateChromatogram(j.t, j.y, methodFor(k, j.f), j.plan);
       const c = process.threadCpuUsage(c0), dt = performance.now() - t0, dc = (c.user + c.system)/1000;
       for (const g of ['all', j.std ? 'standards' : 'runs']){ t[k][g].wall += dt; t[k][g].cpu += dc; }
@@ -52,7 +56,11 @@ async function measure(part){
 if (shard){ process.stdout.write(JSON.stringify(await measure(shard.split('/').map(Number)))); process.exit(0); }
 
 let n, R;
-if (procs > 1){
+if (arg('merge')){
+  const runs = arg('merge').split(',').map(f=> JSON.parse(fs.readFileSync(f, 'utf8')));
+  if (runs.some(x=> x.names.join() !== LIST.map(c=> c.spec).join())) throw new Error('--merge: runs of other engines');
+  n = runs[0].n; R = runs.flatMap(x=> x.rounds);
+} else if (procs > 1){
   const me = fileURLToPath(import.meta.url), parts = await Promise.all([...Array(procs).keys()].map(k=> new Promise((ok, no)=>{
     const ch = spawn(process.execPath, [me, ...process.argv.slice(2).filter(s=> !s.startsWith('--procs=')), `--shard=${k}/${procs}`], { stdio: ['ignore', 'pipe', 'inherit'] });
     let s = '';
@@ -62,6 +70,8 @@ if (procs > 1){
   n = parts.reduce((s, p)=> s + p.n, 0);
   R = parts[0].rounds.map((rd, r)=> rd.map((_, k)=> Object.fromEntries(GROUPS.map(g=> [g, { wall: parts.reduce((s, p)=> s + p.rounds[r][k][g].wall, 0), cpu: parts.reduce((s, p)=> s + p.rounds[r][k][g].cpu, 0) }]))));
 } else ({ n, rounds: R } = await measure(null));
+if (arg('save')) fs.writeFileSync(arg('save'), JSON.stringify({ n, names: LIST.map(c=> c.spec), rounds: R }));
+const rounds = R.length;
 
 const f3 = v => v.toFixed(3), cell = v => `×${f3(med(v))} [${f3(Math.min(...v))}, ${f3(Math.max(...v))}]`;
 const ratio = (k, b, g, key)=> R.map(rd=> rd[k][g][key]/rd[b][g][key]);

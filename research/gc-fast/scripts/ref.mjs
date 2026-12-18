@@ -1,6 +1,6 @@
 /* A candidate's runs on the user's data, kept for gate.mjs (README "How to judge a candidate"):
      node ref.mjs DATA OUT --tag=NAME [--engine=PATH] [--spec=SPEC] [--quick] [--parts=full,twins,synth]
-                  [--workers=2] [--null] [--hp-files=REGEX] [--hp-mult=8] [--synth-n=20] [--synth2-only=K,…]
+                  [--workers=2] [--null] [--hp-files=REGEX] [--hp-mult=8] [--synth-n=20] [--synth2-only=K,…] [--resume]
    (--engine: an engine factory, gc-p2d-speed's engine.mjs by default; --spec: its spec, R's by
    default: lib.mjs R_SPEC; --quick: the stratified subset, else every chromatogram; --null: a run
    of R perturbed, which gate.mjs takes as a null to calibrate its tolerances.) The parts:
@@ -21,8 +21,8 @@
    - hp: the high-precision noise fits (full mode): the files matching --hp-files and the quick
      subset's standards, each chromatogram's noise fits × --hp-mult (the same pieces first, then
      more), for T and U.
-   Everything goes to OUT/NAME/ (gzipped v8) with OUT/NAME/meta.json (spec, times); prints counts
-   and times only. */
+   Everything goes to OUT/NAME/ (gzipped v8) with OUT/NAME/meta.json (spec, times); --resume: the
+   parts already kept are not made again (a run cut off goes on). Prints counts and times only. */
 import os from 'node:os';
 import { arg, flag, positional, modeOf, loadFiles, itemsOf, candidate, integrate, jobsOf, slim, save, load, has, metaOf, saveMeta,
   methodOf, R_SPEC, TWINS, GASES, sum, e } from './lib.mjs';
@@ -48,8 +48,9 @@ function decide(E, its, results){
   return out;
 }
 const errors = r => r.results.filter(x=> !x || x.error).length, win0 = x =>{ const s = slim(x); return s && s.windows ? s.windows[0] : null; };
+const kept = part => flag('resume') && has(OUT, tag, part, mode);
 
-if (parts.includes('full')){
+if (parts.includes('full') && !kept('full')){
   const r = await integrate(en.url, jobsOf(en, files, items), W);
   save(OUT, tag, 'full', mode, { items, results: r.results.map(slim), decided: decide(en.E, items, r.results), cpu: r.cpu, wall: r.wall });
   log('full', r, items.length);
@@ -74,7 +75,7 @@ function refitsOf(tw, full){
 }
 if (parts.includes('twins')){
   const full = has(OUT, tag, 'full', mode) ? load(OUT, tag, 'full', mode) : null;
-  for (const t of TWINS){
+  for (const t of TWINS.filter(t=> !kept(`twin-${t}`))){
     const tw = await candidate(enginePath, `${spec},${t}`, OUT), r = await integrate(tw.url, jobsOf(tw, files, items, { plan: 'none' }), W);
     const t0 = performance.now(), held = full ? refitsOf(tw, full) : null;
     save(OUT, tag, `twin-${t}`, mode, { items, windows: r.results.map(win0), held, cpu: r.cpu, heldMs: performance.now() - t0 });
@@ -86,7 +87,7 @@ if (parts.includes('starts')){
   save(OUT, tag, 'starts', mode, { items, windows: r.results.map(win0), cpu: r.cpu });
   log('starts', r, items.length);
 }
-if (parts.includes('synth')){
+if (parts.includes('synth') && !kept('synth')){
   const n = Number(arg('synth-n', mode === 'q' ? 10 : 20));
   if (!has(OUT, '', 'synth-data', mode)){
     if (!has(OUT, 'R', 'full', mode)) throw new Error('the synthetic series are made from R\'s full run: run ref.mjs --tag=R --parts=full first');
