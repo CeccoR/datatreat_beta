@@ -68,5 +68,6 @@ const ratio = (k, b, g, key)=> R.map(rd=> rd[k][g][key]/rd[b][g][key]);
 console.log(`${n} chromatograms (${mode === 'q' ? 'the quick subset' : 'all'}; noise fits ${cap > 0 ? `capped at ${cap} a gas` : 'as planned'}), ${rounds} rounds interleaved${procs > 1 ? `, ${procs} processes` : ''}; each engine's time over v626's and over R's in each round (< 1: faster): median [min, max]\n`);
 console.log('| engine | cpu s a round (median) | × v626, cpu: all | run files | standards | × v626, wall: all | × R, cpu: all | run files | standards | × R, wall: all |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
 LIST.forEach((c, k)=> console.log(`| ${c.name}${c.name.startsWith('C') ? ` (${c.path ? `${c.path} ` : ''}${c.spec})` : ''} | ${e(med(R.map(rd=> rd[k].all.cpu))/1000, 1)} | ${GROUPS.map(g=> cell(ratio(k, 0, g, 'cpu'))).join(' | ')} | ${cell(ratio(k, 0, 'all', 'wall'))} | ${GROUPS.map(g=> cell(ratio(k, 1, g, 'cpu'))).join(' | ')} | ${cell(ratio(k, 1, 'all', 'wall'))} |`));
-if (flag('rounds-detail')) R.forEach((rd, r)=> console.log(`round ${r + 1}: ${LIST.map((c, k)=> `${c.name} ${e(rd[k].all.cpu/1000, 1)} s`).join(', ')}`));
+if (flag('rounds-detail')) R.forEach((rd, r)=> console.log(`round ${r + 1}: ${LIST.map((c, k)=> `${c.name} ${e(rd[k].all.cpu/1000, 1)} s (wall ${e(rd[k].all.wall/1000, 1)} s)`).join(', ')}`));
+console.log(`\ntotal over the ${rounds} rounds, cpu (wall): ${LIST.map((c, k)=> `${c.name} ${e(R.reduce((s, rd)=> s + rd[k].all.cpu, 0)/1000, 1)} s (${e(R.reduce((s, rd)=> s + rd[k].all.wall, 0)/1000, 1)} s)`).join(', ')}`);
 process.exit(0);

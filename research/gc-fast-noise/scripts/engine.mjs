@@ -61,10 +61,11 @@ function replaceOnce(src, a, b){
   return src.slice(0, at) + b + src.slice(at + a.length);
 }
 /* spec → { spec, E: the module, url (for workers), method: the default method with fit.x, scale },
-   its file written under dir */
-export async function engine(spec, dir){
+   its file written under dir; baseIn: an engine to build on in place of gc-p2d-speed's (gc-fast's
+   combo.mjs; the spec then holds this study's names alone) */
+export async function engine(spec, dir, baseIn = null){
   const names = spec.split(',').filter(Boolean), own = names.filter(n=> OPTIONS.includes(n));
-  const base = await p2dSpeed(names.filter(n=> !own.includes(n)).join(','), dir);
+  const base = baseIn || await p2dSpeed(names.filter(n=> !own.includes(n)).join(','), dir);
   if (!own.length) return { ...base, spec };
   let src = fs.readFileSync(fileURLToPath(base.url), 'utf8');
   const edits = [...new Set(own.flatMap(n=> NEEDS[n] || []))];

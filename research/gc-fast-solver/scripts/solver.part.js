@@ -13,6 +13,9 @@
                      blocked dot products, selectStep's quadratics from it (O(n²)), no augmented J;
      eq      (chol, cholF) the Gram matrix equilibrated before Cholesky (scale-free rank test);
      fb      (cholF) svdThin's way for an iteration whose pivots spread over 1e12 (cond(J) ≳ 1e6);
+     fbc     (cholF, eq) svdThin's way for an iteration whose equilibrated Gram matrix has an
+             estimated condition number over 1e12 (LAPACK dpocon's estimate from its Cholesky
+             factor: Hager's method), or no factor: fb's trigger made a condition estimate;
      csne    (chol, cholF) the Gauss–Newton step refined by the corrected semi-normal equations;
      warm    (la 'jac') the Jacobi sweeps started from the last iteration's right singular vectors;
      jtol    (la 'jac') a pair rotated only when |γ| > jtol·√(αβ) (the engine's: EPS);
@@ -194,6 +197,28 @@ function givensL(R, n, alpha){
   const L = new Float64Array(n*n);
   for (let i = 0; i < n; i++) for (let j = i; j < n; j++) L[j*n + i] = T[i*n + j];
   return L;
+}
+/* the 1-norm condition number of A (n × n, row-major, symmetric positive definite) estimated from its
+   Cholesky factor L as LAPACK's dpocon does: ‖A‖₁ times Hager's estimate of ‖A⁻¹‖₁ (at most five
+   pairs of solves with LLᵀ, O(n²) each); a lower bound of cond₁(A), within a small factor of it */
+function condChol(L, A, n){
+  const solve = x => solveLt(L, n, solveL(L, n, x));
+  let x = new Float64Array(n).fill(1/n), est = 0;
+  for (let it = 0; it < 5; it++){
+    const y = solve(x);
+    let ny = 0;
+    for (let i = 0; i < n; i++) ny += Math.abs(y[i]);
+    if (it > 0 && ny <= est) break;
+    est = ny;
+    const z = solve(y.map(v=> v >= 0 ? 1 : -1));
+    let j = 0;
+    for (let i = 1; i < n; i++) if (Math.abs(z[i]) > Math.abs(z[j])) j = i;
+    if (it > 0 && Math.abs(z[j]) <= dot(z, x)) break;
+    x = new Float64Array(n); x[j] = 1;
+  }
+  let n1 = 0;
+  for (let c = 0; c < n; c++){ let q = 0; for (let a = 0; a < n; a++) q += Math.abs(A[a*n + c]); n1 = Math.max(n1, q); }
+  return n1*est;
 }
 function solveL(L, n, b){ const y = Float64Array.from(b); for (let i = 0; i < n; i++){ let s = y[i]; for (let k = 0; k < i; k++) s -= L[i*n + k]*y[k]; y[i] = s/L[i*n + i]; } return y; }
 function solveLt(L, n, b){ const y = Float64Array.from(b); for (let i = n - 1; i >= 0; i--){ let s = y[i]; for (let k = i + 1; k < n; k++) s -= L[k*n + i]*y[k]; y[i] = s/L[i*n + i]; } return y; }
@@ -418,9 +443,10 @@ function selectStepQ(x, G, n, gH, p, pH, d, Delta, lb, ub, theta){
    residual of the augmented system r = Jh p + f, diag(√diagH) p from J itself, p += −G⁻¹(Jhᵀr +
    diagH·p), ref.steps times: the error then goes as cond(J), not cond(J)². ref: { J (row-major,
    unscaled), f, d, diagH, m, steps } */
-function cholFactor(G, gH, n, ref = null, eq = false, rtol = 0.01){
+function cholFactor(G, gH, n, ref = null, eq = false, rtol = 0.01, cest = false){
   /* eq: G equilibrated (unit diagonal, s = 1/√diag) before it is factored, its factor of G' + αS²
-     taken back to G + αI's (rows × 1/s): the test of rank and the pivots' spread scale-free */
+     taken back to G + αI's (rows × 1/s): the test of rank and the pivots' spread scale-free;
+     cest: the factored matrix's estimated condition number (condChol: fbc's trigger) */
   const sc = new Float64Array(n).fill(1);
   let dmax = 0;
   for (let a = 0; a < n; a++) dmax = Math.max(dmax, G[a*n + a]);
@@ -431,12 +457,13 @@ function cholFactor(G, gH, n, ref = null, eq = false, rtol = 0.01){
     for (let a = 0; a < n; a++) for (let c = 0; c < n; c++) Ge[a*n + c] = G[a*n + c]*sc[a]*sc[c];
     w = sc.map(v=> v*v); unit = 1;
   }
-  const factorAt = a =>{
-    const L = cholL(Ge, n, a, w);
+  const back = L =>{
     if (L && eq) for (let i = 0; i < n; i++){ const k = 1/sc[i]; for (let j = 0; j <= i; j++) L[i*n + j] *= k; }
     return L;
   };
-  const L0 = factorAt(0);
+  const factorAt = a => back(cholL(Ge, n, a, w));
+  // α = 0: the factored matrix's own factor first, for the condition estimate, then taken back
+  const Le = cholL(Ge, n, 0, w), cond = Le ? (cest ? condChol(Le, Ge, n) : NaN) : Infinity, L0 = back(Le);
   // the pivots of the factored matrix (G's, or G′'s), against its own scale
   const piv = j => eq ? (L0[j*n + j]*sc[j])**2 : L0[j*n + j]**2;
   let fullRank = !!L0, gn = null;
@@ -458,7 +485,7 @@ function cholFactor(G, gH, n, ref = null, eq = false, rtol = 0.01){
   const regAt = a => a === 0 ? L0 : factorAt(a);
   let lo = Infinity, hi = 0;
   if (L0) for (let a = 0; a < n; a++){ const v = piv(a); lo = Math.min(lo, v); hi = Math.max(hi, v); }
-  return { solve: (Delta, alpha)=> trFromFactor(n, gH, gn, fullRank, regAt, n*EPS*dmax, Delta, alpha, rtol), accel: (r, alpha)=> regSolve(regAt(alpha), n, r), spread: L0 ? hi/lo : Infinity };
+  return { solve: (Delta, alpha)=> trFromFactor(n, gH, gn, fullRank, regAt, n*EPS*dmax, Delta, alpha, rtol), accel: (r, alpha)=> regSolve(regAt(alpha), n, r), spread: L0 ? hi/lo : Infinity, cond };
 }
 /* sdChol: fitOnce's diagonal of pinv(JᵀJ) by an equilibrated Cholesky where JᵀJ is well conditioned
    (cond ≤ tr(G)·tr(G⁻¹) ≤ 1e13, so that numpy's pinv drops no eigenvalue), G⁻¹'s diagonal
@@ -489,7 +516,7 @@ function invDiag(G, n){
 export const LACHECK = { svdThin, invDiag, pinvDiagSym, factor(S, t, A, b){
   const { m, n } = t;
   const one = new Float64Array(n).fill(1), ref = S.csne ? { J: t.Jh, f: b.subarray(0, m), d: one, diagH: t.diagH, m, steps: S.csne } : null;
-  if (S.la === 'cholF') return cholFactor(gramOf(t.Jh, m, n, one, t.diagH, {}), t.gH, n, ref, !!S.eq);
+  if (S.la === 'cholF') return cholFactor(gramOf(t.Jh, m, n, one, t.diagH, {}), t.gH, n, ref, !!S.eq, 0.01, !!S.fbc);
   return factorOf(S, { V: null }, A, b, t.Jh, t.gH, t.diagH, m, n, m + n);
 } };
 /* sl1: softL1 with its powers in closed form (t = 1 + (f/C)²: ρ′ = t^−½, ρ″ = −½t^−³ᐟ²/C², so
@@ -701,10 +728,11 @@ function trfPlain(fun, jac, x0, lbIn, ubIn, { xScale = null, loss = 'linear', fS
     if (gram){
       Gq = gramCols(st, m, n, d, diagH);
       if (SOLVER_STATS.on) SOLVER_STATS.nla++;
-      fac = cholFactor(Gq, gH, n, S.csne ? { J, f, d, diagH, m, steps: S.csne } : null, !!S.eq, S.atol || 0.01);
+      fac = cholFactor(Gq, gH, n, S.csne ? { J, f, d, diagH, m, steps: S.csne } : null, !!S.eq, S.atol || 0.01, !!S.fbc);
     }
-    // fb: where the normal equations are ill-conditioned (Cholesky's squared pivots spread over 1e12: cond(J) ≳ 1e6), svdThin's way
-    if (gram && S.fb && !(fac.spread <= 1e12)){
+    /* where the normal equations are ill-conditioned, svdThin's way: fb, Cholesky's squared pivots spread over 1e12 (cond(J) ≳ 1e6);
+       fbc, the equilibrated Gram matrix's estimated condition number over 1e12, or no factor */
+    if (gram && ((S.fb && !(fac.spread <= 1e12)) || (S.fbc && !(fac.cond <= 1e12)))){
       if (SOLVER_STATS.on) SOLVER_STATS.fallback = (SOLVER_STATS.fallback || 0) + 1;
       Gq = null; fac = null;
     }

@@ -10,8 +10,10 @@ function reboundLS(t, y, win, fit, r){
   const sys = new Set(win.peaks.flatMap((pk, k)=> pk.gas ? [] : Array.from({ length: NP }, (_, i)=> NP*k + i)));
   const p0 = (fit.x || {}).rbSys ? { over: Array.from(r.p, (v, i)=> [i, v]).filter(([i])=> !sys.has(i)) } : Object.assign(Float64Array.from(r.p), { warm: true });
   let b = fitOnce(t, y, win, fit, { excluded: r.excluded, p0 }), nfev = b.nfev, restarted = false, restartWon = false;
-  // rbLSr: and the χ²ᵣ > 4 restart (fitPeaksOnce's: the cold start, no robust pass), the lower cost kept
-  if ((fit.x || {}).rbRestart && b.chi2r > fit.restart.chi2r){
+  /* rbLSr: and the χ²ᵣ > 4 restart (fitPeaksOnce's: the cold start, no robust pass), the lower cost kept; rbStep: also where a
+     step lies more than fit.restart.stepSds of its sd from its prior, fitPeaksOnce's second test */
+  const far = (fit.x || {}).rbStep && (win.steps || []).some((sg, k)=> sg.prior && Math.abs(b.steps[k].h - sg.prior.h) > fit.restart.stepSds*sg.prior.hSd);
+  if ((fit.x || {}).rbRestart && (b.chi2r > fit.restart.chi2r || far)){
     const c = fitOnce(t, y, win, fit, { excluded: r.excluded });
     nfev += c.nfev; restarted = true;
     if (c.cost < b.cost){ b = c; restartWon = true; }

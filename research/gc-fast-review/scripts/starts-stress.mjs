@@ -1,6 +1,6 @@
 /* Synthetic stress cases for the refits' warm start (wHeldAll) and S310's rebound as one
    least-squares pass (rbLSs), R against a candidate on the same chromatograms:
-     node starts-stress.mjs DATA OUT RUNS --cand=PATH::SPEC [--draws=10] [--templates=A:2,B:2,O2std:2] [--tag=NAME] [--report]
+     node starts-stress.mjs DATA OUT RUNS --cand=PATH::SPEC [--draws=10] [--templates=A:2,B:2,O2std:2] [--cases=REGEX] [--tag=NAME] [--report]
    (OUT: gc-fast's runs folder, R's full run the templates' source; RUNS: the output folder.) Each case
    edits a template's vector (starts-lib.mjs) before the noise is drawn: H₂ or O₂ negative (−3, −6,
    −10 of its sd: the free fit's peak below 0, so its refit, the gas held at 0, starts far from where
@@ -12,8 +12,8 @@
    (the same spikes and excluded zones; else counted apart): the costs (the fits' own, the same
    problem in both), C better and worse by more than 1e−6 of the cost and by more than 1 (Δχ² > 2:
    another minimum), Σ Δcost, the largest; the rebounds each made; the areas' moves in the free fits
-   in units of R's sd. Each case is kept in RUNS/NAME/stress-*.json (resumable); --report prints the
-   aggregates. */
+   in units of R's sd. Each case is kept in RUNS/NAME/stress-*.json (resumable; --cases: those whose
+   name matches REGEX only); --report prints the aggregates. */
 import fs from 'node:fs';
 import path from 'node:path';
 import { arg, flag, positional, loadFiles, load, candidate, methodOf, R_SPEC, fin, sum, e } from '../../gc-fast/scripts/lib.mjs';
@@ -41,9 +41,10 @@ if (!flag('report')){
   const templates = templatesOf(files, full, Object.fromEntries(arg('templates', 'A:2,B:2,O2std:2').split(',').map(x=> x.split(':')).map(([k, v])=> [k, Number(v)])));
   const [cp, cs] = arg('cand').split('::'), EN = [await candidate('', R_SPEC, RUNS), await candidate(cp, cs, RUNS)];
   const synth = templates.map(tp=> synthOf(EN[0], files, tp)), plan = { fits: 0, own: false };
+  const only = new RegExp(arg('cases', '.'));
   CASES.forEach(([name, kinds, edit], ci)=>{
     const file = path.join(DIR, `stress-${slug(name)}.json`);
-    if (fs.existsSync(file)) return;
+    if (fs.existsSync(file) || !only.test(name)) return;
     const t0 = performance.now(), out = [];
     templates.forEach((tp, ti)=>{
       if (!kinds.includes(tp.kind)) return;

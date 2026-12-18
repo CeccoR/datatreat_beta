@@ -67,6 +67,8 @@ const X = {
   rbLSr: { rbRestart: true },
   // … with the system peaks started cold (not at their bound) in that pass
   rbLSs: { rbRestart: true, rbSys: true },
+  // (with rbLSs) its restart also where the step lies more than fit.restart.stepSds of its sd from its prior, as fitPeaksOnce's
+  rbStep: { rbStep: true },
   // S310 (a system peak) from its raw shape down to 8 × the noise (the gases' gate stays 20), where its asymmetry is in range
   sys8: x =>{ x.cs = { ...x.cs, sysGate: 8, inRange: true }; },
   // the generic start's shape (the peaks below the analytic start's gate) at the priors' means, or at the population's
@@ -84,7 +86,10 @@ const X = {
   heldNoRs: { ctx: { held: { restart: 'never' } } },
 };
 // the options that need text edits besides
-const NEEDS = { rbLSr: 'rbLS', rbLSs: 'rbLS', sys8: 'sysCheck', csPop: 'csPopEdit', csPopO: 'csPopEdit', wNoise: 'warmCalls', wNoiseAll: 'warmCalls', wHeld: 'warmCalls', wHeldAll: 'warmCalls' };
+const NEEDS = { rbLSr: 'rbLS', rbLSs: 'rbLS', rbStep: 'rbLS', sys8: 'sysCheck', csPop: 'csPopEdit', csPopO: 'csPopEdit', wNoise: 'warmCalls', wNoiseAll: 'warmCalls', wHeld: 'warmCalls', wHeldAll: 'warmCalls' };
+
+// this study's names (gc-fast's combo.mjs: which layer a name belongs to)
+export const OWN = new Set([...Object.keys(EDITS), ...Object.keys(X)]);
 
 function replaceOnce(src, a, b){
   const at = src.indexOf(a);
@@ -92,10 +97,11 @@ function replaceOnce(src, a, b){
   return src.slice(0, at) + b + src.slice(at + a.length);
 }
 /* spec → { spec, E: the module, url (for workers), method: the default method with fit.x, scale },
-   its file written under dir */
-export async function engine(spec, dir){
-  const names = spec.split(',').filter(Boolean), own = names.filter(n=> EDITS[n] || X[n]);
-  const base = await fast(names.filter(n=> !own.includes(n)).join(','), dir);
+   its file written under dir; baseIn: an engine to build on in place of gc-p2d-speed's (gc-fast's
+   combo.mjs; the spec then holds this study's names alone) */
+export async function engine(spec, dir, baseIn = null){
+  const names = spec.split(',').filter(Boolean), own = names.filter(n=> OWN.has(n));
+  const base = baseIn || await fast(names.filter(n=> !own.includes(n)).join(','), dir);
   const method = structuredClone(base.method);
   for (const n of own.filter(n=> X[n])){
     if (typeof X[n] === 'function') X[n](method.fit.x);

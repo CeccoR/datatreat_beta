@@ -1,6 +1,6 @@
 /* A candidate's runs on the user's data, kept for gate.mjs (README "How to judge a candidate"):
      node ref.mjs DATA OUT --tag=NAME [--engine=PATH] [--spec=SPEC] [--quick] [--parts=full,twins,synth]
-                  [--workers=2] [--null] [--hp-files=REGEX] [--hp-mult=8] [--synth-n=20]
+                  [--workers=2] [--null] [--hp-files=REGEX] [--hp-mult=8] [--synth-n=20] [--synth2-only=K,…]
    (--engine: an engine factory, gc-p2d-speed's engine.mjs by default; --spec: its spec, R's by
    default: lib.mjs R_SPEC; --quick: the stratified subset, else every chromatogram; --null: a run
    of R perturbed, which gate.mjs takes as a null to calibrate its tolerances.) The parts:
@@ -16,6 +16,8 @@
      known one;
    - synth: the synthetic series (synth.mjs, made once from R's full run, tag R) integrated as the
      app does: false detections, the areas' bias and RMSE;
+   - synth2: gate v2's synthetic series with power (synth2.mjs: about 500 blanks a gas, blank
+     pools), full mode, a template at a time (synth2-<k>, resumable; --synth2-only: those templates);
    - hp: the high-precision noise fits (full mode): the files matching --hp-files and the quick
      subset's standards, each chromatogram's noise fits × --hp-mult (the same pieces first, then
      more), for T and U.
@@ -25,6 +27,7 @@ import os from 'node:os';
 import { arg, flag, positional, modeOf, loadFiles, itemsOf, candidate, integrate, jobsOf, slim, save, load, has, metaOf, saveMeta,
   methodOf, R_SPEC, TWINS, GASES, sum, e } from './lib.mjs';
 import { makeSynth } from './synth.mjs';
+import { synth2Templates, synth2Jobs } from './synth2.mjs';
 import { finitePoints } from '../../gc-fragile/scripts/lib.mjs';
 
 const [DATA, OUT] = positional(), tag = arg('tag'), mode = modeOf(), W = Number(arg('workers', 2));
@@ -102,6 +105,16 @@ if (parts.includes('synth')){
   });
   save(OUT, tag, 'synth', mode, { results: out, cpu: r.cpu });
   log('synth', r, jobs.length);
+}
+if (parts.includes('synth2')){
+  if (mode !== 'f') throw new Error('the synthetic series with power are a full-mode part');
+  const R = await candidate('', R_SPEC, OUT), tps = synth2Templates(files, load(OUT, 'R', 'full', 'f')), only = arg('synth2-only', '');
+  for (const [k, tp] of tps.entries()){
+    if (has(OUT, tag, `synth2-${k}`, mode) || (only && !only.split(',').map(Number).includes(k))) continue;
+    const { jobs, collect } = synth2Jobs(R, en, files, tp, k), r = await integrate(en.url, jobs, W);
+    save(OUT, tag, `synth2-${k}`, mode, { ...collect(r.results), cpu: r.cpu });
+    log(`synth2-${k}`, r, jobs.length);
+  }
 }
 if (parts.includes('hp')){
   if (mode !== 'f') throw new Error('the high-precision noise fits are a full-mode part');

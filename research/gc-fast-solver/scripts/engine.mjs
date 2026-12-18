@@ -19,7 +19,7 @@ import { engine as p2dSpeed } from '../../gc-p2d-speed/scripts/engine.mjs';
 export const R_SPEC = 'p2d,tolF6,rebound,cs,csWinSteps,vfT1,vfsd0.1,cache,red,reuse,jacobi';
 const PART = new URL('solver.part.js', import.meta.url), AT = 'export function leastSquaresTrf(';
 const SOLVER = {
-  port: {}, jac: { la: 'jac' }, warm: { la: 'jac', warm: true }, more: { la: 'more' }, chol: { la: 'chol' }, cholF: { la: 'cholF' }, csne: { csne: 1 }, csne2: { csne: 2 }, fb: { fb: true }, sl1: { sl1: true }, vp: { vp: true }, eq: { eq: true }, irls: { irls: true }, noLastJ: { noLastJ: true }, sdChol: { sdChol: true }, atol1: { atol: 0.1 },
+  port: {}, jac: { la: 'jac' }, warm: { la: 'jac', warm: true }, more: { la: 'more' }, chol: { la: 'chol' }, cholF: { la: 'cholF' }, csne: { csne: 1 }, csne2: { csne: 2 }, fb: { fb: true }, fbc: { fbc: true }, sl1: { sl1: true }, vp: { vp: true }, eq: { eq: true }, irls: { irls: true }, noLastJ: { noLastJ: true }, sdChol: { sdChol: true }, atol1: { atol: 0.1 },
   ...Object.fromEntries([6, 8, 10, 12].map(e=> [`jtol${e}`, { la: 'jac', jtol: 10**-e }])),
   trX4: { tr: 'x4' }, trN: { tr: 'nielsen' }, geo: { geo: true }, lm: { lm: true },
   ...Object.fromEntries([2, 3, 5].map(k=> [`broy${k}`, { broyden: k }])),
@@ -63,6 +63,9 @@ const CAPTURE = [['export function fitPeaks(t, y, win, fitIn, start = null){', `
 export function fitPeaks(t, y, win, fitIn, start = null){
   if (CAPTURE.list) CAPTURE.list.push({ t: Float64Array.from(t), y: Float64Array.from(y), win: structuredClone(win), fit: structuredClone(fitIn), start: start && Float64Array.from(start), ctx: FIT_STATS.ctx, absent: FIT_STATS.ctx === 'noise' ? FIT_STATS.absent : null });`]];
 
+// this study's names (gc-fast's combo.mjs: which layer a name belongs to)
+export const OWN = new Set([...Object.keys(SOLVER), ...Object.keys(PROBES), 'capture']);
+
 function replaceOnce(src, a, b){
   const at = src.indexOf(a);
   if (at < 0 || src.indexOf(a, at + 1) >= 0) throw new Error(`the text to replace is found ${at < 0 ? 'nowhere' : 'twice'}: ${a.slice(0, 60)}`);
@@ -70,10 +73,11 @@ function replaceOnce(src, a, b){
 }
 /* spec → { spec, E: the module, url (for workers), method: the default method with fit.x, scale },
    its file written under dir. Every engine of this study holds solver.part.js (an empty solver: the
-   engine's own path, the same doubles as gc-p2d-speed's). */
-export async function engine(spec, dir){
-  const names = spec.split(',').filter(Boolean), own = names.filter(n=> SOLVER[n] || PROBES[n] || n === 'capture');
-  const base = await p2dSpeed(names.filter(n=> !own.includes(n)).join(','), dir);
+   engine's own path, the same doubles as gc-p2d-speed's). baseIn: an engine to build on in place of
+   gc-p2d-speed's (gc-fast's combo.mjs; the spec then holds this study's names alone). */
+export async function engine(spec, dir, baseIn = null){
+  const names = spec.split(',').filter(Boolean), own = names.filter(n=> OWN.has(n));
+  const base = baseIn || await p2dSpeed(names.filter(n=> !own.includes(n)).join(','), dir);
   let src = replaceOnce(fs.readFileSync(fileURLToPath(base.url), 'utf8'), AT, fs.readFileSync(PART, 'utf8') + AT);
   for (const [a, b] of EDITS) src = replaceOnce(src, a, b);
   if (own.includes('capture')) for (const [a, b] of CAPTURE) src = replaceOnce(src, a, b);

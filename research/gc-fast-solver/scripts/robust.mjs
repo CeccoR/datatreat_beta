@@ -1,5 +1,5 @@
 /* The solver's numerical robustness on synthetic least-squares problems (no user data): each
-   factor of solver.part.js ('svd' the engine's, 'more', 'chol', 'cholF', with csne and fb) runs
+   factor of solver.part.js ('svd' the engine's, 'more', 'chol', 'cholF', with csne, fb and fbc) runs
    leastSquaresTrf (trfX) from the same start on problems made to break it:
      rank     two areas on the same Gaussian (a rank-deficient J at every point);
      zero     a parameter the model does not use (a zero column);
@@ -50,7 +50,7 @@ const P = [
   problem('scale', (x, t)=> 1e6*x[0]*G(t, x[1], x[2]) + 1e-6*x[3], [1e-6, 4, 1, 1e6], [-I, 0, 0.1, -I], [I, 10, 5, I], [2e-6, 5, 0.8, 2e5]),
   problem('soft', (x, t)=> x[0]*G(t, x[1], x[2]) + x[3], [1, 4, 1, 0], [-I, 0, 0.1, -I], [I, 10, 5, I], [2, 5, 0.8, 0.2], { glitch: true, loss: 'soft_l1' }),
 ];
-const LA = [['svd', {}], ['more', { la: 'more' }], ['chol', { la: 'chol' }], ['cholF', { la: 'cholF' }], ['cholF+eq', { la: 'cholF', eq: true }], ['cholF+fb', { la: 'cholF', fb: true }], ['cholF+eq+fb', { la: 'cholF', eq: true, fb: true }]];
+const LA = [['svd', {}], ['more', { la: 'more' }], ['chol', { la: 'chol' }], ['cholF', { la: 'cholF' }], ['cholF+eq', { la: 'cholF', eq: true }], ['cholF+fb', { la: 'cholF', fb: true }], ['cholF+eq+fb', { la: 'cholF', eq: true, fb: true }], ['cholF+eq+fbc', { la: 'cholF', eq: true, fbc: true }]];
 console.log('| problem | factor | cost (svd\'s) | Δcost | status | evaluations | max |Δx| / scale | finite |\n|---|---|---:|---:|---:|---:|---:|---|');
 for (const p of P){
   let ref = null;

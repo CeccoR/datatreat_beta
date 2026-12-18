@@ -20,6 +20,11 @@ only (no other file of standards is read: `loadFiles` takes `CALS_filtrato` alon
 quotes only aggregates, counts, timings and file names.
 
 **In short:**
+- **Gate v2** (`gate.mjs --v2`, § Gate v2): the reviews' audit of the gate answered: T and U
+  against a high-precision reference on every run file and standard, signed and paired checks of
+  the noise areas' tail against R's path nulls, the false-alarm rate, a converged-fit check, 512
+  synthetic blanks a gas, and the O₂ standards' bias tolerance 0.94 SE in place of 11.4. R's four
+  nulls pass it, `nRobF4,nTolF5,nNoSd` fails it, `nRobF4,nNoSd` passes.
 - **The gate** (`gate.mjs`, criteria (a)–(f) below) judges a candidate against R on the minima,
   the areas against the best known minima, k, the decisions with T and U against a high-precision
   reference, the fragility and synthetic series; every tolerance is the magnitude of R's own
@@ -209,6 +214,68 @@ to the bit, so they speak only for k, the decisions, T and U):
 - Every null, gated against R with the other two as nulls, passes; so do R against itself, and
   in quick mode ftol 1e−7 and `robF6`, while `rob30` fails (a) and (e).
 
+## Gate v2 (`gate.mjs --v2`)
+
+The three reviews ([../gc-fast-review/](../gc-fast-review/)) found where the gate above is blind:
+(d)'s T and U read a high-precision reference on 3 run files only, the Pt files with a large H₂
+peak among those left out; they judge |mean| and RMS against a reference R's own draw sits +0.77 sd
+above, so a fall of T reads as a gain; a changed decision is "borderline" within 3 sd of T's
+sampling scatter, so no shift of T below 3 sd shows; (f)'s 64 blanks a gas cannot see a doubling
+of the false detections; the O₂ standards' bias tolerance (11.4 SE) is one window of one twin; and
+(a), (b), (e) cannot see a candidate that changes the noise fits alone. Gate v2 keeps v1's
+criteria where they work and adds what the reviews asked for. v1 runs as before (no `--v2`).
+
+```sh
+# the references (once): R's noise fits × m on every run file and standard, and run to convergence
+node hp2.mjs $D $O $F/hp --name=R-hp-gate --from=$O/R/hp.f.bin.gz                # 03.02, 11.17, 11.19, 4 standards × 8
+node hp2.mjs $D $O $F/hp --name=R-hp-0303 --from=…/gcfast-review-noise/hpR-0303.bin.gz
+node hp2.mjs $D $O $F/hp --name=R-hp-pt --from=…/gcfast-review-starts/out/R-hpPt/hp.f.bin.gz --files='^2026\.11\.(04|10|12)'
+node hp2.mjs $D $O $F/hp --name=R-hp-1116-HG --files='^(2026\.11\.16|HG)' --mult=4
+node hp2.mjs $D $O $F/hp --name=R-hp-std --files='^CALS' --skip-quick --mult=8
+node hp2.mjs $D $O $F/tight --name=T-0303 --from=…/gcfast-review-noise/hpT-0303.bin.gz   # and T-1117
+node hp2.mjs $D $O $F/tight --name=T-1104 --files='^2026\.11\.04' --mult=1 --ctx='{"tol":{"ftol":1e-10,"xtol":1e-10,"gtol":1e-10}}'
+# each run (R, its nulls R-n7, R-sc, R-nM, and every candidate): the synthetic series with power
+node ref.mjs $D $O --tag=NAME --engine=PATH --spec=SPEC --parts=full,twins,synth,synth2 --workers=4
+node gate.mjs $D $O --cand=NAME --v2 --refs=$F --list [--calib]
+node power.mjs $D $O --refs=$F [--base=TAG]                                        # what each criterion sees
+```
+
+**The references** (`hp2.mjs`, `F=…/scratchpad/gcfast-final`; R's runs, set 0 of each the plan's
+own pieces, the same to the bit as R's full run): every run file with R's noise fits × 8
+(2026.03.02, 03.03, 11.17, 11.19) or × 4 (11.04, 11.10, 11.12, 11.16, `HG`), every standard × 8;
+the reviews' runs reused, 2026.11.16, `HG` and 17 standards made here (1 490 s of cpu). The
+reference of a threshold is R's sets 1 … m − 1, **not the plan's own set**: R's plan-size T is then
+an independent draw against it (v1's pool held R's own pieces). And R's noise fits run to
+convergence (ftol = xtol = gtol = 1e−10, the plan's pieces) on the three files where a loose
+noise fit showed most: 2026.03.03, 11.17 (the noise review's) and 11.04 (195 s).
+
+**The criteria** (every tolerance from R's own perturbations, as in v1; "path nulls" are R-n7,
+R-nM and R-feTscale, on R's own noise pieces; R-sc is another draw of the pieces):
+
+| | criterion | PASS when | what it catches (`power.mjs`, and the reviews' cases) |
+|---|---|---|---|
+| (a) | v1's, and **the windows beyond R's scatter, worse against better** | as v1, and the one-sided sign test of worse against better p ≥ the perturbations' smallest (0.027 for the free fits; 0.05 for the refits) | a lean to the worse side such as `robF6`'s 40 worse against 17 better (p 0.002); R's perturbations land on both sides alike |
+| (b) | v1's distance; **the bias by type less its own worst window**, C's and each twin's | the twins' largest such bias: H₂ standards 0.0037, **O₂ standards 0.94** (v1 11.4: one window of `nudge7`), the runs' H₂ 3.6e−4 and O₂ 4.4e−4, S310 0.027 SE (v1 0.167) | a shift of the free areas of a type by those SE; one window on another minimum is (a)'s |
+| (c), (e), (f) | as v1 | | |
+| (d) | decisions, as v1 | no unexplained flip | outliers only: a shift of T below 3 sd(T) shows in (dS), (dF), (f2) |
+| (dT) | **T and U against the reference, every run file (18 thresholds) and standard (42)**, (X − X*) / T's sampling sd at the plan's size (the standards' RMS less their largest tenth: a standard's T is its largest of 19 noise areas, which one stuck noise fit moves by tens of sd) | C's RMS ≤ R's + the nulls' largest difference | a loss of accuracy of T or U as large as another draw of the pieces: ±5 % of T on every threshold |
+| (dS) | **signed and paired, threshold by threshold against R**: two-sided sign tests of ln(T_C/T_R), of the Harrell–Davis 95th percentile's ln ratio and of the top 10 %'s move (of both runs' mean, in the pool's RMS) over the 18 run-file thresholds, and of T and HD over the 42 standards'; the mean ln(HD ratio), overall and by gas | each p ≥ 0.01 (five tests: family-wise 0.05); \|mean\| − 1.96 se ≤ the path nulls' largest \|mean\| (se: the paired bootstrap, chromatograms resampled in their file) | a systematic shift of the upper tail: ±0.5 % of T on every threshold (with `nRobF4`'s own path scatter beside it) for the sign tests, ±1–2 % for the mean |
+| (dF) | **the false-alarm rate**: the share of R's reference pieces (not the plan's) above each run-file T, C's mean excess over R's | excess − 1.96 se ≤ the path nulls' largest (one-sided) | T 0.5 % low on every threshold (beside `nRobF4`'s own scatter: its excess 0.06 → 0.12 points) |
+| (dC) | **against the converged noise fits** (6 thresholds): mean \|ln(HD / HD_tight)\| and mean \|top 10 % move\| against the tight run, C's excess over R's | excess − 1.96 se ≤ the path nulls' largest | a tail stopped short (or overshot) by 1 % of T |
+| (f2) | **synthetic with power** (`synth2.mjs`): 8 templates × 4 series × 40 chromatograms, the tested gas alternating, **512 blanks a gas**, 32 chromatograms at each of 1, 2, 3, 5 sd; a blank pool of 150 a template and gas | the blanks C only detects against R only, one-sided exact p ≥ 0.05; the smoothed rate (each series' T against its template's blank pool, each engine's own free fits) C − R − 1.96 se ≤ the nulls' largest; the detections at 1–5 sd not fewer (one-sided p ≥ 0.05) | the sign test a rise of the rate by about one point (5 % → 6 %); the smoothed rate a few tenths of a point |
+
+**Calibrated** (`gate.mjs --v2 --calib`, full mode; each null judged as a candidate with the other
+three as its nulls): R-n7, R-sc, R-nM and R-feTscale **PASS** every criterion; the noise study's
+`nRobF4,nTolF5,nNoSd` (whose `nTolF5` the review found biases T low) **FAILS** (dS) (HD 15 down /
+3 up, p 0.008; top 10 % 17 / 1, p 1.4e−4; mean ln(HD ratio) −1.28 % ± 0.48 % against 0.12 %) and
+(dC) (its top 10 % 0.035 of the RMS from the converged fits against R's 0.0015); its runner-up
+`nRobF4,nNoSd` **PASSES** (T 8 / 8, HD 9 / 9, top 10 % 13 / 5, p 0.096; mean −0.19 % ± 0.39 %).
+With the reference out of the plan's own pieces R's T is +0.075 of its sampling sd from it on the
+run files (RMS 1.06; v1: +0.77, 1.30), so a fall no longer reads as a gain. Of the starts study's
+K5, gate v1 passed; v2 **fails** it on (dS) (mean ln(HD ratio) +3.5 % ± 1.2 %: `wNoiseAll`'s
+wider tail) and (dC). The solver study's H, which failed v1's (d) on one bimodal noise fit of a
+standard, **passes** v2 (its T and U are R's on every file).
+
 ## Where R's time goes (`profile.mjs`)
 
 gc-p2d-speed's timers (`prof`) and this study's (the SVD's QR apart from its sweeps, the analytic
@@ -313,8 +380,13 @@ repository (OUT, in the scratchpad) and prints only aggregates, counts, timings 
 | script | what it does |
 |---|---|
 | `lib.mjs` | the data (the run files and `CALS_filtrato` only, with the run files' GC tables), the quick subset, a candidate (factory and spec; `v626` the app's engine), the integration on the app's pool with each chromatogram's thread cpu, R's cost of any fit, the runs' gzipped files |
-| `ref.mjs` | a candidate's runs: `full`, `twins` (free fits and refits), `starts`, `synth`, `hp` |
+| `ref.mjs` | a candidate's runs: `full`, `twins` (free fits and refits), `starts`, `synth`, `synth2`, `hp` |
 | `synth.mjs` | the synthetic series, made once from R's full run (no fit of their own) |
-| `gate.mjs` | the gate: (a)–(f) against R, the tolerances from R's twins and nulls, PASS or FAIL |
+| `gate.mjs` | the gate: (a)–(f) against R, the tolerances from R's twins and nulls, PASS or FAIL; `--v2`, gate v2 |
+| `tu.mjs` | gate v2's criteria on the noise areas ((dT), (dS), (dF), (dC)) and on the synthetic series with power ((f2)), for `gate.mjs --v2` and `power.mjs` |
+| `hp2.mjs` | gate v2's references: R's noise fits × m on every run file and standard, and run to convergence; or one made before, imported |
+| `synth2.mjs` | gate v2's synthetic series with power (512 blanks a gas, blank pools), made again from R's full run by `ref.mjs --parts=synth2` |
+| `power.mjs` | what gate v2's criteria see: a null (or a candidate) with its noise areas × (1 + b), judged |
+| `combo.mjs` | an engine factory: the layers' candidates together (gc-fast-starts', gc-fast-noise's, gc-fast-solver's options, each layer's own edits in turn) |
 | `bench.mjs` | v626, R and candidates timed in one process, interleaved, cpu and wall |
 | `profile.mjs` | where R's time goes: the fits, their passes, the solver's parts (the SVD's QR and sweeps apart), the analytic start, the fits' set-up; the layers' shares and what each would gain if free |

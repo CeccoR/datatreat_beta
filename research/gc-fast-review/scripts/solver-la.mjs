@@ -16,7 +16,11 @@
    the Gauss–Newton step's norm) of H's step (cholF + eq, or svdThin's where fb fires) against
    svdThin's, and the predicted reduction from the Gram matrix (selectStepQ's) against the one
    from J (selectStep's); and whether a condition estimate of the equilibrated Gram matrix from its
-   Cholesky factor (LAPACK's dpocon: Hager's method, O(n²)) would catch what the spread misses. Prints, by family and band of cond(J): the share fb takes, the errors'
+   Cholesky factor (LAPACK's dpocon: Hager's method, O(n²)) would catch what the spread misses; and
+   H′, the solver with that estimate in fb's place (gc-fast-solver's fbc: the engine's own estimate,
+   from cholFactor, svdThin's way above 1e12): where it fires, and its steps silent and off by more
+   than 1e−6 and 1e−3 of svdThin's (gc-fast's FINAL.md: the Kahan and svd families at cond(J)
+   1e6–1e8 must have none). Prints, by family and band of cond(J): the share fb takes, the errors'
    median and largest, and the matrices whose step is off by > 1e−3 with fb silent. */
 import path from 'node:path';
 import { engine, R_SPEC } from '../../gc-fast-solver/scripts/engine.mjs';
@@ -94,10 +98,12 @@ function preds(t, s){
   const g = dot(gH, s);
   return [-(0.5*qJ + g), -(0.5*qG + g)];
 }
-// a matrix judged (solver-lib.mjs), with H's step's predicted reduction both ways and cholF's own largest error
+/* a matrix judged (solver-lib.mjs), with H's step's predicted reduction both ways and cholF's own largest error; fbc: the
+   engine's condition estimate fires (H′ takes svdThin's step), eH: H′'s step's error (0 where it is svdThin's) */
 function one(Jh, bounds){
   const t = traced(Jh, bounds), j = judgeMatrix(K, t), [pJ, pG] = preds(t, (j.fb ? j.svd : j.chol).solve(j.D, null)[0]);
-  return { ...j, ePred: Math.abs(pG - pJ)/Math.abs(pJ), eC: Math.max(Number.isFinite(j.eGN) ? j.eGN : 0, j.eTR) };
+  const eC = Math.max(Number.isFinite(j.eGN) ? j.eGN : 0, j.eTR), fbc = !(K.factor({ la: 'cholF', eq: true, fbc: true }, t, Float64Array.from(t.A), Float64Array.from(t.b)).cond <= 1e12);
+  return { ...j, ePred: Math.abs(pG - pJ)/Math.abs(pJ), eC, fbc, eH: fbc ? 0 : eC };
 }
 const FAM = {
   svd: [1e3, 1e4, 1e5, 3e5, 1e6, 3e6, 1e7, 1e8].map(k=> [()=> svdMat(logSpaced(k)), `κ ${e(k, 0)}`]),
@@ -107,15 +113,15 @@ const FAM = {
   scaled: [1e3, 1e5, 1e6, 1e7].map(k=> [()=> scaledMat(k), `κ ${e(k, 0)}, columns × 1e±6`]),
 };
 console.log(`${m} × ${n} (+ ${n} rows of diag(diagH)), ${REPS} matrices a cell, half with 3 bounds active (diagH > 0)\n`);
-console.log('| family | cell | cond(J): median [range] | equilibrated cond(J): median [max] | spread / its square, median [min] | fb fires | GN step: rel. error median [max] (fb silent) | boundary step: median [max] (fb silent) | predicted reduction, G against J: median [max] | silent and off by > 1e−3 |');
-console.log('|---|---|---:|---:|---:|---:|---:|---:|---:|---:|');
+console.log('| family | cell | cond(J): median [range] | equilibrated cond(J): median [max] | spread / its square, median [min] | fb fires | GN step: rel. error median [max] (fb silent) | boundary step: median [max] (fb silent) | predicted reduction, G against J: median [max] | silent and off by > 1e−3 | H′ (fbc): fires; silent and off by > 1e−6 (> 1e−3); largest error |');
+console.log('|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
 const BANDS = [[0, 1e5], [1e5, 1e6], [1e6, 1e7], [1e7, Infinity]], band = {};
 for (const [fam, cells] of Object.entries(FAM)) for (const [mk, label] of cells){
   const R = Array.from({ length: REPS }, (_, r)=> one(mk(), r % 2 ? 3 : 0)), silent = R.filter(x=> !x.fb);
   R.forEach(x=>{ const b = BANDS.findIndex(([lo, hi])=> x.condEq >= lo && x.condEq < hi); (band[b] ||= []).push(x); });
   const mx = a => a.length ? Math.max(...a.filter(Number.isFinite)) : NaN, md = a => quant(a, 0.5);
   const sq = R.map(x=> x.spread/x.condEq**2);
-  console.log(`| ${fam} | ${label} | ${e(md(R.map(x=> x.cond)))} [${e(Math.min(...R.map(x=> x.cond)))}, ${e(mx(R.map(x=> x.cond)))}] | ${e(md(R.map(x=> x.condEq)))} [${e(mx(R.map(x=> x.condEq)))}] | ${e(md(sq))} [${e(Math.min(...sq.filter(Number.isFinite)))}] | ${R.filter(x=> x.fb).length}/${REPS} | ${e(md(silent.map(x=> x.eGN)))} [${e(mx(silent.map(x=> x.eGN)))}] | ${e(md(silent.map(x=> x.eTR)))} [${e(mx(silent.map(x=> x.eTR)))}] | ${e(md(silent.map(x=> x.ePred)))} [${e(mx(silent.map(x=> x.ePred)))}] | ${silent.filter(x=> x.eGN > 1e-3 || x.eTR > 1e-3).length} |`);
+  console.log(`| ${fam} | ${label} | ${e(md(R.map(x=> x.cond)))} [${e(Math.min(...R.map(x=> x.cond)))}, ${e(mx(R.map(x=> x.cond)))}] | ${e(md(R.map(x=> x.condEq)))} [${e(mx(R.map(x=> x.condEq)))}] | ${e(md(sq))} [${e(Math.min(...sq.filter(Number.isFinite)))}] | ${R.filter(x=> x.fb).length}/${REPS} | ${e(md(silent.map(x=> x.eGN)))} [${e(mx(silent.map(x=> x.eGN)))}] | ${e(md(silent.map(x=> x.eTR)))} [${e(mx(silent.map(x=> x.eTR)))}] | ${e(md(silent.map(x=> x.ePred)))} [${e(mx(silent.map(x=> x.ePred)))}] | ${silent.filter(x=> x.eGN > 1e-3 || x.eTR > 1e-3).length} | ${R.filter(x=> x.fbc).length}/${REPS}; ${R.filter(x=> x.eH > 1e-6).length} (${R.filter(x=> x.eH > 1e-3).length}); ${e(mx(R.map(x=> x.eH)))} |`);
 }
 console.log('\nBy band of the equilibrated cond(J), every family together:\n\n| equilibrated cond(J) | matrices | fb fires | silent: GN step error median [max] | boundary step median [max] | silent and off by > 1e−3 (> 1e−6) |\n|---|---:|---:|---:|---:|---:|');
 BANDS.forEach(([lo, hi], b)=>{
@@ -126,6 +132,6 @@ BANDS.forEach(([lo, hi], b)=>{
 const ALL = Object.values(band).flat(), bad = ALL.filter(x=> x.eC > 1e-3), fine = ALL.filter(x=> x.eC <= 1e-6);
 console.log(`\nThe triggers, every family together (${ALL.length} matrices; cholF's own step against svdThin's): wrong by > 1e−3 ${bad.length}, right to 1e−6 ${fine.length}\n`);
 console.log('| trigger | fires | catches the steps wrong by > 1e−3 | fires on steps right to 1e−6 |\n|---|---:|---:|---:|');
-for (const [name, fire] of [['fb: the pivots\' spread > 1e12', x=> x.fb], ['estimated cond(G) > 1e12 (dpocon)', x=> !(x.est <= 1e12)], ['estimated cond(G) > 1e10', x=> !(x.est <= 1e10)]])
+for (const [name, fire] of [['fb: the pivots\' spread > 1e12', x=> x.fb], ['estimated cond(G) > 1e12 (dpocon)', x=> !(x.est <= 1e12)], ['estimated cond(G) > 1e10', x=> !(x.est <= 1e10)], ['fbc: the engine\'s estimate > 1e12 (H′)', x=> x.fbc]])
   console.log(`| ${name} | ${ALL.filter(fire).length} | ${bad.filter(fire).length} of ${bad.length} | ${fine.filter(fire).length} of ${fine.length} |`);
 process.exit(0);
