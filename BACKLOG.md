@@ -224,8 +224,8 @@ was proposed; nothing here is in the code yet.
   peak at 340 s). With more windows, the chromatogram's initial view and its zoom reset
   (today the H₂/O₂ zone) may change.
 - **Any setup, not only the user's (research done, not implemented; research/gc-general/).**
-  The windows, positions and shape priors in DEFAULT_METHOD, and the gas list (h2, o2), are the
-  user's setup. The plan:
+  The windows, positions and shape priors in DEFAULT_METHOD, its injection (v628), and the gas
+  list (h2, o2), are the user's setup. The plan:
   - a declared setup per tab: expected peaks, each a gas or a system peak, with fit windows
     derived from them;
   - presets, the user's setup reproducing today's areas bit for bit;
@@ -296,7 +296,9 @@ was proposed; nothing here is in the code yet.
   - **Done:** every peak the injection's pulse (a jump and two slopes down to 0, ⊗ Gaussian ⊗ two
     tails); the analytic start for peaks ≥ 20 × the noise; ln τ1 ~ N(ln(V/F), 0.1) for each gas
     from the GC method's injection (loop volume, column flow, split ratio, purge: a row under the
-    windows in Windows, empty by default: no prior); S310 refitted ≥ 0 where it comes out
+    windows in Windows; empty by default in v627, from v628 the user's standard GC method's, TCD
+    Solo NoMet split: 0.25 mL, 14 mL/min, split 1:1, purge 0, V/F 0.536 s, in a new card and in a
+    project that saved none, the engine's id tcd-9); S310 refitted ≥ 0 where it comes out
     negative; the solver's step from the equilibrated normal equations (the SVD's above a condition
     estimate of 1e12), the noise fits' robust pass at ftol 1e−4, the refits warm-started. On the
     user's 442 chromatograms every result and decision the same to the bit as research/gc-fast's

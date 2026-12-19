@@ -91,8 +91,9 @@ export function gasTable(U, gases){
 // (DEFAULT_METHOD is deep-frozen: a card's method is a copy)
 export const clone = m => structuredClone(m);
 /* The GC method's injection (v627, gc-tcd.js DEFAULT_METHOD.injection: τ1's prior at the loop's
-   washout V/F), its four numbers as Windows shows them: each its key, its words, its unit, its
-   least value (MIN: above 0) and its decimals in the CSVs; empty, none (null), but the purge, 0. */
+   washout V/F; from v628 by default the user's standard GC method's, 0.25 mL, 14 mL/min, split
+   1:1, purge 0), its four numbers as Windows shows them: each its key, its words, its unit, its
+   least value (MIN: above 0) and its decimals in the CSVs; emptied, none (null), but the purge, 0. */
 const MIN = Number.MIN_VALUE;
 export const INJECTION = [
   { k: 'loop', label: 'loop', unit: 'mL', title: 'the sample loop\'s volume', min: MIN, dec: 3 },
@@ -103,9 +104,10 @@ export const INJECTION = [
 /* A method as a project holds it (RESTORED): the default's (or `base`'s: an edit's are its
    card's method's), each window's edges where the saved one has that window with edges that
    are numbers, its start before its end, and where it has an injection (v627) each of its
-   numbers within its rule, else none. What else a method holds is the engine's, as it is (a
-   v544 project's trapezoids ignored; an older one's injection none: no τ1 prior, CLAUDE.md's
-   new parameter at its default). */
+   numbers within its rule, else none (the purge 0; the loop, column or split emptied: no τ1
+   prior). What else a method holds is the engine's, as it is (a v544 project's trapezoids
+   ignored; one saved with no injection, to v626, the default's, CLAUDE.md's new parameter at
+   its default: the user's standard GC method, τ1's prior at V/F 0.536 s). */
 export function methodIn(U, m, base = DEFAULT_METHOD){
   const out = clone(base);
   const ws = U.isObj(m) && Array.isArray(m.windows) ? m.windows : [];

@@ -42,7 +42,10 @@
    - S310's rebound: a negative S310 refitted ≥ 0, its restart on χ²ᵣ > 4 and on a step beyond
      its prior, and not otherwise; a refit's start the free fit less the held peaks;
    - the noise fits' tolerance: the free fit and refits the same doubles with and without it,
-     the noise areas' T, U and upper tail within a few % and no one-sided shift. */
+     the noise areas' T, U and upper tail within a few % and no one-sided shift.
+   v628 (tcd-9): DEFAULT_METHOD's injection the user's standard GC method's (0.25 mL, 14 mL/min,
+   split 1:1, purge 0: V/F 15/28 s), so the chromatograms integrated by the default method have
+   τ1's prior; a fit without it, by a method whose injection is empty. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -81,8 +84,10 @@ function synth({ h2 = 2000, o2 = 800, s310 = 300, stepH = -12, noise = 1, spikeA
   if (spikeAt != null) y[t.indexOf(spikeAt)] += 150;
   return { t, y };
 }
-// The method with the injection of the user's instrument B (a 0.25 mL loop, 14 mL/min, split 1:1): V/F 15/28 s
-const withInjection = (inj = { loop: 0.25, column: 14, split: 1, purge: 0 })=>{ const m = structuredClone(G.DEFAULT_METHOD); m.injection = inj; return m; };
+// The default method with injection inj (the default's, from v628: the user's instrument B, a
+// 0.25 mL loop, 14 mL/min, split 1:1, V/F 15/28 s); NO_INJECTION's empty: no τ1 prior
+const NO_INJECTION = { loop: null, column: null, split: null, purge: 0 };
+const withInjection = inj =>{ const m = structuredClone(G.DEFAULT_METHOD); m.injection = inj; return m; };
 
 /* v588: a project's results are kept under the engine's id (gc-integ-model.js keyOf), and those
    of another id are integrated again as it opens: an engine changed under the same id would have
@@ -501,7 +506,7 @@ test('v627: no Jacobian at a robust pass\'s last point, one at a least-squares p
    vector and at the solution, within 1e-7 of each column's scale; the same doubles whether the
    residuals were last worked out at its point or elsewhere (the peaks' terms worked out again). */
 test('v626: a window\'s whole Jacobian against Richardson central differences of its residuals, at its start and at its solution', ()=>{
-  const { t, y } = synth(), fit = { ...G.DEFAULT_METHOD.fit, loopTime: G.loopTime(withInjection().injection) };
+  const { t, y } = synth(), fit = { ...G.DEFAULT_METHOD.fit, loopTime: G.loopTime(G.DEFAULT_METHOD.injection) };
   const P = G.windowProblem(t, y, G.DEFAULT_METHOD.windows[0], fit), { nPar, m } = P;
   assert.deepEqual([P.npk, P.ng, P.nb, nPar, m], [3, 1, 2, 32, P.tw.length + 3*7 + 3 + 2], 'the points, 7 shape priors a peak, the step\'s 3, τ1\'s 2');
   const sol = G.leastSquaresTrf(P.residuals, P.jacobian, P.x0, P.lo, P.hi, { xScale: P.sc });
@@ -660,7 +665,7 @@ test('v627: the analytic start: a peak within 5 % in area and 10 % in σ, the st
 /* The fit from a start nudged by 1e−9 of every value (gc-fragile's twin): the same minimum, every
    area within 1e−6 of its value, on synthetic windows with and without τ1's prior. */
 test('v627: a start nudged by 1e−9 leaves the fit where it was', ()=>{
-  for (const [seed, inj] of [[3, null], [5, withInjection().injection], [8, null]]){
+  for (const [seed, inj] of [[3, null], [5, G.DEFAULT_METHOD.injection], [8, null]]){
     const { t, y } = synth({ seed, h2: 300*seed, spikeAt: null }), fit = { ...G.DEFAULT_METHOD.fit, loopTime: G.loopTime(inj) }, P = G.windowProblem(t, y, G.DEFAULT_METHOD.windows[0], fit);
     const solve = x0 => G.leastSquaresTrf(P.residuals, P.jacobian, x0, P.lo, P.hi, { xScale: P.sc, ftol: 1e-6 });
     const a = solve(P.x0), b = solve(P.x0.map(v=> v*(1 + 1e-9)));
@@ -669,19 +674,19 @@ test('v627: a start nudged by 1e−9 leaves the fit where it was', ()=>{
 });
 
 /* ---- v627: τ1's prior from the GC method (research/gc-final §3, gc-pulse-physics §8.4) ---- */
-test('v627: τ1\'s prior: V/F from the method; a weak gas\'s τ1 drawn to it; none without the loop, the column or the split', ()=>{
+test('v627: τ1\'s prior: V/F from the method (v628: the user\'s standard one by default); a weak gas\'s τ1 drawn to it; none without the loop, the column or the split', ()=>{
   assert.equal(G.loopTime({ loop: 0.25, column: 14, split: 1, purge: 0 }), 15/28, 'B: 0.25 mL at 28 mL/min');
   assert.equal(G.loopTime({ loop: 0.25, column: 14, split: 2, purge: 0 }), 15/42, 'A: at 42 mL/min');
   assert.equal(G.loopTime({ loop: 0.25, column: 14, split: 1, purge: 2 }), 0.5, 'a purge of 2 mL/min');
   assert.equal(G.loopTime({ loop: 0.25, column: 14, split: 0, purge: null }), 15/14, 'splitless, no purge');
   for (const inj of [null, {}, { loop: 0.25, column: 14, split: null, purge: 0 }, { loop: null, column: 14, split: 1, purge: 0 }, { loop: 0.25, column: 0, split: 1, purge: 0 }])
     assert.equal(G.loopTime(inj), null, JSON.stringify(inj));
-  assert.deepEqual(G.DEFAULT_METHOD.injection, { loop: null, column: null, split: null, purge: 0 }, 'empty by default');
+  assert.deepEqual([G.DEFAULT_METHOD.injection, G.loopTime(G.DEFAULT_METHOD.injection)], [{ loop: 0.25, column: 14, split: 1, purge: 0 }, 15/28], 'v628: by default the user\'s standard method (TCD Solo NoMet split)');
   // a weak H₂ whose τ1 (0.25 s) the data hardly hold: drawn to V/F (0.536 s) with the prior, its own without it
   const mk = seed =>{ const { t, y } = synth({ h2: 0, seed, spikeAt: null }), H = G.peakShape(t, { ...shape(40, 287), tau1: 0.25 }); return { t, y: y.map((v, i)=> v + H[i]) }; };
   let drawn = 0;
   for (const seed of [21, 22, 23, 24, 25]){
-    const { t, y } = mk(seed), free = G.integrateChromatogram(t, y), tied = G.integrateChromatogram(t, y, withInjection());
+    const { t, y } = mk(seed), free = G.integrateChromatogram(t, y, withInjection(NO_INJECTION)), tied = G.integrateChromatogram(t, y);
     const tf = free.windows[0].peaks[0].params.tau1, tp = tied.windows[0].peaks[0].params.tau1;
     if (Math.abs(L(tp/(15/28))) < Math.abs(L(tf/(15/28)))) drawn++;
     assert.ok(Math.abs(L(tp/(15/28))) < 0.3, `seed ${seed}: τ1 ${tp} with the prior, ${tf} without`);
@@ -690,7 +695,7 @@ test('v627: τ1\'s prior: V/F from the method; a weak gas\'s τ1 drawn to it; no
   }
   assert.equal(drawn, 5, 'every weak τ1 drawn to V/F');
   // a strong one keeps its own (the data win over the prior's sd of 0.1 in the log)
-  const { t, y } = synth({ spikeAt: null }), strong = G.integrateChromatogram(t, y, withInjection());
+  const { t, y } = synth({ spikeAt: null }), strong = G.integrateChromatogram(t, y);
   near(L(strong.windows[0].peaks[0].params.tau1/0.5), 0, 0.15, 'the strong H₂\'s τ1 its own (0.5 s)');
 });
 
@@ -711,7 +716,7 @@ test('v627: a negative S310 refitted ≥ 0, its restart on χ²ᵣ > 4 and on a 
   }
 });
 test('v627: a refit\'s start: the free fit less the held peaks, τ1 kept, over the analytic start', ()=>{
-  const { t, y } = synth({ spikeAt: null }), m = withInjection(), win = m.windows[0], free = G.integrateChromatogram(t, y, m).windows[0];
+  const { t, y } = synth({ spikeAt: null }), m = G.DEFAULT_METHOD, win = m.windows[0], free = G.integrateChromatogram(t, y, m).windows[0];
   const p = free.p, over = [...p.slice(9, 27).map((v, i)=> [i, v]), ...p.slice(27).map((v, i)=> [18 + i, v])];
   const fit = { ...m.fit, loopTime: G.loopTime(m.injection) }, Q = G.windowProblem(t, y, { ...win, peaks: win.peaks.slice(1) }, fit, [], { over });
   same(Q.x0, Float64Array.from(over, ([i, v])=> Math.min(Math.max(v, Q.lo[i] + 1e-9), Q.hi[i] - 1e-9)), 'O₂, S310, the step and the baseline the free fit\'s');

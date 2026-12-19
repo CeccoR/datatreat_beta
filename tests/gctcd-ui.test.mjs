@@ -186,6 +186,8 @@ async function stopAt(page, btn){
   return page.evaluate(()=> window.__atStop);
 }
 const chroms = n => `${n} chromatogram${n === 1 ? '' : 's'}`;
+// The default method as the status names it where its results are shown (v628: with its injection, the user's standard method's)
+const FROM = 'H₂-O₂ fit 268–326 s, injection 0.25 mL at 14 mL/min, split 1:1, purge 0 mL/min';
 const fitted = page => page.evaluate(async ()=> (await import('./utils.js')).kept.made['gc-tcd'] || 0);
 const alerts = (page, sel = '#gcAlerts')=> page.$$eval(`${sel} .alert`, els=> els.map(e=> e.innerText.replace(/\s+/g, ' ').trim()));
 const starred = async page => (await tabLabels(page))[0].endsWith('*');
@@ -847,29 +849,33 @@ test('the Integration card: its two selectors, the chromatogram over its residua
     assert.equal(await card.locator('.gci-method .gci-win-rule').count(), 0, 'gone at the next drawing');
     /* v627: the GC method's injection under the windows (loop, column, split, purge), each a numeric
        field of the app's (utils.js numField: ',' read as the decimal mark, the value rewritten;
-       refused out of its rule, the rule said), empty by default (no τ₁ prior), its V/F said; each
-       change a step, pending until Integrate as the windows are; the purge emptied 0. */
+       refused out of its rule, the rule said), its V/F said; v628: by default the user's standard
+       method's (0.25 mL, 14 mL/min, split 1:1, purge 0: V/F 0.536 s); each change a step, pending
+       until Integrate as the windows are; the split emptied, no τ₁ prior; the purge emptied 0. */
     const fld = k => field(`inj:${k}`), injVals = ()=> Promise.all(['loop', 'column', 'split', 'purge'].map(k=> fld(k).inputValue()));
     const note = ()=> card.locator('.gci-inj-note').textContent(), s1 = await steps(page);
-    assert.deepEqual(await injVals(), ['', '', '', '0']);
-    assert.equal(await note(), 'no τ₁ prior while the loop, the column or the split is empty');
-    for (const [k, v] of [['loop', '0,25'], ['column', '14'], ['split', '1']]){ await fld(k).fill(v); await fld(k).press('Enter'); await settle(page); }
-    assert.deepEqual(await injVals(), ['0.25', '14', '1', '0'], '0,25 read and rewritten 0.25');
+    const type = async (k, v)=>{ await fld(k).fill(v); await fld(k).press('Enter'); await settle(page); };
+    assert.deepEqual(await injVals(), ['0.25', '14', '1', '0'], 'the user\'s standard method by default');
     assert.equal(await note(), 'V/F 0.536 s: each gas\'s τ₁ drawn to it');
+    await type('split', '');
+    assert.deepEqual([await injVals(), await note()], [['0.25', '14', '', '0'], 'no τ₁ prior while the loop, the column or the split is empty'], 'the split emptied');
+    await type('loop', '0,3'); await type('split', '2');
+    assert.deepEqual(await injVals(), ['0.3', '14', '2', '0'], '0,3 read and rewritten 0.3');
+    assert.equal(await note(), 'V/F 0.429 s: each gas\'s τ₁ drawn to it');
     assert.equal(await steps(page), s1 + 3, 'a step each');
     assert.equal(await card.locator('.gci-status').getAttribute('data-state'), 'pending', 'pending until Integrate');
     await fld('loop').fill('0'); await fld('loop').press('Enter');
     await page.waitForSelector('#tab-gc .gci-method input[data-k="inj:loop"].field-invalid');
     assert.equal(await page.locator('.field-rule-float').textContent(), 'A number, above 0.');
     await settle(page);
-    assert.equal(await fld('loop').inputValue(), '0.25', 'refused: as it was');
+    assert.equal(await fld('loop').inputValue(), '0.3', 'refused: as it was');
     await fld('purge').fill(''); await fld('purge').press('Enter'); await settle(page);
     assert.deepEqual([await fld('purge').inputValue(), await steps(page)], ['0', s1 + 3], 'the purge emptied: 0, no step');
     const it = await firstTop(page, '#tab-gc .an-card:nth-child(1)', { frame: 'svg.gci-chrom', head: '.gci-win-head' });
     assert.ok(Math.abs(it.top - it.frame) <= 1, `Windows' top on the frame's with the injection: ${JSON.stringify(it)}`);
     assert.ok(await card.evaluate(c=>{ const s = c.querySelector('.gci-side').getBoundingClientRect(), b = c.querySelector('.gci-inj').getBoundingClientRect(); return b.left >= s.left - 0.5 && b.right <= s.right + 0.5; }), 'inside the side column');
     for (let i = 0; i < 3; i++) await undo(page);
-    assert.deepEqual([await injVals(), await steps(page)], [['', '', '', '0'], s1], 'undone: empty again');
+    assert.deepEqual([await injVals(), await steps(page)], [['0.25', '14', '1', '0'], s1], 'undone: the default\'s again');
     assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
   } finally { await close(); }
 });
@@ -1450,7 +1456,7 @@ test('a window edited (v578): not integrated, pending, said in grey, Integrate h
     assert.deepEqual([c0.method.windows[0].to, c0.edit.windows[0].to], [326, 328], 'the method applied, the windows as edited');
     assert.equal(await card.locator('.gci-status').getAttribute('data-state'), 'pending');
     const line = await card.locator('.gci-status').textContent();
-    assert.equal(line, 'The results shown come from H₂-O₂ fit 268–326 s, not from these windows.');
+    assert.equal(line, `The results shown come from ${FROM}, not from these windows.`);
     assert.ok(!/[!—]|v\d{3}/.test(line), 'facts alone (ALERTS-REVIEW.md R4)');
     assert.equal(await card.locator('.gci-status .alert').count(), 0, 'grey, no box');
     assert.deepEqual(await integ(btn), ['Integrate', false, true], 'highlighted, enabled');
@@ -1585,7 +1591,7 @@ test('Stop (v578): Integrate stopped part way keeps everything as it was, its re
     const z1 = await zip(page);
     for (const f of ['integration.csv', 'chromatogram.csv', 'mean_rates.csv']) assert.deepEqual(z1[f], z0[f], f);
     assert.deepEqual([await card.locator('.gci-status').getAttribute('data-state'), await card.locator('.gci-status').textContent(), await integ(btn), await card.locator('.gci-side > .rv-prog').isVisible()],
-      ['stopped', 'Stopped: the results shown come from H₂-O₂ fit 268–326 s, not from these windows.', ['Integrate', false, true], false]);
+      ['stopped', `Stopped: the results shown come from ${FROM}, not from these windows.`, ['Integrate', false, true], false]);
     await page.waitForTimeout(700);
     assert.equal(await fitted(page), n1, 'nothing runs');
     // Integrate again: what the stopped run did taken up, the rest integrated, applied.
@@ -1746,8 +1752,9 @@ test('the project (v578): saved with its windows pending, opened again as it was
     assert.ok(await fitted(page) >= n1 + N, 'integrated on loading');
     const c = await integCard(page);
     assert.deepEqual([c.method.windows[0].to, 'edit' in c], [328, false], 'its windows the method');
-    // (v627: its method's injection none: no τ₁ prior, its fields empty, until they are filled in)
-    assert.deepEqual([c.method.injection, await card.locator('.gci-method input[data-k^="inj:"]').evaluateAll(xs=> xs.map(x=> x.value))], [{ loop: null, column: null, split: null, purge: 0 }, ['', '', '', '0']]);
+    // (v628: its method's injection none: the default's, the user's standard method, its τ₁ prior at V/F 0.536 s)
+    assert.deepEqual([c.method.injection, await card.locator('.gci-method input[data-k^="inj:"]').evaluateAll(xs=> xs.map(x=> x.value)), await card.locator('.gci-inj-note').textContent()],
+      [{ loop: 0.25, column: 14, split: 1, purge: 0 }, ['0.25', '14', '1', '0'], 'V/F 0.536 s: each gas\'s τ₁ drawn to it']);
     assert.deepEqual([await card.locator('.gci-status').getAttribute('data-state'), await integ(card.locator('.gci-integ')), await card.locator('.gci-notice .alert').count()], ['done', ['Integrate', true, false], 0]);
     assert.ok(applied(Object.keys((await moduleState(page, 'gc')).integ), 328));
     assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
@@ -1787,7 +1794,7 @@ test('the calibration window (v578): with no standards the drop zone alone; its 
     await card.locator('.gci-cal').click(); await m.waitFor({ state: 'visible' }); await settle(page);
     assert.equal(await fitted(page), n0, 'nothing integrated');
     assert.deepEqual(await shown(page), was, 'its areas, line and the card as they were');
-    assert.deepEqual([await m.locator('.gci-cal-status').textContent(), await integ(wbtn)], ['The results shown come from H₂-O₂ fit 268–326 s, not from these windows.', ['Integrate', false, true]]);
+    assert.deepEqual([await m.locator('.gci-cal-status').textContent(), await integ(wbtn)], [`The results shown come from ${FROM}, not from these windows.`, ['Integrate', false, true]]);
     const c1 = await stdCsv(m);
     assert.deepEqual(c1, c0, 'its CSV as it was');
     assert.ok(c1[0].slice(-2).join() === 'H2-O2 window from (s),H2-O2 window to (s)' && c1.slice(1).every(r=> r.slice(-2).join() === '268.00,326.00'), 'the windows applied');
@@ -1816,7 +1823,7 @@ test('the calibration window (v578): with no standards the drop zone alone; its 
     assert.ok((await stdCsv(m)).slice(1).every(r=> r.slice(-2).join() === '268.00,328.00'));
     // Undone and redone with the window open: its areas and line before, the edit pending; after.
     await undo(page);
-    assert.deepEqual([await shown(page), await m.locator('.gci-cal-status').textContent()], [was, 'The results shown come from H₂-O₂ fit 268–326 s, not from these windows.']);
+    assert.deepEqual([await shown(page), await m.locator('.gci-cal-status').textContent()], [was, `The results shown come from ${FROM}, not from these windows.`]);
     await undo(page, true);
     assert.deepEqual(await shown(page), now);
     assert.equal(await fitted(page), n0 + N + 6, 'nothing fitted');
@@ -1839,7 +1846,7 @@ test('the calibration window (v578): with no standards the drop zone alone; its 
     assert.deepEqual(await shown(page), was2, 'everything as it was');
     assert.deepEqual(await history(page, 'gc'), h1, 'no step');
     assert.deepEqual([await m.locator('.gci-cal-status').textContent(), await integ(wbtn), await m.locator('.gci-cal-side > .rv-prog').isVisible()],
-      ['Stopped: the results shown come from H₂-O₂ fit 268–326 s, not from these windows.', ['Integrate', false, true], false]);
+      [`Stopped: the results shown come from ${FROM}, not from these windows.`, ['Integrate', false, true], false]);
     // Its standards removed: the drop zone alone again, nothing of them left in the window, hidden
     // or not (v588: to v587 their rows, plot and words stayed under it, hidden); undone, all back.
     await slow(page, 0);
@@ -1851,7 +1858,7 @@ test('the calibration window (v578): with no standards the drop zone alone; its 
     await undo(page);
     const back = await left();
     assert.ok(back[0] === 6 && back[1] > 0, JSON.stringify(back));
-    assert.match(await m.locator('.gci-cal-status').textContent(), /the results shown come from H₂-O₂ fit 268–326 s, not from these windows\.$/i, 'its words again');
+    assert.match(await m.locator('.gci-cal-status').textContent(), new RegExp(`the results shown come from ${FROM}, not from these windows\\.$`, 'i'), 'its words again');
     assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
   } finally { await close(); }
 });

@@ -1,5 +1,6 @@
 /* =========================================================
-   GC-TCD PEAK INTEGRATION ENGINE (v544; its fit's model, start and solver v627, tcd-8)
+   GC-TCD PEAK INTEGRATION ENGINE (v544; its fit's model, start and solver v627, tcd-8; its
+   default injection v628, tcd-9)
    A port of the H₂/O₂ part of the Python v2.1 integration of the TCD chromatograms
    (forma_universale.py / reintegra_tcd.py v2.1) at its frame: the electrical spike finder, the
    two-pass fit (a robust soft-L1 pass to find narrow glitches, then ordinary least squares
@@ -24,8 +25,9 @@
      CS), the step at its prior; any other peak, and the baseline, the generic start.
    - THE INJECTION'S TIME SCALE (gc-final §3, gc-pulse-physics §8.4): a soft prior on each
      gas's τ1, ln τ1 ~ N(ln(V/F), 0.1), V the sample loop's volume and F the inlet's whole flow
-     as the GC method shows it (column × (1 + split) + purge: DEFAULT_METHOD.injection); none
-     without the method's inputs, and none for a peak of no gas.
+     as the GC method shows it (column × (1 + split) + purge: DEFAULT_METHOD.injection, from
+     v628 the user's standard method's, V/F 0.536 s); none without the method's inputs, and
+     none for a peak of no gas.
    - S310'S REBOUND (gc-fragile §5.2, gc-fast's rbLSs,rbStep): a system peak fitted negative
      is fitted again with its area ≥ 0, in one least-squares pass from the fit.
    - THE SOLVER (gc-fast H′): the trust-region step from the equilibrated normal equations by
@@ -49,7 +51,8 @@
    History: checked against v2.1 on 411 real chromatograms (v544, its shape and its forward
    differences: the areas to 5.5e-6 (H₂) and 2.5e-5 (O₂) relative); v625 the same doubles 1.6
    times faster (the model's terms kept for the Jacobian, the SVD in place); v626 the shape's
-   derivatives analytic; v627 the pulse, its start, its prior and its solver (above).
+   derivatives analytic; v627 the pulse, its start, its prior and its solver (above); v628 the
+   prior's inputs by default the user's standard GC method's (DEFAULT_METHOD.injection).
    From v623 (not v2.1's) a gas's area is never negative: decided against the areas the
    chromatogram's own noise gives under the same fit, a series at a time (THE GASES' AREAS NEVER
    NEGATIVE, below).
@@ -75,9 +78,12 @@ const deepFreeze = o =>{ if (o && typeof o === 'object' && !Object.isFrozen(o)){
    detected. tcd-6 (v625): the same results to the bit, 1.6 times faster. tcd-7 (v626): the peak
    shape's derivatives analytic, statistically the same results, 1.3 times faster again. tcd-8
    (v627): the pulse, the analytic start, τ1's prior from the GC method, S310's rebound and the
-   normal equations' solver (the header); a project of tcd-7 is integrated again as it opens, its
-   method's injection empty (no prior) until it is filled in. */
-export const ENGINE_ID = 'tcd-8';
+   normal equations' solver (the header). tcd-9 (v628): the method's injection by default the
+   user's standard GC method's (DEFAULT_METHOD.injection, below; to tcd-8 empty, no prior), the
+   default method's results with τ1's prior; the fits of a method that gives its own injection
+   the same. A project of an earlier engine is integrated again as it opens, its method's
+   injection the one it saved, the default's where it saved none. */
+export const ENGINE_ID = 'tcd-9';
 /* Frozen throughout: a variant is made from a copy, structuredClone(DEFAULT_METHOD). Its JSON
    is part of the key the app keeps the results under (gc-integ-model.js methodKey): any change
    to it, even of a setting no fit reads, fits every saved project again. */
@@ -89,8 +95,11 @@ export const DEFAULT_METHOD = deepFreeze({
      the column's flow (mL/min), the split ratio (x:1; 0 splitless) and the inlet's purge
      (septum or other flows through the inlet, mL/min). The loop is swept by the inlet's whole
      flow F = column × (1 + split) + purge, and its washout V/F (loopTime) centres each gas's τ1
-     prior. Any of the first three empty (null): no prior. */
-  injection: { loop: null, column: null, split: null, purge: 0 },
+     prior. Any of the first three empty (null): no prior. By default (v628; to v627 empty) the
+     user's standard GC method, "TCD Solo NoMet split": a 0.25 mL loop, 14 mL/min of column flow
+     (constant flow), split 1:1, no purge; V/F = 0.25/(14 × 2/60) = 0.536 s. A new card takes
+     it, and so does a project saved without one (gc-integ-model.js methodIn). */
+  injection: { loop: 0.25, column: 14, split: 1, purge: 0 },
   // area -> %mol from the GC software's table (esegui): median of area/%mol over the
   // injections whose table value is at least minValue, when there are minCount of them
   transfer: { h2: { minValue: 0.02, minCount: 10 }, o2: { minValue: 0.012, minCount: 10 } },
