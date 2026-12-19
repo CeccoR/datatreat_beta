@@ -321,10 +321,11 @@ was proposed; nothing here is in the code yet.
      - On the user's November runs, H₂ carries a shoulder (26 % of its area) that the
        standards lack, so it reads −6.4 %. The likely cause is the matrix: the standards are in
        CO₂, the runs in Ar.
-     - To test again once the standard cylinder is diluted with Ar:
-       `node research/gc-negpeaks/scripts/r4-run.mjs DATA CALTCD CALTABLE OUT 4` (round4.md,
-       "Re-running on a new calibration"). Look at the November H₂ row of r4-drift.md: δ under
-       1 % and an area error under about 1 % mean the switch can be used.
+     - To test again once the standard cylinder is diluted with Ar, on the current engine:
+       round4.md's script (`research/gc-negpeaks/scripts/r4-run.mjs`, "Re-running on a new
+       calibration") reads fits in the old 8-slot peak shape, so it is ported to the engine of
+       the day first (research/GC-ARCHIVE.md). Look at the November H₂ row of r4-drift.md: δ
+       under 1 % and an area error under about 1 % mean the switch can be used.
 - **Negative rates: said, or hidden? (a question for the user, U5 of ALERTS-REVIEW.md).**
   A sample whose production falls over its interval (a reading lower at the end than at
   the start) has a negative mean rate, drawn as a negative bar with no word, where DRS warns
