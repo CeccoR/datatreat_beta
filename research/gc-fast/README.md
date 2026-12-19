@@ -19,6 +19,11 @@ are the user's 9 run files (421 chromatograms) and `CALS_filtrato` (21 standards
 only (no other file of standards is read: `loadFiles` takes `CALS_filtrato` alone); this page
 quotes only aggregates, counts, timings and file names.
 
+**The conclusion of the speed-up studies, every candidate judged by gate v2 and timed on the full
+set on an idle machine: [FINAL.md](FINAL.md)** (`tcd-8` = R with the normal-equations solver, the
+noise fits' robust pass at ftol 1e−4, the refits' warm start and S310's one-pass rebound: gate v2
+PASS, ×0.351 of R's cpu and ×0.515 of v626's on the full set).
+
 **In short:**
 - **Gate v2** (`gate.mjs --v2`, § Gate v2): the reviews' audit of the gate answered: T and U
   against a high-precision reference on every run file and standard, signed and paired checks of
@@ -234,7 +239,7 @@ node hp2.mjs $D $O $F/hp --name=R-hp-1116-HG --files='^(2026\.11\.16|HG)' --mult
 node hp2.mjs $D $O $F/hp --name=R-hp-std --files='^CALS' --skip-quick --mult=8
 node hp2.mjs $D $O $F/tight --name=T-0303 --from=…/gcfast-review-noise/hpT-0303.bin.gz   # and T-1117
 node hp2.mjs $D $O $F/tight --name=T-1104 --files='^2026\.11\.04' --mult=1 --ctx='{"tol":{"ftol":1e-10,"xtol":1e-10,"gtol":1e-10}}'
-# each run (R, its nulls R-n7, R-sc, R-nM, and every candidate): the synthetic series with power
+# each run (R, its nulls R-n7 and R-sc, and every candidate): the synthetic series with power
 node ref.mjs $D $O --tag=NAME --engine=PATH --spec=SPEC --parts=full,twins,synth,synth2 --workers=4
 node gate.mjs $D $O --cand=NAME --v2 --refs=$F --list [--calib]
 node power.mjs $D $O --refs=$F [--base=TAG]                                        # what each criterion sees
@@ -265,7 +270,7 @@ R-nM and R-feTscale, on R's own noise pieces; R-sc is another draw of the pieces
 | (f2) | **synthetic with power** (`synth2.mjs`): 8 templates × 4 series × 40 chromatograms, the tested gas alternating, **512 blanks a gas**, 32 chromatograms at each of 1, 2, 3, 5 sd; a blank pool of 150 a template and gas | the blanks C only detects against R only, one-sided exact p ≥ 0.05; the smoothed rate (each series' T against its template's blank pool, each engine's own free fits) C − R − 1.96 se ≤ the nulls' largest; the detections at 1–5 sd not fewer (one-sided p ≥ 0.05) | the smoothed rate T 2 % low on every series (+0.23 points of false detections); the blanks' sign test a rise of about one point (T some 8 % low); the detections T 3 % high |
 
 **Calibrated** (`gate.mjs --v2 --calib`, full mode; each null judged as a candidate with the other
-three as its nulls; R-n7, R-sc and R-nM with their synthetic series with power): R-n7, R-sc, R-nM
+three as its nulls; R-n7 and R-sc with their synthetic series with power, (f2)'s nulls): R-n7, R-sc, R-nM
 and R-feTscale **PASS** every criterion; the noise study's `nRobF4,nTolF5,nNoSd` (whose `nTolF5`
 the review found biases T low) **FAILS** (dS) (HD 15 down / 3 up, p 0.008; top 10 % 17 / 1,
 p 1.4e−4; mean ln(HD ratio) −1.28 % ± 0.48 % against 0.12 %), (dC) (its top 10 % 0.035 of the RMS
@@ -276,7 +281,8 @@ With the reference out of the plan's own pieces R's T is +0.075 of its sampling 
 run files (RMS 1.06; v1: +0.77, 1.30), so a fall no longer reads as a gain. Of the starts study's
 K5, gate v1 passed; v2 **fails** it on (dS) (mean ln(HD ratio) +3.5 % ± 1.2 %: `wNoiseAll`'s
 wider tail) and (dC). The solver study's H, which failed v1's (d) on one bimodal noise fit of a
-standard, **passes** v2 (its T and U are R's on every file).
+standard, **passes** v2 (its T and U are R's on every file). Every candidate's verdict is
+[FINAL.md](FINAL.md)'s.
 
 ## Where R's time goes (`profile.mjs`)
 
@@ -371,8 +377,9 @@ machine (load 5–6): the cpu ratios are the reliable ones (the wall ratios comp
 | `robF6` | 25.7 | ×1.447 [1.358, 1.476] (R's ×0.894 [0.886, 0.920]) | ×1.467 | ×1.360 | ×1.204 |
 
 (gc-p2d-speed's bench, on an idle machine and its own 20 chromatograms, gave R ×1.40 of v626 in wall
-time, run files ×1.62.) The final timing, on an idle machine, is `bench.mjs` without `--quick`
-(`--procs=2`).
+time, run files ×1.62.) The final timing, on an idle machine, is [FINAL.md](FINAL.md) §4:
+`bench.mjs` on the full set with the noise fits as planned, one process, a round an invocation
+(`--offset`, `--save`, `--merge`): R ×1.471 of v626's cpu there.
 
 ## Scripts (`scripts/`)
 
