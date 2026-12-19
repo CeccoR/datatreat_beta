@@ -1,5 +1,7 @@
 # GC fit: `p2d` made fast, with the same results to the bit
 
+**Archive (research closed, v627):** see [../GC-ARCHIVE.md](../GC-ARCHIVE.md); the scripts run only on revision 14b6124, checked out apart.
+
 **Implemented in v627** (`gc-tcd.js` `pulseShape`, `pulseCache`, the fused sweep in `svdThin`;
 `ENGINE_ID` `tcd-8`) as §6 plans it: 9 slots a peak, no reduction layer, within research/gc-fast's
 configuration C1 (its FINAL.md: the acceptance).

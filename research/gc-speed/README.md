@@ -1,5 +1,7 @@
 # GC integration: faster, with the same results to the bit
 
+**Archive (research closed, v627):** see [../GC-ARCHIVE.md](../GC-ARCHIVE.md); the scripts run only on revision afb5390, checked out apart.
+
 Research, not part of the app: no app file is changed. The engine studied is `gc-tcd.js` at
 v624 (`ENGINE_ID` `tcd-5`), with its worker `gc-tcd.worker.js` and its pool `gc-tcd-pool.js`.
 

@@ -1,5 +1,7 @@
 # GC fit: the noise fits of `tcd-8`, made faster and at least as precise
 
+**Archive (research closed, v627):** see [../GC-ARCHIVE.md](../GC-ARCHIVE.md); the scripts run only on revision 14b6124, checked out apart.
+
 Research, not part of the app: no app file is changed. The engine is **R**, gc-p2d-speed's fast
 engine in the configuration `p2d,tolF6,rebound,cs,csWinSteps,vfT1,vfsd0.1,cache,red,reuse,jacobi`
 ([../gc-fast/README.md](../gc-fast/README.md): bit-identical to gc-final's `p2d` with the analytic

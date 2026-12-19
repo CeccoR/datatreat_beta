@@ -1,5 +1,7 @@
 # GC fit, `tcd-8` made fast: the conclusion
 
+**Archive (research closed, v627):** see [../GC-ARCHIVE.md](../GC-ARCHIVE.md); the scripts run only on revision 14b6124, checked out apart.
+
 **Implemented in v627** (`gc-tcd.js`, `ENGINE_ID` `tcd-8`, as code of its own: §6's configuration C1
 with gc-final's, gc-p2d-speed's and gc-starts' plans). On the user's 442 chromatograms, integrated
 by the app's engine with the method's injection as this harness sets it (0.25 mL, 14 mL/min, the

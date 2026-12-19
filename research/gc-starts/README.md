@@ -1,5 +1,7 @@
 # GC fit: analytic starts from the raw peak
 
+**Archive (research closed, v627):** see [../GC-ARCHIVE.md](../GC-ARCHIVE.md); the scripts run only on revision 14b6124, checked out apart.
+
 **Implemented in v627** (`gc-tcd.js` `analyticStart`, `csDescribe`, the `p2d` class's relations;
 `ENGINE_ID` `tcd-8`) with `cs`, `csWinSteps` on the pulse (research/gc-final §6), within
 research/gc-fast's configuration C1 (its FINAL.md: the acceptance).

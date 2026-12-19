@@ -181,7 +181,7 @@ Every non-negative rule pays it.
 ### Suspicious negatives
 None were flagged at a true 0 (A < −2T − 2s), on synthetic data or on the user's.
 
-## 4. The user's data (aggregates only; `results/r3-real-report.md`)
+## 4. The user's data (aggregates only; `scripts/r3-real-report.mjs`)
 
 453 chromatograms fitted, each treated alone. Clean noise was found in all of them (median
 844 s); none needed the AR fallback.
@@ -293,5 +293,5 @@ node r3-setups.mjs OUT 4 12          # other setups, wholly synthetic (≈ 3 min
 node r3-transplant.mjs DATA OUT 4    # the user's chromatograms, synthetic window (≈ 7 min)
 node r3-real.mjs DATA OUT 4 CALS     # the user's chromatograms (≈ 7 min)
 node r3-report.mjs OUT               # results/r3-report.md
-node r3-real-report.mjs OUT          # results/r3-real-report.md (aggregates only)
+node r3-real-report.mjs OUT          # §4's tables (aggregates only; its report at 14b6124: results/r3-real-report.md)
 ```
