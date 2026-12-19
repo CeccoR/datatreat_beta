@@ -32,7 +32,7 @@
    calibration (cal), the overview's gas and y (ovGas, ovY), what it shows (selName, selK)
    and Analysis's values kept (valuesKept).
 ========================================================= */
-import { DEFAULT_METHOD, ENGINE_ID, windowCurves, fitCalibration, transferK, noisePlan, decideSeries } from './gc-tcd.js';
+import { DEFAULT_METHOD, ENGINE_ID, windowCurves, fitCalibration, transferK, noisePlan, decideSeries, loopTime } from './gc-tcd.js';
 import { readTcd } from './gc-tcd-read.js';
 import { decodeText } from './textdata.js';
 import { looksTcd, pairUp, pairByHand, pairedLines, unpaired, NEITHER } from './gc-pair.js';
@@ -87,13 +87,25 @@ export function gasTable(U, gases){
   return { GAS, gasOf: k => GAS[k] || { label: U.esc(k), txt: k, csv: k, color: '#4cc9a0' }, C_FIT: GAS.h2.color };
 }
 
-/* ---- The method: the engine's own, its windows' edges the card's ---- */
+/* ---- The method: the engine's own, its windows' edges and its injection the card's ---- */
 // (DEFAULT_METHOD is deep-frozen: a card's method is a copy)
 export const clone = m => structuredClone(m);
+/* The GC method's injection (v627, gc-tcd.js DEFAULT_METHOD.injection: τ1's prior at the loop's
+   washout V/F), its four numbers as Windows shows them: each its key, its words, its unit, its
+   least value (MIN: above 0) and its decimals in the CSVs; empty, none (null), but the purge, 0. */
+const MIN = Number.MIN_VALUE;
+export const INJECTION = [
+  { k: 'loop', label: 'loop', unit: 'mL', title: 'the sample loop\'s volume', min: MIN, dec: 3 },
+  { k: 'column', label: 'column', unit: 'mL/min', title: 'the column\'s flow', min: MIN, dec: 2 },
+  { k: 'split', label: 'split', unit: ':1', title: 'the split ratio (0 splitless)', min: 0, dec: 2 },
+  { k: 'purge', label: 'purge', unit: 'mL/min', title: 'the inlet\'s purge (septum or other flows through the inlet)', min: 0, none: 0, dec: 2 },
+];
 /* A method as a project holds it (RESTORED): the default's (or `base`'s: an edit's are its
    card's method's), each window's edges where the saved one has that window with edges that
-   are numbers, its start before its end. What else a method holds is the engine's, as it is
-   (a v544 project's trapezoids ignored). */
+   are numbers, its start before its end, and where it has an injection (v627) each of its
+   numbers within its rule, else none. What else a method holds is the engine's, as it is (a
+   v544 project's trapezoids ignored; an older one's injection none: no τ1 prior, CLAUDE.md's
+   new parameter at its default). */
 export function methodIn(U, m, base = DEFAULT_METHOD){
   const out = clone(base);
   const ws = U.isObj(m) && Array.isArray(m.windows) ? m.windows : [];
@@ -101,8 +113,13 @@ export function methodIn(U, m, base = DEFAULT_METHOD){
     const s = ws.find(x=> U.isObj(x) && x.key === w.key);
     if (s && fin(s.from) && fin(s.to) && s.from < s.to){ w.from = s.from; w.to = s.to; }
   });
+  if (U.isObj(m) && U.isObj(m.injection)) INJECTION.forEach(f=>{ const v = m.injection[f.k]; out.injection[f.k] = fin(v) && v >= f.min ? v : f.none ?? null; });
   return out;
 }
+// The windows' default (Windows' Default), the method's injection kept.
+export const defaultWindows = (U, m)=> methodIn(U, { injection: m.injection });
+// The loop's washout V/F (s) a method's injection gives (gc-tcd.js loopTime), or null: no τ₁ prior.
+export const loopTimeOf = m => loopTime(m.injection);
 /* A window's name (v578, gc-integ-html.js's to v581): by its gases' peaks, a hyphen between,
    as shown (`as` 'txt': "H₂-O₂") or in a CSV's ASCII ('csv': "H2-O2", v582; to v581 the CSVs
    and the chromatogram's lines named it by its key, "H2O2"); a window with no gas's peak, by
@@ -118,7 +135,7 @@ export const curveName = (gasOf, m, wr, as)=> windowName(gasOf, m.windows.find(w
 export const deNull = (U, v)=> v === null ? NaN : Array.isArray(v) ? v.map(x=> deNull(U, x)) : U.isObj(v) ? Object.fromEntries(Object.entries(v).map(([k, x])=> [k, deNull(U, x)])) : v;
 const methodParts = m => m.windows.map(w=> [w.key, w.from, w.to]).concat([JSON.stringify(m)]);
 export const methodKey = (U, m)=> U.exactKey(methodParts(m));
-export const isDefault = (U, m)=> methodKey(U, m) === methodKey(U, methodIn(U, null));
+export const isDefault = (U, m)=> methodKey(U, m) === methodKey(U, defaultWindows(U, m));
 // (windows edited and not integrated yet: Integrate's to apply, v578)
 export const isPending = (U, C)=> methodKey(U, C.edit) !== methodKey(U, C.method);
 /* A result as the store keeps it (and the project): JSON's (a NaN is null, read back as
@@ -771,11 +788,13 @@ export function alertFacts(U, S, C){
 }
 
 /* ---- Its CSVs ----
-   Each row ends with the windows its results come from (v578: the method applied, never
-   windows edited and not integrated; to v577 none, and the windows changed, chromatogram.csv
-   gave the previous method's model with no word of it, integration.csv no values). */
-const winHeads = (gasOf, m)=> m.windows.flatMap(w=>{ const n = windowName(gasOf, w, 'csv'); return [`${n} window from (s)`, `${n} window to (s)`]; });
-const winCells = (U, m)=> m.windows.flatMap(w=> [U.fmtNum(w.from, 2), U.fmtNum(w.to, 2)]);
+   Each row ends with the method its results come from: its injection (v627: blank where none)
+   and its windows (v578: the method applied, never windows edited and not integrated; to v577
+   none, and the windows changed, chromatogram.csv gave the previous method's model with no word
+   of it, integration.csv no values). */
+const INJ_HEADS = ['Loop volume (mL)', 'Column flow (mL/min)', 'Split ratio', 'Purge (mL/min)'];
+const winHeads = (gasOf, m)=> [...INJ_HEADS, ...m.windows.flatMap(w=>{ const n = windowName(gasOf, w, 'csv'); return [`${n} window from (s)`, `${n} window to (s)`]; })];
+const winCells = (U, m)=> [...INJECTION.map(f=>{ const v = m.injection[f.k]; return fin(v) ? U.fmtNum(v, f.dec) : ''; }), ...m.windows.flatMap(w=> [U.fmtNum(w.from, 2), U.fmtNum(w.to, 2)])];
 /* integration.csv: every chromatogram's values (the run overview's); each gas detected or not,
    its threshold and, not detected, its upper limit, as area and %mol (v623: its area and %mol
    then 0). */

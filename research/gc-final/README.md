@@ -1,5 +1,11 @@
 # GC fit: the final test — three shapes, two starts, and the injection's time scale from the method
 
+**Implemented in v627** (`gc-tcd.js`, `ENGINE_ID` `tcd-8`) with `p2d` taken (§6's last paragraph: the
+user's choice once research/gc-p2d-speed and gc-fast made it fast), the analytic start, τ1's soft
+prior from the GC method's injection (Windows' row under the windows: loop, column, split, purge;
+empty, no prior) and the rebound, as research/gc-fast/FINAL.md §6–§7 configures it; its acceptance
+there.
+
 Research, not part of the app: no app file is changed. The engine is `gc-tcd.js` at v626 (`ENGINE_ID`
 `tcd-7`) with gc-fragile's harness ([../gc-fragile/README.md](../gc-fragile/README.md)) and
 gc-starts' analytic start ([../gc-starts/README.md](../gc-starts/README.md)) spliced in. The data are

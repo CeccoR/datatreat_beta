@@ -3689,10 +3689,12 @@ svg.plot.gci-over { aspect-ratio: 3.236; }
 .gci-side > .peak-box { margin-top: 0; }
 .gci-side > .gci-values-head { margin: 14px 0 6px; }
 .gci-method { font-size: 12px; padding: 2px 2px 0; }
-.gci-win { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 2px 0; color: var(--muted); }
-.gci-win-name { color: var(--text); font-weight: 600; min-width: 48px; }
-.gci-win input { width: 58px; padding: 2px 5px; margin-left: 3px; }
-.gci-win-peaks { font-size: 11px; flex-basis: 100%; }
+.gci-win, .gci-inj { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 2px 0; color: var(--muted); }
+.gci-win-name, .gci-inj-name { color: var(--text); font-weight: 600; min-width: 48px; }
+.gci-win input, .gci-inj input { width: 58px; padding: 2px 5px; margin-left: 3px; }
+.gci-win-peaks, .gci-inj-note { font-size: 11px; flex-basis: 100%; }
+/* (v627: the GC method's injection under the windows, a line between) */
+.gci-inj { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
 table.gci-values th, table.gci-values td { white-space: nowrap; padding: 4px 6px; }
 table.gci-values td.gci-nd { white-space: normal; }
 .gci-bad { color: var(--bad); font-weight: 600; }

@@ -298,7 +298,7 @@ test('XRPD: a Scherrer card\'s widths in °2θ (v511–v607): not read, the defa
 const TT = Array.from({ length: 451 }, (_, i)=> (1250 + i)/5);
 const gcRuns = (k0, n)=> Array.from({ length: n }, (_, k)=> [0.05 + 0.01*(k + k0), 0.03 + 0.002*(k + k0)]);
 function tcdFile(name, rows){
-  const shape = (A, mu)=> ({ A, mu, sigma: 0.5, dmu: 0.35, fc: 0.25, tau1: 0.7, tau2: 4.0, w2: 0.06 });
+  const shape = (A, mu)=> ({ A, mu, sigma: 0.4, W: 1.6, u: 0.5, q0: 0.4, tau1: 0.5, tau2: 3.5, w2: 0.07 });
   let s = 7919*name.length;
   const u = ()=>{ s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return (s + 0.5)/4294967296; }, z = ()=> Math.sqrt(-2*Math.log(u()))*Math.cos(2*Math.PI*u());
   const ys = rows.map(([h, o])=>{ const P = [TCD.peakShape(TT, shape(h*40000, 287.0)), TCD.peakShape(TT, shape(o*12000, 302.0)), TCD.peakShape(TT, shape(300, 310.1))]; return TT.map((t, i)=> -5000 + 0.8*(t - 297) + TCD.step(t, -12, 305.6, 0.8) + P[0][i] + P[1][i] + P[2][i] + z()); });

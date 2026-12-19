@@ -251,7 +251,9 @@ test('GC: the parameters, the Integration card\'s windows, the Calibration windo
     await settle(page);
     // The injection delay by hand; the raw chromatograms' Integration card made with them.
     await uncheck(page, '#tab-gc .gcDelayAuto');
-    count(await sweep(page, '#tab-gc', seen), 9, 'GC: the Integration card\'s window\'s two edges; the delay, m, Q, T, p, the interval\'s two ends');
+    count(await sweep(page, '#tab-gc', seen), 13, 'GC: the Integration card\'s window\'s two edges and its injection\'s four numbers (v627); the delay, m, Q, T, p, the interval\'s two ends');
+    // (the injection's numbers, swept from none to 0.2, typed back to none: the method as applied, nothing pending)
+    for (const k of ['loop', 'column', 'split', 'purge']) assert.equal(await typed(page, `#tab-gc input[data-k="inj:${k}"]`, k === 'purge' ? '0' : ''), k === 'purge' ? '0' : '');
     assert.equal(await typed(page, '#tab-gc .gcShared[data-f="m"]', '1,5'), '1.5');
     assert.equal(await typed(page, '#tab-gc .gcShared[data-f="q"]', '.2'), '0.2');
     const P = (await moduleState(page, 'gc')).cards.find(c=> c.type === 'rate');

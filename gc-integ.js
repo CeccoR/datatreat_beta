@@ -288,7 +288,7 @@ function wireCard(S, C){
   const { el, $ } = C;
   $('Integrate').addEventListener('click', ()=> press(S, C));
   $('Cal').addEventListener('click', ()=> openCal(S, C, C.W));
-  el.querySelector('.gci-reset').addEventListener('click', ()=> setMethod(S, C, M.methodIn(U, null)));
+  el.querySelector('.gci-reset').addEventListener('click', ()=> setMethod(S, C, M.defaultWindows(U, C.edit)));
   $('Over').addEventListener('pointermove', ev=>{ const k = ovAt(C, ev); if (k !== C.hovK){ C.hovK = k; paintHl(C); } });
   $('Over').addEventListener('pointerleave', ()=>{ if (C.hovK >= 0){ C.hovK = -1; paintHl(C); } });
   $('Over').addEventListener('click', ev=> onOverClick(S, C, ev));
@@ -580,17 +580,16 @@ function paintMethod(S, C, m = C.edit, refused = null){
   const warn = M.intrusions(m);
   reset.hidden = M.isDefault(U, m);
   box.innerHTML = H.methodHtml(HU, S.gasOf, m, warn, refused);
-  box.querySelectorAll('input').forEach(inp=> wireEdge(S, C, inp));
+  box.querySelectorAll('input').forEach(inp=> wireField(S, C, inp));
   if (focus){ const f = box.querySelector(`input[data-k="${focus}"]`); if (f) f.focus(); }
 }
-// A window's edge typed: a numeric field (utils.js numField: no number, refused and put back).
-function wireEdge(S, C, inp){
-  const [wi, side] = inp.dataset.k.slice(1).split(':');
-  numField(inp, {}, v=>{
-    const n = M.clone(C.edit);
-    n.windows[+wi][side] = v;
-    setMethod(S, C, n, inp.dataset.k);
-  });
+/* A window's edge typed, or a number of the injection (v627: within its rule, empty none, the
+   purge's 0): a numeric field (utils.js numField: refused, put back). */
+function wireField(S, C, inp){
+  const k = inp.dataset.k, f = k.startsWith('inj:') ? M.INJECTION.find(x=> x.k === k.slice(4)) : null;
+  if (f){ numField(inp, { min: f.min, blank: true }, v=>{ const n = M.clone(C.edit); n.injection[f.k] = v ?? f.none ?? null; setMethod(S, C, n, k); }); return; }
+  const [wi, side] = k.slice(1).split(':');
+  numField(inp, {}, v=>{ const n = M.clone(C.edit); n.windows[+wi][side] = v; setMethod(S, C, n, k); });
 }
 /* ---- Peaks: the values of the chromatogram on show ---- */
 function paintValues(S, C, e){ C.$('Values').innerHTML = H.valuesHtml(HU, S.gasOf, M.peaksOf(U, S, C, e)); }

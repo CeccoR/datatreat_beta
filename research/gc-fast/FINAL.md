@@ -1,5 +1,17 @@
 # GC fit, `tcd-8` made fast: the conclusion
 
+**Implemented in v627** (`gc-tcd.js`, `ENGINE_ID` `tcd-8`, as code of its own: §6's configuration C1
+with gc-final's, gc-p2d-speed's and gc-starts' plans). On the user's 442 chromatograms, integrated
+by the app's engine with the method's injection as this harness sets it (0.25 mL, 14 mL/min, the
+file's split, purge 0), every free fit, noise area, refit and decided gas (area, free, sd, T, U,
+det, sus) is `F-C1`'s to the bit (every number compared by `Object.is`; the harness's 10 slots a
+peak with its held q2 left out; the apexes apart: the harness takes them from the 8-slot shape's
+formulas on the pulse's slots, 0.8 s off for H₂ in median, the app from the pulse). `bench.mjs` on
+the full set, 2 rounds interleaved (2 processes; a third lost to the two writing the same engine
+file at once): ×0.324 [0.322, 0.325] of R's cpu, ×0.473 [0.473, 0.474] of v626's (the run files
+×0.498, the standards ×0.358); C1 itself ×0.347 and ×0.508 in the same rounds. These scripts make their engines from the working tree's `gc-tcd.js` by text
+edits of v626's: from v627 they run on revision 14b6124 (v626's `gc-tcd.js`) checked out apart.
+
 Research, not part of the app: no app file is changed. `tcd-8` is `p2d` with gc-starts' analytic
 start and τ1's soft prior at the GC method's V/F; its reference **R** is gc-p2d-speed's fast engine
 in the configuration `p2d,tolF6,rebound,cs,csWinSteps,vfT1,vfsd0.1,cache,red,reuse,jacobi`

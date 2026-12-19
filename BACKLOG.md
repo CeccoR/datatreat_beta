@@ -290,6 +290,21 @@ was proposed; nothing here is in the code yet.
     change (CALS_filtrato: 4 of 21 O₂ areas by 1.5–17 sd, thresholds by up to 7 sd, as a change of
     rounding alone moves them). Worth a study: more noise fits a standard, a robust threshold, or
     the standards' fixed shape (round 4, parked below).
+- **GC fit tcd-8: the pulse, its start, τ1's prior from the GC method, S310's rebound, the
+  normal equations' solver (research/gc-final, gc-p2d-speed, gc-starts, gc-fast; done in v627,
+  the engine's id tcd-8).**
+  - **Done:** every peak the injection's pulse (a jump and two slopes down to 0, ⊗ Gaussian ⊗ two
+    tails); the analytic start for peaks ≥ 20 × the noise; ln τ1 ~ N(ln(V/F), 0.1) for each gas
+    from the GC method's injection (loop volume, column flow, split ratio, purge: a row under the
+    windows in Windows, empty by default: no prior); S310 refitted ≥ 0 where it comes out
+    negative; the solver's step from the equilibrated normal equations (the SVD's above a condition
+    estimate of 1e12), the noise fits' robust pass at ftol 1e−4, the refits warm-started. On the
+    user's 442 chromatograms every result and decision the same to the bit as research/gc-fast's
+    harness (C1); 0.32 of its reference R's time, 0.47 of v626's. Every project is integrated again
+    once as it opens.
+  - **Left for later:** the injection's numbers per file (a card's method is every file's: runs of
+    another split ratio go in a GC tab of their own); RB's worst stress windows (FINAL.md §5: a
+    rebound with R's robust pass where the least-squares pass ends with S310 at its bound).
 - **Parked, to be tested again (the user's decision).**
   1. **O₂'s shape for H₂'s decision (round 3, R4b).** H₂ searched with the same chromatogram's
      O₂ shape, height alone free, to decide "detected or not" (never for the value: O₂ has no

@@ -107,7 +107,7 @@ function normal(seed){
   const u = ()=>{ s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return (s + 0.5)/4294967296; };
   return ()=> Math.sqrt(-2*Math.log(u()))*Math.cos(2*Math.PI*u());
 }
-const shape = (A, mu)=> ({ A, mu, sigma: 0.5, dmu: 0.35, fc: 0.25, tau1: 0.7, tau2: 4.0, w2: 0.06 });
+const shape = (A, mu)=> ({ A, mu, sigma: 0.4, W: 1.6, u: 0.5, q0: 0.4, tau1: 0.5, tau2: 3.5, w2: 0.07 });
 const TT = Array.from({ length: 451 }, (_, i)=> (1250 + i)/5);
 function chromatogram(h2, o2, seed, o = {}){
   const z = normal(seed), P = [G.peakShape(TT, shape(h2, 287.0)), G.peakShape(TT, shape(o2, 302.0)), G.peakShape(TT, shape(300, 310.1))];
@@ -234,6 +234,17 @@ test('the method, its key and the results\' with the engine\'s id (v588); a resu
     assert.equal(M.methodKey(U, M.methodIn(U, bad)), M.methodKey(U, DEF), JSON.stringify(bad));
   assert.notEqual(M.methodKey(U, ALT_M), M.methodKey(U, DEF));
   assert.ok(M.isDefault(U, DEF) && !M.isDefault(U, ALT_M));
+  /* v627: the GC method's injection, kept where each number is within its rule (the loop and the
+     column above 0, the split and the purge at least 0), else none (the purge 0); an older
+     project's none (no τ₁ prior); in the key; Windows' Default the windows alone, the injection kept */
+  assert.deepEqual(DEF.injection, { loop: null, column: null, split: null, purge: 0 });
+  const mi = M.methodIn(U, { windows: ALT_M.windows, injection: { loop: 0.25, column: 14, split: 1, purge: 2 } });
+  assert.deepEqual([mi.injection, M.loopTimeOf(mi)], [{ loop: 0.25, column: 14, split: 1, purge: 2 }, 0.5]);
+  assert.deepEqual(M.methodIn(U, { injection: { loop: 0, column: -1, split: '1', purge: null } }).injection, { loop: null, column: null, split: null, purge: 0 });
+  assert.deepEqual(M.methodIn(U, { injection: { split: 0, purge: 0 } }).injection, { loop: null, column: null, split: 0, purge: 0 }, 'splitless');
+  assert.deepEqual(M.methodIn(U, { windows: ALT_M.windows }, mi).injection, mi.injection, 'an edit without one: its base\'s');
+  assert.notEqual(M.methodKey(U, mi), M.methodKey(U, ALT_M));
+  assert.deepEqual([M.defaultWindows(U, mi).windows, M.defaultWindows(U, mi).injection, M.isDefault(U, M.defaultWindows(U, mi)), M.isDefault(U, mi), M.loopTimeOf(DEF)], [DEF.windows, mi.injection, true, false, null]);
   assert.notEqual(M.clone(DEF), DEF); assert.ok(Object.isFrozen(G.DEFAULT_METHOD) && !Object.isFrozen(M.clone(DEF)));
   // a result's key: its file's bytes, the engine's id, the method (v588: to v587 no engine's)
   assert.equal(M.keyOf(U, { rawBytes: BYTES['run_TCD.csv'] }, DEF), `${PAGE.bytesKey(BYTES['run_TCD.csv'])}|${G.ENGINE_ID}|${M.methodKey(U, DEF)}`);
@@ -699,9 +710,10 @@ test('the status, the alerts\' facts, the CSVs; the calibration window\'s files 
   const es = M.entriesOf(S), csv = M.integrationCsv(U, S, C, es).split('\n');
   // (v623: each gas detected, its threshold and upper limit)
   assert.equal(csv[0], 'File;Table;Injection;Injection date;H2 area;H2 detected;H2 threshold (area);H2 upper limit (area);H2 area sd;H2 apex (s);H2 chi2r;H2 (%mol);H2 upper limit (%mol);H2 source;H2 table (%mol);H2 suspicious;'
-    + 'O2 area;O2 detected;O2 threshold (area);O2 upper limit (area);O2 area sd;O2 apex (s);O2 chi2r;O2 (%mol);O2 upper limit (%mol);O2 source;O2 table (%mol);O2 suspicious;Flags;H2-O2 window from (s);H2-O2 window to (s)');
+    + 'O2 area;O2 detected;O2 threshold (area);O2 upper limit (area);O2 area sd;O2 apex (s);O2 chi2r;O2 (%mol);O2 upper limit (%mol);O2 source;O2 table (%mol);O2 suspicious;Flags;'
+    + 'Loop volume (mL);Column flow (mL/min);Split ratio;Purge (mL/min);H2-O2 window from (s);H2-O2 window to (s)');
   assert.equal(csv.length, 1 + 12 + 11 + 2 + 2 + 3 + 1);
-  assert.match(csv[1], /^run_TCD\.csv;run\.csv;1;2026-11-13 10:00:00;\d+\.\d{6};yes;;;\d+\.\d{6};287\.\d{3};.*;268\.00;326\.00$/);
+  assert.match(csv[1], /^run_TCD\.csv;run\.csv;1;2026-11-13 10:00:00;\d+\.\d{6};yes;;;\d+\.\d{6};287\.\d{3};.*;;;;0\.00;268\.00;326\.00$/);
   assert.ok(csv.some(l=> /transfer \(k = /.test(l)));
   M.takeEdit(U, S, C, ALT_M);
   assert.equal(M.integrationCsv(U, S, C, es), csv.join('\n'), 'windows edited: the same, the windows applied');
@@ -711,9 +723,13 @@ test('the status, the alerts\' facts, the CSVs; the calibration window\'s files 
   const em = M.entriesOf(mini.S)[0], D = M.chromOf(U, { d: em.d, k: 0, R: M.resOf(U, mini.S, Cm, em.tcd) }, DEF);
   // (v582: each window named in ASCII as the legend names it, H2-O2; to v581 by its key, H2O2)
   const cc = M.chromCsv(U, mini.S.gasOf, { t: D.tt, y: D.yy, curves: D.curves, m: D.R.m }).split('\n');
-  assert.equal(cc[0], 'Time (s);TCD signal;model (H2-O2);baseline (H2-O2);H2 (on the baseline);O2 (on the baseline);S310 (on the baseline);residual (H2-O2);H2-O2 window from (s);H2-O2 window to (s)');
+  assert.equal(cc[0], 'Time (s);TCD signal;model (H2-O2);baseline (H2-O2);H2 (on the baseline);O2 (on the baseline);S310 (on the baseline);residual (H2-O2);'
+    + 'Loop volume (mL);Column flow (mL/min);Split ratio;Purge (mL/min);H2-O2 window from (s);H2-O2 window to (s)');
   assert.equal(cc.length, 451 + 2);
-  assert.match(cc[1], /^250\.0000;-?\d+\.\d{6};;;;;;;268\.00;326\.00$/);
+  assert.match(cc[1], /^250\.0000;-?\d+\.\d{6};{10}0\.00;268\.00;326\.00$/);
+  // (v627: the injection the results come from, at the row's end before the windows; empty where none)
+  const inj = { ...D.R.m, injection: { loop: 0.25, column: 14, split: 1.5, purge: 2 } };
+  assert.match(M.chromCsv(U, mini.S.gasOf, { t: D.tt, y: D.yy, curves: D.curves, m: inj }).split('\n')[1], /;0\.250;14\.00;1\.50;2\.00;268\.00;326\.00$/);
   // the calibration window: a file told by what it holds
   const T = M.takeDropped(S, 'x_TCD.csv', BYTES['standards_TCD.csv']), Tb = M.takeDropped(S, 'b.csv', BYTES['broken_TCD.csv']);
   assert.deepEqual([T.kind, T.d.cols.length, Tb.bad, M.takeDropped(S, 'n.csv', BYTES['notext.csv']).bad, M.takeDropped(S, 'h.csv', BYTES['nothing.csv']).bad.slice(0, 40), M.takeDropped(S, 's.csv', BYTES['standards.csv']).kind],
@@ -957,8 +973,18 @@ test('the markup: the instructions, the card\'s and the window\'s bodies, Window
   // (v571: the windows' intrusions a compact warning, G08; a window not taken its rule in red
   // under it, C19 and G11; v578: a window named by its gases, H₂-O₂, its gases' peaks too, the
   // others as they are)
+  /* v627: under the windows and their warning, the GC method's injection, empty (no τ₁ prior), each
+     number a field of the app's (inputmode decimal, its words and unit) */
+  const injEmpty = '<div class="gci-inj"><span class="gci-inj-name">Injection</span>'
+    + '<label title="the sample loop&#39;s volume (mL)">loop <input type="text" inputmode="decimal" data-k="inj:loop" value="" aria-label="Injection: the sample loop&#39;s volume (mL)"> mL</label>'
+    + '<label title="the column&#39;s flow (mL/min)">column <input type="text" inputmode="decimal" data-k="inj:column" value="" aria-label="Injection: the column&#39;s flow (mL/min)"> mL/min</label>'
+    + '<label title="the split ratio (0 splitless) (:1)">split <input type="text" inputmode="decimal" data-k="inj:split" value="" aria-label="Injection: the split ratio (0 splitless) (:1)">:1</label>'
+    + '<label title="the inlet&#39;s purge (septum or other flows through the inlet) (mL/min)">purge <input type="text" inputmode="decimal" data-k="inj:purge" value="0" aria-label="Injection: the inlet&#39;s purge (septum or other flows through the inlet) (mL/min)"> mL/min</label>'
+    + '<span class="gci-inj-note">no τ₁ prior while the loop, the column or the split is empty</span></div>';
   assert.ok(mh.includes('<span class="gci-win-name">H₂-O₂ fit</span>') && mh.includes('aria-label="H₂-O₂ window from (s)"') && mh.includes('aria-label="H₂-O₂ window to (s)"') && mh.includes('value="264"')
-    && mh.endsWith('<div class="alert warn compact gci-flag">⚠ The a &lt;i&gt; window (1–2 s) reaches z (1–2 s), which its model has no peak for: the fit degrades there.</div>'), mh);
+    && mh.endsWith('<div class="alert warn compact gci-flag">⚠ The a &lt;i&gt; window (1–2 s) reaches z (1–2 s), which its model has no peak for: the fit degrades there.</div>' + injEmpty), mh);
+  const full = H.methodHtml(HU, gasOf, { ...m, injection: { loop: 0.25, column: 14, split: 1, purge: 0 } }, []);
+  assert.ok(full.includes('data-k="inj:loop" value="0.25"') && full.includes('data-k="inj:split" value="1"') && full.endsWith('<span class="gci-inj-note">V/F 0.536 s: each gas\'s τ₁ drawn to it</span></div>'), full);
   /* v581: the window's red rule and its edge in a neighbour named as Windows names it (H₂-O₂),
      not by its key (H2O2); a window of no gas by its key. */
   const ins = M.intrusions(m), wh = H.methodHtml(HU, gasOf, m, ins);
@@ -970,7 +996,7 @@ test('the markup: the instructions, the card\'s and the window\'s bodies, Window
   const nogas = H.methodHtml(HU, gasOf, { windows: [{ key: 'K<b>', from: 1, to: 9, peaks: [{ name: 'X2', t: 3 }] }] }, []);
   assert.ok(nogas.includes('<span class="gci-win-name">K&lt;b&gt; fit</span>') && nogas.includes('X2 3.0'), 'no gas: its key, its peaks as they are');
   const refused = H.methodHtml(HU, gasOf, m, [], { wi: 0, text: H.tooShortText(gasOf, { key: 'K<b>' }) });
-  assert.ok(refused.endsWith('</div><p class="field-rule gci-win-rule" role="alert">The K&lt;b&gt; window must start at least 5 s before it ends.</p>') && !refused.includes('alert warn'), refused);
+  assert.ok(refused.endsWith('</div><p class="field-rule gci-win-rule" role="alert">The K&lt;b&gt; window must start at least 5 s before it ends.</p>' + injEmpty) && !refused.includes('alert warn'), refused);
   assert.equal(H.methodHtml(HU, gasOf, m, [], { wi: 1, text: 'x' }).includes('field-rule'), false, 'the rule under its own window');
   // Peaks
   assert.equal(H.valuesHtml(HU, gasOf, null), '');
@@ -997,6 +1023,9 @@ test('the markup: the instructions, the card\'s and the window\'s bodies, Window
       '<span>Stopped: 3 chromatograms of the standards not integrated; the results shown come from H₂-O₂ fit 264–331 s, not from these windows.</span>']);
   assert.ok(['pending', 'stopped', 'left', 'running'].every(s=> !/[!—]|v\d{3}/.test(H.statusHtml(HU, gasOf, { ...ed, state: s, left: 2 }))), 'R4: no "!", no "—", no version');
   assert.equal(H.windowsText(gasOf, { windows: [{ key: 'A<', from: 1, to: 2 }, m.windows[0]] }), 'A< fit 1–2 s, H₂-O₂ fit 264–331 s');
+  // (v627: the injection the results come from, where it has one)
+  assert.equal(H.windowsText(gasOf, { ...m, injection: { loop: 0.25, column: 14, split: 2, purge: 0 } }), 'H₂-O₂ fit 264–331 s, injection 0.25 mL at 14 mL/min, split 2:1, purge 0 mL/min');
+  assert.equal(H.windowsText(gasOf, m), 'H₂-O₂ fit 264–331 s', 'none: the windows alone');
   // Integrate's tooltip, every state
   assert.deepEqual([{ state: 'running' }, { state: 'pending', pending: true }, { state: 'stopped', left: 2 }, { state: 'done' }].map(H.integrateTitle), ['Stop the integration: what is shown stays as it is',
     'Integrate every file and standard with the windows as edited: all of it changes at once when they are done', 'Integrate the chromatograms not integrated yet', 'Every chromatogram is integrated with these windows']);
@@ -1160,7 +1189,7 @@ export function step(E, [op, a, b, x]){
   else if (op === 'gas'){ if (S.GAS[a] && a !== C.ovGas) C.ovGas = a; }
   else if (op === 'y'){ if (a !== C.ovY) C.ovY = U.oneOf(a, ['conc', 'area']); }
   else if (op === 'edge'){ const v = fieldNum(b), m = M.clone(C.edit); if (v != null){ m.windows[0][a] = v; setMethod(S, C, m); } }
-  else if (op === 'reset') setMethod(S, C, M.methodIn(U, null));
+  else if (op === 'reset') setMethod(S, C, M.defaultWindows(U, C.edit));
   else if (op === 'apply'){ C.method = M.clone(C.edit); calChanged(); }
   else if (op === 'open') W.open = true;
   else if (op === 'close'){ if (W.open){ W.open = false; W.alerts = ''; } }

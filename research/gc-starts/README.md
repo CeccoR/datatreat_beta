@@ -1,5 +1,9 @@
 # GC fit: analytic starts from the raw peak
 
+**Implemented in v627** (`gc-tcd.js` `analyticStart`, `csDescribe`, the `p2d` class's relations;
+`ENGINE_ID` `tcd-8`) with `cs`, `csWinSteps` on the pulse (research/gc-final §6), within
+research/gc-fast's configuration C1 (its FINAL.md: the acceptance).
+
 The final test of this start on gc-fragile's sawtooth, two-slope pulse and truncated exponential,
 with the injection's time scale from the GC method, is [../gc-final/README.md](../gc-final/README.md)
 (its classes `p2d` and `pte` are added to `CS_MAPS` there).

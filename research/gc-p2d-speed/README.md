@@ -1,5 +1,9 @@
 # GC fit: `p2d` made fast, with the same results to the bit
 
+**Implemented in v627** (`gc-tcd.js` `pulseShape`, `pulseCache`, the fused sweep in `svdThin`;
+`ENGINE_ID` `tcd-8`) as §6 plans it: 9 slots a peak, no reduction layer, within research/gc-fast's
+configuration C1 (its FINAL.md: the acceptance).
+
 Research, not part of the app: no app file is changed. The engine is `gc-tcd.js` at v626
 (`ENGINE_ID` `tcd-7`) with gc-fragile's harness ([../gc-fragile/README.md](../gc-fragile/README.md))
 and gc-starts' analytic start ([../gc-starts/README.md](../gc-starts/README.md)) spliced in, as

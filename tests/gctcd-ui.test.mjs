@@ -79,7 +79,7 @@ function normal(seed){
   const u = ()=>{ s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return (s + 0.5)/4294967296; };
   return ()=> Math.sqrt(-2*Math.log(u()))*Math.cos(2*Math.PI*u());
 }
-const shape = (A, mu)=> ({ A, mu, sigma: 0.5, dmu: 0.35, fc: 0.25, tau1: 0.7, tau2: 4.0, w2: 0.06 });
+const shape = (A, mu)=> ({ A, mu, sigma: 0.4, W: 1.6, u: 0.5, q0: 0.4, tau1: 0.5, tau2: 3.5, w2: 0.07 });
 const T = Array.from({ length: 451 }, (_, i)=> (1250 + i)/5);         // 250–340 s, step 0.2 s
 // A chromatogram of known H₂ and O₂ areas (the system peak and the step as the real ones).
 function chromatogram(h2, o2, seed){
@@ -742,7 +742,7 @@ test('the Integration card: its two selectors, the chromatogram over its residua
     assert.deepEqual(vals.map(v=> v[0]), ['H2', 'O2']);
     assert.ok(Math.abs(num(vals[0][1]) - areas()[0][0]) < 0.01*areas()[0][0], `H₂ area ${vals[0][1]}`);
     // No trapezoid anywhere: neither in the Windows, nor in Peaks, nor in the CSV, nor on the plot.
-    assert.deepEqual(await card.locator('.gci-method input').evaluateAll(xs=> xs.map(x=> x.dataset.k)), ['w0:from', 'w0:to']);
+    assert.deepEqual(await card.locator('.gci-method input').evaluateAll(xs=> xs.map(x=> x.dataset.k)), ['w0:from', 'w0:to', 'inj:loop', 'inj:column', 'inj:split', 'inj:purge']);
     assert.deepEqual(await card.locator('table.gci-values th').allTextContents(), ['Gas', 'Area ± sd', 'Apex (s)', 'χ²r', 'Conc.', 'GC table']);
     assert.equal(await card.locator('.gci-win-head > span').textContent(), 'Windows');
     assert.equal(await card.locator('.gci-values-head > span').textContent(), 'Peaks');
@@ -845,6 +845,31 @@ test('the Integration card: its two selectors, the chromatogram over its residua
     assert.ok(Math.abs(rt.top - rt.frame) <= 1, `Windows' top on the frame's with the rule under a window: ${JSON.stringify(rt)}`);
     await card.locator('.gci-knext').click(); await settle(page);
     assert.equal(await card.locator('.gci-method .gci-win-rule').count(), 0, 'gone at the next drawing');
+    /* v627: the GC method's injection under the windows (loop, column, split, purge), each a numeric
+       field of the app's (utils.js numField: ',' read as the decimal mark, the value rewritten;
+       refused out of its rule, the rule said), empty by default (no τ₁ prior), its V/F said; each
+       change a step, pending until Integrate as the windows are; the purge emptied 0. */
+    const fld = k => field(`inj:${k}`), injVals = ()=> Promise.all(['loop', 'column', 'split', 'purge'].map(k=> fld(k).inputValue()));
+    const note = ()=> card.locator('.gci-inj-note').textContent(), s1 = await steps(page);
+    assert.deepEqual(await injVals(), ['', '', '', '0']);
+    assert.equal(await note(), 'no τ₁ prior while the loop, the column or the split is empty');
+    for (const [k, v] of [['loop', '0,25'], ['column', '14'], ['split', '1']]){ await fld(k).fill(v); await fld(k).press('Enter'); await settle(page); }
+    assert.deepEqual(await injVals(), ['0.25', '14', '1', '0'], '0,25 read and rewritten 0.25');
+    assert.equal(await note(), 'V/F 0.536 s: each gas\'s τ₁ drawn to it');
+    assert.equal(await steps(page), s1 + 3, 'a step each');
+    assert.equal(await card.locator('.gci-status').getAttribute('data-state'), 'pending', 'pending until Integrate');
+    await fld('loop').fill('0'); await fld('loop').press('Enter');
+    await page.waitForSelector('#tab-gc .gci-method input[data-k="inj:loop"].field-invalid');
+    assert.equal(await page.locator('.field-rule-float').textContent(), 'A number, above 0.');
+    await settle(page);
+    assert.equal(await fld('loop').inputValue(), '0.25', 'refused: as it was');
+    await fld('purge').fill(''); await fld('purge').press('Enter'); await settle(page);
+    assert.deepEqual([await fld('purge').inputValue(), await steps(page)], ['0', s1 + 3], 'the purge emptied: 0, no step');
+    const it = await firstTop(page, '#tab-gc .an-card:nth-child(1)', { frame: 'svg.gci-chrom', head: '.gci-win-head' });
+    assert.ok(Math.abs(it.top - it.frame) <= 1, `Windows' top on the frame's with the injection: ${JSON.stringify(it)}`);
+    assert.ok(await card.evaluate(c=>{ const s = c.querySelector('.gci-side').getBoundingClientRect(), b = c.querySelector('.gci-inj').getBoundingClientRect(); return b.left >= s.left - 0.5 && b.right <= s.right + 0.5; }), 'inside the side column');
+    for (let i = 0; i < 3; i++) await undo(page);
+    assert.deepEqual([await injVals(), await steps(page)], [['', '', '', '0'], s1], 'undone: empty again');
     assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
   } finally { await close(); }
 });
@@ -1625,7 +1650,8 @@ test('Stop (v584): a file an undo brings back to a stopped card applies nothing 
   const { page, errors, csp, close } = await env.page();
   try {
     await openModule(page, 'gc');
-    await slow(page, 250);
+    // (v627: each chromatogram held 1 s, not 250 ms: tcd-8's faster fits had the first file done before its Stop)
+    await slow(page, 1000);
     await load(page, AB(), 2);
     await page.click('#gcAddAn'); await page.click('.an-menu:not([hidden]) [data-kind="integ"]'); await settle(page);
     const cs = page.locator('#tab-gc .an-card'), c1 = cs.nth(0), c2 = cs.nth(2);
@@ -1720,6 +1746,8 @@ test('the project (v578): saved with its windows pending, opened again as it was
     assert.ok(await fitted(page) >= n1 + N, 'integrated on loading');
     const c = await integCard(page);
     assert.deepEqual([c.method.windows[0].to, 'edit' in c], [328, false], 'its windows the method');
+    // (v627: its method's injection none: no τ₁ prior, its fields empty, until they are filled in)
+    assert.deepEqual([c.method.injection, await card.locator('.gci-method input[data-k^="inj:"]').evaluateAll(xs=> xs.map(x=> x.value))], [{ loop: null, column: null, split: null, purge: 0 }, ['', '', '', '0']]);
     assert.deepEqual([await card.locator('.gci-status').getAttribute('data-state'), await integ(card.locator('.gci-integ')), await card.locator('.gci-notice .alert').count()], ['done', ['Integrate', true, false], 0]);
     assert.ok(applied(Object.keys((await moduleState(page, 'gc')).integ), 328));
     assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
