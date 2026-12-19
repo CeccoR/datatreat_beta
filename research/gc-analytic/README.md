@@ -1,5 +1,7 @@
 # GC fit: analytic derivatives of the peak's shape
 
+**Archive (research closed, v627):** see [../GC-ARCHIVE.md](../GC-ARCHIVE.md); the scripts run only on revision 99c4ba8, checked out apart.
+
 **Implemented in v626** (`gc-tcd.js` `peakGrad`, `ENGINE_ID` `tcd-7`): the same doubles as
 `analytic625` here (§4's 48 chromatograms, their noise fits capped at 4 a gas). Against v625 on the
 user's 9 run files and `CALS_filtrato` (the unfiltered `CALS` no longer used), §2's numbers on the

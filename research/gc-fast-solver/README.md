@@ -1,5 +1,7 @@
 # GC fit: the least-squares solver made faster for `tcd-8`
 
+**Archive (research closed, v627):** see [../GC-ARCHIVE.md](../GC-ARCHIVE.md); the scripts run only on revision 14b6124, checked out apart.
+
 Research, not part of the app: no app file is changed. `tcd-8` is `p2d` with gc-starts' analytic
 start and τ1's soft prior; its reference **R** is gc-p2d-speed's fast engine in the configuration
 `p2d,tolF6,rebound,cs,csWinSteps,vfT1,vfsd0.1,cache,red,reuse,jacobi`

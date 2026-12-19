@@ -1,5 +1,7 @@
 # GC: H₂ and O₂ areas that are never negative
 
+**Archive (research closed, v627):** see [../GC-ARCHIVE.md](../GC-ARCHIVE.md); the scripts run only on revision 2458780, checked out apart.
+
 Research, not part of the app: no app file is changed. The engine studied is `gc-tcd.js`
 as it stands at v621 (`ENGINE_ID` `tcd-3`).
 
@@ -357,5 +359,6 @@ node real-run.mjs DATA OUT 4 CALS       # the user's chromatograms (CALS: the st
 node real-report.mjs OUT                # aggregates only
 ```
 
-`results/` holds the reports' output: `theory.md`, `synth-report.md` and `real-report.md`.
-The last one holds aggregates only.
+The tables above quote the reports' output (`real-report.mjs`'s: aggregates only). The reports
+themselves (`results/theory.md`, `synth-report.md`, `real-report.md`) are in git history, at
+revision 14b6124.

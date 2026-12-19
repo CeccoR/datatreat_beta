@@ -1,5 +1,7 @@
 # GC fit, `tcd-8` made faster: the starts, the priors, the shape's evaluation and the pipeline
 
+**Archive (research closed, v627):** see [../GC-ARCHIVE.md](../GC-ARCHIVE.md); the scripts run only on revision 14b6124, checked out apart.
+
 Research, not part of the app: no app file is changed. `tcd-8` is `p2d` (gc-fragile's two-slope
 pulse ending at 0) with gc-starts' analytic start and τ1's soft prior at the GC method's V/F
 ([../gc-final/README.md](../gc-final/README.md) §5–§6). The reference **R** is gc-p2d-speed's fast

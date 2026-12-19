@@ -1,5 +1,7 @@
 # GC fit: the final test — three shapes, two starts, and the injection's time scale from the method
 
+**Archive (research closed, v627):** see [../GC-ARCHIVE.md](../GC-ARCHIVE.md); the scripts run only on revision 14b6124, checked out apart.
+
 **Implemented in v627** (`gc-tcd.js`, `ENGINE_ID` `tcd-8`) with `p2d` taken (§6's last paragraph: the
 user's choice once research/gc-p2d-speed and gc-fast made it fast), the analytic start, τ1's soft
 prior from the GC method's injection (Windows' row under the windows: loop, column, split, purge;

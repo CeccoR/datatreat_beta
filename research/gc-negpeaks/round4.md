@@ -293,7 +293,7 @@ area (0.2–1 % here). Standards of other levels need these bounds changed in `r
 From `scripts/`, with DATA the data folder and OUT3 round 3's output folder:
 
 ```sh
-node r4-pooled.mjs OUT3                                       # results/r4-pooled.md
+node r4-pooled.mjs OUT3                                       # §1's tables (its report at 14b6124: results/r4-pooled.md)
 node r4-compare.mjs DATA CALS_TCD_filtrato.csv CALS_filtrato.csv 4   # results/r4-compare.md (about 1 min)
 node r4-drift.mjs DATA CALS_TCD_filtrato.csv 4                # results/r4-drift.md
 ```

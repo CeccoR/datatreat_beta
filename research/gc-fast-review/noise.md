@@ -1,5 +1,7 @@
 # Review of the noise-fit study: `nRobF4,nTolF5,nNoSd` attacked
 
+**Archive (research closed, v627):** see [../GC-ARCHIVE.md](../GC-ARCHIVE.md); the scripts run only on revision 14b6124, checked out apart.
+
 Research, not part of the app: no app file is changed. An adversarial review of
 [../gc-fast-noise/README.md](../gc-fast-noise/README.md) (the noise fits of `tcd-8` made faster),
 judged on [../gc-fast/README.md](../gc-fast/README.md)'s reference **R**, gate and bench. The

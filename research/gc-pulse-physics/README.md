@@ -1,5 +1,7 @@
 # GC fit: the injection pulse from physics — what each element of the chain does, and what the data confirm
 
+**Archive (research closed, v627):** see [../GC-ARCHIVE.md](../GC-ARCHIVE.md); the scripts run only on revision 14b6124, checked out apart.
+
 Research, not part of the app: no app file is changed. The engine is `gc-tcd.js` at v626 (`tcd-7`) with
 gc-fragile's harness and gc-starts' analytic start ([../gc-final/README.md](../gc-final/README.md) §8); the
 physical shapes are spliced into it by this folder's `scripts/engine.mjs`. The data are the user's 9 run files

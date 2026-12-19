@@ -1,5 +1,7 @@
 # Review of gc-fast-starts: K5 = `wHeldAll,wNoiseAll,rbLSs`, attacked
 
+**Archive (research closed, v627):** see [../GC-ARCHIVE.md](../GC-ARCHIVE.md); the scripts run only on revision 14b6124, checked out apart.
+
 Research, not part of the app: no app file and no file of the gate (`../gc-fast/scripts/`) is
 changed. This is an adversarial review of [../gc-fast-starts/README.md](../gc-fast-starts/README.md)
 §2–§3: its job is to break the claims that K5 is at least as precise as R and ×0.835 of R's time.

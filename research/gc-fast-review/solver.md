@@ -1,5 +1,7 @@
 # Review of gc-fast-solver: the normal equations (H), `robF6` and `robF5`, attacked
 
+**Archive (research closed, v627):** see [../GC-ARCHIVE.md](../GC-ARCHIVE.md); the scripts run only on revision 14b6124, checked out apart.
+
 Research, not part of the app: no app file is changed. This is an adversarial review of
 [../gc-fast-solver/README.md](../gc-fast-solver/README.md) (the least-squares solver made faster
 for `tcd-8`), judged against gc-fast's reference **R**, gate and bench

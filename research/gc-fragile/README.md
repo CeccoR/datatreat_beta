@@ -1,5 +1,7 @@
 # GC fit: the fragile fits, and the system peak S310
 
+**Archive (research closed, v627):** see [../GC-ARCHIVE.md](../GC-ARCHIVE.md); the scripts run only on revision 14b6124, checked out apart.
+
 Five later studies build on this one: [constraints.md](constraints.md), on the constraints on the
 peak's shape, the cheap remedies and the plain bound on S310; [shape.md](shape.md), on which
 peak-shape model has no trap; [plug.md](plug.md), on the sloped plug as the only model, fast, with

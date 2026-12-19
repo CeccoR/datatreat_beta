@@ -1,5 +1,7 @@
 # GC for any chromatogram: a declared setup instead of a built-in one
 
+**Archive (research closed, v627):** see [../GC-ARCHIVE.md](../GC-ARCHIVE.md); the scripts run only on revision 830a223, checked out apart.
+
 Research, not part of the app: no app file is changed. The code studied is v622.
 
 ## The question
@@ -332,11 +334,13 @@ Each phase can be released alone.
 ## Files
 
 - `scripts/method.mjs`: the user's preset and `deriveMethod`.
-- `scripts/equiv.mjs`: the equivalence run (`results/equiv.md`).
+- `scripts/equiv.mjs`: the equivalence run (§5).
 - `scripts/suggest.mjs`: detection, alignment, correlation, assignment.
-- `scripts/suggest-real.mjs`: the suggestion on the user's runs, aggregates only
-  (`results/suggest-real.md`).
-- `scripts/suggest-synth.mjs`: the synthetic setups (`results/suggest-synth.md`).
+- `scripts/suggest-real.mjs`: the suggestion on the user's runs, aggregates only (§4).
+- `scripts/suggest-synth.mjs`: the synthetic setups (§4).
+
+Each prints its report; §4 and §5 quote them. The printed reports themselves are in git history
+(`results/` at revision 14b6124).
 
 They reuse round 3's clean-stretch detector, `research/gc-negpeaks/scripts/r3-clean.mjs`.
 
