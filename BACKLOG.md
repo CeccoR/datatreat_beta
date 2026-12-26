@@ -5,16 +5,21 @@ was proposed; nothing here is in the code yet.
 
 ## DRS
 
-- **R% or F(R) from other instruments.** The Cary 5000's own export (`Wavelength (nm)` and
-  `%R` or `F(R)` on its second line) is read silently from its first two columns; since
-  v510 any other file is read, with a warning, from the columns its header names (a
-  wavelength in nm, and F(R) or %R), and refused when it names none or names them more
-  than one way: a file with no header, a JASCO export (its `YUNITS,%R` line, no column
-  named), DataTreat's own `reflectance_FR.csv` (its header `wavelength_nm_<label>,<label>`
-  names no F(R)). To be refined (postponed): the headers other instruments write (other
-  languages, other units), the Cary's `Y Mode` line read as well, a per-file switch for
-  when the reading is wrong (the file list's `%R`/`F(R)` note: a click there could switch
-  it), and DataTreat's own exports named so that they load back.
+- **R% or F(R) from other instruments (v630, done).** The Cary 5000's own export is read silently
+  as before; any other file from the columns its header names, now in other languages
+  (`Lunghezza d'onda`, `Wellenlänge`, `Longueur d'onde`, `Riflettanza (%)`, `Reflexion (%)`…) and
+  other units (a wavelength in µm or Å, an energy in eV, a wavenumber in cm⁻¹, converted to nm; a
+  reflectance with no unit read from 0 to 1 or in % by its values; `KM` as F(R)); where the header
+  names no quantity, the Cary's `Y Mode` line or a JASCO export's `YUNITS` (and `XUNITS` / `X Mode`
+  for the x) say it; DataTreat's own exports name their columns so that one of a sample loads
+  back (`FR_<sample>`). The file list's per-file switch: Import Options…, every module's (the
+  user's request), sets the quantity and the x axis for all files and each file's own quantity,
+  opened on a file by its `%R` / `R` / `F(R)` note; a file with no header then loads, and the last
+  drop's refused files are tried again. Left: a file of several samples side by side (DataTreat's
+  export of several, the Cary's of several) is still refused ("which columns to read cannot be
+  told"): proposed, a trace per pair of columns, as Iodometry reads its pairs; a `Y Mode` or
+  `YUNITS` of a quantity not a reflectance (Abs, %T, Log(1/R)) is refused, said; a multi-word name
+  in another language under single spaces is split into words, not read.
 
 ## XRPD
 
@@ -227,7 +232,10 @@ was proposed; nothing here is in the code yet.
   - "Suggest from the data": peaks matched to the GC table's columns by correlating their areas;
   - dynamic gases in the later cards.
 
-  Six phases, each releasable alone; awaiting the user's go and the phase to start from.
+  Six phases, each releasable alone. Revised for tcd-9 and the new modals in
+  research/gc-general/PLAN-v629.md (Italian; the setup per Integration card, the tables' gases in
+  GC's Import Options, phase 6 absorbed, phase 5 reduced, order 1 → 2 → 3 → 5 → 4). Postponed (the
+  user's decision, v629): its open questions are put to the user when the work starts.
 - **H₂ and O₂ areas never negative (decided; research/gc-negpeaks/, rounds 1–5; done in
   v623: gc-tcd.js noisePlan and decideSeries, the engine's id tcd-4).**
   - **Value:** the free fit's area, as today.
@@ -364,11 +372,13 @@ hands a pair's bytes), the smoothed columns (`smoothedOut`), the plot's stacking
 - **A field axis that is not linear.** `XTYP IGD` (the field of each point listed in a `.XGF` file
   beside the pair) is taken as linear from `XMIN` and `XWID` (`buildBAxis`). Proposed: read the
   `.XGF` when it is there; without it, refuse the file or warn.
-- **Spectra with and without `MWFQ` on one axis.** A spectrum whose `.DSC` has no frequency is drawn
-  on the field it was measured at, the others on their field rescaled to 9.5 GHz; with one of each
-  the axis is titled "Magnetic Field (mT)", the g axis goes, and the two kinds do not line up by g.
-  Proposed: say which spectra are not rescaled (the legend, a note), or let the user type the
-  missing frequency.
+- **Spectra with and without `MWFQ` on one axis (v630: the frequency typed, done).** A spectrum whose
+  `.DSC` has no frequency is drawn on the field it was measured at, the others on their field
+  rescaled to 9.5 GHz; with one of each the axis is titled "Magnetic Field (mT)", the g axis goes,
+  and the two kinds do not line up by g. From v630 Import Options… takes the missing frequency, for
+  all such spectra and each one's own: rescaled by it, as the others, and said under the drop
+  zone. Left: where none is typed, the legend does not say which spectra are not rescaled (the
+  note under the drop zone does).
 - **Normalisation by the acquisition (needed later).** Today the spectra are compared as they come
   (none) or each divided by a peak-to-peak (global or local). Intensities from two acquisitions are
   comparable only once the acquisition's own factors are divided out, and the `.DSC` carries them:

@@ -107,7 +107,7 @@ function createGc({ key, root, layer, shown }){
      they hold: v618), placed, what the pairing left said. The
      first raw chromatograms of a project bring an Integration card, above the first
      Production Rate card; the integration starts (a Stop before it does not hold it). */
-  S.kit.dropText((text, bytes)=> M.readGcAny(text, bytes, (b, d)=> S.integ.prime(b, d)), ()=>{ afterFilesChange(S); S.integ.ensure(true); }, {
+  S.kit.dropText((text, bytes, x)=> M.readGcAny(text, bytes, (b, d)=> S.integ.prime(b, d), x), ()=>{ afterFilesChange(S); S.integ.ensure(true); }, {
     names: ()=> S.all.filter(r=> r.mate).map(r=> r.mate.name), none: NEITHER,
     collect: recs => collect(S, recs),
   });
@@ -152,7 +152,10 @@ function kitHooks(S){
     // (what the reading of the files said, gc-html.js fileNotes, the raw chromatograms' as the
     // Integration cards read them; a box's × marking a file in the states that hold it as a
     // pair's second too, gc-model.js inRows)
-    notes: ()=> H.fileNotes(S.all, HU, f => S.integ.read(f)), markIn: M.inRows,
+    notes: ()=> H.fileNotes(S.all, HU, f => S.integ.read(f), S.kit.optsFor('')), markIn: M.inRows,
+    // Its Import Options (v630): the tables' text format and dates' order (raw chromatograms read
+    // as they are), and how each file was read.
+    importOpts: { what: 'GC', ...M.IMPORT, rows: ()=> S.all.flatMap(r=> M.importRows(r, S.kit.optsFor(r.name))) },
     // Only a table heading its row is a sample (raw chromatograms alone have no injection
     // times: Analysis leaves them out, v544).
     sample: M.isTable,
@@ -176,7 +179,7 @@ function kitHooks(S){
     snapshot: ()=> snapshotOf(S),
     // A file as a restore takes it (gc-model.js fileIn: tables, raw chromatograms and pairs; raw
     // chromatograms counted as the Integration cards read them, v622).
-    file: f => M.fileIn(U, f, rec => S.integ.read(rec)),
+    file: (f, x)=> M.fileIn(U, f, rec => S.integ.read(rec), x),
     // A file of the list without its bytes, loaded again: its bytes taken back, the results kept
     // by them written in (v604); a pair its raw chromatograms, read again, no longer fit unpaired
     // in the list and in every state, said (v622: unpairLive, gc-model.js unpairedIn).

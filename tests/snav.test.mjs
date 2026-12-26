@@ -164,6 +164,8 @@ test('the selector in XRPD (Peaks/Scherrer and Rietveld), SEM, Iodometry and Cus
     await openModule(page, 'fig');
     const f = (n, k)=> env.fx.put(n, 'x,y\n' + [1, 2, 3, 4].map(x=> `${x},${x*k}`).join('\n') + '\n');
     await loadFiles(page, 'fig', [f('one.csv', 1), f(LONG + '.csv', 2)]);
+    // (v630: its file's selector in the Import Options window, over the columns)
+    await page.click('#figImportOpts'); await page.waitForSelector('.io-modal:not([style*="none"])'); await settle(page);
     await last(page.locator('#figFileNav .snav'), 2, 'Custom');
     assert.equal(await page.locator('#figFileName').getAttribute('title'), LONG + '.csv', 'its tooltip the file\'s name');
     assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);

@@ -27,7 +27,10 @@
    columns (one name with the trace list's, both ways); the page scrolling on at the table's
    end and outside it; the scrollbars of the theme.
    v577: a box plot's box of one value, or of values all alike, at least its mean's cross tall
-   in its colour, in the card's plot and in its figure composer. */
+   in its colour, in the card's plot and in its figure composer.
+   v630: the Data card's columns (its file's arrows, the roles alike, the table) in the Import
+   Options window (the user's request), the card gone: the table across the window, no taller
+   than half the screen; the wheel at its end scrolls the window. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -49,19 +52,25 @@ after(()=>{ if (dir) fs.rmSync(dir, { recursive: true, force: true }); return en
 const tick = (page, ms)=> page.evaluate(async ms=> (await import('./tabs.js')).sleepTick(Date.now() + ms), ms);
 const awake = async page => (await page.evaluate(async ()=> (await import('./tabs.js')).tabsNow())).map(t=> t.awake);
 const roles = async page => (await moduleState(page, 'fig')).files.map(f=> f.roles);
-const heads = page => page.$$eval('#figHead thead select', s=> s.map(e=> e.value));
+// The columns (v630: in the Import Options window; the Data card to v628): the window opened, closed.
+const IO = '.io-modal:not([style*="none"])';
+async function openIO(page){ if (!(await page.locator(IO).count())){ await page.click('#figImportOpts'); await page.waitForSelector(IO); await settle(page); } }
+async function shut(page){ if (await page.locator(IO).count()){ await page.click(`${IO} .dt-modal-foot [data-done]`); await settle(page); } }
+const heads = async page =>{ await openIO(page); return page.$$eval('#figHead thead select', s=> s.map(e=> e.value)); };
 // The series' names, in place over their columns (v534; a series once, its first field), and
 // "Series N (Cols x,y)" in their tooltips.
-const nameIns = (page, attr)=> page.$$eval('#figHead thead tr.fig-names input[data-col]', (s, attr)=>{ const seen = new Set(); return s.filter(e=> !seen.has(e.dataset.col) && seen.add(e.dataset.col)).map(e=> attr ? e.getAttribute(attr) : e.value); }, attr);
+const nameIns = async (page, attr)=> (await openIO(page), page).$$eval('#figHead thead tr.fig-names input[data-col]', (s, attr)=>{ const seen = new Set(); return s.filter(e=> !seen.has(e.dataset.col) && seen.add(e.dataset.col)).map(e=> attr ? e.getAttribute(attr) : e.value); }, attr);
 const names = page => nameIns(page);
 const labels = page => nameIns(page, 'title');
-async function role(page, col, v){ await page.selectOption(`#figHead select[data-col="${col}"]`, v); await settle(page); }
-// The file i shown, by the Data card's arrows.
+async function role(page, col, v){ await openIO(page); await page.selectOption(`#figHead select[data-col="${col}"]`, v); await settle(page); }
+// The file i shown, by the columns' arrows.
 async function showFile(page, i){
+  await openIO(page);
   for (let k = 0; k < 5 && !(await page.textContent('#figFileIdx')).startsWith(`${i + 1}/`); k++){ await page.click('#figFileNext'); await settle(page); }
   assert.ok((await page.textContent('#figFileIdx')).startsWith(`${i + 1}/`), 'file ' + i);
 }
 async function addCard(page, kind){
+  await shut(page);
   await page.click('#figAddAn');
   await page.click(`.an-menu:not([hidden]) [data-kind="${kind}"]`);
   await settle(page);
@@ -71,6 +80,7 @@ const PICK = '.fig-pick:not([style*="none"])';
 const pickFile = (page, file)=> page.locator(`${PICK} .fig-pick-file`).filter({ has: page.locator('.fig-pick-head b', { hasText: new RegExp(`^${file}$`) }) });
 const pickBox = (page, file, name)=> pickFile(page, file).locator('label.fig-pick-row:not(.fig-pick-head)').filter({ has: page.locator('.fig-pick-name', { hasText: new RegExp(`^${name.replace(/[()]/g, '\\$&')}$`) }) }).locator('input');
 async function pick(page, n, ticks, done = true){
+  await shut(page);
   await page.click(`#fig${n}Add`);
   await page.waitForSelector(PICK);
   for (const [file, name, on = true] of ticks) await pickBox(page, file, name).setChecked(on);
@@ -78,11 +88,12 @@ async function pick(page, n, ticks, done = true){
   await settle(page);
 }
 async function op(page, n, k, key, v){
+  await shut(page);
   const f = page.locator(`#fig${n}List .fig-ser`).nth(k).locator(`[data-op="${key}"]`);
   await f.fill(v); await f.press('Enter');
   await settle(page);
 }
-async function norm(page, n, v){ await page.selectOption(`#fig${n}Norm`, v); await settle(page); }
+async function norm(page, n, v){ await shut(page); await page.selectOption(`#fig${n}Norm`, v); await settle(page); }
 // What card n's plot holds, as the page drew it.
 const stored = (page, n, type)=> page.$eval(`#fig${n}Svg`, (s, type)=> s._plot._stored.filter(e=> e.type === type)
   .map(e=> ({ label: e.label, xs: e.xs && [...e.xs], ys: e.ys && [...e.ys], xc: e.xc, y1: e.y1, med: e.med, text: e.full })), type);
@@ -90,7 +101,7 @@ const cardSeries = async page => (await moduleState(page, 'fig')).cards.map(c=> 
 const top = (page, sel)=> page.$eval(sel, e=> e.getBoundingClientRect().top);
 const box = (page, sel)=> page.$eval(sel, e=>{ const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height }; });
 // The line of the series' names over the head: each cell's text and span.
-const nameRow = page => page.$$eval('#figHead thead tr.fig-names th', t=> t.map(e=>{ const i = e.querySelector('input'); return [i ? i.value : e.textContent, e.colSpan]; }));
+const nameRow = async page => (await openIO(page), page).$$eval('#figHead thead tr.fig-names th', t=> t.map(e=>{ const i = e.querySelector('input'); return [i ? i.value : e.textContent, e.colSpan]; }));
 // A grid's rows' split: where each field starts and how wide it is, in fifths of the grid's width.
 const split = (page, sel)=> page.$$eval(sel, gs=> gs.flatMap(g=>{
   const r = g.getBoundingClientRect();
@@ -104,7 +115,11 @@ test('Figure: three CSVs, the Data card, titles, roles, names, XY / bar / box ca
   const { page, errors, close } = await env.page();
   try {
     await openModule(page, 'fig');
-    assert.equal(await page.locator('#figDataCard').isVisible(), false, 'no Data card before a file');
+    // (v630: no Data card; the columns in the Import Options window, none before a file)
+    assert.equal(await page.locator('#figDataCard').count(), 0, 'no Data card');
+    await openIO(page);
+    assert.deepEqual([await page.locator(`${IO} #figDataNone`).isVisible(), await page.locator(`${IO} #figDataFile`).isVisible()], [true, false], 'no file: said');
+    await shut(page);
     await loadFiles(page, 'fig', [path.join(dir, 'a.csv'), path.join(dir, 'b.csv'), path.join(dir, 'c.csv')]);
     assert.equal(await page.locator('#tab-fig .an-card').count(), 0, 'no plot card at the start');
     // The trace list: a row a series (v532), each with its colour (v534: hidden v529–v533) and the palette's button.
@@ -114,18 +129,20 @@ test('Figure: three CSVs, the Data card, titles, roles, names, XY / bar / box ca
     assert.equal(new Set(await page.$$eval('#figFileTableWrap button.color-swatch', s=> s.map(e=> e.dataset.color))).size, 8, 'each its own');
     assert.deepEqual(await traceRows(page), [['Signal', 'a.csv', true], ['err', 'a.csv', true], ['Ref', 'a.csv', true], ['Series 1', 'b.csv', true], ['Series 2', 'b.csv', true],
       ['series 1 – A', 'c.csv', true], ['series 1 – B', 'c.csv', true], ['series 2', 'c.csv', true]]);
-    // The Data card: the arrows, the number in the middle, the name on the right; the head on
+    // The columns: the arrows, the number in the middle, the name on the right; the head on
     // the left, the series' list and the roles' box on the right, from the head's top.
+    await openIO(page);
     assert.equal(await page.textContent('#figFileIdx'), '1/3');
     assert.equal(await page.textContent('#figFileName'), 'a');
-    // No list of series beside the table (v534): the table across the card.
+    // No list of series beside the table (v534): the table across the window (v630), no taller than half the screen.
     const hb = await box(page, '#figHead');
-    assert.equal(await page.locator('#figSeries, #figDataCard .fig-side').count(), 0, 'no list of series');
-    const cw = await page.$eval('#figDataCard', e=>{ const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return { l: r.left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth), r: r.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth) }; });
-    assert.ok(Math.abs(hb.l - cw.l) < 1 && Math.abs(hb.r - cw.r) < 1, `the table the card's width (${hb.l}–${hb.r}, ${cw.l}–${cw.r})`);
+    assert.equal(await page.locator('#figSeries, .fig-data .fig-side').count(), 0, 'no list of series');
+    const cw = await box(page, `${IO} .fig-data`), vh = await page.evaluate(()=> innerHeight);
+    assert.ok(Math.abs(hb.l - cw.l) < 1 && Math.abs(hb.r - cw.r) < 1, `the table the window's width (${hb.l}–${hb.r}, ${cw.l}–${cw.r})`);
+    assert.ok(hb.h <= vh/2 + 1 && hb.h > 100, `no taller than half the screen (${hb.h}, ${vh})`);
     // The roles' box on the file's line, at the table's right.
-    assert.equal(await page.locator('#figDataCard .fig-data-nav #figSame').count(), 1, 'the roles\' box on the file\'s line');
-    const sm = await box(page, '#figDataCard .fig-same'), ix = await box(page, '#figFileIdx');
+    assert.equal(await page.locator(`${IO} .fig-data-nav #figSame`).count(), 1, 'the roles\' box on the file\'s line');
+    const sm = await box(page, `${IO} .fig-same`), ix = await box(page, '#figFileIdx');
     assert.ok(Math.abs((sm.t + sm.h/2) - (ix.t + ix.h/2)) < 2, 'level with the file\'s number');
     assert.ok(Math.abs(sm.r - hb.r) < 2, 'its right edge the table\'s');
     // The head of A: its header, the first 5 rows, the default roles; its series, "Series N (Cols x,y)".
@@ -190,7 +207,6 @@ test('Figure: three CSVs, the Data card, titles, roles, names, XY / bar / box ca
     assert.equal(await page.textContent('#tab-fig .an-card .an-type'), 'XY plot');
     assert.equal(await page.locator('#fig1Box .plot-wrap').isVisible(), false, 'empty: no plot');
     assert.equal(await page.locator('#fig1Empty').isVisible(), true);
-    assert.equal(await box(page, '#fig1Empty').then(b=> Math.round(b.h)), await box(page, '#figHead').then(b=> Math.round(b.h)), 'its place the chart\'s height, the table\'s');
     // Add series: by file; a file's box ticks all its series, a square with some; Cancel nothing.
     const h1 = await history(page, 'fig');
     await page.click('#fig1Add'); await page.waitForSelector(PICK);
@@ -220,9 +236,6 @@ test('Figure: three CSVs, the Data card, titles, roles, names, XY / bar / box ca
     assert.equal(await top(page, '#fig1Svg') - at, 36, 'the plot under the toolbar\'s row');
     const ft = await firstTop(page, '#tab-fig .an-card', { frame: '#fig1Svg', head: '.fig-side > .param-head' });
     assert.ok(Math.abs(ft.top - ft.frame) <= 1 && ft.text === 'SERIES', `the title's top on the plot frame's: ${JSON.stringify(ft)}`);
-    // The Data card's table as tall as the chart, across the card.
-    const sv = await box(page, '#fig1Svg'), tb = await box(page, '#figHead');
-    assert.ok(Math.abs(sv.h - tb.h) < 1.5 && tb.w > sv.w + 100, `the table's box the chart's height, wider (${tb.w}×${tb.h}, ${sv.w}×${sv.h})`);
     // A series a row: its scale and offset beside its name; the parameters' 3/5 and 2/5.
     const nm = await box(page, '#fig1List .fig-ser >> nth=0 >> .fig-ser-name'), sc = await box(page, '#fig1List .fig-ser >> nth=0 >> [data-op="scale"]'), of = await box(page, '#fig1List .fig-ser >> nth=0 >> [data-op="offset"]');
     assert.ok(sc.l > nm.r && of.l > sc.r, 'scale and offset right of the name');
@@ -302,8 +315,9 @@ test('Figure: three CSVs, the Data card, titles, roles, names, XY / bar / box ca
     assert.equal(await page.inputValue('.fig-backdrop input[data-k="xlabel"]'), 'Time in s');
     await page.keyboard.press('Escape'); await settle(page);
 
-    // Asleep and woken: its state, the file its Data card showed, its plots.
+    // Asleep and woken: its state, the file its columns showed, its plots.
     await showFile(page, 1);
+    await shut(page);
     await page.evaluate(async ()=>{ const u = await import('./utils.js'); Object.assign(u.settings, { sleepMin: 10 }); });
     const n = await page.locator('#tabBar .ptab').count();
     await openModule(page, 'epr');
@@ -311,7 +325,9 @@ test('Figure: three CSVs, the Data card, titles, roles, names, XY / bar / box ca
     assert.equal((await awake(page))[n - 1], false, 'asleep');
     await page.locator('#tabBar .ptab').nth(n - 1).locator('.ptab-label').click(); await settle(page);
     assert.deepEqual(await moduleState(page, 'fig'), S);
+    await openIO(page);
     assert.equal(await page.textContent('#figFileIdx'), '2/3', 'the file it showed');
+    await shut(page);
     assert.equal((await stored(page, 3, 'box'))[1].med, 90);
 
     // A file removed (its traces removed, its last taking the file): its series leave the plots and their lists.
@@ -347,6 +363,7 @@ test('Custom: the table whole and scrolling, the lists of series in their boxes,
       assert.match(await page.title(), /· Custom$/);
       await loadFiles(page, 'fig', [path.join(dir, 'wide.csv')]);
       // The table: every row, in a box scrolling both ways, its head at its top as it scrolls.
+      await openIO(page);
       assert.equal(await page.locator('#figHead tbody tr').count(), rows);
       const sc = await page.$eval('#figHead', e=> [e.scrollWidth > e.clientWidth, e.scrollHeight > e.clientHeight, getComputedStyle(e).overflowX, getComputedStyle(e).overflowY]);
       assert.deepEqual(sc, [true, true, 'auto', 'auto'], width + ': scrolling both ways');
@@ -360,6 +377,9 @@ test('Custom: the table whole and scrolling, the lists of series in their boxes,
       // The 24 names in place over their columns, scrolling with the table (no list beside it, v534).
       assert.equal((await names(page)).length, cols - 1);
       assert.equal(await page.locator('#figSeries').count(), 0);
+      // (v630: across the window, no taller than half the screen)
+      const card = await box(page, `${IO} .fig-data`);
+      assert.ok(Math.abs(card.r - hb.r) < 1 && Math.abs(hb.l - card.l) < 1 && hb.h <= 500 + 1, `${width}: the table across the window (${JSON.stringify([hb, card])})`);
 
       // A Plot card of the 24: the list scrolls between the normalisation and + Add series.
       await addCard(page, 'xy');
@@ -373,9 +393,6 @@ test('Custom: the table whole and scrolling, the lists of series in their boxes,
       assert.ok(nb.b <= list.t, 'the normalisation above the list');
       assert.ok(await page.$eval('#fig1List', e=> e.scrollHeight > e.clientHeight), `the 24 series scroll (${JSON.stringify([sv, add, list])})`);
       assert.equal(await page.locator('#fig1List #fig1Add, #fig1List #fig1Norm, #fig1List .param-head').count(), 0, 'the head, the normalisation and the button outside the list');
-      assert.ok(Math.abs(sv.h - hb.h) < 1.5, `${width}: the table the chart's height (${hb.h}, ${sv.h})`);
-      const card = await box(page, '#figDataCard');
-      assert.ok(hb.w > sv.w + 100 && card.r - hb.r < 40 && hb.l - card.l < 40, `${width}: the table across the card`);
       for (const [at, w] of await split(page, '#fig1List .fig-ser')) assert.ok(Math.abs(at - 3) < 0.02 && Math.abs(w - 2) < 0.02, `a series' operations at 3/5 (${at}, ${w})`);
       // Nothing wider than its column (but the lists' boxes, whose thin scrollbar lies in the card's padding).
       assert.deepEqual(await page.$$eval('#tab-fig .fig-side', ss=> ss.flatMap(s=>{ const r = s.getBoundingClientRect(); return [...s.querySelectorAll('*')].filter(e=>{ const q = e.getBoundingClientRect(); return q.width && q.right > r.right + (e.classList.contains('fig-scroll') ? 11 : 1); }).map(e=> e.className || e.tagName); })), [], 'no overflow');
@@ -468,10 +485,12 @@ test('Custom v534: colours and palette in the trace list, the plots in them; the
     await saveAs(page, 'colours');
     assert.ok(!(await tabLabels(page))[0].endsWith('*'));
     // A view: the file shown, the table scrolled: no change unsaved.
+    await openIO(page);
     await page.click('#figFileNext'); await settle(page);
     await page.$eval('#figHead', e=>{ e.scrollTop = 30; }); await settle(page);
     assert.ok(!(await tabLabels(page))[0].endsWith('*'), 'a view: no change');
     await page.click('#figFilePrev'); await settle(page);
+    await shut(page);
     // A colour picked for Series 1 (b's): its line and its legend follow; a change, a step.
     const h0 = await history(page, 'fig');
     await page.click('#figFileTableWrap .color-swatch[data-i="3"]');
@@ -501,16 +520,21 @@ test('Custom v534: colours and palette in the trace list, the plots in them; the
     assert.deepEqual(await swatches(), sw, 'opened again with its colours');
 
     // The names in place: typed over a's Ref, the trace list's too; renamed in the list, the field.
+    await openIO(page);
     const field = page.locator('#figHead thead input[data-col="3"]');
     assert.equal(await field.getAttribute('title'), 'Series 3 (Cols 1,4)');
     await field.fill('Reference'); await field.press('Enter'); await settle(page);
     assert.deepEqual((await traceRows(page)).map(r=> r[0]), ['Signal', 'err', 'Reference', 'Series 1', 'Series 2']);
+    await shut(page);
     const lab = page.locator('#figFileTableWrap .file-label').nth(1);
     await lab.fill('Error'); await lab.press('Enter'); await settle(page);
+    await openIO(page);
     assert.equal(await page.inputValue('#figHead thead input[data-col="2"]'), 'Error');
+    // (Escape in a name field puts the name back, and leaves the window open)
     // Escape: the name it had; emptied: its own again.
     await field.fill('xyz'); await field.press('Escape'); await settle(page);
     assert.equal(await field.inputValue(), 'Reference');
+    assert.equal(await page.locator(IO).count(), 1, 'the window open');
     await field.fill(''); await field.press('Enter'); await settle(page);
     assert.equal(await field.inputValue(), 'Ref');
     assert.equal((await traceRows(page))[2][0], 'Ref');
@@ -524,37 +548,43 @@ test('Custom v534: colours and palette in the trace list, the plots in them; the
   } finally { await close(); }
 });
 
-/* v534: the page scrolls on once the table's box is at its end (the wheel over it), and with
-   the pointer outside it; every box scrolling inside the page lets the wheel go on at its
-   end (only the windows, which hold the page still, keep it); the scrollbars of the theme. */
-test('Custom v534: the page scrolls past the table\'s end and outside it; the scrollbars follow the theme', async ()=>{
+/* v534: the wheel scrolls on once the table's box is at its end (the wheel over it), and
+   outside it (v630: the table in the Import Options window, the window's box scrolling on,
+   the page behind it held still); every box scrolling inside the page lets the wheel go on at
+   its end (only the windows, which hold the page still, keep it); the scrollbars of the theme. */
+test('Custom v534: the wheel scrolls past the table\'s end and outside it; the scrollbars follow the theme', async ()=>{
   const { page, errors, close } = await env.page({ viewport: { width: 1400, height: 800 } });
   try {
     await openModule(page, 'fig');
     fs.writeFileSync(path.join(dir, 'long.csv'), 'x,y\n' + Array.from({ length: 200 }, (_, i)=> `${i},${i*2}`).join('\n') + '\n');
     await loadFiles(page, 'fig', [path.join(dir, 'long.csv')]);
     await addCard(page, 'xy');
-    await page.$eval('#figHead', e=> window.scrollTo(0, e.getBoundingClientRect().top + scrollY - 100));
+    await openIO(page);
+    const win = `${IO} .modal-box`;
+    // (the table's foot at the window's: the window has the files and Done under it to scroll to)
+    await page.$eval('#figHead', e=> e.scrollIntoView({ block: 'end' }));
     await settle(page);
-    const b = await box(page, '#figHead');
+    const y00 = await page.evaluate(()=> scrollY), b = await box(page, '#figHead');
     await page.mouse.move(b.l + b.w/2, b.t + b.h/2);
-    const y0 = await page.evaluate(()=> scrollY);
+    const w0 = await page.$eval(win, e=> e.scrollTop);
     for (let i = 0; i < 30; i++){ await page.mouse.wheel(0, 300); await page.waitForTimeout(20); }
     await page.waitForTimeout(300);
     const inner = await page.$eval('#figHead', e=> e.scrollHeight - e.clientHeight - e.scrollTop);
     assert.ok(inner < 2, 'the table scrolled to its end');
-    const y1 = await page.evaluate(()=> scrollY);
-    assert.ok(y1 > y0 + 50, `the wheel at the table's end scrolls the page (${y0} → ${y1})`);
-    // Outside it: the page, at once (up, from where it is).
-    await page.mouse.move(8, 400);
+    const w1 = await page.$eval(win, e=> e.scrollTop);
+    assert.ok(w1 > w0 + 30 && w1 >= await page.$eval(win, e=> e.scrollHeight - e.clientHeight - 1), `the wheel at the table's end scrolls the window to its end (${w0} → ${w1})`);
+    assert.equal(await page.evaluate(()=> scrollY), y00, 'the page behind it held still');
+    // Outside it, in the window: the window, at once (up, from where it is).
+    const wb = await box(page, win);
+    await page.mouse.move(wb.l + 12, wb.t + 12);
     for (let i = 0; i < 3; i++){ await page.mouse.wheel(0, -200); await page.waitForTimeout(20); }
     await page.waitForTimeout(300);
-    assert.ok(await page.evaluate(()=> scrollY) < y1 - 100, 'outside it, the page scrolls');
+    assert.ok(await page.$eval(win, e=> e.scrollTop) < w1 - 30, 'outside the table, the window scrolls');
     // Every rule that keeps the wheel in its box is a window's.
     const contain = await page.evaluate(()=> [...document.styleSheets].flatMap(s=>{ try { return [...s.cssRules]; } catch(e){ return []; } })
       .filter(r=> r.style && /contain|none/.test(r.style.overscrollBehavior || r.style.overscrollBehaviorY || '')).map(r=> r.selectorText));
     assert.ok(contain.every(sel=> /modal|iodo-cal|xrd-std|xrd-cag/.test(sel)), 'only the windows\' boxes: ' + contain.join(' | '));
-    assert.deepEqual(await page.$$eval('#tab-fig *', es=> es.filter(e=> /auto|scroll/.test(getComputedStyle(e).overflowY) && getComputedStyle(e).overscrollBehaviorY !== 'auto').map(e=> e.id || e.className)), [], 'no box of the tab keeps the wheel');
+    assert.deepEqual(await page.$$eval('#tab-fig *, .io-extra *', es=> es.filter(e=> /auto|scroll/.test(getComputedStyle(e).overflowY) && getComputedStyle(e).overscrollBehaviorY !== 'auto').map(e=> e.id || e.className)), [], 'no box of the tab, or of the columns, keeps the wheel');
     // The scrollbars: the theme's colours, the dark's not the light's.
     const bars = ()=> page.$eval('#figHead', e=> [getComputedStyle(e).scrollbarColor]);
     const dark = await bars();

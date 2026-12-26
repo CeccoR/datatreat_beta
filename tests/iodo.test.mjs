@@ -120,7 +120,9 @@ test('Iodometry: a Cary Kinetics CSV, injections, the click, Suggest, readings, 
     assert.equal(await text(page, 'iodoIdx'), '1/4');
     assert.deepEqual(await history(page, 'iodo'), h0, 'no step');
 
-    // The click: the injection at the point nearest in time, at once; the guide reads it out.
+    // The click: the injection at the point nearest in time, at once; the guide reads it out
+    // (the plot on the screen: v630's Import Options… bar over the list moved it down).
+    await page.$eval('#iodoSvg', e=> e.scrollIntoView({ block: 'center' })); await settle(page);
     const p = await pxOf(page, 100.05);
     await page.mouse.move(p.x, p.y); await settle(page);
     assert.match(await page.$eval('#iodoSvg text.iodo-guide', t=> t.textContent), /^Time = 100\.050 s/);

@@ -42,15 +42,18 @@ export function parseDsc(text){
 export const dscWord = v => String(v || '').replace(/['"]/g, '').trim();
 /* The field axis in mT, rescaled to 9.5 GHz. XMIN/XWID are in the unit XUNI
    names, Gauss unless it says mT; with no MWFQ there is no frequency to rescale
-   by, and the field is the one measured. */
+   by, and the field is the one measured, but where the Import Options give one (`ghz`,
+   v630: the frequency typed for the spectra whose .DSC has none). */
 // h·(9.5 GHz)/μ_B, in mT: the field of g = 1 at 9.5 GHz, so that g = G_AT_95 / B.
 export const G_AT_95 = 6.62607015e-34 * 9.5e9 / 9.2740100783e-24 * 1e3;
-export function buildBAxis(p){
+// The frequency a spectrum is rescaled by, in Hz: its .DSC's MWFQ, else the one typed (GHz), else none (NaN).
+const freqOf = (p, ghz)=>{ const f = parseFloat(p.MWFQ); return f > 0 ? f : ghz > 0 ? ghz*1e9 : NaN; };
+export function buildBAxis(p, ghz){
   const npts  = parseInt(p.XPTS);
   const toG   = dscWord(p.XUNI).toLowerCase() === 'mt' ? 10 : 1;
   const xmin  = parseFloat(p.XMIN) * toG;  // Gauss
   const xwid  = parseFloat(p.XWID) * toG;  // Gauss
-  const mwfq  = parseFloat(p.MWFQ);        // Hz
+  const mwfq  = freqOf(p, ghz);            // Hz
   const k     = mwfq > 0 ? 9.5e8 / mwfq : 0.1;
   const b = [];
   for (let i = 0; i < npts; i++)
@@ -87,21 +90,29 @@ export function dtaValues(p, bytes){
     s.push(read(i * stride * size, !bigEndian));
   return { s };
 }
-/* A pair read (its .DSC's parameters p, its .DTA's bytes): the spectrum, { b, a, rescaled },
-   or { error } saying why it cannot be. */
-export function spectrumOf(p, bytes){
+/* A pair read (its .DSC's parameters p, its .DTA's bytes; ghz the frequency typed where the
+   .DSC has none): the spectrum, { b, a, rescaled, ghz (the frequency typed it is rescaled by,
+   where it is) }, or { error } saying why it cannot be. */
+export function spectrumOf(p, bytes, ghz){
   const v = dtaValues(p, bytes);
   if (v.error) return v;
-  const s = v.s, b = buildBAxis(p);
+  const s = v.s, b = buildBAxis(p, ghz);
 
   // linear baseline correction
   const n = s.length;
   const slope = (s[n-1] - s[0]) / (b[n-1] - b[0] || 1);
   const a = s.map((v, i) => v - (s[0] + slope * (b[i] - b[0])));
 
-  // Whether the field was rescaled to 9.5 GHz: with no MWFQ it is the one measured.
-  return { b, a, rescaled: parseFloat(p.MWFQ) > 0 };
+  // Whether the field was rescaled to 9.5 GHz: with no frequency it is the one measured.
+  const own = parseFloat(p.MWFQ) > 0;
+  return { b, a, rescaled: own || ghz > 0, ...(!own && ghz > 0 ? { ghz } : {}) };
 }
+/* EPR's Import Options (v630, importopts-model.js): the microwave frequency of the spectra whose
+   .DSC gives none (no MWFQ: BACKLOG, "Spectra with and without MWFQ on one axis"), for all of
+   them and a spectrum's own; empty, none, and such a spectrum is plotted on the field measured. */
+const GHZ = { key: 'ghz', label: 'Frequency where the .DSC has none (GHz)', title: 'The microwave frequency of a spectrum whose .DSC gives no MWFQ: its field rescaled to 9.5 GHz by it, as the others. Empty: none, plotted on the field measured, with no g axis',
+  num: { min: Number.MIN_VALUE, max: 1e4 }, def: null };
+export const IMPORT = { text: false, fields: [GHZ], per: [{ ...GHZ, label: 'Its frequency (GHz)' }] };
 // A file's extension as the alerts name it: '.DTA' or '.DSC'.
 export const extOf = name => '.' + name.split('.').pop().toUpperCase();
 
@@ -136,7 +147,8 @@ function dscOf(f){
   if (!dscs.has(f.bytes)) dscs.set(f.bytes, parseDsc(decodeText(f.bytes)));
   return dscs.get(f.bytes);
 }
-export function readRow(files){
+// (x: the options the row is read with, importopts-model.js optsFor's: its frequency typed, `ghz`)
+export function readRow(files, x){
   const kinds = files.map(kindAt), dta = files[kinds.indexOf('dta')], dsc = files[kinds.indexOf('dsc')];
   const p = dsc ? dscOf(dsc) : null, title = p ? dscWord(p.TITL) : '';
   if (files.length < 2) return { title, why: `its ${dta ? '.DSC' : '.DTA'} is missing`, alone: true };
@@ -144,8 +156,11 @@ export function readRow(files){
   if (!p || !(dta.bytes instanceof Uint8Array)) return { title, why: 'its bytes are not stored in this browser any more' };
   let m = pairs.get(dta.bytes);
   if (!m) pairs.set(dta.bytes, m = new WeakMap());
-  if (!m.has(dsc.bytes)){ const bad = dscError(p); m.set(dsc.bytes, bad ? { error: bad } : spectrumOf(p, dta.bytes)); }
-  const r = m.get(dsc.bytes);
+  if (!m.has(dsc.bytes)) m.set(dsc.bytes, new Map());
+  // (the frequency typed matters only where the .DSC has none)
+  const k = parseFloat(p.MWFQ) > 0 ? 0 : x && x.ghz > 0 ? x.ghz : 0, by = m.get(dsc.bytes);
+  if (!by.has(k)){ const bad = dscError(p); by.set(k, bad ? { error: bad } : spectrumOf(p, dta.bytes, k)); }
+  const r = by.get(k);
   return r.error ? { title, why: r.error } : { title, ...r };
 }
 /* A row's name (its record's, the key the list and the plots know it by): a pair's its
@@ -175,26 +190,28 @@ function labelIn(was, name){
    so that the pair split gives it back (v582: to v581 a second file's label renamed was lost,
    the row it headed again labelled anew). */
 const entry = (f, l)=>{ if (l != null) return { ...f, label: l }; if (!('label' in f)) return f; const { label: _l, ...g } = f; return g; };
-function rowRec(files, was){
-  const fs = ordered(files), r = readRow(fs), own = fs.map(f=> labelIn(was, f.name)), base = was.find(x=> rowFiles(x)[0].name === fs[0].name);
+// (a spectrum's record from what its files read as: its frequency typed kept where it has one)
+const spectrumRec = (g, r)=>{ const { ghz: _g, ...h } = g; return fixedSpectrum({ ...h, b: r.b, a: r.a, rescaled: r.rescaled, ...(r.ghz ? { ghz: r.ghz } : {}) }); };
+function rowRec(files, was, xOf){
+  const fs = ordered(files), r = readRow(fs, xOf(rowName(fs))), own = fs.map(f=> labelIn(was, f.name)), base = was.find(x=> rowFiles(x)[0].name === fs[0].name);
   const rawFiles = fs.map((f, k)=> entry(f, k ? own[k] : null));
   const rec = { name: rowName(fs), label: own[0] != null ? own[0] : labelOf(fs, r), color: null, rawFiles };
   if (base){
     rec.color = base.color;
     if (base.included === false){ rec.included = false; rec.held = base.held; }
   }
-  return r.b ? fixedSpectrum({ ...rec, b: r.b, a: r.a, rescaled: r.rescaled }) : rec;
+  return r.b ? spectrumRec(rec, r) : rec;
 }
 /* The rows given anew (arrays of files): the list's records (`all`, in place) made of them. A
    row of the files a record has (by their names, in the list's order) is that record as it
    is; any other a new one (rowRec), from the records before; one that none gives its colour
    coloured `colorOf(the records coloured)`, in order (utils.js nextColor: one no other row
-   wears). */
-export function regroup(all, rows, colorOf){
+   wears). xOf(name): the options a row of that name is read with (importopts-model.js optsFor's). */
+export function regroup(all, rows, colorOf, xOf = ()=> null){
   const was = all.slice(), names = fs => ordered(fs).map(f=> f.name).join('\n');
   const out = rows.filter(r=> r.length).map(fs=>{
     const k = names(fs);
-    return was.find(r=> names(rowFiles(r)) === k) || rowRec(fs, was);
+    return was.find(r=> names(rowFiles(r)) === k) || rowRec(fs, was, xOf);
   });
   out.forEach(r=>{ if (!r.color) r.color = colorOf(out.filter(x=> x.color)); });
   all.splice(0, all.length, ...out);
@@ -216,10 +233,11 @@ export function rowNote(r){
 /* Files loaded again whose names the list holds (v604, alerts.js BYTES BACK): whether a row holds
    one of that name (any case, as a drop matches them) without its bytes; and `files` those dropped
    ({ name, bytes }), x a row plotted whose files without bytes are among them given back with
-   their bytes where, with them, its files read as the spectrum it holds (else null). */
+   their bytes where, with them, its files read as the spectrum it holds (else null); xOf(name)
+   the options a row is read with. */
 const named = (e, name)=> String(e.name).toLowerCase() === name.toLowerCase();
 export const lacks = (rows, name)=> rows.some(r=> rowFiles(r).some(e=> named(e, name) && !(e.bytes instanceof Uint8Array)));
-export function backOf(files, x){
+export function backOf(files, x, xOf = ()=> null){
   if (!isSpectrum(x) || !Array.isArray(x.rawFiles)) return null;
   let took = false;
   const fs = x.rawFiles.map(e=>{
@@ -228,7 +246,7 @@ export function backOf(files, x){
     took = true;
     return { ...e, bytes: d.bytes };
   });
-  const r = took && fs.every(e=> !kindAt(e) || e.bytes instanceof Uint8Array) ? readRow(ordered(fs.filter(kindAt))) : null;
+  const r = took && fs.every(e=> !kindAt(e) || e.bytes instanceof Uint8Array) ? readRow(ordered(fs.filter(kindAt)), xOf(x.name)) : null;
   return r && r.b && sameKeys(x, r, ['b', 'a']) ? { ...x, rawFiles: fs } : null;
 }
 /* What a project opened says of a row plotted from the spectrum it holds, not read again from
@@ -243,10 +261,19 @@ export function heldNote(r){
    the plot has no g axis. Named by its .DSC, as its record keeps it (rawFiles), else by its
    name. */
 export const readNote = f =>{
-  if (f.rescaled !== false) return '';
-  const d = Array.isArray(f.rawFiles) && f.rawFiles.find(x=> kindAt(x) === 'dsc' && typeof x.name === 'string');
-  return `${d ? d.name : f.name}: no microwave frequency (MWFQ): plotted on the field measured, not at 9.5 GHz; no g axis.`;
+  if (f.rescaled !== false && !(f.ghz > 0)) return '';
+  const d = Array.isArray(f.rawFiles) && f.rawFiles.find(x=> kindAt(x) === 'dsc' && typeof x.name === 'string'), n = d ? d.name : f.name;
+  return f.ghz > 0 ? `${n}: no microwave frequency (MWFQ): rescaled to 9.5 GHz from the ${f.ghz} GHz set in Import Options.` : `${n}: no microwave frequency (MWFQ): plotted on the field measured, not at 9.5 GHz; no g axis.`;
 };
+/* What the Import Options window says of a row (importopts.js rows): the frequency its field is
+   rescaled by and where it comes from, its own frequency's field where its .DSC has none (own);
+   a row not plotted, why. x: the options it is read with. */
+export function importRow(r, x){
+  const fs = rowFiles(r), k = readRow(fs, x), p = fs.find(f=> kindAt(f) === 'dsc'), d = p ? dscOf(p) : null, mw = d ? parseFloat(d.MWFQ) : NaN, name = rowName(fs);
+  if (!k.b) return { name, read: `Not plotted: ${k.why}.`, bad: !k.alone };
+  if (mw > 0) return { name, read: `MWFQ ${+(mw/1e9).toPrecision(7)} GHz in its .DSC: the field rescaled to 9.5 GHz.` };
+  return { name, own: ['ghz'], read: k.ghz ? `No MWFQ in its .DSC: the field rescaled to 9.5 GHz from ${k.ghz} GHz, as set here.` : 'No MWFQ in its .DSC: plotted on the field measured, with no g axis. Type its frequency to rescale it.' };
+}
 
 /* ---- A card's kinds and defaults; the state ---- */
 export const KINDS = { spectra: 'Stacked Spectra' };
@@ -259,14 +286,14 @@ export const DEF = { norm: 'global', smoothW: 0.2 };
    spectrum, the points where both are numbers, two at least; none of either, it is left out. A
    spectrum fixed (fixedSpectrum). */
 const bytesIn = x => x && typeof x === 'object' && x.bytes != null && !(x.bytes instanceof Uint8Array) ? { ...x, bytes: null } : x;
-export function fileIn(U, f){
+export function fileIn(U, f, x){
   const g = Array.isArray(f.rawFiles) ? { ...f, rawFiles: ordered(f.rawFiles.map(bytesIn)) } : f;
-  const fs = Array.isArray(g.rawFiles) ? g.rawFiles.filter(kindAt) : [], r = fs.length ? readRow(ordered(fs)) : null;
-  if (r && r.b) return fixedSpectrum({ ...g, b: r.b, a: r.a, rescaled: r.rescaled });
+  const fs = Array.isArray(g.rawFiles) ? g.rawFiles.filter(kindAt) : [], r = fs.length ? readRow(ordered(fs), x) : null;
+  if (r && r.b) return spectrumRec(g, r);
   const p = U.finitePairs(g.b, g.a);
   if (p && p[0].length > 1) return fixedSpectrum({ ...g, b: p[0], a: p[1], rescaled: g.rescaled !== false });
   if (!fs.length) return null;
-  const { b: _b, a: _a, rescaled: _r, ...w } = g;
+  const { b: _b, a: _a, rescaled: _r, ghz: _g, ...w } = g;
   return w;
 }
 // The cards a state holds; none, one of the defaults, as a new project starts.

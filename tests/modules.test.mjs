@@ -263,8 +263,8 @@ test('38, 39: DRS reads R% by its header; only the Cary layout is standard, any 
       file('bad-f.csv', ref.replace(/\n251,[^\n]+/, '\n251,-0.2').replace(/\n252,[^\n]+/, '\n252,NaN').replace(/\n253,[^\n]+/, '\n253,1e999')),
       file('noheader.csv', ref.split('\n').slice(2).join('\n')),
       file('all-bad.csv', 'Wavelength (nm),R%\n300,0\n301,120\n'),
-      // The columns' header decides, not a line above it: one naming no F(R) or %R column,
-      // or no wavelength (a JASCO export), refused (from v510); a header in quotes under spaces.
+      // The columns' header decides, not a line above it (v630: KM is Kubelka–Munk, F(R); a JASCO
+      // export read by its YUNITS line, %R); a header in quotes under spaces.
       file('meta-r.csv', 'Title,abc\nOperator,R%\nWavelength (nm),KM\n' + ref.split('\n').slice(2).join('\n')),
       file('meta-r.txt', 'Operator   R%\nnm   KM\n' + ref.split('\n').slice(2).join('\n').replace(/,/g, '   ')),
       file('jasco.csv', 'TITLE,x\nXUNITS,NANOMETERS\nYUNITS,%R\nXYDATA\n' + R.split('\n').slice(2).join('\n')),
@@ -276,27 +276,25 @@ test('38, 39: DRS reads R% by its header; only the Cary layout is standard, any 
       file('pr3.csv', 'Run 4\n' + R.replace('R%', '%R')),
       file('fr1.csv', ref.split('\n').slice(1).join('\n')), file('fru.csv', ref.replace('F(R)', 'F(R) (a.u.)'))];
     await page.setInputFiles('#taucFiles', files);
-    await page.waitForFunction(()=> document.querySelectorAll('#taucFileTableWrap tr.file-row').length === 14); await settle(page);
+    await page.waitForFunction(()=> document.querySelectorAll('#taucFileTableWrap tr.file-row').length === 17); await settle(page);
     const st = await moduleState(page, 'tauc', true), by = Object.fromEntries(st.files.map(f=> [f.name, f]));
     // R% read as F(R) = (1 − R)²/2R: the fixture's F(R) again, to the digits R was written with;
     // with no warning only in the Cary layout ("%R" on the second line, the data from the third).
     const STD_R = ['pr.csv', 'prsemi.csv'];
-    for (const n of ['r.csv', 'pr.csv', 'refl.csv', 'spaced.txt', 'semi.csv', 'quoted.txt', 'prsemi.csv', 'pr1.csv', 'pr3.csv']){
+    for (const n of ['r.csv', 'pr.csv', 'refl.csv', 'spaced.txt', 'semi.csv', 'quoted.txt', 'prsemi.csv', 'pr1.csv', 'pr3.csv', 'jasco.csv']){
       assert.equal(by[n].read, 'R%', n);
       assert.equal(by[n].warn, !STD_R.includes(n), n);
-      assert.equal(by[n].head, undefined, n);
       assert.deepEqual(by[n].wl, by['ref.csv'].wl, n);
       by[n].FR.forEach((v, i)=> assert.ok(Math.abs(v - by['ref.csv'].FR[i]) < 1e-4*Math.max(1, by['ref.csv'].FR[i]), `${n}: F(R) at ${by[n].wl[i]} nm, ${v} for ${by['ref.csv'].FR[i]}`));
     }
     assert.equal(by['ref.csv'].read, undefined); assert.equal(by['ref.csv'].warn, false);
     // F(R) named on the first line, or with a unit after it: read as F(R), not the standard.
-    for (const n of ['fr1.csv', 'fru.csv']){
-      assert.deepEqual([by[n].read, by[n].warn, by[n].head], [undefined, true, true], n);
+    for (const n of ['fr1.csv', 'fru.csv', 'meta-r.csv', 'meta-r.txt']){
+      assert.deepEqual([by[n].read, by[n].warn], [undefined, true], n);
       assert.deepEqual([by[n].wl, by[n].FR], [by['ref.csv'].wl, by['ref.csv'].FR], n);
     }
-    // No header, none naming F(R) or %R, none naming the wavelength: refused (to v509 read
-    // as F(R), JASCO's as %R, with a warning).
-    for (const n of ['noheader.csv', 'meta-r.csv', 'meta-r.txt', 'jasco.csv']) assert.equal(by[n], undefined, n);
+    // No header and no line naming the quantity: refused (to v509 read as F(R), with a warning).
+    assert.equal(by['noheader.csv'], undefined);
     // The points left out, by why; the others kept.
     assert.deepEqual(by['bad-r.csv'].left, { zero: 1, r: 2 });
     assert.equal(by['bad-r.csv'].wl.length, 548);
@@ -304,16 +302,18 @@ test('38, 39: DRS reads R% by its header; only the Cary layout is standard, any 
     assert.equal(by['bad-f.csv'].wl.length, 548);
     assert.ok(!by['bad-f.csv'].wl.includes(251));
     const alerts = await page.locator('#taucAlerts').innerText();
-    assert.match(alerts, /Not loaded:\s*noheader\.csv: no header naming its columns: the wavelength in nm, and F\(R\) or %R\.\s*all-bad\.csv: no point with a physical value: 2 points left out: 1 with R outside 0–100 %, 1 with R = 0 %, where F\(R\) is infinite\.\s*meta-r\.csv: its header names no F\(R\) or %R column\.\s*meta-r\.txt: its header names no F\(R\) or %R column\.\s*jasco\.csv: its header names no wavelength column in nm\./);
+    assert.match(alerts, /Not loaded:\s*noheader\.csv: no header naming its columns \(the wavelength, and F\(R\) or %R\), and no Y Mode or YUNITS line naming its quantity: set the quantity in Import Options\.\s*all-bad\.csv: no point with a physical value: 2 points left out: 1 with R outside 0–100 %, 1 with R = 0 %, where F\(R\) is infinite\.\s*⚠ Loaded/);
+    assert.match(alerts, /^jasco\.csv: not a standard format: its line “YUNITS,%R” names the reflectance in %, read as %R\.$/m);
+    assert.match(alerts, /^meta-r\.csv: not a standard format: its header names F\(R\) \(“KM”\), read as F\(R\)\.$/m);
     // (v567: the points left out to check, a warning; how the files were read, an info, after it)
     assert.match(alerts, /Loaded, to check:[\s\S]*How these files were read:/);
     // A header naming the reflectance in any other layout: read as %R, and said.
     for (const n of ['r.csv', 'refl.csv', 'spaced.txt', 'semi.csv', 'quoted.txt', 'pr1.csv', 'pr3.csv'])
-      assert.match(alerts, new RegExp('^' + n.replace('.', '\\.') + ': not a standard format: its header names the reflectance in %, read as %R\\.$', 'm'), n);
-    for (const n of ['fr1', 'fru']) assert.match(alerts, new RegExp('^' + n + '\\.csv: not a standard format: its header names F\\(R\\), read as F\\(R\\)\\.$', 'm'), n);
+      assert.match(alerts, new RegExp('^' + n.replace('.', '\\.') + ': not a standard format: its header names the reflectance in % \\(“[^”]+”\\), read as %R\\.$', 'm'), n);
+    for (const n of ['fr1', 'fru']) assert.match(alerts, new RegExp('^' + n + '\\.csv: not a standard format: its header names F\\(R\\) \\(“[^”]+”\\), read as F\\(R\\)\\.$', 'm'), n);
     // The standard format, F(R) or %R, has no note on how it was read (the file list says it);
     // the points left out keep theirs.
-    assert.match(alerts, /^bad-r\.csv: not a standard format: its header names the reflectance in %, read as %R\.$/m);
+    assert.match(alerts, /^bad-r\.csv: not a standard format: its header names the reflectance in % \(“R%”\), read as %R\.$/m);
     assert.match(alerts, /^bad-r\.csv: 3 points left out: 2 with R outside 0–100 %, 1 with R = 0 %, where F\(R\) is infinite\.$/m);
     assert.match(alerts, /^bad-f\.csv: 3 points left out: 1 with F\(R\) < 0, 2 with a value that is no finite number\.$/m);
     assert.doesNotMatch(alerts, /^(ref|pr|prsemi)\.csv/m, 'the standard format, read as such: no note');
@@ -344,7 +344,7 @@ test('DRS: a Cary %R export loads with no alert, the file list says how each fil
     assert.equal((await page.locator('#taucAlerts').innerText()).trim(), '', 'standard formats: no alert');
     // (its header on the first line: not the standard format)
     await loadFiles(page, 'tauc', [file('nonstd.csv', ref.split('\n').slice(1).join('\n'))]);
-    assert.match(await page.locator('#taucAlerts').innerText(), /^How these files were read:\s*nonstd\.csv: not a standard format: its header names F\(R\), read as F\(R\)\.\s*$/);
+    assert.match(await page.locator('#taucAlerts').innerText(), /^How these files were read:\s*nonstd\.csv: not a standard format: its header names F\(R\) \(“F\(R\)”\), read as F\(R\)\.\s*$/);
     const st = await moduleState(page, 'tauc', true), by = Object.fromEntries(st.files.map(f=> [f.name, f]));
     assert.deepEqual([by['cary.csv'].read, by['cary.csv'].warn, by['cary.csv'].wl.length], ['R%', false, 1201]);
     assert.deepEqual(by['cary.csv'].wl, cary.wl, 'its wavelengths, 800 down to 200 nm');
@@ -357,9 +357,9 @@ test('DRS: a Cary %R export loads with no alert, the file list says how each fil
       return [r.querySelector('.file-label').value, r.querySelector('td.fname').textContent, c && c.textContent, s && s.title, !!(c && c.previousElementSibling.matches('td.fname'))];
     }));
     assert.deepEqual(list, [
-      ['S1', 'cary.csv', '%R', 'second column read as the reflectance in %, converted to F(R)', true],
-      ['ref', 'ref.csv', 'F(R)', 'second column read as F(R)', true],
-      ['nonstd', 'nonstd.csv', 'F(R)', 'the F(R) column its header names, read as F(R); not a standard format', true]]);
+      ['S1', 'cary.csv', '%R', 'its header names the reflectance in % (“%R”), read as %R (the standard format). Import Options… to change it.', true],
+      ['ref', 'ref.csv', 'F(R)', 'its header names F(R) (“F(R)”), read as F(R) (the standard format). Import Options… to change it.', true],
+      ['nonstd', 'nonstd.csv', 'F(R)', 'its header names F(R) (“F(R)”), read as F(R); not a standard format. Import Options… to change it.', true]]);
     const heads = await page.$$eval('#taucFileTableWrap thead th', ts=> ts.map(t=> t.textContent.trim()));
     assert.deepEqual(heads.slice(2, 5), ['LABEL', 'FILE', '']);
     // The Results' top: the pair side by side, the log plot under both, across the card at 2φ : 1.

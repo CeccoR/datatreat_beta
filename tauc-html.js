@@ -154,15 +154,14 @@ export function resHtml(a, u){
 }
 
 /* The file list's note, right of the label (to v501 a column of its own left of it): how
-   the file was read, %R (the reflectance in percent, converted to F(R)) or F(R), its title
-   saying it in full: the second column of the standard format; in any other, the column
-   its header names (to v509 the second column there too), and a format not standard. A
-   project saved before the R% reading holds none: F(R), as it was read. */
-const READS = { R: ['%R', 'read as the reflectance in %, converted to F(R)'], F: ['F(R)', 'read as F(R)'] };
+   the file was read, %R (the reflectance in percent), R (from 0 to 1, v630) or F(R), its
+   title saying it in full (its record's `how`; a project's record of before v630 holds none:
+   the quantity alone), and a format not standard. A button (v630): it opens the Import
+   Options on the file (modkit.js, [data-io]), where its own quantity is switched. */
+const SHORT = { 'R%': '%R', R: 'R' };
 export function readNote(f, u){
-  const [t, how] = READS[f.read === 'R%' ? 'R' : 'F'];
-  const title = !f.warn ? `second column ${how}` : `the ${t} column its header names, ${how}; not a standard format`;
-  return `<span title="${u.esc(title)}">${u.esc(t)}</span>`;
+  const t = SHORT[f.read] || 'F(R)', title = `${f.how || `read as ${t}`}${f.warn ? '; not a standard format' : ''}. Import Options… to change it.`;
+  return `<button type="button" class="io-note" data-io="${u.esc(f.name)}" title="${u.esc(title)}">${u.esc(t)}</button>`;
 }
 
 /* ---- Alerts ---- */

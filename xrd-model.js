@@ -83,6 +83,17 @@ export const freshOf = (r, existing)=> r.pats.filter(q=> !(q.f.src && existing.h
    patternsOf gives), given back with them; else null. */
 export const backOf = (q, x)=> x.name === q.f.name && !(x.rawBytes instanceof Uint8Array) && sameKeys(x, q.f, ['x', 'y']) ? { ...x, rawBytes: q.f.rawBytes } : null;
 
+/* What the Import Options window says of a pattern (v630, importopts.js importInfo: XRPD has
+   nothing to set, an XRDML file saying all its reading needs): its 2θ range and points, its
+   scan where its file has several, its intensities' unit (counts, or a rate: counts per second)
+   and what its scan's reading noted. scans: its file's (keptScans), none: its record alone. */
+export function importRow(f, scans){
+  const sc = scans && scans[Number.isInteger(f.scan) ? f.scan : 0], n = f.x ? f.x.length : 0;
+  const range = n ? `2θ ${+f.x[0].toFixed(3)}–${+f.x[n - 1].toFixed(3)}° (${n} points)` : 'no points';
+  const unit = sc && !sc.error ? `; intensities${sc.unit ? ` in ${sc.unit}` : ''}, read as ${sc.rate ? 'counts per second' : 'counts'}` : '';
+  const notes = sc && !sc.error && sc.notes && sc.notes.length ? `; ${sc.notes.join('; ')}` : '';
+  return { name: f.name, read: `${Number.isInteger(f.scan) ? `Scan ${f.scan + 1} of ${f.src || 'its file'}: ` : ''}${range}${unit}${notes}.` };
+}
 /* Restored, a file is read again from its own bytes (rawBytes), as a file loaded now is:
    its arrays those of its scan, whatever the project held; one whose bytes were not kept,
    or do not read as that scan, is used as it was (said under the drop zone: xrd-html.js

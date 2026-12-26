@@ -109,8 +109,8 @@ for (const vw of [320, 375]){
       await loadFiles(page, 'tauc', [{ name: 'cary.csv', mimeType: 'text/csv', buffer: caryCsv().buffer }, { name: 'drs1.csv', mimeType: 'text/csv', buffer: drsCsv({ Eg: 3.2 }) }]);
       const m = await measure(page, 'tauc');
       assert.deepEqual(m.rows.map(r=> [r.label, r.file, r.note, r.title, r.order]), [
-        ['S1', 'cary.csv', '%R', 'second column read as the reflectance in %, converted to F(R)', true],
-        ['drs1', 'drs1.csv', 'F(R)', 'second column read as F(R)', true]]);
+        ['S1', 'cary.csv', '%R', 'its header names the reflectance in % (“%R”), read as %R (the standard format). Import Options… to change it.', true],
+        ['drs1', 'drs1.csv', 'F(R)', 'its header names F(R) (“F(R)”), read as F(R) (the standard format). Import Options… to change it.', true]]);
       assert.equal(m.boxScroll, 0, 'the list does not scroll sideways');
       const cells = ()=> page.evaluate(()=> [...document.querySelectorAll('#taucFileTableWrap tr.file-row')].map(r=>{
         const n = r.querySelector('td.note-cell'), f = r.querySelector('td.fname');

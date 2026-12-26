@@ -21,7 +21,8 @@
    default and the combined lines); the page adds the rest (its elements, the suggestion and
    the results an Urbach card reads off its reference).
 ========================================================= */
-import { textLines, readXY, readTable, splitFields, parseNum, isNum, SEPS, decodeText } from './textdata.js';
+import { textLines, readXY, readTable, splitFields, textReader } from './textdata.js';
+import { readingsBy, isAuto } from './importopts-model.js';
 import { heldLine, thrownWhy, sameKeys } from './alerts.js';
 
 /* Energies are hν = hc/λ, hc in eV·nm to the digits a third decimal of E_g needs: 1240 put
@@ -383,27 +384,54 @@ export const copyPer = p => p ? {...p, vlines: p.vlines ? {...p.vlines} : undefi
 export const clone = o => JSON.parse(JSON.stringify(o));
 
 /* ---- Reading a file ---- */
-/* A spectrum (textdata.js: its encoding, separator, decimal mark and quotes found from
-   the file), read in this order (from v510; the other formats as GC reads its own):
-   - the standard format (drsStandard): its first two columns, the wavelength (nm) and
-     %R or F(R) as its header says, read with no word, as to v509;
-   - any other file: the columns its header names (drsColumns), read with a warning;
-   - columns not named, or not one way only: the file is not loaded, and the alert says
-     why (the error).
+/* DRS's Import Options (v630, importopts-model.js): the quantity of the y column and the unit
+   of the x column, for all files, and a file's own quantity (the per-file switch the file
+   list's note opens: tauc-html.js readNote). Automatic, the file says them (readDrs). */
+const Q_FIELD = { key: 'q', label: 'Quantity', title: 'What the y column holds. Automatic: as the header, else a Y Mode or YUNITS line, names it',
+  choices: [['', 'Automatic'], ['R%', '%R: reflectance in %'], ['R', 'R: reflectance from 0 to 1'], ['F', 'F(R): Kubelka–Munk']] };
+const X_FIELD = { key: 'x', label: 'x axis', title: 'The unit of the x column, converted to nm. Automatic: as the header, else an XUNITS or X Mode line, names it; nm where nothing does',
+  choices: [['', 'Automatic'], ['nm', 'Wavelength (nm)'], ['um', 'Wavelength (µm)'], ['A', 'Wavelength (Å)'], ['eV', 'Energy (eV)'], ['cm-1', 'Wavenumber (cm⁻¹)']] };
+export const IMPORT = { text: true, fields: [Q_FIELD, X_FIELD], per: [Q_FIELD] };
+const AUTO_X = { text: null, q: '', x: '' };
+
+/* A spectrum (textdata.js: its encoding, separator, decimal mark and quotes found from the
+   file, or set by the Import Options: x, importopts-model.js optsFor's), read in this order
+   (from v510; the other formats as GC reads its own):
+   - the standard format (drsStandard): its first two columns, the wavelength (nm) and %R or
+     F(R) as its header says, read with no word, as to v509;
+   - any other file: the columns its header names (drsColumns), read with a word on how;
+   - a file with no header naming them (two bare columns: readXY) whose quantity is told
+     otherwise: by the Import Options, or by a line naming it (v630: the Cary's "Y Mode  %R",
+     a JASCO export's "YUNITS,%R"; metaOf);
+   - else the file is not loaded, and the alert says why (the error).
+   The quantity read (v630): the file's own Import Options, else the tab's, else the header's
+   name (the standard's, then the column's), else a Y Mode or YUNITS line; a reflectance named
+   with no unit ("Reflectance", "R") is R from 0 to 1 where its values stay within 1.5, else
+   %R. The x's unit: the tab's Import Options, else the header's (a wavelength in nm, µm or Å,
+   an energy in eV, a wavenumber in cm⁻¹), else an XUNITS or X Mode line, else nm; converted to
+   nm. How it was read is said (`how`): in the file list's note's title, and, where it is not
+   the standard format read so (`warn`), under the drop zone.
    The points that are no physical value are left out (drsPoints). The file itself is
    kept as it came (rawBytes), for its download, and read again as a project opens
    (restoredFile). One with no point left is not loaded, and the alert says so (one whose rows
    all had an empty cell went without a word, to v494). To v509 every file was read from
    its first two columns, the second as a header above it said: F(R) with no header (two
    bare columns of numbers), %R under a line naming it (a JASCO export's YUNITS,%R), and
-   a row with an empty cell between its numbers (350,,0.5) left out, without a word. */
-export function readDrs(text){
-  const lines = textLines(text), t = readXY(lines), std = t && drsStandard(lines, t), c = std || drsColumns(lines);
+   a row with an empty cell between its numbers (350,,0.5) left out, without a word.
+   → { wl, FR, warn, how, label?, read? ('R%' or 'R'; none: F(R)), left? } or { error } */
+const QS = ['R%', 'R', 'F', 'R?'];
+export function readDrs(text, x = AUTO_X){
+  const R = textReader(x.text), lines = textLines(text), meta = metaOf(lines);
+  const t = readXY(lines, R), std = t && drsStandard(lines, t, R), told = !!x.q || QS.includes(meta.q);
+  const c = std || drsColumns(lines, R, told) || bareColumns(t, told, meta, x);
   if (c.error) return { error: c.error };
-  const { wl, FR, left } = drsPoints(c.t, c.R);
+  const unit = x.x || c.unit || meta.x || 'nm', mq = meta.q === 'R?' ? byValues(c.t.y) : meta.q;
+  const q = x.q || c.q || (c.q0 ? byValues(c.t.y) : mq);
+  const { wl, FR, left } = drsPoints(c.t, q, unit, R);
   if (!wl.length) return { error: Object.keys(left).length ? `no point with a physical value: ${leftText(left)}` : NO_DATA };
   const label = std ? sampleName(lines[0], t.sep) : '';
-  return { wl, FR, warn: !std, ...(label ? { label } : {}), ...(c.R ? { read: 'R%' } : std ? {} : { head: true }), ...(Object.keys(left).length ? { left } : {}) };
+  const how = howOf({ q, unit, c, meta, x, std, t: c.t });
+  return { wl, FR, warn: !std || !!x.q || !!x.x, how, ...(label ? { label } : {}), ...(q !== 'F' ? { read: q } : {}), ...(Object.keys(left).length ? { left } : {}) };
 }
 /* The sample's name the standard format writes on its first line (the Cary's "S1,,"),
    the trace's name as it is loaded (v532; to v531 the file's, which a line with no name,
@@ -423,164 +451,255 @@ export function sampleName(line, sep){
    left out, as to v509; the Cary writes none (each row is "wavelength,%R,"). Under a run
    of spaces, which may split the names too, the header is read whole, its quotes
    dropped. The one place that decides the standard (to v501 any header naming R% or
-   F(R), on any line above the data, was standard, with no word).
-   → { R: whether the column is %R, t: the two columns (readXY) } or null */
+   F(R), on any line above the data, was standard, with no word). R: the file's reader.
+   → { q ('R%' or 'F'), unit: 'nm', name (the column's), t: the two columns (readXY) } or null */
 const STD_WL = /^wavelength\s*\(\s*nm\s*\)$/i, STD_R = /^%\s*r$/i, STD_F = /^f\s*\(\s*r\s*\)$/i;
 const STD_LINE = /^wavelength\s*\(\s*nm\s*\)\s+(\S.*)$/i;
-export function drsStandard(lines, t){
-  if (t.rows.findIndex(r=> isFinite(parseNum(r[0])) && isFinite(parseNum(r[1]))) !== 2) return null;
+export function drsStandard(lines, t, R){
+  if (t.rows.findIndex(r=> isFinite(R.parseNum(r[0])) && isFinite(R.parseNum(r[1]))) !== 2) return null;
   let h;
   if (t.sep[0] === ' '){ const m = STD_LINE.exec(lines[1].replace(/"/g, '').trim()); h = m && m[1].trim(); }
   else { const f = splitFields(lines[1], t.sep); while (f.length && f[f.length - 1] === '') f.pop(); h = f.length === 2 && STD_WL.test(f[0]) ? f[1] : null; }
-  return h && (STD_R.test(h) || STD_F.test(h)) ? { R: STD_R.test(h), t } : null;
+  return h && (STD_R.test(h) || STD_F.test(h)) ? { q: STD_R.test(h) ? 'R%' : 'F', unit: 'nm', name: h, t } : null;
 }
-/* Any other file: its columns found by their names in its header, as GC finds its own
-   (textdata.js readTable): the header the first line naming a wavelength column and one
-   of F(R) or %R, the data the lines under it, the separator the one under which most
-   lines are data (both those columns numbers), each column read by its place in the
-   header, so that an empty cell in another column shifts nothing (350,,50 under
-   "Wavelength,,%R" is 350 and 50). A first such line with no data under it (a title
-   whose words under spaces name them, "Kubelka-Munk F(R) vs wavelength") is no header:
-   the one nearest above the first line of data is, as drsReading read up from the data
-   to v509. The names, any case:
-     the wavelength in nm: Wavelength, λ or nm, with or without its unit, "(nm)", "[nm]",
-       "/nm", "nm", "in nm", ", nm", "_nm", "nm." ("Wavelength nm."); a wavelength in
-       another unit, Å, µm, eV, cm⁻¹… ("(eV)", "in eV"), is not read: said;
-     F(R): F(R) anywhere in the name ("F(R) (a.u.)");
-     the reflectance in percent: R%, %R, R %, % R, R (%), R [%], Reflectance (%)…
-   Other columns are not read. Under a run of single spaces, which splits names too, the
-   header's names are its words, each with the unit after it ('Wavelength (nm) R (%)':
-   two; 'Wavelength nm % R': two, as drsReading read such a line whole to v509); under
-   runs of two or more, its fields, else its words so.
-   Columns named one way only, a wavelength and one of F(R) or %R: read, the second as it
-   is named. Two wavelength columns, both F(R) and %R, two of either (a Cary export of
-   several samples side by side), no such header: not read, and the error says why (to
-   v509 those with two columns of numbers were read, as F(R) when no header named it; the
-   others were refused with no reason).
-   → { R: whether the column is %R, t: { rows: each line's two cells, x, y } } or { error } */
-const R_HEAD = /^(r\s*%|%\s*r|(r|reflectance)\s*(\(\s*%\s*\)|\[\s*%\s*\]))$/i, F_HEAD = /f\s*\(r\)/i;
-const WL_HEAD = /^((wavelength|λ)([\s,_]*(in\s+)?(\(\s*nm\.?\s*\)|\[\s*nm\.?\s*\]|\/\s*nm\.?|nm\.?))?|nm\.?)$/i, WL_UNIT = /^(wavelength|λ)([\s,_]*(in\s+)?(\(.*\)|\[.*\]|\/.*)|,?\s+in\s+\S.*)$/i;
-const kindOf = s => WL_HEAD.test(s) ? 'wl' : F_HEAD.test(s) ? 'F' : R_HEAD.test(s) ? 'R' : WL_UNIT.test(s) ? 'unit' : '';
+/* ---- The names a header gives its columns (v630: other languages and other units) ----
+   A name folded to be matched: lower case, its accents and compatibility forms off (µ is μ,
+   ⁻¹ is -1, Å is a), its quotes and dashes plain, its spaces single. */
+const fold = s => String(s ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[’‘`´]/g, "'").replace(/[−–—]/g, '-').replace(/\s+/g, ' ').trim().toLowerCase();
+// The x's units, converted to nm (toNm), by the words a header or an XUNITS line writes them in.
+const UNITS = [['nm', /^(nm|nanomet(er|re)s?)$/], ['um', /^(μm|um|microns?|micromet(er|re)s?)$/], ['A', /^(a|angstroms?)$/],
+  ['eV', /^(ev|electron ?volts?)$/], ['cm-1', /^(cm-1|cm\^-1|cm\^\(-1\)|1\/cm|wavenumbers?)$/]];
+const unitKey = s =>{ const f = fold(s).replace(/\.$/, ''), u = UNITS.find(([, re])=> re.test(f)); return u ? u[0] : null; };
+const TO_NM = { nm: v => v, um: v => v*1e3, A: v => v/10, eV: v => HC/v, 'cm-1': v => 1e7/v };
+const U_WORDS = { nm: 'nm', um: 'µm', A: 'Å', eV: 'eV', 'cm-1': 'cm⁻¹' };
+/* The x's names: a wavelength (English, Italian, German, French, Spanish, Portuguese; λ; with
+   no unit, nm), an energy (eV), a wavenumber (cm⁻¹), each with its unit after it as a header
+   writes one ("(nm)", "[µm]", "/ eV", ", nm", "in Å", "_nm", "nm."), or the unit alone (nm,
+   eV, cm⁻¹); DataTreat's own exports' "wavelength_nm_<sample>" and "energy_eV_<sample>".
+   → { unit (a key of TO_NM; '' a wavelength with none), other (the name, its unit one not
+   read) } or null. */
+const X_WORDS = [['', /^(wavelength|wave length|lambda|λ|lunghezza d'onda|wellenlange|wellenlaenge|longueur d'onde|longitud de onda|comprimento de onda)/],
+  ['eV', /^(photon energy|energy|energia|energie|hν|hv|e)(?=$|[\s,_([/])/], ['cm-1', /^(wavenumbers?|wave numbers?|numero d'onda|wellenzahl|nombre d'onde)/]];
+function xName(s){
+  const f = fold(s), dt = /^(wavelength_nm|energy_ev)_/.exec(f), bare = unitKey(f);
+  if (dt) return { unit: dt[1] === 'energy_ev' ? 'eV' : 'nm' };
+  if (bare && bare !== 'A') return { unit: bare };
+  for (const [k, re] of X_WORDS){
+    const m = re.exec(f);
+    if (!m) continue;
+    const rest = f.slice(m[0].length).replace(/^[\s,_]*(in\s+)?/, '');
+    if (!rest) return m[1] === 'e' ? null : { unit: k };
+    const u = /^[([]\s*(.*?)\s*[)\]]\.?$|^\/\s*(.*?)\.?$|^(\S+?)\.?$/.exec(rest), uk = u && unitKey(u[1] ?? u[2] ?? u[3]);
+    return uk ? { unit: uk } : m[1] === 'e' ? null : { other: String(s).trim() };
+  }
+  return null;
+}
+/* The y's names: F(R) (F(R) or F(R∞) anywhere in the name, Kubelka-Munk, K-M, DataTreat's
+   "FR_<sample>"), the reflectance in % (R%, %R, R (%), R [%], Reflectance (%), in the
+   languages above, DataTreat's "R_percent_<sample>"), or a reflectance with no unit
+   ("Reflectance", "R": decided by its values, byValues). → 'F', 'R%', 'R?' or null. */
+const R_WORD = "(reflectance|reflectivity|reflexionsgrad|reflexion|reflektanz|remission|riflettanza|riflettivita|reflectancia|refletancia|refl\\.?|r)(?![a-z])";
+const Y_R = new RegExp(`^(%\\s*)?${R_WORD}\\s*(.*)$`), PCT = /^(%|\(\s*%\s*\)|\[\s*%\s*\]|\/\s*%|,\s*%|in\s+%|_?percent|\(percent\))$/;
+function yName(s){
+  const f = fold(s);
+  if (/f\s*\(\s*r\s*(∞|inf)?\s*\)/.test(f) || /^(kubelka[- ]?munk|k-m|km)(?![a-z])/.test(f) || /^fr_/.test(f)) return 'F';
+  if (/^r_percent_/.test(f)) return 'R%';
+  const m = Y_R.exec(f);
+  if (!m) return null;
+  if (m[1]) return m[3] ? null : 'R%';
+  return !m[3] ? 'R?' : PCT.test(m[3]) ? 'R%' : null;
+}
+// A name's kind: a wavelength ('wl': any x read), F(R), %R, a reflectance with no unit, an x in a unit not read ('unit'), or ''.
+const kindOf = s =>{ const x = xName(s); if (x) return x.other ? 'unit' : 'wl'; const y = yName(s); return y === 'F' ? 'F' : y === 'R%' ? 'R' : y === 'R?' ? 'Rq' : ''; };
 /* A line's words, each with what follows it in brackets, a lone '%' or '/unit': "% R" one
    word, its '%' not the word's before it; "Wavelength nm", "Wavelength in eV" one word. */
 const WORDS = /((wavelength|λ),?\s+(in\s+[^\s([/]+|nm\.?(?=\s|$))|%\s*r(?![^\s([/])|[^\s([/]+)(\s*(\([^)]*\)|\[[^\]]*\]|%(?=\s|$)(?!\s+r(\s|$))|\/\s*[^\s([]+))*|\S+/gi;
 const words = f => f.join(' ').match(WORDS) || [];
-// The columns `names` names, when a wavelength and F(R) or %R among them (n: how many).
-function columnsOf(names, n){
-  const c = { wl: [], F: [], R: [] };
-  names.forEach((s, i)=>{ const k = kindOf(s); if (c[k]) c[k].push(i); });
-  if (!c.wl.length || !(c.F.length + c.R.length)) return null;
-  return { ...c, x: c.wl[0], y: Math.min(...c.F, ...c.R), ...(n ? { n } : {}) };
+/* The columns `names` names, when an x and a y among them (n: how many): the y one named F(R),
+   %R or a reflectance; where the quantity is told otherwise (`told`: the Import Options, a Y
+   Mode line), the one other column there is too. */
+function columnsOf(names, n, told){
+  const c = { wl: [], F: [], R: [], Rq: [], other: [] };
+  names.forEach((s, i)=>{ const k = kindOf(s); if (c[k]) c[k].push(i); else if (!k && String(s).trim()) c.other.push(i); });
+  if (!c.wl.length) return null;
+  const ys = [...c.F, ...c.R, ...c.Rq], y = ys.length ? Math.min(...ys) : told && c.other.length === 1 ? c.other[0] : -1;
+  return y < 0 ? null : { ...c, x: c.wl[0], y, names, ...(n ? { n } : {}) };
 }
-function drsHead(f, sep){
-  const c = sep === ' ' ? null : columnsOf(f);
+// (a line naming the quantity or the x's unit, metaOf's, is no header: "XUNITS,NANOMETERS")
+const drsHead = told => (f, sep)=>{
+  if (META_KEY.test(fold(f[0]))) return null;
+  const c = sep === ' ' ? null : columnsOf(f, 0, told);
   if (c || sep[0] !== ' ') return c;
   const w = words(f);
-  return columnsOf(w, w.length);
-}
-const NO_HEAD = 'no header naming its columns: the wavelength in nm, and F(R) or %R', NO_DATA = 'no line of data read under its header';
+  return columnsOf(w, w.length, told);
+};
+const NO_DATA = 'no line of data read under its header', SET = ': set the quantity in Import Options';
 // Whether a line is two numbers (its first two fields not empty) under `sep`.
-const twoNums = (l, sep)=>{ const v = splitFields(l, sep).filter(c=> c !== ''); return isNum(v[0]) && isNum(v[1]); };
-export function drsColumns(lines){
-  const isRow = (r, c)=> isNum(r[c.x]) && isNum(r[c.y]), d = lines.findIndex(l=> SEPS.some(s=> twoNums(l, s)));
-  let tb = readTable(lines, drsHead, isRow), h = d;
+const twoNums = (l, sep, R)=>{ const v = splitFields(l, sep).filter(c=> c !== ''); return R.isNum(v[0]) && R.isNum(v[1]); };
+/* Any other file: its columns found by their names in its header, as GC finds its own
+   (textdata.js readTable): the header the first line naming an x column and a y one
+   (columnsOf), the data the lines under it, the separator the one under which most lines are
+   data (both those columns numbers), each column read by its place in the header, so that an
+   empty cell in another column shifts nothing (350,,50 under "Wavelength,,%R" is 350 and 50).
+   A first such line with no data under it (a title whose words under spaces name them,
+   "Kubelka-Munk F(R) vs wavelength") is no header: the one nearest above the first line of
+   data is, as drsReading read up from the data to v509. Other columns are not read. Under a
+   run of single spaces, which splits names too, the header's names are its words, each with
+   the unit after it ('Wavelength (nm) R (%)': two; 'Wavelength nm % R': two, as drsReading read
+   such a line whole to v509); under runs of two or more, its fields, else its words so.
+   Columns named one way only, an x and one y: read, the y as it is named (or as told). Two x
+   columns, two y ones (F(R) and %R, two of either: a Cary export of several samples side by
+   side): not read, and the error says why. No such header: null (bareColumns); a header that
+   names some of them, the error says what it lacks (noColumns). R: the file's reader; told:
+   whether the quantity is told otherwise (columnsOf).
+   → { q (the y's quantity by its name: 'R%', 'F', or none; q0 a reflectance with no unit),
+   unit (the x's: a key of TO_NM, '' none named), xName, yName, t: { rows: each line's two
+   cells, x, y } }, { error } or null */
+export function drsColumns(lines, R, told){
+  const isRow = (r, c)=> R.isNum(r[c.x]) && R.isNum(r[c.y]), d = lines.findIndex(l=> R.seps.some(s=> twoNums(l, s, R))), head = drsHead(told);
+  let tb = readTable(lines, head, isRow, R), h = d;
   // A line naming them with no data under it is no header: read again from the one
   // nearest above the first line of data.
-  if (!tb){ while (--h >= 0 && !SEPS.some(s=> drsHead(splitFields(lines[h], s), s))); if (h > 0) tb = readTable(lines.slice(h), drsHead, isRow); }
-  if (!tb) return { error: noColumns(lines, d) };
-  const c = tb.cols, many = [c.wl.length > 1 && `${c.wl.length} wavelength columns`,
-    c.F.length && c.R.length ? 'both F(R) and %R' : c.F.length > 1 ? `${c.F.length} F(R) columns` : c.R.length > 1 && `${c.R.length} %R columns`].filter(Boolean);
+  if (!tb){ while (--h >= 0 && !R.seps.some(s=> head(splitFields(lines[h], s), s))); if (h > 0) tb = readTable(lines.slice(h), head, isRow, R); }
+  if (!tb){ const why = noColumns(lines, d, R); return why ? { error: why } : null; }
+  const c = tb.cols, ys = c.F.length + c.R.length + c.Rq.length, many = [c.wl.length > 1 && `${c.wl.length} wavelength columns`,
+    c.F.length && (c.R.length || c.Rq.length) ? `both F(R) and ${c.R.length ? '%R' : 'R'}` : c.F.length > 1 ? `${c.F.length} F(R) columns` : ys > 1 && `${ys} reflectance columns`].filter(Boolean);
   if (many.length) return { error: `which columns to read cannot be told: its header names ${many.join(' and ')}` };
   const rows = tb.rows.map(r=> [r[c.x], r[c.y]]), x = [], y = [];
-  for (const r of rows){ const a = parseNum(r[0]), b = parseNum(r[1]); if (isFinite(a) && isFinite(b)){ x.push(a); y.push(b); } }
-  return { R: c.R.length > 0, t: { rows, x, y } };
+  for (const r of rows){ const a = R.parseNum(r[0]), b = R.parseNum(r[1]); if (isFinite(a) && isFinite(b)){ x.push(a); y.push(b); } }
+  const xn = c.names[c.x], yn = c.names[c.y];
+  return { q: c.F.length ? 'F' : c.R.length ? 'R%' : '', q0: c.Rq.length > 0, unit: xName(xn).unit, xName: String(xn).trim(), yName: String(yn).trim(), t: { rows, x, y } };
 }
-/* Why no columns were found: the line nearest above the first line of data `d` (two
-   numbers) that names any column of the kinds read is the header, and says what it lacks,
-   its names read as the data's separator splits them (one under which that line is two
-   numbers) into two or more: of those, the one naming the most kinds, the first so; under
-   any other only when none does (a header written with ',' over data with ';', which
-   ';' leaves whole). Its names both kinds there: a header with no line of data read under
-   it (a ',' both the separator and the decimal mark, a blank cell under a run of spaces,
+/* Two bare columns of numbers (readXY's t), no header naming them: read where the quantity is
+   told (by the Import Options or a Y Mode line), the x in the unit they or an XUNITS line say
+   (else nm); else why not (v630: to v628 refused, "no header naming its columns"). */
+function bareColumns(t, told, meta, x){
+  if (t && told) return { q: '', unit: '', t };
+  const why = !t ? 'no header naming its columns (the wavelength, and F(R) or %R), and no two columns of numbers'
+    : meta.q ? `its line "${meta.qLine}" names ${meta.q}, not a reflectance or F(R)` : 'no header naming its columns (the wavelength, and F(R) or %R), and no Y Mode or YUNITS line naming its quantity';
+  return { error: why + (t || x.q ? SET : '') };
+}
+/* Why no columns were found where a header names some of them: the line nearest above the
+   first line of data `d` (two numbers) that names any column of the kinds read is the header,
+   and says what it lacks, its names read as the data's separator splits them (one under which
+   that line is two numbers) into two or more: of those, the one naming the most kinds, the
+   first so; under any other only when none does (a header written with ',' over data with
+   ';', which ';' leaves whole). Its names both kinds there: a header with no line of data read
+   under it (a ',' both the separator and the decimal mark, a blank cell under a run of spaces,
    more names than the data have fields, the header with one separator and the data with
-   another). No such line: no header. */
-function noColumns(lines, d){
-  const at = d < 0 ? SEPS : SEPS.filter(s=> twoNums(lines[d], s));
+   another). A line naming the quantity or the x's unit (metaOf's) is none. No such line: null
+   (two bare columns, maybe: bareColumns). */
+function noColumns(lines, d, R){
+  const at = d < 0 ? R.seps : R.seps.filter(s=> twoNums(lines[d], s, R));
   // A line's names under each separator in `ss` (under spaces its fields and its words, as
   // drsHead reads them), `min` or more, the kinds each names: the one naming the most.
   const named = (l, ss, min)=> ss.flatMap(s=>{ const f = splitFields(l, s); return s === '  ' ? [f, words(f)] : [s === ' ' ? words(f) : f]; })
-    .filter(ns=> ns.length >= min).map(ns=>{ const k = {}; for (const n of ns){ const t = kindOf(n); if (t && !k[t]) k[t] = n; } return { k, n: !!(k.wl || k.unit) + !!(k.F || k.R) }; })
+    .filter(ns=> ns.length >= min).map(ns=>{ const k = {}; for (const n of ns){ const t = kindOf(n); if (t && !k[t]) k[t] = n; } return { k, n: !!(k.wl || k.unit) + !!(k.F || k.R || k.Rq) }; })
     .reduce((a, b)=> b.n > (a ? a.n : 0) ? b : a, null);
   for (let i = (d < 0 ? lines.length : d) - 1; i >= 0; i--){
-    const { k } = named(lines[i], at, 2) || named(lines[i], SEPS, 1) || {};
+    const { k } = !META.test(lines[i]) && (named(lines[i], at, 2) || named(lines[i], R.seps, 1)) || {};
     if (!k) continue;
-    if (k.wl && (k.F || k.R)) return NO_DATA;
+    if (k.wl && (k.F || k.R || k.Rq)) return NO_DATA;
     const u = k.unit && k.unit.length > 40 ? k.unit.slice(0, 39) + '…' : k.unit;
-    return 'its header names ' + [!k.wl && (u ? `the wavelength in another unit than nm (${u})` : 'no wavelength column in nm'), !k.F && !k.R && 'no F(R) or %R column'].filter(Boolean).join(' and ');
+    return 'its header names ' + [!k.wl && (u ? `the x in a unit not read (${u})` : 'no wavelength column'), !k.F && !k.R && !k.Rq && 'no F(R) or %R column'].filter(Boolean).join(' and ') + (k.wl ? SET : '');
   }
-  return NO_HEAD;
+  return null;
+}
+/* The lines that name the quantity and the x's unit, as instruments write them beside the
+   data (v630): the Cary's "Y Mode  %R" and "X Mode  Nanometers" in its parameter list, a
+   JASCO export's "YUNITS,%R" and "XUNITS,NANOMETERS" over its XYDATA. The first of each.
+   → { q ('R%', 'R?', 'F', or the words of another: Abs, %T; '' none), qLine, x (a key of TO_NM,
+   '' none or another), xLine } */
+const META = /^[\s"]*([xy])[\s_-]*(mode|units?)["\s]*(?:[,;:=\t]|\s)[\s",;:=]*([^",;\t]*?)[\s",;\t]*$/i, META_KEY = /^[xy][\s_-]*(mode|units?)\b/;
+function metaOf(lines){
+  const out = { q: '', qLine: '', x: '', xLine: '' };
+  for (const l of lines){
+    const m = META.exec(l);
+    if (!m || !m[3]) continue;
+    const line = l.trim().replace(/\s{2,}/g, ' ');
+    if (/y/i.test(m[1]) && !out.qLine){ const y = yName(m[3]); out.q = y || m[3].trim(); out.qLine = line; }
+    else if (/x/i.test(m[1]) && !out.xLine){ out.x = unitKey(m[3]) || ''; out.xLine = line; }
+  }
+  out.q0 = out.q === 'R?';
+  return out;
+}
+// A reflectance named with no unit: R from 0 to 1 where its values stay within 1.5, else %R.
+const byValues = y =>{ let m = -Infinity; for (const v of y) if (v > m) m = v; return m <= 1.5 ? 'R' : 'R%'; };
+/* How a file was read (its record's `how`, plain text): where its quantity came from, and its
+   x's unit where it is not nm. */
+const Q_WORDS = { 'R%': 'the reflectance in %', R: 'the reflectance from 0 to 1', F: 'F(R)' }, Q_READ = { 'R%': 'read as %R', R: 'read as R (0–1)', F: 'read as F(R)' };
+function howOf({ q, unit, c, meta, x, std, t }){
+  const max = ()=> +Math.max(...t.y).toPrecision(3);
+  const from = x.q ? 'Import Options set its quantity'
+    : c.q ? `its header names ${Q_WORDS[q]} (“${std ? c.name : c.yName}”)`
+    : c.q0 ? `its header names a reflectance with no unit (“${c.yName}”), its values up to ${max()}`
+    : meta.q0 ? `its line “${meta.qLine}” names a reflectance with no unit, its values up to ${max()}`
+    : `its line “${meta.qLine}” names ${Q_WORDS[q]}`;
+  const xFrom = x.x ? 'as Import Options set' : c.unit ? `“${c.xName}”` : meta.x ? `its line “${meta.xLine}”` : '';
+  return `${from}, ${Q_READ[q]}${unit !== 'nm' ? `; its x in ${U_WORDS[unit]} (${xFrom}), converted to nm` : ''}${std && !x.q && !x.x ? ' (the standard format)' : ''}`;
 }
 /* The points of a spectrum that are physical values, the others left out and counted by
-   why: a wavelength not above 0 (wl), a reflectance outside 0–100 % (r) or of 0, where
-   F(R) is ∞ (zero), F(R) below 0 (neg), a value that is no finite number (inf: a NaN or
+   why: a wavelength not above 0 (wl), a reflectance outside 0–100 % (r) or 0–1 (r1) or of 0,
+   where F(R) is ∞ (zero), F(R) below 0 (neg), a value that is no finite number (inf: a NaN or
    an Inf written in the file, a number past the doubles' range). To v494 they were kept,
    and the analysis left out of each curve it made the values it could not take (F(R) ≤ 0
-   under a logarithm). */
-export function drsPoints(t, R){
-  const wl = [], FR = [], left = {}, out = k =>{ left[k] = (left[k] || 0) + 1; };
-  t.x.forEach((x, i)=>{
-    const v = t.y[i], F = R ? (1 - v/100)**2/(2*v/100) : v;
+   under a logarithm). q: the y's quantity ('R%', 'R' or 'F'); unit, the x's (a key of TO_NM:
+   converted to nm, v630). */
+export function drsPoints(t, q, unit = 'nm', R = textReader()){
+  const wl = [], FR = [], left = {}, out = k =>{ left[k] = (left[k] || 0) + 1; }, nm = TO_NM[unit], s = q === 'R%' ? 100 : 1;
+  t.x.forEach((x0, i)=>{
+    const v = t.y[i], x = x0 > 0 ? nm(x0) : x0, F = q === 'F' ? v : (1 - v/s)**2/(2*v/s);
     if (!(x > 0)) out('wl');
-    else if (R && !(v >= 0 && v <= 100)) out('r');
-    else if (!isFinite(F)) out(R ? 'zero' : 'inf');
+    else if (q !== 'F' && !(v >= 0 && v <= s)) out(q === 'R%' ? 'r' : 'r1');
+    else if (!isFinite(F)) out(q !== 'F' ? 'zero' : 'inf');
     else if (F < 0) out('neg');
     else { wl.push(x); FR.push(F); }
   });
   // (the rows x and y leave out: a wavelength beside a number that is no finite one)
-  for (const r of t.rows) if (isFinite(parseNum(r[0])) && (isNum(r[1]) || /^[+-]?(nan|inf(inity)?)$/i.test(String(r[1] || '').trim())) && !isFinite(parseNum(r[1]))) out('inf');
+  for (const r of t.rows) if (isFinite(R.parseNum(r[0])) && (R.isNum(r[1]) || /^[+-]?(nan|inf(inity)?)$/i.test(String(r[1] || '').trim())) && !isFinite(R.parseNum(r[1]))) out('inf');
   return { wl, FR, left };
 }
 // The points left out, said: how many, and why.
-export const LEFT = { wl: 'a wavelength not above 0', r: 'R outside 0–100 %', zero: 'R = 0 %, where F(R) is infinite', neg: 'F(R) < 0', inf: 'a value that is no finite number' };
+export const LEFT = { wl: 'a wavelength not above 0', r: 'R outside 0–100 %', r1: 'R outside 0–1', zero: 'R = 0 %, where F(R) is infinite', neg: 'F(R) < 0', inf: 'a value that is no finite number' };
 export function leftText(left){
   const ks = Object.keys(LEFT).filter(k=> left[k] > 0), n = ks.reduce((t, k)=> t + left[k], 0);
   return `${n} point${n > 1 ? 's' : ''} left out: ${ks.map(k=> `${left[k]} with ${LEFT[k]}`).join(', ')}`;
 }
 /* What the alerts say of a file (utils.js FILE ALERTS): how a file of no standard format
-   was read (drsColumns), in the info (`read`), and the points left out, in the warning to
+   was read, in the info (`read`: its `how`), and the points left out, in the warning to
    check (`check`; v567: to v566 both in one warning, "Verify how these files were read:").
    To v501 the files of a non-standard format were named, no more. A file in the standard
    format has no word on how it was read: the file list's note says it (to v501 an R% file
    was said here, the Cary's own export as well; to v501 a header naming R% or F(R)
    anywhere above the data was a standard format). */
-const WARNS = { R: 'not a standard format: its header names the reflectance in %, read as %R', F: 'not a standard format: its header names F(R), read as F(R)' };
 export function fileNotes(f){
-  return { read: f.warn ? [WARNS[f.read === 'R%' ? 'R' : 'F']] : [], check: f.left && Object.keys(LEFT).some(k=> f.left[k] > 0) ? [leftText(f.left)] : [] };
+  return { read: f.warn ? [`not a standard format: ${f.how || Q_READ[f.read || 'F']}`] : [], check: f.left && Object.keys(LEFT).some(k=> f.left[k] > 0) ? [leftText(f.left)] : [] };
 }
-/* A file's bytes read (readDrs), kept by them: a drop's reading, and the file read again as a
-   project opens (restoredFile), once a page. A reader that throws gives why (thrownWhy): the
-   drop refuses the file, a project keeps the spectrum it holds (heldNote says so). */
-const readings = new WeakMap();
-export function readingOf(bytes, text){
-  if (!readings.has(bytes)){ let r; try { r = readDrs(text === undefined ? decodeText(bytes) : text); } catch(e){ r = { error: thrownWhy(e) }; } readings.set(bytes, r); }
-  return readings.get(bytes);
-}
+/* A file's bytes read (readDrs) with the options x (importopts-model.js optsFor's), kept by
+   them: a drop's reading, and the file read again as a project opens or the options change
+   (restoredFile), once a page. A reader that throws gives why (thrownWhy): the drop refuses
+   the file, a project keeps the spectrum it holds (heldNote says so). */
+const readings = readingsBy();
+export const readingOf = (bytes, x = AUTO_X, text)=> readings(bytes, x, ()=>{
+  try { return readDrs(text === undefined ? textReader(x.text).text(bytes) : text, x); } catch(e){ return { error: thrownWhy(e) }; }
+});
 /* A file as a restore takes it (modkit RESTORED): its bytes a Uint8Array, or none (null);
-   read again from them (readingOf), what they read as its spectrum and how it was read (READ),
-   the rest of the record as it is. Where they read as none (bytes not stored, or ones the
-   reader refuses: heldNote says so), the spectrum it holds: its wavelengths and F(R), the
-   points with both a finite number and a wavelength above 0 (none: left out, null); how it was
-   read (a format not standard, `warn`, with the column read, `read` or `head`), and the points
-   left out at its load, as its notes say them. tauc.js fixes its spectrum (fixedSpectrum) and
-   makes its energies from its wavelengths (withHv). */
-const READ = ['wl', 'FR', 'warn', 'read', 'head', 'left'];
-export function restoredFile(U, f0){
-  const f = f0.rawBytes != null && !(f0.rawBytes instanceof Uint8Array) ? { ...f0, rawBytes: null } : f0, r = f.rawBytes ? readingOf(f.rawBytes) : null;
+   read again from them with the options x (readingOf), what they read as its spectrum and
+   how it was read (READ), the rest of the record as it is. Where they read as none (bytes not
+   stored, or ones the reader refuses with these options: heldNote says so), the spectrum it
+   holds: its wavelengths and F(R), the points with both a finite number and a wavelength above
+   0 (none: left out, null); how it was read (a format not standard where it says how, its `how`
+   or its quantity), and the points left out at its load, as its notes say them. tauc.js fixes its spectrum (fixedSpectrum) and makes its energies from its
+   wavelengths (withHv). */
+const READ = ['wl', 'FR', 'warn', 'how', 'read', 'left'];
+export function restoredFile(U, f0, x = AUTO_X){
+  const f = f0.rawBytes != null && !(f0.rawBytes instanceof Uint8Array) ? { ...f0, rawBytes: null } : f0, r = f.rawBytes ? readingOf(f.rawBytes, x) : null;
   if (r && !r.error){ const g = { ...f }; for (const k of READ) if (k in r) g[k] = r[k]; else delete g[k]; return g; }
-  const p = U.finitePairs(f.wl, f.FR, x=> x > 0);
+  const p = U.finitePairs(f.wl, f.FR, v=> v > 0);
   if (!p || !p[0].length) return null;
-  const { read, head, left, ...g } = f, n = U.isObj(left) ? Object.keys(LEFT).filter(k=> U.num(left[k], 0) > 0) : [], col = f.warn === true && read !== 'R%' && head === true;
-  return { ...g, wl: p[0], FR: p[1], warn: f.warn === true && (read === 'R%' || col), ...(read === 'R%' ? { read } : {}), ...(col ? { head } : {}),
+  const { read, how, head: _h, left, ...g } = f, n = U.isObj(left) ? Object.keys(LEFT).filter(k=> U.num(left[k], 0) > 0) : [];
+  const q = read === 'R%' || read === 'R', said = typeof how === 'string';
+  return { ...g, wl: p[0], FR: p[1], warn: f.warn === true && (said || q), ...(q ? { read } : {}), ...(said ? { how } : {}),
     ...(n.length ? { left: Object.fromEntries(n.map(k=> [k, left[k]])) } : {}) };
 }
 /* A file loaded again (v604, alerts.js BYTES BACK; modkit.js back): x, the record of that file
@@ -588,11 +707,18 @@ export function restoredFile(U, f0){
    with them, its energies made (withHv); else null. */
 export const backOf = (file, x)=> x.name === file.name && !(x.rawBytes instanceof Uint8Array) && sameKeys(x, file.data, ['wl', 'FR'])
   ? withHv({ ...x, rawBytes: file.bytes }) : null;
-/* What a project opened says of a file plotted from the spectrum it holds, not read again from
-   its bytes (restoredFile: none stored, or what the reader says of them), or ''. */
-export function heldNote(f){
-  const b = f.rawBytes instanceof Uint8Array ? f.rawBytes : null, r = b && readingOf(b);
-  return r && !r.error ? '' : heldLine(b && r.error);
+/* What a project opened, or the options changed, say of a file plotted from the spectrum it
+   holds, not read again from its bytes (restoredFile: none stored, or what the reader says of
+   them with the options x), or ''. */
+export function heldNote(f, x = AUTO_X){
+  const b = f.rawBytes instanceof Uint8Array ? f.rawBytes : null, r = b && readingOf(b, x);
+  return r && !r.error ? '' : heldLine(b && r.error, b && !isAuto(x));
+}
+/* What the Import Options window says of a file (importopts.js rows): how it was read, or why
+   its bytes do not read with the options x (its spectrum kept as read before). */
+export function importRow(f, x){
+  const b = f.rawBytes instanceof Uint8Array ? f.rawBytes : null, r = b && readingOf(b, x);
+  return { name: f.name, read: r && r.error ? `Not read with these options: ${r.error}; the spectrum read before is kept.` : f.how || Q_READ[f.read || 'F'], bad: !!(r && r.error) };
 }
 
 /* The reflectance in percent from F(R), whatever the file's second column was read as:
@@ -897,7 +1023,9 @@ export function logRange(logs){
 export const log10Of = FR => FR.map(v=> v > 0 ? Math.log10(v) : NaN);
 
 /* ---- The CSVs ---- */
-// The reflectance once (F(R), R in %, F(R) against the energy), each sample's columns.
+/* The reflectance once (F(R), R in %, F(R) against the energy), each sample's columns, named so
+   that a file of one sample loads back (v630: readDrs, its x "wavelength_nm_" or "energy_eV_"
+   and its y "FR_" or "R_percent_"; to v628 F(R)'s column was named by the sample alone). */
 export function spectraCsvs(U, files){
   const entries = [];
   // reflectance_FR.csv — (wavelength, F(R)) per sample
@@ -905,7 +1033,7 @@ export function spectraCsvs(U, files){
     const cols=[];
     files.forEach(f=>{
       cols.push({h:'wavelength_nm_'+f.label, v:f.wl.map(x=>U.fmtNum(x,6))});
-      cols.push({h:f.label,                  v:f.FR.map(x=>U.fmtNum(x,6))});
+      cols.push({h:'FR_'+f.label,            v:f.FR.map(x=>U.fmtNum(x,6))});
     });
     entries.push({name:'reflectance_FR.csv', text:U.wideCsv(cols)});
   }
@@ -924,7 +1052,7 @@ export function spectraCsvs(U, files){
     const cols=[];
     files.forEach(f=>{
       cols.push({h:'energy_eV_'+f.label, v:f.hv.map(x=>U.fmtNum(x,6))});
-      cols.push({h:f.label,              v:f.FR.map(x=>U.fmtNum(x,6))});
+      cols.push({h:'FR_'+f.label,        v:f.FR.map(x=>U.fmtNum(x,6))});
     });
     entries.push({name:'FR_vs_energy.csv', text:U.wideCsv(cols)});
   }

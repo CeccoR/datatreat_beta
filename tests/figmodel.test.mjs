@@ -83,12 +83,10 @@ export const canon = v => JSON.stringify(v, function(k, x){ const o = this[k];
   return x; });
 export const dg = a => a == null ? String(a) : sha(canon(Array.from(a))).slice(0, 16);
 const bytes = t => new TextEncoder().encode(t);
-// A file's record as a drop makes it, its table kept by its bytes.
+// A file's record as a drop makes it, its table read from its bytes (kept by them: fig-model.js tableAs).
 function dropped(name, text){
-  const t = M.readTableText(text);
-  const f = { name, label: name.replace(/\.[^.]+$/, ''), roles: M.firstRoles(t), names: {}, table: t, color: '#3aa0ff', rawBytes: bytes(text) };
-  M.keepTable(f);
-  return f;
+  const rawBytes = bytes(text), t = M.tableAs(rawBytes, undefined, text);
+  return { name, label: name.replace(/\.[^.]+$/, ''), roles: M.firstRoles(t), names: {}, color: '#3aa0ff', rawBytes };
 }
 // A measure as the page's stub gives it: 6 px a character, half a pixel more with a narrow letter.
 export const MCTX = { font: '', measureText: t => ({ width: String(t).length*6 + (/[iIl1]/.test(t) ? 0.5 : 0) }) };

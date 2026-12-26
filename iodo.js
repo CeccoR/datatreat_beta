@@ -1,4 +1,4 @@
-import { esc, registerModule, keeper, objId, exactKey, csvNum, flashFieldInvalid, numField, barNames, X_SVG, setupDropzone, nextColor, fitLinear, csvLine, fileLine, NOT_READ, bytesOf, wireRowMenu, ctlMenu } from './utils.js';
+import { esc, registerModule, keeper, objId, exactKey, csvNum, flashFieldInvalid, numField, barNames, X_SVG, nextColor, fitLinear, csvLine, fileLine, wireRowMenu, ctlMenu } from './utils.js';
 import { Plot, svgEl, axisReadout } from './plot.js';
 import { moduleKit, wideCsv, isObj, num } from './modkit.js';
 import { viewOf, setView, viewKey, swatchLegend } from './modcharts.js';
@@ -84,7 +84,7 @@ function createIodo(ctx){
   const S = makeState(ctx);
   S.kit = moduleKit('iodo', kitHooks(S));
   S.allFiles = S.kit.all; S.files = S.kit.files;
-  setupDropzone(S.$('iodoDropzone'), S.$('iodoFiles'), list => onDrop(S, list));
+  wireDrop(S);
   wireNav(S);
   wireParams(S);
   wirePlot(S);
@@ -112,8 +112,12 @@ function kitHooks(S){
     cleared: ()=>{ S.curName = null; },
     tip: f => M.tipOf(f),
     snapshot: ()=> M.stateOf(S.tRead, S.minProm, S.cal),
-    // A trace as a restore takes it (iodo-model.js fileIn).
-    file: f => M.fileIn(f),
+    // A trace as a restore takes it (iodo-model.js fileIn: read with its file's options x).
+    file: (f, x)=> M.fileIn(f, x),
+    // Its Import Options (v630): the text format and the time's unit, and how each file was
+    // read; a change reads the list again, a trace a pair of columns (iodo-model.js reread).
+    importOpts: { what: 'Iodometry', ...M.IMPORT, rows: ()=> filesOf(S).map(([src, fs])=> M.importRow(src, fs[0], S.kit.optsFor(src))) },
+    reread: ()=>{ S.allFiles.splice(0, S.allFiles.length, ...M.reread(S.allFiles, S.kit.optsFor, nextColor, S.minProm)); },
     restore: s => restore(S, s),
     redrawTab: ()=> redrawTab(S),
     csv: ()=> S.files.length ? [{ name: 'aligned.csv', text: alignedCsv(S) }, { name: 'readings.csv', text: readingsCsv(S) }] : [],
@@ -141,36 +145,28 @@ function redrawTab(S){
   if (S.files.length) drawAll(S, true);
 }
 
-/* ---- Files dropped: each read (iodo-model.js readKinetics), each pair of columns a trace,
-   its injection suggested; a file already loaded (by its name) said, not loaded again; one
-   whose bytes cannot be read (gone from the disk: utils.js NOT_READ) said, the others
-   loaded (to v566 it ended the drop with no word). ---- */
-async function onDrop(S, list){
-  const names = new Set(S.allFiles.map(f=> f.src || f.name)), bad = [], dup = [];
-  for (const file of list){
-    if (names.has(file.name)){ dup.push(file.name); continue; }
-    names.add(file.name);
-    const rawBytes = await bytesOf(file);
-    if (!rawBytes){ bad.push(fileLine(file.name, NOT_READ)); continue; }
-    const t = M.readBytes(rawBytes);
-    if (!t || t.error){ bad.push(fileLine(file.name, t ? t.error : 'could not be read as text')); continue; }
-    M.keepTable(rawBytes, t);
-    t.traces.forEach((tr, k)=>{
-      if (!tr) return;
-      S.kit.add(M.traceRec(file.name, t, k, tr, rawBytes, nextColor(S.allFiles), S.minProm));
-    });
-  }
-  S.kit.said(bad, dup);
-  afterFilesChange(S);
+/* ---- Files dropped (modkit.js dropText: the encoding found, or set by the Import Options):
+   each read (iodo-model.js readKinetics), each pair of columns a trace, its injection
+   suggested; a file already loaded (by its name) said, not loaded again; one whose bytes cannot
+   be read (gone from the disk: utils.js NOT_READ) said, the others loaded (to v566 it ended the
+   drop with no word). ---- */
+function wireDrop(S){
+  S.kit.dropText((text, bytes, x)=>{ const t = M.tableAs(bytes, x, text); return t.error ? t : { table: t, x }; }, ()=> afterFilesChange(S), {
+    names: ()=> S.allFiles.map(f=> f.src || f.name),
+    collect: recs =>{
+      recs.forEach(r=> r.table.traces.forEach((tr, k)=>{ if (tr) S.kit.add(M.traceRec(r.name, r.table, k, tr, r.rawBytes, nextColor(S.allFiles), S.minProm, r.x)); }));
+      return [];
+    },
+  });
 }
+// The files of the list, each with its traces: [src, records], in the list's order.
+const filesOf = S =>{ const by = new Map(); S.allFiles.forEach(f=>{ const k = f.src || f.name; by.set(k, [...(by.get(k) || []), f]); }); return [...by]; };
 /* What the reading of the files said (modkit.js notes): the pairs of columns a file left out
    (fewer than three points: iodo-model.js pairsOut), to check, one line a file, about its
    traces in the list (to v566 with no word; to v571 said by its drop alone, gone at the next
    undo or restore). */
 function fileNotes(S){
-  const by = new Map();
-  S.allFiles.forEach(f=>{ const k = f.src || f.name; by.set(k, [...(by.get(k) || []), f]); });
-  return [...by].map(([src, fs])=> [src, fs, M.pairsOut(fs[0])]).filter(([, , n])=> n)
+  return filesOf(S).map(([src, fs])=> [src, fs, M.pairsOut(fs[0])]).filter(([, , n])=> n)
     .map(([src, fs, n])=> ({ what: 'check', line: esc(fileLine(src, `${n} pair${n > 1 ? 's' : ''} of columns left out: fewer than 3 points`)), files: fs }));
 }
 function afterFilesChange(S){

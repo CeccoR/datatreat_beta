@@ -24,7 +24,8 @@
    are normalised by (normBy, m, A or none), p's unit, the injection delay, and the gases each
    section draws (gasSel).
 ========================================================= */
-import { textLines, readTable, parseNum, width, commonWidth, decodeText } from './textdata.js';
+import { textLines, readTable, width, commonWidth, textReader } from './textdata.js';
+import { readingsBy, isAuto } from './importopts-model.js';
 import { readTcd } from './gc-tcd-read.js';
 import { looksTcd, pairUp, pairByHand, pairedLines, unpaired } from './gc-pair.js';
 import { fixed } from './db.js';
@@ -213,8 +214,14 @@ export function altColumns(fields, rows, h){
   const nm = nameCol(fields), name = nm < 0 ? -1 : nm - o1;
   return Object.keys(gas).length ? { date, gas, alt: true, name: name >= 0 && name < n ? name : -1 } : null;
 }
-export function readGc(text, withNames){
-  const lines = textLines(text), t = readTable(lines, (f, sep, rows, h)=> gcColumns(f) || altColumns(f, rows, h), (r, c)=> !!dateFields(r[c.date]));
+/* GC's Import Options (v630, importopts-model.js): the text format, and the dates' order, which
+   a file whose days are all 12 or less cannot tell (read month/day by itself, as above). Set,
+   every date is read so, those that do not exist so left out (`badDates`). */
+export const IMPORT = { text: true, fields: [{ key: 'date', label: 'Date order', title: 'How an injection date such as 3/4/2026 is read. Automatic: month/day, unless some dates exist day/month only',
+  choices: [['', 'Automatic'], ['md', 'Month/day'], ['dm', 'Day/month']] }], per: [] };
+// (x: the options the file is read with, importopts-model.js optsFor's: its text format, `date`)
+export function readGc(text, withNames, x){
+  const R = textReader(x && x.text), lines = textLines(text), t = readTable(lines, (f, sep, rows, h)=> gcColumns(f) || altColumns(f, rows, h), (r, c)=> !!dateFields(r[c.date]), R);
   if (!t) return null;
   const { date, gas: idx, alt, name } = t.cols, injDates = [], gas = {}, names = [], at = [];
   // (each line of the table's body, its line in the file: textLines leaves the empty ones out)
@@ -225,7 +232,7 @@ export function readGc(text, withNames){
   // month first, its times never back by more than an hour.
   const rows = t.rows.map((r, i)=> [r, dateFields(r[date]), fileLine[body0 + i]]).filter(x=> x[1]);
   const md = rows.map(x=> parseGCDate(x[1], false)), df = rows.map(x=> parseGCDate(x[1], true));
-  const dm = !md.every(Boolean) && df.every((d, i)=> d && (!i || d - df[i - 1] >= -3600e3));
+  const dm = x && x.date ? x.date === 'dm' : !md.every(Boolean) && df.every((d, i)=> d && (!i || d - df[i - 1] >= -3600e3));
   const named = rows.every(x=> namesMonth(x[1]));
   let emptyRows = 0, badDates = 0, lost = 0;
   for (const k in idx) gas[k] = [];
@@ -233,7 +240,7 @@ export function readGc(text, withNames){
     const d = (dm ? df : md)[i], vals = {};
     let any = false;
     // (the alternative's ppm as %mol, the unit every table, plot and CSV is in)
-    for (const k in idx){ const v = parseNum(r[idx[k]]); vals[k] = isFinite(v) ? (alt ? v/1e4 : v) : NaN; if (isFinite(v)) any = true; }
+    for (const k in idx){ const v = R.parseNum(r[idx[k]]); vals[k] = isFinite(v) ? (alt ? v/1e4 : v) : NaN; if (isFinite(v)) any = true; }
     // (`lost`: a row with a value whose date does not exist, an injection but for it)
     if (!d){ badDates++; if (any) lost++; continue; }
     // One row, every gas kept on the same time axis; a blank cell stays NaN so the
@@ -289,17 +296,19 @@ const isArr = v => Array.isArray(v) || (ArrayBuffer.isView(v) && !(v instanceof 
 export const isTcd = f => isObj(f) && isObj(f.tcd);
 export const isTable = f => isObj(f) && isArr(f.injDates) && isObj(f.gas);
 export const hasTcd = r => isTcd(r) || (isObj(r) && isTcd(r.mate));
-/* A table's bytes read (readGc), kept by them: a drop's reading (readGcAny), and the file read
-   again as a project opens (tableIn), once a page. A reader that throws gives why (thrownWhy):
-   the drop refuses the file, a project keeps the table it holds (heldOf says so). */
-const readings = new WeakMap();
-function tableRead(bytes, text){
-  if (!readings.has(bytes)){ let t; try { t = readGc(text === undefined ? decodeText(bytes) : text); } catch(e){ t = { error: thrownWhy(e) }; } readings.set(bytes, t); }
-  return readings.get(bytes);
-}
-// (`seen(bytes, read)`: readTcd's result, for the Integration cards: gc-integ.js prime)
-export function readGcAny(text, bytes, seen){
-  if (!looksTcd(text)) return bytes instanceof Uint8Array ? tableRead(bytes, text) : readGc(text);
+/* A table's bytes read (readGc) with the options x, kept by them: a drop's reading (readGcAny),
+   and the file read again as a project opens or the options change (tableIn), once a page. A
+   reader that throws gives why (thrownWhy): the drop refuses the file, a project keeps the
+   table it holds (heldOf says so). Raw chromatograms are read as they are, whatever the
+   options (gc-tcd-read.js: the engine's results are kept by their bytes). */
+const readings = readingsBy();
+const tableRead = (bytes, x, text)=> readings(bytes, x || {}, ()=>{
+  try { return readGc(text === undefined ? textReader(x && x.text).text(bytes) : text, false, x); } catch(e){ return { error: thrownWhy(e) }; }
+});
+// (`seen(bytes, read)`: readTcd's result, for the Integration cards: gc-integ.js prime; x the
+// options the file is read with, its text decoded in their format, modkit.js dropText)
+export function readGcAny(text, bytes, seen, x){
+  if (!looksTcd(text)) return bytes instanceof Uint8Array ? tableRead(bytes, x, text) : readGc(text, false, x);
   const d = readTcd(text);
   if (d.error) return { error: `raw chromatograms that cannot be read: ${d.error}` };
   seen(bytes, d);
@@ -323,8 +332,8 @@ export function firstInjection(f){
    already is kept as it is: the empty-cell and the dates' alerts dismissed stay so (its marks,
    `seen`). */
 const READ = ['injDates', 'gas', 'emptyRows', 'dayMonth', 'badDates', 'monthNames', 'altExport', 'outOfOrder'];
-export function tableIn(U, f0){
-    const f = f0.rawBytes != null && !(f0.rawBytes instanceof Uint8Array) ? { ...f0, rawBytes: null } : f0, t = f.rawBytes ? tableRead(f.rawBytes) : null;
+export function tableIn(U, f0, x){
+    const f = f0.rawBytes != null && !(f0.rawBytes instanceof Uint8Array) ? { ...f0, rawBytes: null } : f0, t = f.rawBytes ? tableRead(f.rawBytes, x) : null;
     if (isTable(t)){ const g = { ...f }; for (const k of READ) if (k in t) g[k] = t[k]; else delete g[k]; return g; }
     if (!isArr(f.injDates) || !isObj(f.gas)) return null;
     const n = f.injDates.length, ks = Object.keys(f.gas), emptyRows = U.num(f.emptyRows, 0, v=> v >= 0);
@@ -346,12 +355,12 @@ export function tableIn(U, f0){
    the table first beside raw chromatograms. A mate's own mate, none; its marks of what was said
    seen those that are one (alerts.js seenIn), as the row's (modkit.js keptFile): it heads a row
    once it is unpaired. */
-export function oneIn(U, f, read){
+export function oneIn(U, f, read, x){
   if (!isObj(f)) return null;
   const name = typeof f.name === 'string' && f.name ? f.name : 'file', label = typeof f.label === 'string' ? f.label : name.replace(/\.[^.]+$/, '');
   const { mate: _m, ...g } = { ...f, name, label };
   keepSeen(g);
-  if (!isTcd(g)) return tableIn(U, g);
+  if (!isTcd(g)) return tableIn(U, g, x);
   const b = g.rawBytes instanceof Uint8Array ? g.rawBytes : null, d = b && read({ rawBytes: b });
   return { ...g, tcd: { n: b ? (d.error ? 0 : d.cols.length) : U.num(g.tcd.n, 0, v=> Number.isInteger(v) && v >= 0) }, rawBytes: b };
 }
@@ -365,23 +374,37 @@ export function oneIn(U, f, read){
 export const backOf = (file, x, kept)=> x.name === file.name && !(x.rawBytes instanceof Uint8Array)
   && (isTcd(x) ? isTcd(file.data) && kept(file.bytes) : isTable(x) && isTable(file.data) && sameKeys(x, file.data, ['injDates', 'gas']))
   ? { ...x, rawBytes: file.bytes, ...(isTcd(x) ? { tcd: { n: file.data.tcd.n } } : {}) } : null;
-/* What a project opened says of a table whose injections it holds, not read again from its
-   bytes (tableIn: none stored, or what the reader says of them), or ''. */
-export function heldOf(f){
-  const b = f.rawBytes instanceof Uint8Array ? f.rawBytes : null, t = b && tableRead(b);
-  return isTable(t) ? '' : heldLine(b && (t && t.error || NOT_GC));
+/* What a project opened, or the options changed, say of a table whose injections it holds, not
+   read again from its bytes (tableIn: none stored, or what the reader says of them with the
+   options x), or ''. */
+export function heldOf(f, x){
+  const b = f.rawBytes instanceof Uint8Array ? f.rawBytes : null, t = b && tableRead(b, x);
+  return isTable(t) ? '' : heldLine(b && (t && t.error || NOT_GC), b && !!x && !isAuto(x));
+}
+/* What the Import Options window says of a row (importopts.js rows): each of its files, a table
+   as it was read (its injections, how its dates were read), or why it does not read with the
+   options x (the injections read before kept); raw chromatograms read as they are. */
+export function importRows(r, x){
+  return [r, isObj(r.mate) ? r.mate : null].filter(Boolean).map(f=>{
+    if (isTcd(f)) return { name: f.name, read: `Raw chromatograms: ${f.tcd.n} column${f.tcd.n === 1 ? '' : 's'}, read as they are (the options do not apply).` };
+    const b = f.rawBytes instanceof Uint8Array ? f.rawBytes : null, t = b && tableRead(b, x);
+    if (b && !isTable(t)) return { name: f.name, read: `Not read with these options: ${t && t.error || NOT_GC}; the injections read before are kept.`, bad: true };
+    const n = isArr(f.injDates) ? f.injDates.length : 0;
+    return { name: f.name, read: `${f.altExport ? 'The alternative export (amounts in ppm)' : 'A table'}: ${n} injection${n === 1 ? '' : 's'}, dates read ${f.dayMonth ? 'day/month' : f.monthNames ? 'with the month named' : 'month/day'}${f.badDates ? `, ${f.badDates} row${f.badDates > 1 ? 's' : ''} left out for a date that does not exist` : ''}.` };
+  });
 }
 // (a file as a pair's second: its box is the row's, not its own)
 export const loose = r =>{ const { included: _i, mate: _m, ...x } = r; return x; };
-export function pairIn(U, f, read){
-  const a = oneIn(U, f, read), b = isObj(f.mate) ? oneIn(U, f.mate, read) : null;
+export function pairIn(U, f, read, x){
+  const a = oneIn(U, f, read, x), b = isObj(f.mate) ? oneIn(U, f.mate, read, x) : null;
   const out = f.included === false ? { included: false, held: isObj(f.held) ? f.held : {} } : {};
   if (!a || !b) return a || (b ? { ...loose(b), ...out } : null);
   if (isTcd(a) && isTable(b)) return { ...loose(b), ...out, mate: loose(a) };
   return { ...a, mate: loose(b) };
 }
 // A file as a restore takes it (tableIn), raw chromatograms and pairs too (pairIn, v544).
-export const fileIn = (U, f, read)=> isTcd(f) || 'mate' in f ? pairIn(U, f, read) : tableIn(U, f);
+// x: the options the files are read with (importopts-model.js optsFor's).
+export const fileIn = (U, f, read, x)=> isTcd(f) || 'mate' in f ? pairIn(U, f, read, x) : tableIn(U, f, x);
 /* A state's rows marked by a box's × under the drop zone (alerts.js markSeen's `put`,
    modkit.js markIn): each row's record and its pair's second, so that a file heading its row
    now is marked too where an older state holds it paired (v574: to v573 the rows' records

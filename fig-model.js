@@ -19,30 +19,44 @@
    boxStats, meanArr, stdArr, barNames } (fig.js U; dataKept: utils.js keeper's for
    the series, 'fig-series').
 ========================================================= */
-import { decodeText, textLines, readColumns, parseNum, isNum, nameUnit } from './textdata.js';
+import { textLines, readColumns, nameUnit, textReader } from './textdata.js';
+import { readingsBy, isAuto } from './importopts-model.js';
 import { fixed } from './db.js';
 
 /* ---- A file's table (pure: the module's, for every instance) ----
    Read from its bytes, which are all a project keeps of it (beside its roles and its
-   series' names): kept by those bytes (the same array in a tab's states, its record and
-   another tab holding the file), so an undo, a wake or a project opened reads it once.
-   Its columns of numbers (each cell as parseNum reads it, NaN where it is none) fixed
-   (db.js): shared, never changed. */
-const tables = new WeakMap();
-export function readTableText(text){
-  const t = readColumns(textLines(text));
+   series' names), with the options x (v630, its Import Options: the text format alone,
+   IMPORT): kept by those bytes and options (the same array in a tab's states, its record and
+   another tab holding the file), so an undo, a wake or a project opened reads it once. A
+   file's record holds the options it is read with (`fmt`, where they are not all Automatic:
+   fileIn), so that it is read so wherever it is shown. Its columns of numbers (each cell as
+   its format's parseNum reads it, NaN where it is none) fixed (db.js): shared, never changed. */
+export const IMPORT = { text: true, fields: [], per: [] };
+const AUTO_X = { text: null };
+export function readTableText(text, x = AUTO_X){
+  const R = textReader(x.text), t = readColumns(textLines(text), R);
   if (!t) return null;
-  return { ...t, heads: t.head ? t.head.map(nameUnit) : null,
-    nums: Array.from({ length: t.n }, (_, c)=> fixed(t.rows.map(r=> parseNum(r[c])))) };
+  return { ...t, heads: t.head ? t.head.map(nameUnit) : null, isNum: R.isNum,
+    nums: Array.from({ length: t.n }, (_, c)=> fixed(t.rows.map(r=> R.parseNum(r[c])))) };
 }
+const tables = readingsBy();
+// A file's bytes read with the options x (text: the bytes decoded so already): its table, or null.
+export const tableAs = (b, x = AUTO_X, text)=> tables(b, x, ()=> readTableText(text === undefined ? textReader(x.text).text(b) : text, x));
 export function tableOf(f){
   const b = f && f.rawBytes;
-  if (!(b instanceof Uint8Array)) return null;
-  if (!tables.has(b)) tables.set(b, readTableText(decodeText(b)));
-  return tables.get(b);
+  return b instanceof Uint8Array ? tableAs(b, f.fmt || AUTO_X) : null;
 }
-// A file just dropped: the table it was read into kept by its bytes, and off its record.
-export function keepTable(f){ tables.set(f.rawBytes, f.table); delete f.table; }
+// A record read with the options x: holding them where they are not all Automatic.
+export const withFmt = (f, x)=>{ const { fmt: _f, ...g } = f; return x && !isAuto(x) ? { ...g, fmt: x } : g; };
+/* What the Import Options window says of a file (importopts.js rows): its columns, header and
+   delimiter, or why it does not read with the options x (as read before kept). */
+const SEP_WORDS = { ';': 'semicolons', '\t': 'tabs', ',': 'commas', '  ': 'runs of spaces', ' ': 'spaces' };
+export function importRow(f, x){
+  const b = f.rawBytes instanceof Uint8Array ? f.rawBytes : null, now = b && tableAs(b, x), t = tableOf(f);
+  if (b && !now) return { name: f.name, read: 'Not read with these options: no column of numbers found; its table as read before is kept.', bad: true };
+  if (!t) return { name: f.name, read: 'Its bytes are not stored in this browser.' };
+  return { name: f.name, read: `${t.n} column${t.n === 1 ? '' : 's'} and ${t.rows.length} row${t.rows.length === 1 ? '' : 's'}, split by ${SEP_WORDS[t.sep]}; ${t.head ? `its header: ${t.head.filter(Boolean).join(', ')}` : 'no header'}${t.titles ? ', a line of series’ titles over it' : ''}.` };
+}
 
 /* ---- The columns' roles (Origin-like) ----
    x, y, an error of x, an error of y, or none (''). Several x may be: each y belongs to the
@@ -137,7 +151,7 @@ export function seriesData(kind, t, s, o){
     xs.push(x); ys.push(y);
     exs.push(EX && Number.isFinite(EX[i]) ? Math.abs(EX[i]) : NaN);
     eys.push(EY && Number.isFinite(EY[i]) ? Math.abs(EY[i]) : NaN);
-    if (kind === 'bar') cats.push(s.x < 0 ? String(i + 1) : Number.isFinite(X[i]) && isNum(t.rows[i][s.x]) ? String(X[i]) : String(t.rows[i][s.x]).trim());
+    if (kind === 'bar') cats.push(s.x < 0 ? String(i + 1) : Number.isFinite(X[i]) && t.isNum(t.rows[i][s.x]) ? String(X[i]) : String(t.rows[i][s.x]).trim());
   }
   const m = o.scale / o.div;
   return { xs, ys: ys.map(v=> v*m + o.offset), exs, eys: eys.map(e=> e*Math.abs(m)), cats };
@@ -181,8 +195,10 @@ export const cardIn = (U, c)=> ({ series: refsIn(U, c.series), norm: normIn(U, c
 export const orderIn = v => Array.isArray(v) ? v.filter(k=> typeof k === 'string') : [];
 /* A file as a restore takes it: its table read from its bytes (none: left out), its
    roles one a column (else the defaults) made to hold, its names by column. */
-export function fileIn(U, f){
-  const t = tableOf(f);
+/* (x: the options it is read with; a file that does not read with them, as read before, its
+   record's own: said in the Import Options window, importRow) */
+export function fileIn(U, f0, x){
+  const g0 = withFmt(f0, x), f = tableOf(g0) ? g0 : f0, t = tableOf(f);
   if (!t) return null;
   const roles = Array.isArray(f.roles) && f.roles.length === t.n && f.roles.every(r=> U.ownKey(ROLES, r)) ? fixRoles(f.roles) : firstRoles(t);
   const names = {};

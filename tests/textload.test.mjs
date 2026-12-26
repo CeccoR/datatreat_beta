@@ -79,9 +79,9 @@ test('DRS: every encoding and dialect loads to the numbers of the fixture', asyn
     const alerts = await page.locator('#taucAlerts').textContent();
     // Three columns named two ways, and two columns with no header (to v509 read as F(R),
     // with a warning): refused, and why said.
-    assert.match(alerts, /Not loaded:\s*three\.csv: which columns to read cannot be told: its header names both F\(R\) and %R\.\s*noheader\.txt: no header naming its columns: the wavelength in nm, and F\(R\) or %R\./);
+    assert.match(alerts, /Not loaded:\s*three\.csv: which columns to read cannot be told: its header names both F\(R\) and %R\.\s*noheader\.txt: no header naming its columns \(the wavelength, and F\(R\) or %R\), and no Y Mode or YUNITS line naming its quantity: set the quantity in Import Options\./);
     // (how it was read said: the F(R) its header names; the standard ones need no word)
-    assert.match(alerts, /How these files were read:\s*spaces-comma\.txt: not a standard format: its header names F\(R\), read as F\(R\)\.\s*units\.csv: not a standard format: its header names F\(R\), read as F\(R\)\.\s*$/);
+    assert.match(alerts, /How these files were read:\s*spaces-comma\.txt: not a standard format: its header names F\(R\) \(“F\(R\)”\), read as F\(R\)\.\s*units\.csv: not a standard format: its header names F\(R\) \(“F\(R\) \(a\.u\.\)”\), read as F\(R\)\.\s*$/);
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });
