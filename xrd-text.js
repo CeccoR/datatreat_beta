@@ -12,7 +12,7 @@
    No DOM: the tests run it in Node. xrd.js hands an XML file to xrd-instr.js, any other here
    (scansOf).
 ========================================================= */
-import { textReader, textLines, readBlock, keyValues, nameUnit, parseNum } from './textdata.js';
+import { textReader, textLines, readBlock, keyValues, nameUnit, parseNum, readSeries } from './textdata.js';
 import { colChoices, keyOf } from './importopts-model.js';
 import { ANODE_LINES, decodeXml, noiseCountScale, readXrdmlInstrumentText } from './xrd-instr.js';
 import { MSG } from './xrd-math.js';
@@ -109,79 +109,90 @@ function instrumentOf(h, x){
     monochromator: monos.length > 0, monoSide: monos.length ? monos[0].side : null, monoK: monos.length ? monos[0].K : undefined, monochromators: monos, warnings };
 }
 
-/* ---- The columns ---- */
+/* ---- The columns: the shared series reader's (textdata.js readSeries, v633's, DRS's too) ---- */
 const NAMED = { tt: /^(2\s*-?\s*(θ|theta|th)|two[\s-]*theta|angle|pos)/i, y: /^(int|counts?$|cts$|cps$|i$|y$|yobs|iobs|signal)/i, esd: /^(esd|e\.s\.d|sigma|σ|s\.?u\.?$|err|uncert|std|d(i|y)$)/i };
-/* The columns read (0 the first): Import Options' choice (x: '1'…'6', 'none' for no esd), else
-   the one the header names (NAMED), else 2θ the first, the intensities the first after it that is
-   no esd, the esd a .xye file's third (`xye`). → { tt, y, esd (−1: none), named: which the header
-   named } or { error } */
-function columnsOf(head, n, x, xye){
-  const names = head ? head.map(c=> nameUnit(c).name) : [], find = k => names.findIndex(s=> NAMED[k].test(s));
-  const named = { tt: !x.tt && find('tt') >= 0, y: !x.y && find('y') >= 0, esd: !x.esd && find('esd') >= 0 };
-  const tt = x.tt ? x.tt - 1 : named.tt ? find('tt') : 0;
-  let esd = x.esd === 'none' ? -1 : x.esd ? x.esd - 1 : named.esd ? find('esd') : xye && n >= 3 ? 2 : -1;
-  const y = x.y ? x.y - 1 : named.y && find('y') !== tt ? find('y') : [...Array(n).keys()].find(i=> i !== tt && i !== esd) ?? -1;
-  if (y === tt) return { error: `2θ and the intensities in one column (column ${tt + 1})` };
-  if (esd === tt || esd === y){ if (x.esd) return { error: `the esd in column ${esd + 1}, which holds ${esd === tt ? '2θ' : 'the intensities'}` }; esd = -1; }
-  for (const [k, i] of [['2θ', tt], ['intensities', y], ['esd', esd]]) if (!(i < n && (i >= 0 || k === 'esd'))) return { error: `no column ${i + 1} for the ${k}: the file has ${n}` };
-  return { tt, y, esd, named: { ...named, y: named.y && y === find('y'), esd: named.esd && esd === find('esd') } };
+// A column's role by its header's name (readSeries' `kind`): 2θ an x, an intensity a y, an esd its error.
+const kindOf = s =>{ const n = nameUnit(s).name; return NAMED.tt.test(n) ? 'x' : NAMED.esd.test(n) ? 'ey' : NAMED.y.test(n) ? 'y' : ''; };
+/* The columns' roles (readSeries' rolesOf; t its table, first the roles it found: those the
+   header names, where it names a 2θ and an intensity, else 2θ the first column and every other
+   an intensity, a pattern each): a .xye's third column its esd, a RAS file's (its attenuator's
+   factor) not read, where no header names them; then Import Options' (x: '1'…'6'; 'none' no
+   esd): the 2θ column, the esd column, the intensity column alone. → the roles, or { error }. */
+function rolesOf(t, first, x, xye, ras){
+  for (const [k, c] of [['2θ', x.tt], ['intensities', x.y], ['esd', x.esd === 'none' ? '' : x.esd]]) if (c > t.n) return { error: `no column ${c} for the ${k}: the file has ${t.n}` };
+  if (x.tt && x.tt === x.y) return { error: `2θ and the intensities in one column (column ${x.tt})` };
+  if (x.esd && (x.esd === x.tt || x.esd === x.y)) return { error: `the esd in column ${x.esd}, which holds ${x.esd === x.tt ? '2θ' : 'the intensities'}` };
+  let r = first.slice();
+  const named = !!t.head && t.head.some(c=> kindOf(c) === 'x') && t.head.some(c=> kindOf(c) === 'y');
+  if (!named && t.n >= 3 && (xye || ras)) r[2] = xye ? 'ey' : '';
+  if (x.tt){ r = r.map(v=> v === 'x' ? '' : v); r[x.tt - 1] = 'x'; }
+  if (x.esd){ r = r.map(v=> v === 'ey' ? '' : v); if (x.esd !== 'none') r[x.esd - 1] = 'ey'; }
+  if (x.y){ r = r.map(v=> v === 'y' ? '' : v); r[x.y - 1] = 'y'; }
+  if (x.esd && x.esd !== 'none' && !r.slice(0, x.esd - 1).includes('y')) return { error: `the esd in column ${x.esd}, before any intensity column` };
+  return r;
 }
 // A column's name in what is said: its number, and the header's name where it has one.
 const colName = (head, i)=> `column ${i + 1}${head && head[i] ? ` (${head[i]})` : ''}`;
 // (the median of a list of numbers, NaN for none)
 const median = v =>{ const s = v.slice().sort((a, b)=> a - b); return s.length ? s[s.length >> 1] : NaN; };
 
-/* A text file's pattern (its text: decoded, its lines skipped, textdata.js textReader): the
-   block of numbers (textdata.js readBlock) and the header over it; its columns (columnsOf); the
-   points whose 2θ and intensity are numbers (the others left out, said); each point's variance
-   factor, var(y) = y·varMul as the XRDML reader gives it: esd²/y from an esd column (a point of
-   no positive intensity or esd taking the others' median), 1/t for counts per second counted t
-   seconds each (the time typed, else the file's, else estimated from the noise, said, as an XRDML
-   file's; none to estimate, refused), none for counts; the instrument (instrumentOf). x: the
-   options the file is read with (importopts-model.js optsFor's); name: the file's (a .xye's
-   third column its esd). → [{ x, y, varMul, unit, rate, notes, dropped, instr, sample, text:
-   true, how }] (one scan, as xrd-instr.js readScans gives an XRDML file's) or [{ error, text:
-   true }]. A file of several intensity columns gives its chosen one, the others said. */
+/* A text file's patterns (its text: decoded, its lines skipped, textdata.js textReader): the
+   block of numbers (textdata.js readBlock) and the header over it; its series (readSeries: the
+   roles rolesOf gives), a pattern each, several side by side as several patterns (v635: the
+   shared reader's, DRS's files of several samples; xrd-model.js patternsOf names them); each
+   one's points whose 2θ and intensity are numbers (the others left out, said); each point's
+   variance factor, var(y) = y·varMul as the XRDML reader gives it: esd²/y from its esd column (a
+   point of no positive intensity or esd taking the others' median), 1/t for counts per second
+   counted t seconds each (the time typed, else the file's, else estimated from the noise, said,
+   as an XRDML file's; none to estimate, refused), none for counts; the instrument
+   (instrumentOf), one for the file. x: the options the file is read with (importopts-model.js
+   optsFor's); name: the file's (a .xye's third column its esd). → [{ x, y, varMul, unit, rate,
+   notes, dropped, instr, sample, name (its series' name, where it has one of its own among
+   several), text: true, how }] (a scan each, as xrd-instr.js readScans gives an XRDML file's)
+   or [{ error, text: true }]. */
 export function readXrdText(text, x, name = ''){
-  const R = textReader(x.text), lines = textLines(text), b = readBlock(lines, 2, R);
+  const R = textReader(x.text), b = readBlock(textLines(text), 2, R);
   if (!b) return [{ error: 'neither XRDML nor columns of numbers (2θ and intensity) as text', text: true }];
-  const h = headOf(b.top), n = Math.max(...b.rows.map(r=> r.length));
+  const h = headOf(b.top);
   if (h.uxdCounts) return [{ error: "a Bruker UXD file of counts alone, its 2θ in no column (export it with _2THETACOUNTS)", text: true }];
-  const c = columnsOf(b.head, n, x, /\.xye$/i.test(name));
-  if (c.error) return [{ error: c.error, text: true }];
-  const xs = [], y = [], e = [];
-  for (const r of b.rows){
-    const a = R.parseNum(r[c.tt]), v = R.parseNum(r[c.y]);
-    if (Number.isFinite(a) && Number.isFinite(v)){ xs.push(a); y.push(v); e.push(c.esd >= 0 ? R.parseNum(r[c.esd]) : NaN); }
-  }
-  const dropped = b.rows.length - y.length;
-  if (y.length < 2) return [{ error: `fewer than two points with a number for 2θ and the intensity (${colName(b.head, c.tt)}, ${colName(b.head, c.y)})`, text: true }];
+  let bad = null;
+  const t = readSeries(b.body, R, kindOf, (tb, first)=>{ const r = rolesOf(tb, first, x, /\.xye$/i.test(name), b.top.some(l=> /^\*RAS_/.test(l))); if (r.error){ bad = r.error; return []; } return r; });
+  if (bad) return [{ error: bad, text: true }];
+  if (!t || !t.series.length) return [{ error: 'no column of intensities', text: true }];
+  const instr = instrumentOf(h, x), several = t.series.length > 1;
+  return t.series.map(s => patternOf(s, t, h, x, instr, several));
+}
+// One series of a text file read as a pattern (readXrdText): its points, unit, weights and notes.
+function patternOf(s, t, h, x, instr, several){
+  const head = t.head, xs = s.xs, y = s.ys, e = s.es || [], rows = s.rows.length, dropped = rows - y.length;
+  if (y.length < 2) return { error: `fewer than two points with a number for 2θ and the intensity (${colName(head, s.x)}, ${colName(head, s.col)})`, text: true };
   // The intensities' unit: Import Options', else the column's (its name or its unit), else the header's, else counts.
-  const yName = b.head && b.head[c.y] ? nameUnit(b.head[c.y]) : null, own = yName ? (RATE.test(yName.unit) || RATE.test(yName.name) ? 'cps' : /count|cts/i.test(yName.unit + ' ' + yName.name) ? 'counts' : '') : '';
+  const yName = head && head[s.col] ? nameUnit(head[s.col]) : null, own = yName ? (RATE.test(yName.unit) || RATE.test(yName.name) ? 'cps' : /count|cts/i.test(yName.unit + ' ' + yName.name) ? 'counts' : '') : '';
   const unit = x.unit || own || (h.rate === true ? 'cps' : h.rate === false ? 'counts' : ''), rate = unit === 'cps', notes = [];
   let m = null, weights = 'the weights from the counts';
-  if (c.esd >= 0){
+  if (s.ey >= 0){
     const mi = y.map((v, i)=> v > 0 && e[i] > 0 ? e[i]*e[i]/v : NaN), fine = mi.filter(Number.isFinite), med = median(fine);
-    if (fine.length){ m = mi.map(v=> Number.isFinite(v) ? v : med); weights = `the weights from the esd in ${colName(b.head, c.esd)}`; }
-    else weights = `no positive esd in ${colName(b.head, c.esd)}: the weights from the ${rate ? 'counting time' : 'counts'}`;
+    if (fine.length){ m = mi.map(v=> Number.isFinite(v) ? v : med); weights = `the weights from the esd in ${colName(head, s.ey)}`; }
+    else weights = `no positive esd in ${colName(head, s.ey)}: the weights from the ${rate ? 'counting time' : 'counts'}`;
   }
   if (!m && rate){
-    const t = x.time ?? h.time;
-    if (t > 0){ m = y.map(()=> 1/t); weights = `the weights from ${t} s a point${has(x.time) ? ', as set' : ''}`; }
+    const tm = x.time ?? h.time;
+    if (tm > 0){ m = y.map(()=> 1/tm); weights = `the weights from ${tm} s a point${has(x.time) ? ', as set' : ''}`; }
     else {
-      const s = noiseCountScale(y);
-      if (!(s > 0)) return [{ error: 'intensities in counts per second with no counting time, and none could be estimated (Import Options… sets it)', text: true }];
-      m = y.map(()=> s);
-      notes.push(`intensities in counts per second with no counting time: ${+(1/s).toPrecision(3)} s per point estimated from the noise, for the weights`);
+      const sc = noiseCountScale(y);
+      if (!(sc > 0)) return { error: 'intensities in counts per second with no counting time, and none could be estimated (Import Options… sets it)', text: true };
+      m = y.map(()=> sc);
+      notes.push(`intensities in counts per second with no counting time: ${+(1/sc).toPrecision(3)} s per point estimated from the noise, for the weights`);
       weights = 'the weights from the noise';
     }
   }
-  const more = [...Array(n).keys()].filter(i=> ![c.tt, c.y, c.esd].includes(i) && b.rows.some(r=> R.isNum(r[i])));
-  const how = `2θ (°) ${colName(b.head, c.tt)}, intensities ${colName(b.head, c.y)} in ${rate ? 'counts per second' : 'counts'}${x.unit ? ', as set' : unit ? '' : ' (not said by the file)'}, ${weights}`
-    + (more.length ? `; ${more.length > 1 ? 'columns' : 'column'} ${more.map(i=> i + 1).join(', ')} not read (Import Options… chooses the intensity column)` : '');
+  const more = t.roles.map((v, i)=> v === '' ? i + 1 : 0).filter(Boolean);
+  const how = `2θ (°) ${colName(head, s.x)}, intensities ${colName(head, s.col)} in ${rate ? 'counts per second' : 'counts'}${x.unit ? ', as set' : unit ? '' : ' (not said by the file)'}, ${weights}`
+    + (more.length ? `; ${more.length > 1 ? 'columns' : 'column'} ${more.join(', ')} not read (Import Options… chooses the columns)` : '');
   notes.unshift(`read as text: ${how}`);
-  if (dropped) notes.push(`${dropped} of ${b.rows.length} lines left out, their 2θ or intensity not a number`);
-  return [{ x: xs, y, varMul: m && m.some(v=> v !== 1) ? m : null, unit: rate ? 'counts per second' : 'counts', rate, mode: null, notes, dropped, instr: instrumentOf(h, x), sample: h.sample || '', text: true, how }];
+  if (dropped) notes.push(`${dropped} of ${rows} lines left out, their 2θ or intensity not a number`);
+  return { x: xs, y, varMul: m && m.some(v=> v !== 1) ? m : null, unit: rate ? 'counts per second' : 'counts', rate, mode: null, notes, dropped, instr, sample: h.sample || '',
+    ...(several && s.name ? { name: s.name } : {}), text: true, how };
 }
 // Whether a file's bytes are XML (an XRDML file, whatever its name), not a text file's columns:
 // its first character, in its encoding (xrd-instr.js decodeXml), '<'.

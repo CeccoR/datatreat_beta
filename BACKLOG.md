@@ -29,7 +29,8 @@ was proposed; nothing here is in the code yet.
 - **Text files (v635, done).** The user's request: an import of text files, above all for XRPD,
   which read only XRDML, the XRDML header's information put in the settings of what it affects.
   A pattern in a text file loads (`xrd-text.js`): its 2θ and intensities in columns under any
-  header, its esd where a header names one or a `.xye` has it; the instrument settings a
+  header, its esd where a header names one or a `.xye` has it, several patterns side by side a
+  trace each (the series reader DRS's files of several samples share, `textdata.js` readSeries); the instrument settings a
   PANalytical CSV, Bruker UXD or Rigaku RAS header writes are read. What such a file does not
   say is set in **Import Options…** (the tab's, and a file's own: the intensities' unit, the
   counting time, the anode or a Kα₁): the columns, counts or counts per second and the counting
@@ -39,8 +40,7 @@ was proposed; nothing here is in the code yet.
   Rietveld results of the patterns whose reading it changes (undone, they come back). The Scherrer
   card's λ stays its own setting, as for an XRDML file. Left: a UXD file of counts alone (no 2θ
   column) is refused, not rebuilt from its `_START` and `_STEPSIZE`; a RAS file's third column
-  (its attenuator's factor) is not applied; a file of several patterns side by side reads one,
-  the Intensity column chosen; an x in d-spacing or Q, a synchrotron's linear polarisation, the
+  (its attenuator's factor) is not applied; an x in d-spacing or Q, a synchrotron's linear polarisation, the
   divergence slit's kind (automatic) and the geometry (transmission) of a text file are not
   offered (a fixed slit and Bragg–Brentano reflection assumed, said).
 

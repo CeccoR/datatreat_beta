@@ -5,6 +5,7 @@ import { createPeakAnalysis, PEAKS_INFO, STD_INFO } from './xrd-peaks.js';
 import { readXrdmlScans, decodeXml } from './xrd-instr.js';
 import { IMPORT as XIO, scansOf as textScans, looksXml } from './xrd-text.js';
 import { optsIn, optsOut, optsFor, withField } from './importopts-model.js';
+import { bySource, fileOf } from './filelist-model.js';
 import { importOpts } from './importopts.js';
 import { createDeck, cardInfo, fileSafe } from './cards.js';
 import { isObj } from './modkit.js';
@@ -79,7 +80,7 @@ function scansOf(b, x, name){ return textScans(b, x, name, xmlScans); }
 // The options a file is read with (importopts-model.js optsFor: its own over the tab's), by its name.
 const xOf = (S, name)=> optsFor(XIO, S.opts, name);
 // The scans a pattern's file was read into, with its options (xrd-model.js keptScans).
-const keptOf = S => f => M.keptScans(f, xOf(S, M.fileKey(f)));
+const keptOf = S => f => M.keptScans(f, xOf(S, fileOf(f)));
 /* The sample's name the file gives (XRDML: <sample>'s <name>, else its <id>), or '': the
    name its traces are loaded under (v532; to v531 the file's, which a file of none still
    gives). */
@@ -323,11 +324,13 @@ function retry(S){
   return any;
 }
 /* What the Import Options window lists (importopts.js rows): every pattern as it was read (its own
-   fields where it is a text file's: xrd-model.js importRow), the standard's, then the last drop's
-   files the reader refused (a text file's own fields beside, xrd-text.js OWN). */
+   fields where it is a text file's: xrd-model.js importRow; a text file of several patterns side
+   by side one row, its first's, v635), the standard's, then the last drop's files the reader
+   refused (a text file's own fields beside, xrd-text.js OWN). */
 function ioRows(S){
-  const kept = keptOf(S);
-  return [...S.allFiles.map(f=> M.importRow(f, kept(f))), ...stdFiles(S).map(f=> M.importRow(f, kept(f), true)),
+  const kept = keptOf(S), text = f => f.instr && f.instr.text, by = new Map(bySource(S.allFiles.filter(text)));
+  const rows = S.allFiles.filter(f=> !text(f) || by.get(fileOf(f))[0] === f).map(f=> M.importRow(f, kept(f), false, text(f) ? by.get(fileOf(f)).length - 1 : 0));
+  return [...rows, ...stdFiles(S).map(f=> M.importRow(f, kept(f), true)),
     ...S.refused.map(e=> ({ name: e.name, read: `Not loaded: ${e.why}.`, bad: true, own: e.text ? M.OWN : [] }))];
 }
 /* An Import Options field changed (v635): the tab's state put back with the options so, as a step

@@ -20,6 +20,7 @@ import { fixed, own, setOwn, isObj } from './db.js';
 import { keepSeen, thrownWhy, sameKeys } from './alerts.js';
 import { cifRef, cifIn, newEntry, cifList, listIn } from './xrd-peaks-model.js';
 import { optsIn, optsFor } from './importopts-model.js';
+import { samplesOf, fileOf } from './filelist-model.js';
 import { IMPORT, OWN, readKey } from './xrd-text.js';
 
 export { OWN };
@@ -48,7 +49,7 @@ export function readingOf(U, b, x, name){
 }
 // The scans a pattern's file was read into, under the options x (what the reading said of it,
 // xrd-html.js fileNotes); null where none are (no bytes, or not read with these options).
-export const keptScans = (f, x)=>{ const m = f.rawBytes && typeof f.rawBytes === 'object' ? reread.get(f.rawBytes) : null; return m ? m.get('') || m.get(readKey(x, f.src || f.name)) || null : null; };
+export const keptScans = (f, x)=>{ const m = f.rawBytes && typeof f.rawBytes === 'object' ? reread.get(f.rawBytes) : null; return m ? m.get('') || m.get(readKey(x, fileOf(f))) || null : null; };
 /* A pattern's scan among those its file was read into (`all`): its own (f.scan; the first,
    none given), or why it has none: its file not read at all, why (v589: to v588 every pattern
    but the first of such a file "no such scan"); its scan past those the file holds, how many
@@ -78,7 +79,8 @@ export const scanArrays = sc => sc.arrs || (sc.arrs = fixedArrs(ascending({ x: s
 // A text file's instrument, as its reading (xrd-text.js) makes it from its header and the options,
 // on its pattern (xrd-rv-model.js instrOf: an XRDML file's from its header, whatever a record holds).
 const instrIn = sc => sc.instr ? { instr: sc.instr } : {};
-/* A file's scans, each a pattern of its own: one scan, the file as it was read up to
+/* A file's scans, each a pattern of its own (v635: a text file's series side by side so too,
+   named as below): one scan, the file as it was read up to
    v483; several (a series measured in one go), "<file> (scan k)" each (labelled with the
    sample's name the file gives in place of the file's, v532), k counting every
    scan of the file, its name the file's with " (scan k)" before the extension (a key of
@@ -91,8 +93,11 @@ export function patternsOf(name, rawBytes, scans, sample = ''){
   const n = scans.length, base = name.replace(/\.[^.]+$/, ''), ext = name.slice(base.length), own = sample || base;
   const ok = scans.map((sc, k)=> ({ sc, k })).filter(q=> !q.sc.error);
   if (!ok.length) return { error: n > 1 ? scans.map((sc, k)=> `scan ${k+1}: ${sc.error}`).join('; ') : scans[0].error };
-  const pats = ok.map(({ sc, k })=>{ const a = scanArrays(sc);
-    return { k, notes: sc.notes, f: { name: n > 1 ? `${base} (scan ${k+1})${ext}` : name, label: n > 1 ? `${own} (scan ${k+1})` : own,
+  // (a text file's patterns side by side, v635: named as every module's samples of a file are,
+  // filelist-model.js samplesOf, each labelled with its series' name where it has one)
+  const named = (sc, k)=> sc.text ? samplesOf(name, { samples: [{ k, ...(sc.name ? { label: sc.name } : {}) }] })[0] : { name: `${base} (scan ${k+1})${ext}`, label: `${own} (scan ${k+1})` };
+  const pats = ok.map(({ sc, k })=>{ const a = scanArrays(sc), nm = n > 1 ? named(sc, k) : { name, label: own };
+    return { k, notes: sc.notes, f: { name: nm.name, label: nm.label,
       x: a.x, y: a.y, rawBytes, ...(n > 1 ? { src: name, scan: k } : {}), ...(sc.meas ? { meas: sc.meas } : {}), ...(a.varMul ? { varMul: a.varMul } : {}), ...instrIn(sc) } }; });
   return { pats, n, skipped: scans.map((sc, k)=> sc.error ? `scan ${k+1} not read: ${sc.error}` : null).filter(Boolean) };
 }
@@ -109,14 +114,15 @@ export const backOf = (q, x)=> x.name === q.f.name && !(x.rawBytes instanceof Ui
    points, its scan where its file has several; an XRDML file's intensities' unit (counts, or a
    rate: counts per second) and what its scan's reading noted, nothing to set; a text file's
    (v635) how it was read (its columns, its unit, its weights) and its own fields (OWN), or why
-   it does not read with these options (its data as read before). scans: its file's under the
-   options it is read with (keptScans), none: its record alone. `std`: the instrumental
-   standard's. */
-export function importRow(f, scans, std = false){
+   it does not read with these options (its data as read before), a row its file's (`more`, its
+   other patterns side by side: v635). scans: its file's under the options it is read with
+   (keptScans), none: its record alone. `std`: the instrumental standard's. */
+export function importRow(f, scans, std = false, more = 0){
   const sc = scans && scanOf(scans, f), n = f.x ? f.x.length : 0, text = f.instr && f.instr.text;
   const range = n ? `2θ ${+f.x[0].toFixed(3)}–${+f.x[n - 1].toFixed(3)}° (${n} points)` : 'no points';
-  const pre = `${std ? 'The instrumental standard. ' : ''}${Number.isInteger(f.scan) ? `Scan ${f.scan + 1} of ${f.src || 'its file'}: ` : ''}`;
-  if (text) return { name: f.name, own: OWN, bad: !!(sc && sc.error), read: sc && sc.error ? `${pre}Not read with these options: ${sc.error}; the pattern read before is kept (${range}).` : `${pre}${range}; ${sc ? sc.notes.join('; ') : 'read as text'}.` };
+  const pre = `${std ? 'The instrumental standard. ' : ''}${Number.isInteger(f.scan) && !text ? `Scan ${f.scan + 1} of ${f.src || 'its file'}: ` : ''}`;
+  const also = more ? ` (its first pattern; ${more} more side by side)` : '';
+  if (text) return { name: fileOf(f), own: OWN, bad: !!(sc && sc.error), read: sc && sc.error ? `${pre}Not read with these options: ${sc.error}; the pattern read before is kept (${range}).` : `${pre}${range}${also}; ${sc ? sc.notes.join('; ') : 'read as text'}.` };
   const unit = sc && !sc.error ? `; intensities${sc.unit ? ` in ${sc.unit}` : ''}, read as ${sc.rate ? 'counts per second' : 'counts'}` : '';
   const notes = sc && !sc.error && sc.notes && sc.notes.length ? `; ${sc.notes.join('; ')}` : '';
   return { name: f.name, own: [], read: `${pre}${range}${unit}${notes}.` };
@@ -161,7 +167,7 @@ export function withoutResults(s, ch){
 export function readAgain(U, f, x){
   const b = f.rawBytes;
   if (!(b instanceof Uint8Array)) return fixedArrs(ascending({ ...f }));
-  const sc = scanOf(readingOf(U, b, x, f.src || f.name), f);
+  const sc = scanOf(readingOf(U, b, x, fileOf(f)), f);
   if (sc.error) return fixedArrs(ascending({ ...f }));
   const { varMul: _, ...rest } = f, a = scanArrays(sc);
   return { ...rest, x: a.x, y: a.y, ...(a.varMul ? { varMul: a.varMul } : {}), ...instrIn(sc) };
@@ -216,12 +222,12 @@ export function readsOf(U, s){
   return { reads, stdRead, lost, gone };
 }
 /* The options a state's files are read with (v635, importopts-model.js: those it holds, the
-   defaults where it holds none, as a project of v632 or older): f → its own over the module's,
-   by its file's name (a pattern of a file of several scans, src). */
-export const fileKey = f => f && typeof f === 'object' && typeof (f.src || f.name) === 'string' ? f.src || f.name : '';
+   defaults where it holds none, as a project of v633 or older): f → its own over the module's,
+   by its file's name (filelist-model.js fileOf: a pattern of a file of several scans, src; an
+   entry that is no file, none). */
 function optsOf(s){
   const o = optsIn(IMPORT, s.importOpts);
-  return f => optsFor(IMPORT, o, fileKey(f));
+  return f => optsFor(IMPORT, o, f && typeof f === 'object' ? fileOf(f) : '');
 }
 // The sample on show stays the one it was, or the one now in its place (n: the samples).
 export function curIdxOf(s, gone, n){

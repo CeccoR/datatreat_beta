@@ -104,6 +104,27 @@ test('XRPD: text patterns read, said, their instrument set in Import Options (fr
   } finally { await close(); }
 });
 
+test('XRPD: a text file of two patterns side by side, a trace each (v635, the shared series reader), one row in Import Options', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    await openModule(page, 'xrd');
+    const a = xyText(0, { n: 600, lo: 20, hi: 50 }).toString().trim().split('\r\n'), b = xyText(1, { n: 600, lo: 20, hi: 50 }).toString().trim().split('\r\n');
+    await drop(page, 'xrd', [file('two.txt', Buffer.from('2Theta\tS1\tS2\n' + a.map((l, i)=> `${l.replace(' ', '\t')}\t${b[i].split(' ')[1]}`).join('\n') + '\n'))], 2);
+    const st = await moduleState(page, 'xrd');
+    assert.deepEqual(st.files.map(f=> [f.name, f.label, f.src, f.scan]), [['two.txt · 1', 'S1', 'two.txt', 0], ['two.txt · 2', 'S2', 'two.txt', 1]]);
+    await page.click('#xrdImportOpts'); await page.waitForSelector(IO);
+    assert.deepEqual(await page.$$eval(`${IO} .io-file`, rs=> rs.map(r=> r.dataset.file)), ['two.txt'], 'one row, its file\'s');
+    assert.match(await page.locator(`${IO} .io-file .io-read`).innerText(), /\(its first pattern; 1 more side by side\); read as text: 2θ \(°\) column 1 \(2Theta\), intensities column 2 \(S1\)/);
+    // its own Kα₁: both patterns' (an instrument of no anode, its line as an XRDML file's of none)
+    await setField(page, 'two.txt', 'lam1', '0.8');
+    await page.keyboard.press('Escape'); await settle(page);
+    assert.equal(await instr(page), ' Kα₁ 0.8 Å · R 240 mm');
+    await page.click(P + 'Next'); await settle(page);
+    assert.equal(await instr(page), ' Kα₁ 0.8 Å · R 240 mm');
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
 test('XRPD: a text file refused, loaded as its own time is set; the standard a text file; the project opened again with its options; a phone\'s width', async ()=>{
   const { page, errors, close } = await env.page();
   try {

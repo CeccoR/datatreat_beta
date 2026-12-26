@@ -357,20 +357,22 @@ export const columnNums = (t, R = AUTO)=> Array.from({ length: t.n }, (_, c)=> t
    the titles', else the defaults), and each series (seriesCols): its columns, its name (its
    title, titleName; else its header's name; else '') and its points, the rows whose x and y both
    read as numbers (`xs`, `ys`; the row number its x where it has none), with every row's two
-   cells as they stand (`rows`: a module that says what it left out reads them). Columns of
-   unequal lengths are read as such: a series ends where its cells do (a trailing empty cell, a
-   shorter column's, is none).
-   → { sep, n, head, titles, roles, series: [{ col, x, ey, ex, name, rows, xs, ys }] } or null
-   (no table). */
-export function readSeries(lines, R = AUTO, kind){
+   cells as they stand (`rows`: a module that says what it left out reads them), and its error's
+   at each point where it has one (`es`, v635: NaN where its cell is none). Columns of unequal
+   lengths are read as such: a series ends where its cells do (a trailing empty cell, a shorter
+   column's, is none). rolesOf(t, roles), where given, the roles a module takes of the table and
+   of those found (v635: XRPD's and EPR's, a column Import Options set, a .xye's esd, an index).
+   → { sep, n, head, titles, roles, series: [{ col, x, ey, ex, name, rows, xs, ys, es? }] } or
+   null (no table). */
+export function readSeries(lines, R = AUTO, kind, rolesOf){
   const t = readColumns(lines, R);
   if (!t) return null;
-  const roles = firstRoles(t, kind), nums = columnNums(t, R);
+  const first = firstRoles(t, kind), roles = rolesOf ? rolesOf(t, first) : first, nums = columnNums(t, R);
   const series = seriesCols(roles).map(s=>{
-    const xs = [], ys = [], X = s.x >= 0 ? nums[s.x] : null, Y = nums[s.col];
-    Y.forEach((y, i)=>{ const x = X ? X[i] : i + 1; if (Number.isFinite(x) && Number.isFinite(y)){ xs.push(x); ys.push(y); } });
+    const xs = [], ys = [], es = [], X = s.x >= 0 ? nums[s.x] : null, Y = nums[s.col], E = s.ey >= 0 ? nums[s.ey] : null;
+    Y.forEach((y, i)=>{ const x = X ? X[i] : i + 1; if (Number.isFinite(x) && Number.isFinite(y)){ xs.push(x); ys.push(y); if (E) es.push(E[i]); } });
     return { ...s, name: titleName(t, s.col) || (t.head ? nameUnit(t.head[s.col]).name : ''),
-      rows: t.rows.map((r, i)=> [s.x >= 0 ? r[s.x] : String(i + 1), r[s.col]]), xs, ys };
+      rows: t.rows.map((r, i)=> [s.x >= 0 ? r[s.x] : String(i + 1), r[s.col]]), xs, ys, ...(E ? { es } : {}) };
   });
   return { sep: t.sep, n: t.n, head: t.head, titles: t.titles, roles, series };
 }
@@ -387,7 +389,9 @@ export function readSeries(lines, R = AUTO, kind){
    the data have: '2Theta Intensity' over columns aligned by several). The lines above the block,
    as they are, the header's too (the file's own: an instrument's settings, keyValues).
    R: the reader of the file's format.
-   → { sep, rows (the block's fields), head (the header's fields, or null), top (lines) } or null */
+   → { sep, rows (the block's fields), head (the header's fields, or null), top (lines), body (the
+   header's line, its marks left out, and the block's: readSeries reads its series from them) }
+   or null */
 export function readBlock(lines, need = 2, R = AUTO){
   const t = bestSep(lines, rows =>{
     let best = 0, at = -1, end = -1, start = -1, n = 0;
@@ -404,7 +408,8 @@ export function readBlock(lines, need = 2, R = AUTO){
   const rows = t.rows.slice(t.at, t.end + 1), l = t.at > 0 ? lines[t.at - 1].replace(/^[\s#;%!*]+/, '') : '';
   let h = l && !/=|:\s/.test(l) ? splitFields(l, t.sep) : null;
   if (h && t.sep === '  ' && width(h) < width(rows[0])) h = splitFields(l, ' ');
-  return { sep: t.sep, rows, head: h && width(h) >= 2 && !h.some(R.isNum) ? h : null, top: lines.slice(0, t.at) };
+  const head = h && width(h) >= 2 && !h.some(R.isNum) ? h : null;
+  return { sep: t.sep, rows, head, top: lines.slice(0, t.at), body: [...(head ? [l] : []), ...lines.slice(t.at, t.end + 1)] };
 }
 /* The settings a file's header writes, a name and its value a line (keyValues): 'K-Alpha1
    wavelength,1.540598', '_WL1=1.540600', '*HW_XG_WAVE_LENGTH_ALPHA1 "1.540593"', '# Frequency:

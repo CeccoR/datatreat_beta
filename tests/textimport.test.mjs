@@ -77,10 +77,11 @@ test('XRPD: text files of every common form, their columns, unit and weights, wh
   sc = one(xye, X0, 'f.xye');
   assert.ok(sc.varMul.every((m, i)=> Math.abs(m - (R[i][1] > 0 ? Math.max(R[i][1], 1)/R[i][1]/4 : sc.varMul[i])) < 1e-3), 'var = esd²: a quarter of a count each');
   assert.match(sc.notes[0], /the weights from the esd in column 3$/);
-  assert.equal(one(xye, X0, 'f.xy').varMul, null, 'a .xy\'s third column no esd');
-  assert.match(one(xye, X0, 'f.xy').notes[0], /column 3 not read/);
+  // (a .xy's third column no esd: a second pattern, v635)
+  assert.deepEqual(XT.readXrdText(xye, X0, 'f.xy').map(sc=> [sc.varMul, sc.y[0]]), [[null, R[0][1]/4], [null, +(Math.sqrt(Math.max(R[0][1], 1))/4).toFixed(4)]]);
   assert.ok(one('2theta I sigma\n' + xye).varMul, 'named in a header');
   assert.equal(one(xye, xWith({ esd: 'none' }), 'f.xye').varMul, null, 'None');
+  assert.match(one(xye, xWith({ esd: 'none' }), 'f.xye').notes[0], /column 3 not read \(Import Options… chooses the columns\)$/);
   // Bruker's UXD: wavelengths, ratio and step time; its _2THETACPS a rate, weighed 1/t
   sc = one('; (c) Bruker\n_WL1=1.540600\n_WL2=1.544390\n_WLRATIO=0.500000\n_STEPTIME=2.0\n_SAMPLE=\'ZnO\'\n_2THETACPS\n' + R.map(([t, c])=> `${t} ${c/2}`).join('\n'));
   assert.deepEqual([sc.instr.lam1, sc.instr.lam2, sc.rate, sc.varMul[0], sc.sample], [1.5406, 1.54439, true, 0.5, 'ZnO']);
@@ -107,9 +108,21 @@ test('XRPD: text files of every common form, their columns, unit and weights, wh
   // the columns set; refused where they cannot be
   const four = 'a b c d\n' + R.map(([t, c])=> `${c} ${t} 1 ${c*2}`).join('\n');
   sc = one(four, xWith({ tt: '2', y: '4' }));
-  assert.deepEqual([sc.x[0], sc.y[0]], [R[0][0], R[0][1]*2]);
+  assert.deepEqual([sc.x[0], sc.y[0], XT.readXrdText(four, xWith({ tt: '2', y: '4' })).length], [R[0][0], R[0][1]*2, 1]);
+  assert.match(sc.notes[0], /; columns 1, 3 not read/);
   assert.match(one(four, xWith({ tt: '2', y: '2' })).error, /2θ and the intensities in one column/);
   assert.match(one(four, xWith({ y: '6' })).error, /no column 6 for the intensities: the file has 4/);
+  assert.match(one(four, xWith({ esd: '1', tt: '2' })).error, /the esd in column 1, before any intensity column/);
+  // several patterns side by side (v635, textdata.js readSeries): named by the header, each its own 2θ where it has one
+  const two = XT.readXrdText('2Theta\tS1\tS2\n' + R.map(([t, c])=> `${t}\t${c}\t${c*2}`).join('\n'), X0, 'two.txt');
+  assert.deepEqual(two.map(p=> [p.name, p.y[0], p.x.length, p.instr === two[0].instr]), [['S1', R[0][1], 400, true], ['S2', R[0][1]*2, 400, true]]);
+  const pairs = XT.readXrdText('2θ,I,2θ,I\n' + R.map(([t, c])=> `${t},${c},${t + 1},${c + 1}`).join('\n'), X0, 'p.csv');
+  assert.deepEqual(pairs.map(p=> [p.x[0], p.y[0]]), [[R[0][0], R[0][1]], [R[0][0] + 1, R[0][1] + 1]]);
+  assert.equal(XT.readXrdText('2Theta\tS1\tS2\n' + R.map(([t, c])=> `${t}\t${c}\t${c*2}`).join('\n'), xWith({ y: '3' }), 'two.txt').length, 1, 'one intensity column set: one pattern');
+  // xrd-model.js patternsOf: each a pattern of its file (shared naming, filelist-model.js samplesOf), its label its series' name
+  const pp = M.patternsOf('two.txt', enc('x'), two, '').pats.map(q=> [q.f.name, q.f.label, q.f.src, q.f.scan]);
+  assert.deepEqual(pp, [['two.txt · 1', 'S1', 'two.txt', 0], ['two.txt · 2', 'S2', 'two.txt', 1]]);
+  assert.deepEqual(M.patternsOf('x.xy', enc('x'), XT.readXrdText(xye, X0, 'x.xy'), '').pats.map(q=> q.f.label), ['x · 1', 'x · 2'], 'no names: the file\'s, numbered');
   // lines whose 2θ or intensity is no number left out, said; fewer than two refused
   sc = one('10 1\n10.02 2\n10.04 -\n10.06 4\n');
   assert.deepEqual([sc.x.length, sc.dropped, sc.notes[1]], [3, 1, '1 of 4 lines left out, their 2θ or intensity not a number']);
