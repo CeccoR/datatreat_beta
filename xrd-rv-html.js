@@ -144,11 +144,12 @@ const phasesBoxHtml = (p, offers = false)=> `<div class="peak-box rv-cifs" id="$
               </div>`;
 /* Its rows: a phase a row (q: { id, file, prep, color }), its tick or, one chosen (radio), its
    round button, on as on(q) says, named label(q); the one whose structure is on show (sel)
-   marked; its key in its colour where it has one (the Scherrer card's none: its plot draws no
-   phase); a built-in one's × disabled (builtIn); every tick or round button disabled (off: a
-   Scherrer card with no sample); its controls' titles (titles: { pick, del }) where the card
-   does not set them (the Rietveld card's lockRows does). dlIcon and xIcon: utils.js DL_SVG
-   and X_SVG. A row takes the focus and has a menu of its controls (v585, xrd-phases.js).
+   marked; its key in its colour, that of its ticks on the plot (the Scherrer card's from v629:
+   to v628 none, its plot drew no phase); a built-in one's × disabled (builtIn); every tick or
+   round button disabled (off: a Scherrer card with no sample); its controls' titles (titles:
+   { pick, del }) where the card does not set them (the Rietveld card's lockRows does). dlIcon
+   and xIcon: utils.js DL_SVG and X_SVG. A row takes the focus and has a menu of its controls
+   (v585, xrd-phases.js).
    (v617) With `none` (the Scherrer card's: { on, label, title }), a None row first, a round
    button among the others (its id NONE_ID), no formula, download or ×: no phase chosen. */
 const NONE_ID = -1;

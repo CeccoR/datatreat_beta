@@ -63,7 +63,7 @@ import * as M from '../xrd-peaks-model.js';
 import * as H from '../xrd-peaks-html.js';
 import * as XM from '../xrd-model.js';
 import { phaseRowsHtml } from '../xrd-rv-html.js';
-import { prepOf, phaseReflections, readCifs, tickRows } from '../xrd-rv-model.js';
+import { prepOf, phaseReflections, readCifs, tickRows, tickFrame, drawTicks } from '../xrd-rv-model.js';
 
 // The page's declarations as they stand there (utils.js, snav.js, modcharts.js need a page to
 // load): a function to its closing brace, a const to its line's end; the CSVs' settings as a
@@ -945,7 +945,7 @@ test('the words: the warnings under the table, the chips, the note under the cha
   assert.ok(tb.includes('<td title="Calculated 2θ: 50.000°">(1<span class="hkl-bar"><span class="hkl-sign">-</span>1</span>0)</td>'));
   assert.ok(/at least\.<\/p>$/.test(tb), 'every peak assigned: no count');
   // The card's CIFs in its phases' list (v606; to v605 a selector's options): the sample's
-  // chosen by its round button, named and titled; the ×'s title; no key, no row selected; (v617)
+  // chosen by its round button, named and titled; the ×'s title; no row selected; (v617)
   // None first, its own round button, on for a sample with no CIF, no download, no ×, none with no
   // CIF; with no sample, none to choose (each round button disabled).
   const TET = { file: 'BaTiO3_tetra.cif', cif: TETRA_CIF }, rows = M.cifPhases([STO], [{ ...TET }, null]);
@@ -953,7 +953,9 @@ test('the words: the warnings under the table, the chips, the note under the cha
   const PICK = 'The sample\'s CIF: its species, whose reflections name its peaks and by which the Results chart its sizes; None, no species';
   const radios = h => [...h.matchAll(/<input type="radio" name="xrdA4Pick" data-pick="(-?\d)"( checked)?( disabled)? title="([^"]+)" aria-label="([^"]+)">/g)].map(m=> [m[1], !!m[2], !!m[3], m[4] === PICK, m[5]]);
   assert.deepEqual(radios(html), [['-1', false, false, true, 'This sample\'s CIF: None'], ['0', false, false, true, 'This sample\'s CIF: SrTiO3'], ['1', true, false, true, 'This sample\'s CIF: BaTiO3']]);
-  assert.ok(!/rv-key|is-sel| disabled/.test(html) && html.includes('<button class="peak-del is-danger idle-dim rv-del" data-del="0" title="Remove the CIF: the samples that have it are left with None" aria-label="Remove SrTiO3">'));
+  assert.ok(!/is-sel| disabled/.test(html) && html.includes('<button class="peak-del is-danger idle-dim rv-del" data-del="0" title="Remove the CIF: the samples that have it are left with None" aria-label="Remove SrTiO3">'));
+  // (v629: each its key, its ticks' colour, by its place in the list; to v628 none)
+  assert.deepEqual([...html.matchAll(/<span class="rv-key" style="background:([^"]+)"><\/span><span class="rv-cif-f">([^<]+)/g)].map(m=> [m[1], m[2]]), [['#d4a72c', 'SrTiO₃'], ['#c77dff', 'BaTiO₃']]);
   const noneRow = html.slice(0, html.indexOf('</div>') + 6);
   assert.ok(noneRow.startsWith('<div class="rv-cif rv-cif-none" data-sel="-1" tabindex="-1" aria-haspopup="menu" title="None: the sample has no species; its peaks are listed, not named, and the Results do not chart it">')
     && noneRow.endsWith('<span class="rv-cif-f">None</span></div>') && !/data-dl|data-del/.test(noneRow), noneRow);
@@ -1078,6 +1080,50 @@ test('the plot: its curves and marks and their colours; the Results\' stack, the
   assert.deepEqual([M.barYmax([20, 10], 0.8, 0), M.barYmax([20], 0.5, 0), M.barYmax([20], 0.9, 99)], [25, 40, 99]);
   assert.deepEqual(M.sizeDlNames('C - ', 'peak'), { csv: 'C - crystallite_size.csv,C - crystallite_size_by_peak.csv', svg: 'C - XRPD_crystallite_size_by_peak.svg' });
   assert.equal(M.sizeDlNames('', 'sample').svg, 'XRPD_crystallite_size.svg');
+});
+
+/* v629: the hkl ticks of a sample's CIF on its plot, as the Rietveld card draws them before a
+   refinement (one code: xrd-rv-model.js tickFrame and drawTicks). The fixture's pattern, its
+   peaks assigned to the SrTiO₃ CIF's reflections and then to the tetragonal one's: a tick at each
+   reflection in the scan where the assignment puts it (its 2θ at λ, at Kα1 and at the Kα mean),
+   each assigned peak's reflections among them; a row under the pattern (0 to 1), the plot's range
+   down to its foot; in the CIF's colour, its key's in the list (by its place there), named by its
+   phase; none with no CIF, the range as without ticks. Drawn on a plot by the Rietveld card's
+   code, a segment a reflection from the row's foot to its top. */
+test('the plot\'s hkl ticks: a sample with a CIF, at its assignment\'s reflections, in its CIF\'s colour; none with no CIF; the CIF changed, the ticks with it; drawn by the Rietveld card\'s code (v629)', ()=>{
+  const sc = readXrdmlScanText(new Uint8Array(xrdml(0))), f = { x: sc.x, y: sc.y }, [lo, hi] = [sc.x[0], sc.x.at(-1)];
+  const TET = { file: 'BaTiO3_tetra.cif', cif: TETRA_CIF };
+  const assign = (q, lam)=>{ const fp = { ...DEF, lambda: lam }, pr = M.processingOf(f, M.smoothingOf(f.x, f.y, fp), fp, [], [], U); return M.sampleAssign(f, pr, lam, q); };
+  // The card's list: SrTiO₃ first, the tetragonal one a sample's beside it; each its place's colour, its key's.
+  const list = [STO], cifs = [STO, { ...TET }, null];
+  assert.deepEqual(M.cifPhases(list, cifs).map(q=> [q.id, q.prep.name, q.color]), [[0, 'SrTiO3', '#d4a72c'], [1, 'BaTiO3', '#c77dff']]);
+  assert.deepEqual([M.cifColor(list, cifs, STO), M.cifColor(list, cifs, { ...TET }), M.cifColor(list, cifs, null), M.cifColor([], [], STO)], ['#d4a72c', '#c77dff', '', '']);
+  for (const lam of [K1, 1.541838]){
+    const A = assign(STO, lam), T = M.anaTicks(f, A, '#d4a72c'), want = phaseReflections(prepOf(STO.cif, STO.file), lam, lo, hi).map(r=> r.tt);
+    assert.equal(T.groups.length, 1, `λ ${lam}: one row`);
+    assert.deepEqual(T.groups[0], { name: 'SrTiO3', color: '#d4a72c', tt: want }, `λ ${lam}: the CIF's reflections in the scan, at λ`);
+    assert.deepEqual(T.groups[0].tt, A.refl.map(r=> r.tt).filter(t=> t <= hi), `λ ${lam}: where the assignment puts them`);
+    const named = A.rows.filter(r=> r.refl.length);
+    assert.ok(named.length >= 6 && named.every(r=> r.refl.every(q=> q.tt > hi || T.groups[0].tt.includes(q.tt))), `λ ${lam}: each named peak's reflections ticked`);
+    assert.deepEqual([T.fr, T.range.map(v=> +v.toFixed(9))], [tickFrame(0, 1, 1), [lo, hi, -0.105, 1.1]], `λ ${lam}: a row under the pattern, the range down to its foot`);
+  }
+  // λ the Kα mean: a reflection whose Kα1 2θ the scan takes and its 2θ at λ past its end, not ticked.
+  const last = phaseReflections(prepOf(STO.cif, STO.file), K1, lo, hi).at(-1), cut = { x: [lo, last.tt + 0.02], y: [0, 0] };
+  const Am = M.sampleAssign(cut, { peaks: [] }, 1.541838, STO), Tm = M.anaTicks(cut, Am, '');
+  assert.deepEqual([Am.refl.at(-1).hkl, Am.refl.at(-1).tt > cut.x[1], Tm.groups[0].tt.length], [last.hkl, true, Am.refl.length - 1]);
+  // No CIF: no tick, the range as before.
+  assert.deepEqual(M.anaTicks(f, null, ''), { groups: [], fr: tickFrame(0, 1, 0), range: [lo, hi, 0, 1.1] });
+  // The CIF changed: the tetragonal one's reflections, its colour, its name.
+  const At = assign({ ...TET }, K1), Tt = M.anaTicks(f, At, M.cifColor(list, cifs, { ...TET }));
+  assert.deepEqual(Tt.groups, [{ name: 'BaTiO3', color: '#c77dff', tt: phaseReflections(prepOf(TETRA_CIF, TET.file), K1, lo, hi).map(r=> r.tt) }]);
+  assert.ok(Tt.groups[0].tt.length > M.anaTicks(f, assign(STO, K1), '').groups[0].tt.length, 'more lines: the tetragonal cell splits the cubic ones');
+  // Drawn as the Rietveld card draws its own: a segment a reflection, the row's foot to its top, in
+  // its colour, 1.2 px, named by the phase.
+  const segs = [], plot = { segments: (xs, ys, color, width, meta)=> segs.push({ xs, ys, color, width, meta }) };
+  drawTicks(plot, [{ name: 'BaTiO3', color: '#c77dff', tt: [30, 40] }], Tt.fr);
+  assert.deepEqual(segs.map(q=> ({ ...q, ys: q.ys.map(v=> +v.toFixed(9)) })), [{ xs: [30, 30, 40, 40], ys: [-0.065, -0.02, -0.065, -0.02], color: '#c77dff', width: 1.2, meta: { label: 'BaTiO3', key: 'ticks/BaTiO3' } }]);
+  segs.length = 0; drawTicks(plot, [], tickFrame(0, 1, 0));
+  assert.deepEqual(segs, [], 'no row, nothing drawn');
 });
 
 test('the state changed: a chip switched, peaks removed and placed, the per-sample arrays, a state taken', ()=>{
@@ -1252,7 +1298,12 @@ test('the card\'s markup: the samples\' and the standard\'s, the Results\' secti
    by field against v616's over their 540 steps: in the 67 whose list holds a CIF, its rows, None
    first and the round buttons' and the ×'s titles' words; nothing else (the states, the tables,
    plots, charts, CSVs, fields) changed. A step that chooses a CIF has it in the list (listCifs,
-   as one added to a list holding some) and chooses it by its round button, or None by its own. */
+   as one added to a list holding some) and chooses it by its round button, or None by its own.
+   v629 wrote 10 of the 60 anew (the hkl ticks of a sample's CIF on its plot), checked field by
+   field against v628's over their 540 steps: in the 52 whose sample on show has a CIF, the plot
+   its ticks' range and row after what it held (anaTicks); in the 67 whose list holds a CIF, each
+   row its colour key (cifPhases); nothing else (the states, the tables, charts, CSVs, fields)
+   changed. */
 // The patterns: the fixture's, shorter (one at another step, one labelled with markup), and a standard.
 const casePat = (k, n, label, color)=>{ const sc = readXrdmlScanText(new Uint8Array(xrdml(k, { n }))); return { name: 's' + k + '.xrdml', label, color, x: sc.x, y: sc.y, ...(sc.varMul ? { varMul: sc.varMul } : {}) }; };
 export const CASE_PATS = [casePat(0, 900, 's0', '#3aa0ff'), casePat(1, 900, 's1', '#ff7a59'), casePat(2, 700, 'S<2> & "b"', 'red<"'), casePat(5, 900, 's5', '#5fcf6a'), casePat(11, 900, 's11', '#d4a72c')];
@@ -1422,7 +1473,10 @@ export function outputs(E){
   if (!E.std) o.cif = phaseRowsHtml(M.cifPhases(S.list, S.cifs), { p: 'xrdA1', ...H.cifRows(n ? S.cifs[ci] : null, n), dlIcon: U.DL_SVG, xIcon: U.X_SVG });
   if (pr){
     const D = M.anaOf(f, pr, fpOf(E, ci).blOn, U), pos = D.peakMarks.map(m=> m.pos);
-    o.plot = [[U.minArr(f.x), U.maxArr(f.x)], dg(f.x), dg(D.raw), dg(D.smoothed), D.base ? [dg(D.dense), dg(D.base)] : null, pos, D.fwhmMarks, M.markStyles(pos, D.fwhmMarks.map(m=> m.pos), S.panel.sel, S.panel.hov)];
+    // (v629: a sample with a CIF, its ticks' rows and the range they take the plot down to)
+    const T = M.anaTicks(f, A, M.cifColor(S.list, S.cifs, E.std ? null : S.cifs[ci]));
+    o.plot = [[U.minArr(f.x), U.maxArr(f.x)], dg(f.x), dg(D.raw), dg(D.smoothed), D.base ? [dg(D.dense), dg(D.base)] : null, pos, D.fwhmMarks, M.markStyles(pos, D.fwhmMarks.map(m=> m.pos), S.panel.sel, S.panel.hov),
+      ...(T.groups.length ? [T.range, T.groups] : [])];
     const pks = pr.peaks.filter(pk=> !pk.removed);
     o.table = [(S.manualPeaks[ci] || []).length > 0 || (S.removedPeaks[ci] || []).length > 0,
       pks.length ? H.peakTableHtml(pks, { std: E.std, m: instr, fp: fpOf(E, ci), picked: S.panel.sel, st: E.std ? null : M.sampleSizes(pr, fpOf(E, ci), instr, false, U, A), A }, U) : H.NO_PEAKS];

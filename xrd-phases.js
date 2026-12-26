@@ -20,7 +20,7 @@ import { phaseRowsHtml } from './xrd-rv-html.js';
 /* $: the card's elements by their ids' end (phasesBoxHtml's). o: {
      p             the ids' prefix
      list()        the phases, each { id, cif (its text), file, prep (xrd-rv-model.js prepOf's),
-                   color (its key; none, no key) }
+                   color (its key, its ticks' on the plot) }
      rows()        how its rows are drawn (phaseRowsHtml's: radio, on, label, sel, builtIn,
                    off, titles, none)
      select(id)    a row clicked (its structure on show); none: the click presses its tick or

@@ -4,7 +4,9 @@
    fitting modes, the start and the Refinement settings, made valid, and the card's state
    saved and read back; what a run sends the worker and what the card keeps of its answer;
    what a result is drawn with (its phases, curves, ticks and sizes), and what one of another
-   engine is computed again with (v590); the CSVs. And (v559,
+   engine is computed again with (v590); the CSVs. The ticks' rows are drawn on a plot handed in
+   (drawTicks: v629, the Rietveld card's and a Scherrer card's, one code), which touches the page
+   only when called. And (v559,
    out of createRietveld) the card's state S as xrd-rv.js keeps it: its phases, a phase
    added and removed, the Refinement entries taken or refused, a run's start and its words,
    the keys its views are kept under and what they are drawn from (the pattern's frame, the
@@ -22,6 +24,10 @@ import { decodeText, fieldNum } from './textdata.js';
 import { WHOLE, winOf, winAt, winIdx, winKey, winText, winNum, winState, rangeOf } from './xrd-win.js';
 
 const PHASE_COLORS = ['#d4a72c', '#c77dff', '#ff8a65', '#7cc4ff', '#e05f8a', '#9ccc65'];
+// The colour of a list's n-th phase (its key in the list, its ticks on the plot): the Rietveld
+// card's by the phases added before it (newPhase), a Scherrer card's CIF by its place in the list
+// (v629, xrd-peaks-model.js cifPhases).
+const phaseColor = n => PHASE_COLORS[n % PHASE_COLORS.length];
 
 /* A phase from a CIF: the atoms of the whole cell, and the symmetry the structure has.
    A file in P1 (as Materials Project gives them) lists every atom with no symmetry, so
@@ -887,7 +893,7 @@ const locked = S => S.busy || !!S.waiting;
    one ΔB on nanocrystalline samples came out negative, taking up what the model lacks;
    RIETVELD.md §8.1). The standard's: its own (the instrument's widths, one ΔB). Its colour by
    the phases there before it (n). */
-const newPhase = (id, text, file, prep, n, std) => ({ id, cif: text, file, color: PHASE_COLORS[n % PHASE_COLORS.length], prep, ...(std ? stdSettings() : defSettings()), off: {} });
+const newPhase = (id, text, file, prep, n, std) => ({ id, cif: text, file, color: phaseColor(n), prep, ...(std ? stdSettings() : defSettings()), off: {} });
 // A phase removed (its row's ×): the standard's choice of it, and every result refined with it
 // (no longer the model's), go with it.
 function dropPhase(S, id){
@@ -1026,20 +1032,26 @@ const rowLock = (k, lock, f) => ({ off: k === 'del' ? lock : k === 'on' && !f, t
 // its lines are dragged (v600: not while a run goes on), and the plot's size.
 const plotKeyOf = (S, f, r, size) => [f.name, idOf(f.x), idOf(f.y), idOf(f.varMul), idOf(instrOf(f)), winKey(S.win), locked(S), resKey(r), S.std ? S.pick : '',
   allPhases(S).map(q=> [q.id, q.color, idOf(q.prep), own(q.off, f.name) ? 0 : 1].join(':')).join(), size].join('|');
+/* The rows of ticks, a phase's each (nRows), under a pattern drawn from lo to hi (its span A, 1
+   where it is flat): each row's height and the gap above it (rowH, rowGap), the first row's top
+   (tickTop) and, a gap under the last row, the frame's foot (bottom). The Rietveld card's pattern
+   (patternFrame) and, from v629, a Scherrer card's sample with a CIF (xrd-peaks-model.js anaTicks). */
+function tickFrame(lo, hi, nRows){
+  const A = (hi - lo) || 1, rowH = 0.045*A, rowGap = 0.02*A, tickTop = lo - rowGap;
+  return { A, rowH, rowGap, tickTop, bottom: tickTop - nRows*(rowH + rowGap) - rowGap };
+}
 /* The pattern's plot's frame (drawPattern): from the pattern's lowest to its highest count,
    a row of ticks a phase (nRows) under it and, with a fit, the difference (diff) under them;
    range: the plot's [x0, x1, y0, y1] over the scan (xs); off: the difference's shift. */
 function patternFrame(ys, nRows, diff, [xa, xb]){
-  const lo = Math.min(...ys), hi = Math.max(...ys), A = (hi - lo) || 1;
-  const rowH = 0.045*A, rowGap = 0.02*A;
-  const tickTop = lo - rowGap, tickBottom = tickTop - nRows*(rowH + rowGap);
+  const hi = Math.max(...ys), { A, rowH, rowGap, tickTop, bottom } = tickFrame(Math.min(...ys), hi, nRows);
   let off = 0, range;
   if (diff){
     // (a window's, v600: none outside it)
     const d = Array.from(diff).filter(Number.isFinite), dHi = Math.max(...d), dLo = Math.min(...d);
-    off = tickBottom - rowGap - dHi;
+    off = bottom - dHi;
     range = [xa, xb, off + dLo - 0.03*A, hi + 0.05*A];
-  } else range = [xa, xb, tickBottom - rowGap, hi + 0.05*A];
+  } else range = [xa, xb, bottom, hi + 0.05*A];
   return { rowH, rowGap, tickTop, off, range };
 }
 // A phase's row of ticks (its k-th), as segments: each reflection's 2θ from the row's foot to
@@ -1048,6 +1060,12 @@ function tickSegs(g, k, { rowH, rowGap, tickTop }){
   const y1 = tickTop - k*(rowH + rowGap), y0 = y1 - rowH, xs = [], yv = [];
   g.tt.forEach(t=>{ xs.push(t, t); yv.push(y0, y1); });
   return { xs, yv };
+}
+/* The rows of ticks drawn on a plot (plot.js segments, redrawn as it is zoomed or panned), in
+   tickFrame's frame fr: a phase's (groups: { name, color, tt }) in its colour, named by it. The
+   Rietveld card's pattern and, from v629, a Scherrer card's sample with a CIF: one code for both. */
+function drawTicks(plot, groups, fr){
+  groups.forEach((g, k)=>{ const { xs, yv } = tickSegs(g, k, fr); plot.segments(xs, yv, g.color, 1.2, { label: g.name, key: 'ticks/' + g.name }); });
 }
 /* The Results' stacked plot (drawStacked): shown, the patterns with their observed less the
    background (y); its key (a label no part of it), its range and each line, normalised as
@@ -1173,7 +1191,7 @@ function nextInto(S, v){
   S.cellNext = c && typeof c.key === 'string' && Array.isArray(c.R) ? { key: c.key, R: c.R } : null;
 }
 
-export { PHASE_COLORS, prepPhase, textKey, prepOf, readCifs, cellKey, MODES, MODE, siteList, listOf, depOf, defSettings, stdSettings, cleanSettings, engineOf,
+export { PHASE_COLORS, phaseColor, prepPhase, textKey, prepOf, readCifs, cellKey, MODES, MODE, siteList, listOf, depOf, defSettings, stdSettings, cleanSettings, engineOf,
   HOLD_KEYS, HOLD_DEFAULT, START_RULE, FIT_DEF, FITS, FIT, fitTxt, readFit, cleanFit, formulaOf,
   SIZE_KINDS, hklShow, hklPlain, hklRuns, plotRuns,
   instrOf, bytesHeld, LAB6_ID, LAB6_LOTS, LOT_DEF, lotOf, lotCell, lab6Cif, lab6Name, lab6File, lab6Prep, lab6Of, current, sameStale, recomputingText, irfOf, sameIrf, lastUnusable, payloadFor, resultRecord, recomputedRecord,
@@ -1181,5 +1199,5 @@ export { PHASE_COLORS, prepPhase, textKey, prepOf, readCifs, cellKey, MODES, MOD
   sizesOf, sizeKinds, sizeMarks, fitUsed, csvTables, rowsFor, fitShown, naOf, autoInvOf, fitRefusal, stateOf, readState, resultsOf,
   idOf, resKey, curveKey, allPhases, stdPhase, phasesFor, locked, newPhase, dropPhase, keepLoaded, holdWith, fitNoteText, modeTitle, settingsKeyOf, fitEntry,
   runOf, NO_TICK, nothingText, failText, recFailText, notAddedLines, msgOf, instrMsgs, NO_INSTR, runEndText, progressStatus, progressTell, waitStopText, stoppedText, stdQuestion, stdFailText, refineTitle, stdRunView, ROW_TITLES, rowLock,
-  plotKeyOf, patternFrame, tickSegs, stackKeyOf, stackOf, sizeNoteOf, pointGroups, solidsKeyOf, turnKeyOf, solidPngName, widthsKeyOf, pkOf, samePk, markedOf,
+  plotKeyOf, tickFrame, patternFrame, tickSegs, drawTicks, stackKeyOf, stackOf, sizeNoteOf, pointGroups, solidsKeyOf, turnKeyOf, solidPngName, widthsKeyOf, pkOf, samePk, markedOf,
   whPoints, whRange, fitSetTitle, cellKeyOf, snapshotOf, restoreInto, showsOf, nextInto };

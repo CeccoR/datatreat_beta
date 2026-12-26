@@ -39,7 +39,7 @@ Due punti tra nome e motivo, niente parentesi intorno al motivo, niente "—" n�
 | U2 | Mezza coppia: il file aspetta l'altra metà, nella Calibration GC e (da v581, decisione dell'utente: "la lista dei file EPR come quella GC") in EPR, dove resta nella lista, non disegnato, detto in `Loaded, to check:` finché la sua metà non arriva o non gli viene trascinata sopra; fino a v580 in EPR era rifiutato, nel box `Not loaded:` (`its .DSC is missing: drop the two together.`) |
 | U3 | Avvisi di lettura calcolati dai file presenti in tutti i moduli, × per file che regge undo/redo (X04, S04, D02) |
 | U4 | Classificazione info/warn degli avvisi di Rietveld e CIF come in X11/X12; risultati salvati senza tipo letti come warn (superata in v590: un risultato salvato da un'altra versione è ricalcolato, i suoi messaggi quelli del motore attuale; parole sole, anche dello strumento di un file senza byte, non dette) |
-| U5 | Tassi negativi in GC: nessun nuovo avviso; domanda aperta all'utente (BACKLOG) |
+| U5 | Tassi negativi in GC: nessun avviso; chiusa (v628): il tasso medio è la media integrale di %mol × flusso, negativa solo con %mol negativi, e le aree di H₂ e O₂ non sono mai negative dalla v623 |
 | U6 | Assunzioni dello strumento: riga grigia coi soli fatti, sotto un box compatto info (neutre) e uno warn (possono essere sbagliate) |
 | U7 | Vocabolario approvato: `Not loaded:`, `Loaded, to check:`, `How these files were read:`, `Already loaded, not loaded again:`, `Opened, to check:` |
 | U8 | File persi alla riapertura: warn (il progetto si apre) |
