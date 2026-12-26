@@ -1,7 +1,8 @@
 /* =========================================================
-   CUSTOM — its words and markup that need no page (fig.js puts them in the Data card, the
-   Plot cards and the Add series window; tests/figmodel.test.mjs reads them in Node): a
-   Plot card's instructions and body, a series' row with its operations, the Data card's
+   CUSTOM — its words and markup that need no page (fig.js puts them in the Import Options
+   window's columns, the Plot cards and the Add series window; tests/figmodel.test.mjs reads them
+   in Node):
+   a Plot card's instructions and body, a series' row with its operations, the columns'
    head (the series' names over their columns, the roles, the header) and table, its
    warning, the legends, the Add series window and its files. Taken out of v561's fig.js
    as they were: the same markup to the byte.
@@ -12,7 +13,7 @@
 import { ROLES, NORMS, tableOf } from './fig-model.js';
 
 /* ---- A Plot card's instructions (ending with the cards' own: `tail`, cards.js cardInfo) ---- */
-export const figInfo = tail => `A plot of the series chosen under <b>Series</b>, from any of the files: <b>+ Add series</b> opens the list of the series included in the trace list (each y the Data card sets is a trace), by file, each named as the Data card names it: those ticked are in the plot (a file's box ticks or clears all its series). <b>Normalization</b> is the plot's: <b>none</b>, <b>local</b> (each series divided by its own largest |y|) or <b>global</b> (all divided by the largest of them); then each series is multiplied by its scale (×) and, in an XY plot, its offset (+) added. An <b>XY plot</b> draws each series against its x (the row number where it has none), with its error bars. A <b>bar chart</b> takes the series' x as categories (text, or numbers as they read: 1,0 is 1), its y as the bar and its error of y as the error bar; a category shared by series has their bars side by side. A <b>box plot</b> takes each series as a group, its values down the rows (its x not used), named as the series. A series whose file is removed, or whose column is no longer a y, leaves the plot. The figure composer of the plot's toolbar composes its figure, kept with the card in the project. ${tail}`;
+export const figInfo = tail => `A plot of the series chosen under <b>Series</b>, from any of the files: <b>+ Add series</b> opens the list of the series included in the trace list (each y set in Import Options… is a trace), by file, each named as it is named there: those ticked are in the plot (a file's box ticks or clears all its series). <b>Normalization</b> is the plot's: <b>none</b>, <b>local</b> (each series divided by its own largest |y|) or <b>global</b> (all divided by the largest of them); then each series is multiplied by its scale (×) and, in an XY plot, its offset (+) added. An <b>XY plot</b> draws each series against its x (the row number where it has none), with its error bars. A <b>bar chart</b> takes the series' x as categories (text, or numbers as they read: 1,0 is 1), its y as the bar and its error of y as the error bar; a category shared by series has their bars side by side. A <b>box plot</b> takes each series as a group, its values down the rows (its x not used), named as the series. A series whose file is removed, or whose column is no longer a y, leaves the plot. The figure composer of the plot's toolbar composes its figure, kept with the card in the project. ${tail}`;
 // A card's elements' ids' prefix.
 export const P = a => 'fig' + a.id;
 /* (v531: as the Data card, a .pside: the plot on the left under its row of tools, the column
@@ -52,8 +53,24 @@ export const serListHtml = (a, list, ops, u)=> list.map(({ r, s, name })=> `
 // A plot's legend (a bar chart's is valueBars'): a box plot's marks boxes.
 export const legendHtml = (type, list, u)=> list.map(e=> `<span><i${type === 'box' ? ' class="mk-box"' : ''} style="background:${e.color}"></i>${u.esc(e.name)}</span>`).join('');
 
-/* ---- The Data card ----
-   The line of the series' names over the head: each series' name over its columns (its
+/* ---- The columns (v630: in the Import Options window, importopts.js; the Data card to v628,
+   the user's request) ----
+   Its markup: a section titled Columns, what it does, the file's line (its selector, `nav`:
+   snav.js snavHtml's, with the roles of all files alike at its right), the table, its warning;
+   the elements found by their ids in the window (fig.js). */
+export const dataHtml = nav => `<div class="rvs-sec io-sec fig-data">
+        <div class="txt-mini param-head"><span>Columns</span></div>
+        <div class="instr-block">${DATA_INFO}</div>
+        <div class="txt-meta fig-data-none" id="figDataNone">No file loaded yet.</div>
+        <div class="fig-data-file" id="figDataFile">
+          <div class="plot-nav-row fig-data-nav"><div class="plot-nav-left" id="figFileNav">${nav}</div>
+            <label class="sem-check fig-same" title="The roles of the file shown given to every file, by the columns' places"><input type="checkbox" id="figSame"> Same roles for all files</label></div>
+          <div class="fig-head-wrap" id="figHead" tabindex="0" role="region" aria-label="The file's columns and rows"></div>
+          <div id="figWarn"></div>
+        </div>
+      </div>`;
+const DATA_INFO = `The arrows step through the files. Each column of the file shown has a role, set over it: <b>x</b>, <b>y</b>, <b>err x</b>, <b>err y</b> or <b>—</b> (not used); by default the first column is x and the others y. A line of series' titles over the header ("series 1", , , "series 2") sets the first roles instead: each title opens a group, its first column the x and the next ones, up to the next title, its y. As in Origin, a file may have several x: each y belongs to the x before it (none: its x is the row number), each err y to the y before it and each err x to the x before it, one error at most a column. A column set to err y where its y has one already takes that one's place, which becomes a y (so does an err x). The table shows the whole file, scrolled inside its box; its first line names each series over its columns. Each y is a <b>series</b>, a trace of the trace list, "Series N (Cols x,y)" in its name's tooltip (its x's column and its own), named as its title names it (with the column's name when the title is over several y), else as the header names its column, else "Series N"; its name can be typed over in place, over its columns, or under <b>Label</b> in the trace list, one name in both (left empty, it goes back); its colour, picked in the trace list, or a palette given to all, is its colour in the plots; and the column's unit, in the header as "Name (unit)", "[unit]" or "/ unit", titles the plots' axes. The roles are each file's own; <b>Same roles for all files</b> gives those of the file shown to every file, column by column.`;
+/* The line of the series' names over the head: each series' name over its columns (its
    x, its y, their errors), one cell across them, a field where it is typed over (v534:
    to v533 the names were also listed beside the table); a column no series has, or an x
    (or its error) that several share, blank. A series whose columns another's split has

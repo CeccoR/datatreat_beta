@@ -87,6 +87,9 @@ function kitHooks(S){
     // were read, readNote: worked out from those there are, each file's until its box's ×, v572;
     // to v571 the box's until a drop, a restore or Remove all)
     notes: ()=> notesOf(S),
+    // Its Import Options (v630): the frequency of the spectra whose .DSC has none, for all and a
+    // spectrum's own, and how each row was read.
+    importOpts: { what: 'EPR', ...M.IMPORT, rows: ()=> S.allFiles.map(r=> M.importRow(r, S.kit.optsFor(r.name))) },
     // Only a row whose files read as a spectrum is plotted (v581: a half waits in the list).
     sample: M.isSpectrum,
     // A row is a .DTA and its .DSC, both in FILE, each with a grip of its own (v581, as GC's).
@@ -95,8 +98,8 @@ function kitHooks(S){
     // A label or a colour changed: the zoom kept, the data being the same.
     redraw: ()=> updateEpr(S, true),
     snapshot: ()=> M.stateOf(S.deck.records, S.deck.saved),
-    // A file as a restore takes it (epr-model.js fileIn).
-    file: f => M.fileIn(U, f),
+    // A file as a restore takes it (epr-model.js fileIn: read with its options x).
+    file: (f, x)=> M.fileIn(U, f, x),
     restore: s => restore(S, s),
     redrawTab: ()=> redrawTab(S),
     // One CSV a card, named after it.
@@ -168,14 +171,14 @@ async function onDrop(S, fileList){
 // The files dropped that rows hold without their bytes: taken back where they are the same, in the
 // list, then in every state and the project (utils.js takeBack); the others said as loaded already.
 function takeHeld(S, held, dup){
-  const fix = backFix([x => M.backOf(held, x)]), now = fix(S.allFiles), took = new Set(now.flatMap(r=> M.rowFiles(r).map(e=> e.bytes)));
+  const fix = backFix([x => M.backOf(held, x, S.kit.optsFor)]), now = fix(S.allFiles), took = new Set(now.flatMap(r=> M.rowFiles(r).map(e=> e.bytes)));
   held.forEach(h=>{ if (!took.has(h.bytes)) dup.push(h.name); });
   if (now === S.allFiles) return;
   S.allFiles.splice(0, S.allFiles.length, ...now);
   takeBack(S.key, fix);
 }
 // The list's records made of its rows (epr-model.js regroup), a new row its colour after the others'.
-const regroup = (S, rows)=> M.regroup(S.allFiles, rows, nextColor);
+const regroup = (S, rows)=> M.regroup(S.allFiles, rows, nextColor, S.kit.optsFor);
 // What the reading of the rows said: those not plotted, to check; those a project opened plotted
 // from the spectrum it holds, not from their files' bytes (U8); the spectra read on the field measured.
 function notesOf(S){

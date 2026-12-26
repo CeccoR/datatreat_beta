@@ -57,9 +57,9 @@ const withMarks = (f, marks)=> ({ ...f, seen: [...(Array.isArray(f.seen) ? f.see
 /* What a project opened says of a file whose data it holds, not read again from the file's own
    bytes (ALERTS-REVIEW.md U8; in the box 'opened', `{file}: {what}.`): bytes not stored (`why`
    none: gone from this browser, or never held as bytes: the file loaded again takes them back,
-   v604, BYTES BACK below), or bytes the reader refuses (`why` its reason). Its data are then those
-   the project holds. */
-export const heldLine = why => why ? `its bytes no longer read: ${why}: its data are those the project holds`
+   v604, BYTES BACK below), or bytes the reader refuses (`why` its reason; `opts`, with the Import
+   Options set, v630: its data as read before). Its data are then those the project holds. */
+export const heldLine = (why, opts)=> why ? opts ? `not read with these import options: ${why}: its data are as read before` : `its bytes no longer read: ${why}: its data are those the project holds`
   : 'its bytes are not stored: its data are those the project holds; load it again to take its bytes back';
 // Why a file's reader gave nothing where it threw (e): a drop's refusal (modkit.js dropText,
 // xrd.js), or the reason a project's file is said with (heldLine).

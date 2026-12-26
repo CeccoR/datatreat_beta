@@ -161,23 +161,25 @@ test('the window scan and its fit, E_g and E_U and their errors by the delta met
 
 test('a file read: the standard format, the Cary\'s %R, a header naming its columns, points left out, refused; the reflectance', ()=>{
   const d = M.readDrs(drsCsv({ Eg: 3.2 }).toString('utf8'));
-  assert.deepEqual([d.wl.length, d.warn, d.read, d.head, d.label, d.left], [551, false, undefined, undefined, undefined, undefined]);
+  assert.deepEqual([d.wl.length, d.warn, d.read, d.how, d.label, d.left], [551, false, undefined, 'its header names F(R) (“F(R)”), read as F(R) (the standard format)', undefined, undefined]);
   const c = caryCsv({ name: 'S1' }), cr = M.readDrs(c.buffer.toString('utf8'));
   assert.deepEqual([cr.label, cr.read, cr.warn, cr.wl.length], ['S1', 'R%', false, 1201]);
   cr.FR.forEach((F, i)=> near(M.reflOf(F), c.R[i], 1e-9, 'R back'));
   const ns = M.readDrs('Wavelength (nm);R (%)\n350;50\n351;105\n352;0\n353;NaN\n-5;40\n354;60\n');
   assert.deepEqual([ns.wl, ns.warn, ns.read, ns.left], [[350, 354], true, 'R%', { r: 1, zero: 1, inf: 1, wl: 1 }]);
   // (v567: how it was read, an info; the points left out, to check)
-  assert.deepEqual(M.fileNotes(ns), { read: ['not a standard format: its header names the reflectance in %, read as %R'], check: ['4 points left out: 1 with a wavelength not above 0, 1 with R outside 0–100 %, 1 with R = 0 %, where F(R) is infinite, 1 with a value that is no finite number'] });
-  assert.deepEqual(M.readDrs('Wavelength,F(R)\n350,0.5\n351,0.6\n'), { wl: [350, 351], FR: [0.5, 0.6], warn: true, head: true });
-  assert.deepEqual(M.readDrs('350,0.5\n351,0.6\n'), { error: 'no header naming its columns: the wavelength in nm, and F(R) or %R' });
-  assert.deepEqual(M.readDrs('Wavelength (eV),F(R)\n3.5,0.5\n'), { error: 'its header names the wavelength in another unit than nm (Wavelength (eV))' });
+  assert.deepEqual(M.fileNotes(ns), { read: ['not a standard format: its header names the reflectance in % (“R (%)”), read as %R'], check: ['4 points left out: 1 with a wavelength not above 0, 1 with R outside 0–100 %, 1 with R = 0 %, where F(R) is infinite, 1 with a value that is no finite number'] });
+  assert.deepEqual(M.readDrs('Wavelength,F(R)\n350,0.5\n351,0.6\n'), { wl: [350, 351], FR: [0.5, 0.6], warn: true, how: 'its header names F(R) (“F(R)”), read as F(R)' });
+  assert.deepEqual(M.readDrs('350,0.5\n351,0.6\n'), { error: 'no header naming its columns (the wavelength, and F(R) or %R), and no Y Mode or YUNITS line naming its quantity: set the quantity in Import Options' });
+  // (v630: another unit, converted to nm; one not read, said)
+  assert.deepEqual(M.readDrs('Wavelength (eV),F(R)\n3.5,0.5\n').wl, [1239.842/3.5]);
+  assert.deepEqual(M.readDrs('Wavelength (furlongs),F(R)\n3.5,0.5\n'), { error: 'its header names the x in a unit not read (Wavelength (furlongs))' });
   assert.deepEqual(M.readDrs('Wavelength,F(R),%R\n350,0.5,40\n'), { error: 'which columns to read cannot be told: its header names both F(R) and %R' });
   assert.deepEqual(M.readDrs('Wavelength,F(R)\n350,-1\n'), { error: 'no point with a physical value: 1 point left out: 1 with F(R) < 0' });
   // A file a project holds without its bytes: its points with a finite number and a wavelength
   // above 0, its notes as they were (a field of no kind left out).
-  const g = M.restoredFile(U, { name: 'x', wl: [350, -1, 351, 352], FR: [0.5, 0.4, NaN, 0.6], warn: true, head: true, left: { neg: 2, zz: 3, r: 'x' } });
-  assert.deepEqual(g, { name: 'x', wl: [350, 352], FR: [0.5, 0.6], warn: true, head: true, left: { neg: 2 } });
+  const g = M.restoredFile(U, { name: 'x', wl: [350, -1, 351, 352], FR: [0.5, 0.4, NaN, 0.6], warn: true, how: 'its header names F(R)', head: true, left: { neg: 2, zz: 3, r: 'x' } });
+  assert.deepEqual(g, { name: 'x', wl: [350, 352], FR: [0.5, 0.6], warn: true, how: 'its header names F(R)', left: { neg: 2 } });
   assert.equal(M.restoredFile(U, { wl: [-1], FR: [1] }), null);
   assert.ok(Number.isNaN(M.reflOf(-0.1)));
   near(M.reflOf((1 - 0.4)**2/(2*0.4)), 40, 1e-12, 'R of F(R)');
@@ -262,7 +264,7 @@ test('an old project: old fields ignored, the defaults, its spectra read again f
   // bytes as numbers: none; the spectrum it holds, read so by no reader of now: no word of how
   assert.deepEqual([files[1].rawBytes, files[1].wl, files[1].warn, M.fileNotes(files[1]).read], [null, [400, 500, 600], false, []]);
   assert.deepEqual(files.map(M.heldNote), ['', 'its bytes are not stored: its data are those the project holds; load it again to take its bytes back', 'its bytes are not stored: its data are those the project holds; load it again to take its bytes back',
-    'its bytes no longer read: no header naming its columns: the wavelength in nm, and F(R) or %R: its data are those the project holds']);
+    'its bytes no longer read: no header naming its columns (the wavelength, and F(R) or %R), and no Y Mode or YUNITS line naming its quantity: set the quantity in Import Options: its data are those the project holds']);
   assert.deepEqual(files[3].wl, [400, 500]);
   // a card's settings: the old fields ignored, the defaults; its lines and parameters of now kept
   const T = panel('tauc', files.slice(0, 2)), lines = { v1: 2.95, v2: 3.6, v3: 2.1, v4: 2.85 };
@@ -379,8 +381,11 @@ test('the cards\' markup and alerts, every label escaped', ()=>{
   assert.ok(rt.includes('id="an4EgSel"') && rt.includes('id="an4BarTitle"') && !rt.includes('an4R3'));
   assert.ok(['R1', 'R2', 'R3', 'R4', 'RS', 'RA4'].every(k=> ru.includes(`id="an5${k}"`)) && ru.includes('cap-row'));
   assert.ok(H.taucInfo('<b>x</b>').endsWith(' <b>x</b>') && H.urbachInfo('Y').includes('E<sub>U</sub> = 1 / slope'));
-  assert.equal(H.readNote({ read: 'R%', warn: false }, HU), '<span title="second column read as the reflectance in %, converted to F(R)">%R</span>');
-  assert.equal(H.readNote({ warn: true, head: true }, HU), '<span title="the F(R) column its header names, read as F(R); not a standard format">F(R)</span>');
+  // (v630: a button opening the Import Options on the file, its title how it was read)
+  assert.equal(H.readNote({ name: 'a<b>.csv', read: 'R%', warn: false, how: 'its header names the reflectance in % (“%R”), read as %R (the standard format)' }, HU),
+    '<button type="button" class="io-note" data-io="a&lt;b&gt;.csv" title="its header names the reflectance in % (“%R”), read as %R (the standard format). Import Options… to change it.">%R</button>');
+  assert.equal(H.readNote({ name: 'x', warn: true, read: 'R' }, HU), '<button type="button" class="io-note" data-io="x" title="read as R; not a standard format. Import Options… to change it.">R</button>');
+  assert.equal(H.readNote({ name: 'x', warn: true }, HU), '<button type="button" class="io-note" data-io="x" title="read as F(R); not a standard format. Import Options… to change it.">F(R)</button>');
   // (v567: an error, no result; to v566 a warning)
   assert.equal(H.negWarnHtml([{ label: '<i>a' }, { label: 'b' }], [-1, 2], 'E<sub>g</sub>', HU), '<div class="alert bad">✕ Negative E<sub>g</sub> for:<br>&lt;i&gt;a</div>');
   assert.equal(H.negWarnHtml([{ label: 'b' }], [NaN], 'x', HU), '');

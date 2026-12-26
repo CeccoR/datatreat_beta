@@ -16,14 +16,20 @@
    object, U = { alignKept, objId, exactKey, fitLinear, csvNum, csvLine, wideCsv, barNames,
    num, isObj } (iodo.js U; alignKept: utils.js keeper's for the alignments, 'iodo-align').
 ========================================================= */
-import { decodeText, textLines, splitFields, parseNum, isNum, nameUnit, width, SEPS } from './textdata.js';
+import { textLines, splitFields, nameUnit, width, textReader, AUTO } from './textdata.js';
+import { readingsBy, isAuto } from './importopts-model.js';
 import { fixed } from './db.js';
 
 /* ---- Reading a file (pure: the module's, for every instance; no DOM) ---- */
+/* Iodometry's Import Options (v630, importopts-model.js): the text format, and the time's unit,
+   which the header says ("Time (sec)", "Time (min)": seconds without one). */
+export const IMPORT = { text: true, fields: [{ key: 'time', label: 'Time unit', title: "The unit of each pair's time column, converted to seconds. Automatic: as its header says, seconds without one",
+  choices: [['', 'Automatic'], ['s', 's'], ['min', 'min'], ['ms', 'ms']] }], per: [] };
+const AUTO_X = { text: null, time: '' };
 // A line of data: two numbers at least, and nothing but numbers and empty cells (a trace
 // shorter than the others leaves its cells empty; its width textdata.js's, v584: to v583 a
-// copy of its own).
-export function numRow(r){
+// copy of its own). isNum: the file's reader's (textdata.js textReader).
+export function numRow(r, isNum = AUTO.isNum){
   const w = width(r);
   let n = 0;
   for (let i = 0; i < w; i++){ if (r[i] === '') continue; if (!isNum(r[i])) return false; n++; }
@@ -31,55 +37,58 @@ export function numRow(r){
 }
 // A time's unit to seconds (the Cary writes "Time (sec)", or "Time (min)" in minutes).
 export const toSec = unit => /^min/i.test(unit) ? 60 : /^ms(ec)?$/i.test(unit) ? 1e-3 : 1;
-/* A kinetics file: under each separator (textdata SEPS) its first run of lines of data;
-   the file's separator the one whose run holds the most numbers (on a tie the first of
-   SEPS). The line just over the data names the columns when its first field is a time
-   ("Time (sec)"; its unit read), and the one over that names the traces, one over each
-   pair (blank1,,Blank2,,…); without the columns' line, the line over the data names
-   them. Each pair (time, absorbance) of columns is a trace of the points where both are
-   numbers (three at least), in the order of time; its name is the one over the pair,
-   else none (''). After the data, a line holding a trace's name alone opens its details:
-   "Collection Time: …", "Wavelength (nm)  350.0" (or "<Current Wavelength> , 350.0").
+/* A kinetics file: under each separator (textdata SEPS, or the one the Import Options set) its
+   first run of lines of data; the file's separator the one whose run holds the most numbers
+   (on a tie the first of SEPS). The line just over the data names the columns when its first
+   field is a time ("Time (sec)"; its unit read, unless the Import Options set one), and the one
+   over that names the traces, one over each pair (blank1,,Blank2,,…); without the columns'
+   line, the line over the data names them. Each pair (time, absorbance) of columns is a trace
+   of the points where both are numbers (three at least), in the order of time; its name is the
+   one over the pair, else none (''). After the data, a line holding a trace's name alone opens
+   its details: "Collection Time: …", "Wavelength (nm)  350.0" (or "<Current Wavelength> ,
+   350.0"). x: the options it is read with (importopts-model.js optsFor's: its text format,
+   `time`).
    → { traces: [{ name, t, A (fixed), wl (nm, NaN when not said), collected }] (by pair,
-   null for a pair not read), n (pairs) } or { error }. */
-export function readKinetics(text){
-  const lines = textLines(text), best = bestRun(lines);
+   null for a pair not read), n (pairs), time (the unit read: { unit, from }) } or { error }. */
+export function readKinetics(text, x = AUTO_X){
+  const R = textReader(x.text), lines = textLines(text), best = bestRun(lines, R);
   if (!best) return { error: 'no columns of time and absorbance found' };
   const { sep, rows, a, b, n } = best;
-  const { cols, titles } = headsOf(rows, a);
-  const pairs = Math.floor(n / 2), traces = [];
-  for (let k = 0; k < pairs; k++) traces.push(traceAt(rows, a, b, k, cols, titles));
+  const { cols, titles } = headsOf(rows, a, R.isNum);
+  const pairs = Math.floor(n / 2), traces = [], unit = k => x.time || (cols ? nameUnit(cols[2*k] || '').unit : '');
+  for (let k = 0; k < pairs; k++) traces.push(traceAt(rows, a, b, k, titles, toSec(unit(k)), R));
   if (!traces.some(Boolean)) return { error: 'no pair of columns (time, absorbance) with three points or more' };
-  readDetails(traces, lines, b, sep);
+  readDetails(traces, lines, b, sep, R);
   traces.forEach(tr=>{ if (tr) delete tr.met; });
-  return { traces, n: pairs };
+  return { traces, n: pairs, time: { unit: unit(0) || 's', from: x.time ? 'set' : cols && nameUnit(cols[0] || '').unit ? `“${cols[0]}”` : '' } };
 }
 // The run of lines of data that holds the most numbers, under each separator: { sep, rows,
 // a, b (its first line and the one after its last), n (its widest), score }, or null.
-export function bestRun(lines){
+export function bestRun(lines, R = AUTO){
   let best = null;
-  for (const sep of SEPS){
-    const rows = lines.map(l=> splitFields(l, sep)), a = rows.findIndex(numRow);
+  const num = r => numRow(r, R.isNum);
+  for (const sep of R.seps){
+    const rows = lines.map(l=> splitFields(l, sep)), a = rows.findIndex(num);
     if (a < 0) continue;
     let b = a, n = 0, score = 0;
-    for (; b < rows.length && numRow(rows[b]); b++){ n = Math.max(n, width(rows[b])); score += rows[b].filter(isNum).length; }
+    for (; b < rows.length && num(rows[b]); b++){ n = Math.max(n, width(rows[b])); score += rows[b].filter(R.isNum).length; }
     if (n >= 2 && (!best || score > best.score)) best = { sep, rows, a, b, n, score };
   }
   return best;
 }
 // The lines over the data that name the columns (when the first is a time) and the traces.
-export function headsOf(rows, a){
+export function headsOf(rows, a, isNum = AUTO.isNum){
   const text0 = r => r && r.some(c=> c !== '' && !isNum(c));
   let cols = a > 0 && text0(rows[a - 1]) ? rows[a - 1] : null, titles;
   if (cols && /time/i.test(cols[0] || '')) titles = a > 1 && text0(rows[a - 2]) ? rows[a - 2] : null;
   else { titles = cols; cols = null; }
   return { cols, titles };
 }
-// The trace of the pair k of columns, or null (fewer than three points).
-export function traceAt(rows, a, b, k, cols, titles){
-  const f = cols ? toSec(nameUnit(cols[2*k] || '').unit) : 1, pts = [];
+// The trace of the pair k of columns, its time multiplied by f (to seconds), or null (fewer than three points).
+export function traceAt(rows, a, b, k, titles, f, R = AUTO){
+  const pts = [];
   for (let i = a; i < b; i++){
-    const t = parseNum(rows[i][2*k]), A = parseNum(rows[i][2*k + 1]);
+    const t = R.parseNum(rows[i][2*k]), A = R.parseNum(rows[i][2*k + 1]);
     if (Number.isFinite(t) && Number.isFinite(A)) pts.push([t*f, A]);
   }
   if (pts.length < 3) return null;
@@ -89,7 +98,7 @@ export function traceAt(rows, a, b, k, cols, titles){
 }
 // The details, trace by trace, under each one's name (said twice by the Cary: "blank1," then
 // "blank1"), from the line b on.
-export function readDetails(traces, lines, b, sep){
+export function readDetails(traces, lines, b, sep, R = AUTO){
   let cur = null, fresh = false;
   for (let i = b; i < lines.length; i++){
     const l = lines[i].trim(), fs = splitFields(l, sep), f0 = (fs[0] || '').trim();
@@ -101,40 +110,74 @@ export function readDetails(traces, lines, b, sep){
     if (!cur) continue;
     let m;
     if ((m = /^Collection Time:\s*(.+)$/i.exec(l))){ cur.collected = m[1].trim(); fresh = false; }
-    else if ((m = /^Wavelength\s*\(nm\)\s+([-+]?[\d.,]+)/i.exec(l))){ cur.wl = parseNum(m[1]); fresh = false; }
-    else if ((m = /^<Current Wavelength>\s*[,;\t]?\s*([-+]?[\d.,]+)/i.exec(l))){ if (!Number.isFinite(cur.wl)) cur.wl = parseNum(m[1]); fresh = false; }
+    else if ((m = /^Wavelength\s*\(nm\)\s+([-+]?[\d.,]+)/i.exec(l))){ cur.wl = R.parseNum(m[1]); fresh = false; }
+    else if ((m = /^<Current Wavelength>\s*[,;\t]?\s*([-+]?[\d.,]+)/i.exec(l))){ if (!Number.isFinite(cur.wl)) cur.wl = R.parseNum(m[1]); fresh = false; }
   }
 }
 
-/* A file's traces, read from its bytes, which are all a project keeps of it: kept by those
-   bytes (the same array in a tab's states, its records and another tab holding the file),
-   so that an undo, a wake or a project opened reads it once. */
-const tables = new WeakMap();
-// A file just read (its traces t from its bytes b) kept by them.
-export const keepTable = (b, t)=>{ tables.set(b, t); };
+/* A file's traces, read from its bytes, which are all a project keeps of it, with the options
+   x: kept by those bytes and options (the same array in a tab's states, its records and another
+   tab holding the file), so that an undo, a wake or a project opened reads it once. A trace's
+   record holds the options its file is read with (`fmt`, where they are not all Automatic:
+   fileIn, reread), so that it is read so wherever it is shown. */
+const tables = readingsBy();
+// A file's bytes read: its traces, or { error } saying why they cannot be.
+export const tableAs = (b, x = AUTO_X, text)=> tables(b, x, ()=>{
+  try { return readKinetics(text === undefined ? textReader(x.text).text(b) : text, x); } catch(e){ return { error: String(e && e.message || e) }; }
+});
 export function tableOf(f){
   const b = f && f.rawBytes;
   if (!(b instanceof Uint8Array)) return null;
-  if (!tables.has(b)){ let t; try { t = readKinetics(decodeText(b)); } catch(e){ t = null; } tables.set(b, t && !t.error ? t : null); }
-  return tables.get(b);
+  const t = tableAs(b, f.fmt || AUTO_X);
+  return t.error ? null : t;
 }
 export const traceOf = f =>{ const t = tableOf(f); return t && Number.isInteger(f.k) && t.traces[f.k] || null; };
 // The pairs of columns a trace's file left out (fewer than three points), 0 where none.
 export const pairsOut = f =>{ const t = tableOf(f); return t ? t.traces.filter(tr=> !tr).length : 0; };
-// A file's bytes read: its traces, or null when they cannot be (its reason in `error`).
-export function readBytes(rawBytes){
-  try { return readKinetics(decodeText(rawBytes)); } catch(e){ return null; }
-}
+// A record read with the options x: holding them where they are not all Automatic.
+const withFmt = (f, x)=>{ const { fmt: _f, ...g } = f; return x && !isAuto(x) ? { ...g, fmt: x } : g; };
 /* The record of a file's trace k (tr) as the trace list holds it: named after the file and
-   the pair, labelled as the file names it (else after the file), its injection suggested. */
-export function traceRec(name, t, k, tr, rawBytes, color, minProm){
+   the pair, labelled as the file names it (else after the file), its injection suggested; x
+   the options its file was read with. */
+export function traceRec(name, t, k, tr, rawBytes, color, minProm, x){
   const base = name.replace(/\.[^.]+$/, '');
-  return { name: `${name} (${k + 1})`, src: name, label: tr.name || (t.n > 1 ? `${base} (${k + 1})` : base), color, rawBytes, k, inj: suggestInj(tr, minProm) };
+  return withFmt({ name: `${name} (${k + 1})`, src: name, label: tr.name || (t.n > 1 ? `${base} (${k + 1})` : base), color, rawBytes, k, inj: suggestInj(tr, minProm) }, x);
 }
-// A trace as a restore takes it: its file read from its bytes and its pair there (none: left out).
-export function fileIn(f){
-  if (!traceOf(f)) return null;
-  return { ...f, inj: Number.isFinite(f.inj) ? f.inj : null };
+/* A trace as a restore takes it: its file read from its bytes with the options x and its pair
+   there; a file that does not read with them, as read before (its record's own options, v630:
+   said in the Import Options window); none: left out. */
+export function fileIn(f, x){
+  const g = withFmt(f, x), h = traceOf(g) ? g : traceOf(f) ? f : null;
+  return h && { ...h, inj: Number.isFinite(h.inj) ? h.inj : null };
+}
+/* The trace list read again with other options (v630, the Import Options changed: modkit.js
+   reread): each file (`src`, in the list's order of its first trace) read with xOf(src), a trace
+   a pair of columns: one listed keeps its record (its label, colour, whether it is included, its
+   injection where its times are the same, else suggested again: another time unit), one new is
+   made (traceRec: its colour colorOf(the records before it)), one gone is dropped; a file that
+   does not read with them keeps its traces as read before. */
+const sameTimes = (a, b)=> !!a && a.length === b.length && a.every((v, i)=> v === b[i]);
+export function reread(all, xOf, colorOf, minProm){
+  const out = [], srcs = [...new Set(all.map(f=> f.src || f.name))];
+  for (const src of srcs){
+    const own = all.filter(f=> (f.src || f.name) === src), x = xOf(src), t = tableAs(own[0].rawBytes, x);
+    if (!(own[0].rawBytes instanceof Uint8Array) || t.error){ out.push(...own); continue; }
+    t.traces.forEach((tr, k)=>{
+      if (!tr) return;
+      const had = own.find(f=> f.k === k), was = had && traceOf(had);
+      out.push(had ? withFmt(sameTimes(was && was.t, tr.t) ? had : { ...had, inj: suggestInj(tr, minProm) }, x) : traceRec(src, t, k, tr, own[0].rawBytes, colorOf([...all, ...out]), minProm, x));
+    });
+  }
+  return out;
+}
+/* What the Import Options window says of a file (importopts.js rows): its traces and the time's
+   unit read, or why it does not read with the options x (its traces as read before kept). */
+export function importRow(src, f, x){
+  const t = f.rawBytes instanceof Uint8Array ? tableAs(f.rawBytes, x) : null;
+  if (!t) return { name: src, read: 'Its bytes are not stored in this browser: read as before.' };
+  if (t.error) return { name: src, read: `Not read with these options: ${t.error}; its traces as read before are kept.`, bad: true };
+  const n = t.traces.filter(Boolean).length, out = t.traces.length - n;
+  return { name: src, read: `${n} trace${n === 1 ? '' : 's'} (pairs of columns time, absorbance)${out ? `, ${out} pair${out > 1 ? 's' : ''} left out (fewer than 3 points)` : ''}; the time in ${t.time.unit}${t.time.from === 'set' ? ', as set here' : t.time.from ? ` (${t.time.from})` : ' (no unit said: seconds)'}.` };
 }
 // A trace's details, its tooltip in the trace list.
 export function tipOf(f){

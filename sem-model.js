@@ -433,6 +433,15 @@ export function newFile(name, r, raw){
 // The list's rows: its download gives a file's bytes (rawBytes).
 export const listView = S => S.allFiles.map(f=> ({ name: f.name, label: f.label, included: f.included, get rawBytes(){ return f.raw.bytes; } }));
 
+/* What the Import Options window says of an image (v630, importopts.js importInfo: SEM has
+   nothing to set, a Tescan TIFF saying all its reading needs): its size, its pixel's (the
+   file's PixelSizeX), the info bar left out, the pixels made square where they were not. r: its
+   header (sem.js info), none while it is not read yet. */
+export function importRow(f, r){
+  if (!r) return { name: f.name, read: 'Not read yet.' };
+  return { name: f.name, read: `${r.width} × ${r.imageH} px, ${sig(r.pixelNm, 4)} nm a pixel (PixelSizeX in its Tescan metadata)${r.mag ? `, magnification ${sig(r.mag, 4)}×` : ''}; its info bar, ${r.strip} rows, left out${r.squared ? `; its pixels, ${sig(r.squared.pixelNmX, 4)} × ${sig(r.squared.pixelNmY, 4)} nm as acquired, made square` : ''}${r.warning ? `; ${r.warning}` : ''}.` };
+}
+
 /* ---- Groups and scale: the rules ---- */
 // Two images within 10 % of pixel size are in one group.
 export const GROUP_TOL = 1.10;

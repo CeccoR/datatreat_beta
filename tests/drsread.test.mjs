@@ -12,10 +12,11 @@
      whose words name both above the header, a footer under the data;
    - no such columns, or not one way only: refused ("Not loaded:"), the reason said,
      escaped: no header (two bare columns of numbers, to v509 read as F(R); DataTreat's own
-     reflectance_FR.csv, its columns named by the sample), no F(R) or %R column, the
-     wavelength in another unit ("(eV)", "in eV", its words under spaces too), two columns
-     of either kind, two samples side by side, a header split by one separator over data
-     split by another.
+     reflectance_FR.csv of v628, its columns named by the sample), no F(R) or %R column, the
+     x in a unit not read, two columns of either kind, two samples side by side, a header
+     split by one separator over data split by another. v630: the wavelength in eV ("(eV)",
+     "in eV", its words under spaces too) read, converted to nm; a JASCO export read by its
+     YUNITS line; how each was read said in the note's title, the column's name in it.
    A project saved before opens with its files read again from their bytes (v583: to v582 as
    it was, its data and its note): one the reader takes, as it reads it now; one it refuses
    (no header), its data those the project holds, said so. In Node: readTable gives the header
@@ -42,7 +43,9 @@ async function drop(page, files){
   await page.waitForFunction(()=> document.querySelector('#taucFileTableWrap tr.file-row') && !document.querySelector('.dz-loading'), null, { timeout: 20000 });
   await settle(page);
 }
-const WARN_R = 'not a standard format: its header names the reflectance in %, read as %R', WARN_F = 'not a standard format: its header names F(R), read as F(R)';
+// (v630: the column's name in it)
+const WARN_R = 'not a standard format: its header names the reflectance in % \\(“[^”]+”\\), read as %R', WARN_F = 'not a standard format: its header names F\\(R\\) \\(“[^”]+”\\), read as F\\(R\\)';
+const TO = ' Import Options… to change it.';
 
 test('the standard format: its first two columns, read with no word', async ()=>{
   const cary = caryCsv();
@@ -59,9 +62,9 @@ test('the standard format: its first two columns, read with no word', async ()=>
     by['cary.csv'].FR.forEach((v, i)=>{ const R = cary.R[i]/100; assert.ok(Math.abs(v - (1 - R)**2/(2*R)) <= 1e-12*Math.max(1, v), `F(R) at ${cary.wl[i]} nm`); });
     assert.deepEqual([by['ref.csv'].read, by['ref.csv'].warn, by['ref.csv'].wl, by['ref.csv'].FR], [undefined, false, D.map(r=> +r[0]), D.map(r=> +r[1])]);
     assert.deepEqual([by['cary-gap.csv'].wl, by['cary-gap.csv'].FR, by['cary-gap.csv'].left], [by['cary.csv'].wl, by['cary.csv'].FR, undefined]);
+    const STD_R = 'its header names the reflectance in % (“%R”), read as %R (the standard format).' + TO;
     assert.deepEqual(await page.$$eval('#taucFileTableWrap td.note-cell [title]', s=> s.map(e=> [e.textContent, e.title])), [
-      ['%R', 'second column read as the reflectance in %, converted to F(R)'], ['F(R)', 'second column read as F(R)'],
-      ['%R', 'second column read as the reflectance in %, converted to F(R)']]);
+      ['%R', STD_R], ['F(R)', 'its header names F(R) (“F(R)”), read as F(R) (the standard format).' + TO], ['%R', STD_R]]);
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });
@@ -110,54 +113,61 @@ test('any other format: said, and read from the columns its header names', async
     assert.doesNotMatch(alerts, /Not loaded/);
     for (const [n, [, k]] of Object.entries(files)){
       assert.ok(by[n], n + ' not loaded');
-      assert.deepEqual([by[n].warn, by[n].read, by[n].head], k === 'R' ? [true, 'R%', undefined] : [true, undefined, true], n);
+      assert.deepEqual([by[n].warn, by[n].read], k === 'R' ? [true, 'R%'] : [true, undefined], n);
       assert.deepEqual(by[n].wl, D.map(r=> +r[0]), n + ': wavelengths');
       by[n].FR.forEach((v, i)=>{ const F = +D[i][1]; assert.ok(Math.abs(v - F) < 1e-4*Math.max(1, F), `${n}: F(R) at ${D[i][0]} nm, ${v} for ${F}`); });
-      assert.match(alerts, new RegExp('^' + n.replace('.', '\\.') + ': ' + (k === 'R' ? WARN_R : WARN_F).replace(/[()]/g, '\\$&') + '\\.$', 'm'), n);
+      assert.match(alerts, new RegExp('^' + n.replace('.', '\\.') + ': ' + (k === 'R' ? WARN_R : WARN_F) + '\\.$', 'm'), n);
     }
     assert.deepEqual([by['footer.csv'].wl, by['footer.csv'].read, by['footer.csv'].warn], [cary.wl, 'R%', true]);
     by['footer.csv'].FR.forEach((v, i)=>{ const R = cary.R[i]/100; assert.ok(Math.abs(v - (1 - R)**2/(2*R)) <= 1e-12*Math.max(1, v)); });
     // The note's title: the column its header names, not the second.
     const notes = Object.fromEntries(await page.$$eval('#taucFileTableWrap tr.file-row', rs=> rs.map(r=> [r.querySelector('.file-label').value, r.querySelector('td.note-cell [title]').title])));
-    assert.equal(notes.extra, 'the %R column its header names, read as the reflectance in %, converted to F(R); not a standard format');
-    assert.equal(notes.fr, 'the F(R) column its header names, read as F(R); not a standard format');
+    assert.equal(notes.extra, 'its header names the reflectance in % (“%R”), read as %R; not a standard format.' + TO);
+    assert.equal(notes.fr, 'its header names F(R) (“F(R)”), read as F(R); not a standard format.' + TO);
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });
 
 test('no columns found, or not one way only: refused, and why said, escaped', async ()=>{
   const cary = caryCsv(), two = caryCsv({ name: 'S2', seed: 5 }).buffer.toString('utf8').split('\r\n');
-  const F = (w, f)=> [w, f];
+  const F = (w, f)=> [w, f], SET = ': set the quantity in Import Options', NONE = 'no header naming its columns (the wavelength, and F(R) or %R), and no Y Mode or YUNITS line naming its quantity' + SET;
+  // (v630: read, the wavelength in eV converted to nm, a JASCO export by its YUNITS line)
+  const read = [
+    ['ev.csv', 'Wavelength (eV),F(R)\n' + body((w, f)=> [(1239.842/+w).toFixed(4), f])],
+    ['jasco.csv', 'TITLE,x\nXUNITS,NANOMETERS\nYUNITS,%R\nXYDATA\n' + body((w, f)=> [w, Rp(+f)])],
+    ['ev-in.csv', 'Wavelength in eV,F(R)\n' + body(F)],
+    ['ev-in.txt', 'Wavelength in eV   F(R)\n' + body(F, '   ')],
+  ];
   const files = [
-    ['headerless.csv', body(F), 'no header naming its columns: the wavelength in nm, and F(R) or %R'],
-    ['abs.csv', 'Wavelength,Abs\n' + body(F), 'its header names no F(R) or %R column'],
-    ['ev.csv', 'Wavelength (eV),F(R)\n' + body((w, f)=> [(1239.842/+w).toFixed(4), f]), 'its header names the wavelength in another unit than nm (Wavelength (eV))'],
-    ['jasco.csv', 'TITLE,x\nXUNITS,NANOMETERS\nYUNITS,%R\nXYDATA\n' + body((w, f)=> [w, Rp(+f)]), 'its header names no wavelength column in nm'],
+    ['headerless.csv', body(F), NONE],
+    ['abs.csv', 'Wavelength,Abs\n' + body(F), 'its header names no F(R) or %R column' + SET],
     ['both.csv', 'Wavelength (nm),F(R),%R\n' + body((w, f)=> [w, f, Rp(+f)]), 'which columns to read cannot be told: its header names both F(R) and %R'],
-    ['two-r.csv', 'Wavelength (nm),%R,R (%)\n' + body((w, f)=> [w, Rp(+f), Rp(+f)]), 'which columns to read cannot be told: its header names 2 %R columns'],
+    ['two-r.csv', 'Wavelength (nm),%R,R (%)\n' + body((w, f)=> [w, Rp(+f), Rp(+f)]), 'which columns to read cannot be told: its header names 2 reflectance columns'],
     ['two-wl.csv', 'nm,Wavelength,%R\n' + body((w, f)=> [w, w, Rp(+f)]), 'which columns to read cannot be told: its header names 2 wavelength columns'],
     // the Cary's export of two samples side by side (to v509 refused too, with no reason)
     ['side.csv', cary.buffer.toString('utf8').split('\r\n').map((l, i)=> i < 1203 ? l + two[i] : l).join('\r\n'),
-      'which columns to read cannot be told: its header names 2 wavelength columns and 2 %R columns'],
+      'which columns to read cannot be told: its header names 2 wavelength columns and 2 reflectance columns'],
     ['comma.csv', 'Wavelength,%R\n' + body((w, f)=> [dec(w + '.5'), dec(Rp(+f))]), 'no line of data read under its header'],
-    // the wavelength "in eV", its words under spaces too: that unit said (not "no data")
-    ['ev-in.csv', 'Wavelength in eV,F(R)\n' + body(F), 'its header names the wavelength in another unit than nm (Wavelength in eV)'],
-    ['ev-in.txt', 'Wavelength in eV   F(R)\n' + body(F, '   '), 'its header names the wavelength in another unit than nm (Wavelength in eV)'],
     // the header split by ',', the data by ';' (to v509 read as F(R), with no header naming it)
     ['seps.csv', 'Wavelength (nm),F(R)\n' + body((w, f)=> [w, dec(f)], ';'), 'no line of data read under its header'],
-    // DataTreat's own reflectance_FR.csv: its columns named by the sample, not F(R) (to v509
-    // read as F(R), with no header naming it)
-    ['reflectance_FR.csv', 'wavelength_nm_S1,S1\n' + body(F), 'no header naming its columns: the wavelength in nm, and F(R) or %R'],
-    ['markup.csv', `Wavelength (${PAYLOAD}),F(R)\n` + body(F), `its header names the wavelength in another unit than nm (Wavelength (${PAYLOAD}))`],
-    [PAYLOAD + '.csv', body(F), 'no header naming its columns: the wavelength in nm, and F(R) or %R'],
+    // DataTreat's own reflectance_FR.csv of v628: its columns named by the sample, not F(R) (to v509
+    // read as F(R), with no header naming it; v630's names its F(R) column, tests/importmodal.test.mjs)
+    ['reflectance_FR.csv', 'wavelength_nm_S1,S1\n' + body(F), 'its header names no F(R) or %R column' + SET],
+    ['markup.csv', `Wavelength (${PAYLOAD}),F(R)\n` + body(F), `its header names the x in a unit not read (Wavelength (${PAYLOAD}))`],
+    [PAYLOAD + '.csv', body(F), NONE],
   ];
   const { page, errors, close } = await env.page();
   try {
     await openModule(page, 'tauc');
-    await drop(page, [file('ref.csv', ref), ...files.map(([n, t])=> file(n, t))]);
-    assert.deepEqual((await moduleState(page, 'tauc')).files.map(f=> f.name), ['ref.csv']);
+    await drop(page, [file('ref.csv', ref), ...read.map(([n, t])=> file(n, t)), ...files.map(([n, t])=> file(n, t))]);
+    const st = await moduleState(page, 'tauc', true);
+    assert.deepEqual(st.files.map(f=> f.name), ['ref.csv', ...read.map(r=> r[0])]);
+    // (ev.csv's energies the fixture's wavelengths; ev-in's numbers, the wavelengths, read as energies)
+    for (const f of st.files.slice(1)) f.wl.forEach((w, i)=>{ const want = f.name.startsWith('ev-in') ? 1239.842/+D[i][0] : +D[i][0]; assert.ok(Math.abs(w - want) < 0.1, `${f.name}: ${w} nm for ${want}`); });
     const alerts = await page.locator('#taucAlerts').innerText();
-    assert.equal(alerts.trim(), '✕ Not loaded:\n' + files.map(([n, , why])=> `${n}: ${why}.`).join('\n'));
+    const [bad, info] = alerts.trim().split('\nHow these files were read:\n');
+    assert.equal(bad, '✕ Not loaded:\n' + files.map(([n, , why])=> `${n}: ${why}.`).join('\n'));
+    assert.match(info, /^ev\.csv: not a standard format: its header names F\(R\) \(“F\(R\)”\), read as F\(R\); its x in eV \(“Wavelength \(eV\)”\), converted to nm\.\njasco\.csv: not a standard format: its line “YUNITS,%R” names the reflectance in %, read as %R\.\n/);
     assert.deepEqual(await injected(page), [], 'no element made from a header or a name');
     assert.deepEqual(errors, []);
   } finally { await close(); }
@@ -173,7 +183,7 @@ test('a project saved before, holding files read with no header: read again from
     // two bare columns, which it refuses.
     const st = await page.evaluate(async ()=>{ const u = await import('./utils.js'), db = await import('./db.js'); return db.encode(u.getModuleState('tauc')); });
     const f = st.files[1], bare = { ...f, name: 'bare.csv', label: 'bare', rawBytes: { __t: 'u8', v: Buffer.from(body((w, f)=> [w, f])).toString('base64') } };
-    for (const g of [f, bare]){ delete g.head; g.wl = g.wl.slice(0, 300); g.FR = g.FR.slice(0, 300); }
+    for (const g of [f, bare]){ delete g.head; delete g.how; g.wl = g.wl.slice(0, 300); g.FR = g.FR.slice(0, 300); }
     f.name = 'noheader.csv'; f.label = 'noheader';
     st.files.push(bare);
     const r = await page.evaluate(async st=>{
@@ -185,13 +195,13 @@ test('a project saved before, holding files read with no header: read again from
     assert.equal(r, 'ok');
     await settle(page);
     const s = await moduleState(page, 'tauc', true);
-    assert.deepEqual(s.files.map(f=> [f.name, f.wl.length, f.warn, f.read, f.head]), [['ref.csv', 551, false, undefined, undefined], ['noheader.csv', 551, true, undefined, true], ['bare.csv', 300, false, undefined, undefined]]);
+    assert.deepEqual(s.files.map(f=> [f.name, f.wl.length, f.warn, f.read]), [['ref.csv', 551, false, undefined], ['noheader.csv', 551, true, undefined], ['bare.csv', 300, false, undefined]]);
     assert.deepEqual([s.files[1].FR, s.files[2].FR], [D.map(r=> +r[1]), D.slice(0, 300).map(r=> +r[1])]);
     const said = await page.locator('#taucAlerts').innerText();
-    assert.match(said, /Opened, to check:\s*bare\.csv: its bytes no longer read: no header naming its columns: the wavelength in nm, and F\(R\) or %R: its data are those the project holds\./);
-    assert.match(said, /How these files were read:\s*noheader\.csv: not a standard format: its header names F\(R\), read as F\(R\)\./);
+    assert.match(said, /Opened, to check:\s*bare\.csv: its bytes no longer read: no header naming its columns \(the wavelength, and F\(R\) or %R\), and no Y Mode or YUNITS line naming its quantity: set the quantity in Import Options: its data are those the project holds\./);
+    assert.match(said, /How these files were read:\s*noheader\.csv: not a standard format: its header names F\(R\) \(“F\(R\)”\), read as F\(R\)\./);
     assert.deepEqual(await page.$$eval('#taucFileTableWrap td.note-cell [title]', s=> s.map(e=> e.title)),
-      ['second column read as F(R)', 'the F(R) column its header names, read as F(R); not a standard format', 'second column read as F(R)']);
+      ['its header names F(R) (“F(R)”), read as F(R) (the standard format).' + TO, 'its header names F(R) (“F(R)”), read as F(R); not a standard format.' + TO, 'read as F(R).' + TO]);
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });

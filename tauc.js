@@ -95,7 +95,7 @@ function createTauc({ key, root, layer, shown }){
   };
   S.kit = moduleKit('tauc', kitHooks(S, key, layer));
   S.allFiles = S.kit.all; S.files = S.kit.files;
-  S.kit.dropText((text, bytes)=> M.readingOf(bytes, text), had => filesDropped(S, had));
+  S.kit.dropText((text, bytes, x)=> M.readingOf(bytes, x, text), had => filesDropped(S, had));
   S.resList = S.$('taucResList');
   S.resList.addEventListener('click', e=> chipClicked(S, e));
   S.deck = S.kit.deck(deckHooks(S));
@@ -130,6 +130,9 @@ function kitHooks(S, key, layer){
     view: ['egSel', 'urbSel'],
     note: f => H.readNote(f, HU),
     notes: ()=> fileNotes(S),
+    // Its Import Options (v630): the text format, the quantity and the x axis, a file's own
+    // quantity (its note opens the window on it), and how each file was read.
+    importOpts: { what: 'DRS', ...M.IMPORT, rows: ()=> S.allFiles.map(f=> M.importRow(f, S.kit.optsFor(f.name))) },
     slots: ()=> slots(S),
     /* The cards stay on the sample they showed when another is removed, moved, left out or
        taken in (`files` holds the ones included before); the one on show removed or left
@@ -142,9 +145,9 @@ function kitHooks(S, key, layer){
     redraw: what =>{ if (what === 'label') quietly(S, ()=> livePanels(S).forEach(p=>{ if (p.hasPlot()) p.update(true); })); renderResView(S); },
     cleared: ()=>{ livePanels(S).forEach(p=> p.clear()); eachKeptState(S, s=>{ s.per = []; s.sharedVlines = {}; }); },
     snapshot: ()=> snapshotOf(S),
-    // A file as a restore takes it (tauc-model.js restoredFile), its spectrum fixed and its
-    // energies made from its wavelengths.
-    file: f =>{ const g = M.restoredFile(U, f); return g && M.withHv(fixedSpectrum(g)); },
+    // A file as a restore takes it (tauc-model.js restoredFile: read with its options x), its
+    // spectrum fixed and its energies made from its wavelengths.
+    file: (f, x)=>{ const g = M.restoredFile(U, f, x); return g && M.withHv(fixedSpectrum(g)); },
     // A file of the list without its bytes, loaded again: its bytes taken back (v604).
     back: M.backOf,
     // The notes are the restored files' own, shown again.
@@ -161,7 +164,7 @@ function kitHooks(S, key, layer){
    (v572: to v571 the box's until the next drop, undo or restore). */
 const fileNotes = S => [...['check', 'read'].flatMap(what=> S.allFiles.map(f=> [f, M.fileNotes(f)[what]]).filter(([, n])=> n.length)
   .map(([f, n])=> ({ what, line: esc(fileLine(f.name, n.join('; '))), files: [f] }))),
-  ...S.allFiles.map(f=> [f, M.heldNote(f)]).filter(([, n])=> n).map(([f, n])=> ({ what: 'opened', line: esc(fileLine(f.name, n)), files: [f] }))];
+  ...S.allFiles.map(f=> [f, M.heldNote(f, S.kit.optsFor(f.name))]).filter(([, n])=> n).map(([f, n])=> ({ what: 'opened', line: esc(fileLine(f.name, n)), files: [f] }))];
 /* ---- Undo/redo (kit.snapshot): every analysis card, its kind, name, fold, reference,
    and the line positions and parameters of both its kinds, beside the files' records
    (their spectra shared by reference). ---- */

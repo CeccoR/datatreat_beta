@@ -3,6 +3,7 @@ import { createRietveld, RV_INFO, RV_STD_INFO } from './xrd-rv.js';
 import { instrOf } from './xrd-rv-model.js';
 import { createPeakAnalysis, PEAKS_INFO, STD_INFO } from './xrd-peaks.js';
 import { readXrdmlScans, decodeXml } from './xrd-instr.js';
+import { importInfo } from './importopts.js';
 import { createDeck, cardInfo, fileSafe } from './cards.js';
 import { isObj } from './modkit.js';
 import * as M from './xrd-model.js';
@@ -112,12 +113,16 @@ function sampleName(xml){
                           (showNext), by id; the pattern on show, by its name; the
                           standard's two, its window's (its Scherrer's and its Rietveld's)
      resList              the Results' list, each card's section in it
+     io                   the Import Options window (importopts.js importInfo, v630): how each
+                          pattern was read, nothing to set
      deck                 the cards (cards.js), made once their callbacks exist
      hist                 its history (utils.js registerHistory)
 ========================================================= */
 // An XRPD tab's instance (utils.js makeInstance: ctx { key, root, layer, shown }).
 function createXrd(ctx){
   const S = makeState(ctx);
+  // The file list's Import Options… (v630): nothing to set, how each pattern was read.
+  S.io = importInfo({ layer: S.layer, button: S.$('xrdImportOpts'), what: 'XRPD', rows: ()=> S.allFiles.map(f=> M.importRow(f, M.keptScans(f))) });
   // Delegated click handling for dynamically generated alert dismiss buttons.
   S.root.addEventListener('click', e=> onDismiss(S, e));
   setupDropzone(S.$('xrdDropzone'), S.$('xrdFiles'), fileList => onDrop(S, fileList));
@@ -136,7 +141,7 @@ function createXrd(ctx){
 }
 function makeState({ key, root, layer, shown }){
   const $ = id => root.querySelector('#' + id);
-  const S = { key, root, layer, shown, $, allFiles: [], files: [], curIdx: 0, stdFile: null, deck: null, loadAlerts: '', leftOut: '', uploadAlerts: '',
+  const S = { key, root, layer, shown, $, allFiles: [], files: [], curIdx: 0, stdFile: null, deck: null, io: null, loadAlerts: '', leftOut: '', uploadAlerts: '',
     peaksModal: null, rvModal: null, openModal: null, stdSaid: NO_SAID, stdPeaks: null, stdRv: null, live: new Map(), cardsNext: null, patNext: null, stdNext: null, resList: null, hist: null,
     staging: false, due: new Set(), dueT: 0, dueHeld: false, dueWait: [] };
   S.onStdKey = e => onStdKey(S, e);
@@ -168,6 +173,7 @@ function apiOf(S){
 }
 function destroy(S){
   clearTimeout(S.dueT); S.dueT = 0; dueDone(S);
+  S.io.close();
   [...rvCards(S)].forEach(i=>{ try { i.cancel(false); } catch(e){} });
   try { S.stdRv.cancel(false); } catch(e){}
   closeStd(S);
@@ -308,6 +314,7 @@ function afterFilesChange(S){
   S.files = includedOf(S.allFiles);
   setTabLoaded(S.key, S.allFiles.length || S.stdFile ? 1 : 0);
   renderUnifiedFileList(S.$('xrdFileTableWrap'), S.allFiles, fileCallbacks(S));
+  S.io.paint();
   rebuildXrdAlerts(S);
   if (S.curIdx >= S.files.length) S.curIdx = Math.max(0, S.files.length-1);
   S.$('xrdAnalyses').style.display = S.files.length ? 'block' : 'none';

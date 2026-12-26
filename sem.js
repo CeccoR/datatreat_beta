@@ -6,6 +6,7 @@ import * as M from './sem-model.js';
 import * as H from './sem-html.js';
 import { markSeen, backFix } from './alerts.js';
 import { numText } from './textdata.js';
+import { importInfo } from './importopts.js';
 
 /* =========================================================
    SEM MODULE
@@ -349,6 +350,8 @@ const HOLD_MS = 300;
      view, off, offKey, imgTimer, canvas, host, ed, tool, drag, zoomBox   the crop editor
      groupFull, groupsBox, groupsCard, gdrag   the groups' box, its height, a drag in it
      figApi, figOpening   the figure composer (sem-figure.js)
+     io                   the Import Options window (importopts.js importInfo, v630): how each
+                          image was read, nothing to set
    Each is a function at module level of S, not a closure inside createSem: what a listener
    holds is what it is handed.
 ========================================================= */
@@ -365,10 +368,12 @@ function createSem({ key, root, layer, shown }){
     intensity: { ...M.INT_DEF }, groupInt: {}, lineOf: new WeakMap(), line: 0, lines: 0, alertsOf: new Map(),
     owner: {}, loading: null, waiting: 0, gen: 0, queue: Promise.resolve(), renderQueued: false, hist: null, nav: null,
     view: { s: 1, ox: 0, oy: 0 }, off: null, offKey: null, imgTimer: 0, canvas: null, host: null, ed: null, tool: null, drag: null, zoomBox: null,
-    groupFull: null, groupsBox: null, groupsCard: null, gdrag: null, figApi: null, figOpening: false, me: null,
+    groupFull: null, groupsBox: null, groupsCard: null, gdrag: null, figApi: null, figOpening: false, me: null, io: null,
   };
   // The image selector (snav.js), its markup first: the module finds its arrows by their ids.
   S.$('semNav').innerHTML = snavHtml({ prev: 'semPrev', idx: 'semIdx', next: 'semNext', name: 'semCurName', what: 'image' });
+  // The file list's Import Options… (v630): nothing to set, how each image was read.
+  S.io = importInfo({ layer, button: S.$('semImportOpts'), what: 'SEM', rows: ()=> S.allFiles.map(f=> M.importRow(f, info(f))) });
   root.addEventListener('click', e=> alertClicked(S, e));
   wireLoading(S);
   S.hist = registerHistory(key, ()=> snapshot(S), s=> restore(S, s));
@@ -413,6 +418,7 @@ function destroy(S){
   S.ac.abort();
   hide(S);
   if (S.figApi && S.figApi.open){ try { S.figApi.close(); } catch(e){} }
+  S.io.close();
   insts.delete(S.me);
   scheduleEvict();
 }
@@ -560,6 +566,7 @@ function filesChanged(S){
   setTabLoaded(S.key, S.allFiles.length);
   // The list's rows map onto allFiles by index; the download needs the RawRef.
   renderUnifiedFileList(S.$('semFileTableWrap'), M.listView(S), fileCallbacks(S));
+  S.io.paint();
   S.$('semWorkspace').style.display = S.files.length ? 'block' : 'none';
   S.$('semGroupsCard').style.display = S.files.length ? 'block' : 'none';
   M.syncGroups(U, S);

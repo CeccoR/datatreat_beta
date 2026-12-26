@@ -297,8 +297,9 @@ const altLines = (f, u)=> f.altExport === true ? [`${u.esc(f.name)}: the alterna
    (v573; to v620 two tables paired, and two files of raw chromatograms, said too, by the file
    paired with the row's, a project's: v621 unpaired as it opens, gc-model.js unpairRows). */
 const pairNotes = (r, u)=> isTcd(r) && !r.mate ? [{ what: 'check', key: 'alone', line: `${u.esc(r.name)}: raw chromatograms with no table: shown in Integration, left out of Analysis, with no injection times.`, files: [r] }] : [];
-// A table a project opened from the injections it holds, not from its bytes (U8: gc-model.js heldOf).
-const heldLines = (f, u)=>{ const t = heldOf(f); return t ? [`${u.esc(f.name)}: ${u.esc(t)}.`] : []; };
+// A table a project opened from the injections it holds, not from its bytes (U8: gc-model.js heldOf;
+// x the options the tables are read with).
+const heldLines = x => (f, u)=>{ const t = heldOf(f, x); return t ? [`${u.esc(f.name)}: ${u.esc(t)}.`] : []; };
 /* What the reading of a row's raw chromatograms said (v615, gc-tcd-read.js readTcd's note:
    lines left out, gaps in the time, points that are no number; v616 one line a file, to v615 a
    line each), to check, about that file (heading its row or its pair's second). `tcdOf(f)`, raw
@@ -310,11 +311,12 @@ const tcdNotes = (r, u, tcdOf)=> [r, r.mate].filter(f=> isTcd(f) && tcdOf(f).not
    chromatograms with no table, then the tables' rows left out, their injections out of time
    order (v620) and empty cells, then the raw chromatograms' reading; a project opened, the
    tables not read again from their bytes; how they were read, the tables' dates, then their
-   alternative export (these fixed by the file's bytes: no key). */
-export function fileNotes(all, u, tcdOf){
+   alternative export (these fixed by the file's bytes: no key). x: the options the tables are
+   read with (importopts-model.js optsFor's). */
+export function fileNotes(all, u, tcdOf, x){
   const tables = all.filter(isTable), by = (what, list, lines)=> list.flatMap(f=> lines(f, u).map(line=> ({ what, line, files: [f] })));
   return [...all.flatMap(r=> pairNotes(r, u)), ...by('check', tables, badDateLines), ...by('check', tables, orderLines), ...by('check', tables, blankLines), ...all.flatMap(r=> tcdNotes(r, u, tcdOf)),
-    ...by('opened', tables, heldLines), ...by('read', tables, dayMonthLines), ...by('read', tables, altLines)];
+    ...by('opened', tables, heldLines(x)), ...by('read', tables, dayMonthLines), ...by('read', tables, altLines)];
 }
 
 /* Where a card's values came from, said at its top (v544): the samples re-integrated, and

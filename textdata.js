@@ -25,6 +25,9 @@
    of ';', ',', tab in its header line, and took off the quotes at a field's ends but split
    on a separator inside them ("0,5089" in a ','-file); DRS read no quotes; neither read a
    run of spaces.
+   What a module's Import Options set (v630, importopts-model.js): the encoding, the separator,
+   the decimal mark and the lines skipped at the top, each Automatic by default (all of the
+   above); textReader gives the reader of a format, readXY, readTable and readColumns take it.
    No DOM here: the tests run it in Node.
 ========================================================= */
 
@@ -42,10 +45,22 @@ export function textEncoding(b){
   if (even > n/2 && odd < n/8) return 'utf-16be';
   return 'utf-8';
 }
-// A file's text from its bytes, the mark of its encoding taken off.
-export function decodeText(bytes){
-  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  return new TextDecoder(textEncoding(b)).decode(b);
+/* A file's text from its bytes, the mark of its encoding taken off: in `enc` where it is given
+   (Import Options: utf-8, utf-16le, utf-16be, windows-1252), else in the one textEncoding finds;
+   UTF-8 that is not valid UTF-8, as Windows-1252 (v630: an instrument's file written in the
+   system's 8-bit code page, "Wellenlänge" or "µm" in it, was read with U+FFFD in their place). */
+export function decodeText(bytes, enc = ''){
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), e = enc || textEncoding(b);
+  if (enc || e !== 'utf-8') return new TextDecoder(e).decode(b);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch(err){ return new TextDecoder('windows-1252').decode(b); }
+}
+// The text with its first n lines made blank (Import Options' lines skipped): the lines after
+// them keep their numbers, and textLines leaves the blank ones out.
+export function skipLines(text, n){
+  if (!(n > 0)) return text;
+  const parts = text.split(/(\r\n|\r|\n)/);
+  for (let i = 0; i < parts.length && i < 2*n; i += 2) parts[i] = '';
+  return parts.join('');
 }
 export const textLines = text => text.split(/\r\n|\r|\n/).filter(l=> l.trim());
 
@@ -86,6 +101,18 @@ export function parseNum(s){
 // A field that is a number and nothing else: what the separators are told apart by
 // ('250 37,5' split on ',' gives '250 37', which parseNum would take for 250).
 export const isNum = s => s != null && (NUM.test(s = String(s).trim()) || GROUPED.test(s));
+/* The same with the decimal mark given (Import Options, v630): '.' or ','; the other mark then
+   only ever groups the thousands (1,234.5 and 1.234,5; 1,234 is 1234 under '.'), and a number
+   holding it otherwise is none ('0,5' under '.'). */
+const DEC_NUM = { '.': /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/, ',': /^[+-]?(\d+(,\d*)?|,\d+)([eE][+-]?\d+)?$/ };
+const DEC_GROUPED = { '.': /^[+-]?\d{1,3}(,\d{3})+(\.\d*)?([eE][+-]?\d+)?$/, ',': /^[+-]?\d{1,3}(\.\d{3})+(,\d*)?([eE][+-]?\d+)?$/ };
+function parseDec(s, dec){
+  if (s == null) return NaN;
+  s = String(s).trim();
+  const g = dec === '.' ? ',' : '.', t = DEC_GROUPED[dec].test(s) ? s.split(g).join('') : s;
+  return t.includes(g) ? NaN : parseFloat(dec === ',' ? t.replace(',', '.') : t);
+}
+const isDec = (s, dec)=> s != null && (DEC_NUM[dec].test(s = String(s).trim()) || DEC_GROUPED[dec].test(s));
 
 /* ---- A numeric field of the page (CLAUDE.md, v619: every one reads and shows so, through
    utils.js takeNum and numField) ----
@@ -107,12 +134,29 @@ export function fieldNum(s, whole = false){
    from 1e21); none (null, NaN) an empty field. */
 export const numText = v => Number.isFinite(v) ? String(v) : '';
 
+/* ---- A text format (Import Options, v630: importopts-model.js) ----
+   { enc, sep, dec, skip }: the encoding (decodeText), the separator (one of SEPS; ' ' a run of
+   spaces, of two or more first: '  ' then ' '), the decimal mark ('.' or ','), the lines skipped
+   at the top (skipLines); '' and 0 Automatic. Its reader: { seps (the separators tried), sep and
+   dec (the format's, '' Automatic), parseNum, isNum, text(bytes) (decoded, its lines skipped) }.
+   The Automatic one (AUTO) is the reading above, which every function here takes by default. */
+export function textReader(fmt){
+  const { enc = '', sep = '', dec = '', skip = 0 } = fmt || {};
+  return {
+    seps: !sep ? SEPS : sep === ' ' ? ['  ', ' '] : [sep], sep, dec,
+    parseNum: dec ? s => parseDec(s, dec) : parseNum, isNum: dec ? s => isDec(s, dec) : isNum,
+    text: bytes => skipLines(decodeText(bytes, enc), skip),
+  };
+}
+export const AUTO = textReader();
+
 /* The separator a file is written with: the one under which `fit(rows, sep)`, its lines
    split into fields, takes the most, on a tie the first of SEPS. `fit` gives { score,
-   ...what it read } or null (none, or not this separator). → { sep, rows, ...that } or null. */
-function bestSep(lines, fit){
+   ...what it read } or null (none, or not this separator); `seps` those tried (a reader's).
+   → { sep, rows, ...that } or null. */
+function bestSep(lines, fit, seps = SEPS){
   let best = null;
-  for (const sep of SEPS){
+  for (const sep of seps){
     const rows = lines.map(l=> splitFields(l, sep)), r = fit(rows, sep);
     if (r && r.score > 0 && (!best || r.score > best.score)) best = { sep, rows, ...r };
   }
@@ -127,8 +171,9 @@ function bestSep(lines, fit){
    ('350,5 0,523' on ',': 350 | 5 0 | 523); with no line of those under any separator,
    any field parseNum reads (to v489 the only test). Each line gives its first two
    fields, as they stand (one empty: nothing).
+   R: the reader (textReader) of the file's format, Automatic by default.
    → { sep, rows, x, y } or null. */
-export function readXY(lines){
+export function readXY(lines, R = AUTO){
   const fit = num => rows =>{
     let score = 0;
     for (const r of rows){
@@ -139,10 +184,10 @@ export function readXY(lines){
     }
     return { score };
   };
-  const t = bestSep(lines, fit(isNum)) || bestSep(lines, fit(s=> isFinite(parseNum(s))));
+  const t = bestSep(lines, fit(R.isNum), R.seps) || bestSep(lines, fit(s=> isFinite(R.parseNum(s))), R.seps);
   if (!t) return null;
   const x = [], y = [];
-  for (const r of t.rows){ const a = parseNum(r[0]), b = parseNum(r[1]); if (isFinite(a) && isFinite(b)){ x.push(a); y.push(b); } }
+  for (const r of t.rows){ const a = R.parseNum(r[0]), b = R.parseNum(r[1]); if (isFinite(a) && isFinite(b)){ x.push(a); y.push(b); } }
   return x.length ? { sep: t.sep, rows: t.rows, x, y } : null;
 }
 
@@ -181,20 +226,21 @@ const cut = (a, b)=> /^[+-]?\d+$/.test(a) && /^\d+([eE][+-]?\d+)?$/.test(b || ''
    whose names a run of single spaces splits, 'Wavelength (nm) R (%)' two columns in four
    fields; GC gives none, and reads as it did to v509). `head` is given the lines' fields
    and the line's place too (rows, h), for a header of several lines (GC's alternative
-   export, v539: its gases named on a line under it).
+   export, v539: its gases named on a line under it). R: the reader of the file's format (its
+   separators; under a decimal '.' a ',' never cuts a number).
    → { sep, cols, rows (those lines) } or null. */
-export function readTable(lines, head, isRow){
+export function readTable(lines, head, isRow, R = AUTO){
   return bestSep(lines, (rows, sep)=>{
     for (let h = 0; h < rows.length; h++){
       const cols = head(rows[h], sep, rows, h);
       if (!cols) continue;
       const n = cols.n || width(rows[h]), body = rows.slice(h + 1), data = body.filter(r=> isRow(r, cols));
-      if (sep === ',' && data.some(r=> width(r) > n && r.some((c, i)=> cut(c, r[i + 1])))) return null;
+      if (sep === ',' && R.dec !== '.' && data.some(r=> width(r) > n && r.some((c, i)=> cut(c, r[i + 1])))) return null;
       if (sep[0] === ' ' && data.some(r=> r.length !== (cols.n || rows[h].length))) return null;
       return { score: data.length, cols, rows: body };
     }
     return null;
-  });
+  }, R.seps);
 }
 
 /* A table of columns, as the Figure module reads any file: under whatever lines come
@@ -213,23 +259,24 @@ export function readTable(lines, head, isRow){
    each group of columns: "series 1",,,"series 2" over x,y,y,x,y), as Origin and the
    spreadsheets write several series side by side.
    → { sep, n (columns), head (the header's fields, or null), titles (that line's fields,
-   or null), rows (the data's fields, each n long) } or null. */
+   or null), rows (the data's fields, each n long) } or null. R: the reader of its format.
+   */
 const TWO = /^[+-]?[\d.,]+(e[+-]?\d+)?(;|\t| +)[+-]?[\d.,]+/i;
-export function readColumns(lines){
-  const t = bestSep(lines, rows =>{
-    const ok = rows.map(r=> r.some(isNum) && !r.some(c=> TWO.test(c))), n = commonWidth(rows.filter((_, i)=> ok[i]));
+export function readColumns(lines, R = AUTO){
+  const isN = R.isNum, t = bestSep(lines, rows =>{
+    const ok = rows.map(r=> r.some(isN) && !r.some(c=> TWO.test(c))), n = commonWidth(rows.filter((_, i)=> ok[i]));
     if (!n) return null;
     let score = 0, first = -1;
-    rows.forEach((r, i)=>{ if (ok[i] && fits(r, n)){ score += r.filter(isNum).length; if (first < 0) first = i; } });
+    rows.forEach((r, i)=>{ if (ok[i] && fits(r, n)){ score += r.filter(isN).length; if (first < 0) first = i; } });
     return { score, n, first, ok };
-  });
+  }, R.seps);
   if (!t) return null;
   const { n, first, ok } = t, pad = r => Array.from({ length: n }, (_, c)=> r[c] == null ? '' : r[c]);
   const h = first > 0 ? t.rows[first - 1] : null;
-  const head = h && width(h) <= n && width(h) >= Math.min(n, 2) && h.some(c=> c !== '' && !isNum(c)) ? pad(h) : null;
+  const head = h && width(h) <= n && width(h) >= Math.min(n, 2) && h.some(c=> c !== '' && !isN(c)) ? pad(h) : null;
   const rows = t.rows.slice(first).filter((r, i)=> ok[first + i]).map(pad);
   const tl = head && first > 1 ? t.rows[first - 2] : null, named = tl ? tl.slice(0, n).filter(c=> c !== '') : [];
-  const titles = tl && width(tl) <= n && tl[0] !== '' && named.length >= 2 && named.length < n && !named.some(isNum) ? pad(tl) : null;
+  const titles = tl && width(tl) <= n && tl[0] !== '' && named.length >= 2 && named.length < n && !named.some(isN) ? pad(tl) : null;
   return { sep: t.sep, n, head, titles, rows };
 }
 /* A column's name as a header writes it, and its unit: 'Wavelength (nm)', 'Wavelength

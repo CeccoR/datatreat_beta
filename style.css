@@ -2585,6 +2585,30 @@ html:has(.modal-backdrop:not([style*="none"])) { overflow: hidden; scrollbar-gut
   box-shadow: 0 12px 40px rgba(0,0,0,0.5);
 }
 .modal-box label { display: block; margin-top: 12px; }
+/* ===== Import Options (v630, importopts.js): the file list's button, at its right over the
+   list (there with no file loaded too: the options are set before a drop), and its window: the
+   sections (the text format, the module's own) as a settings window's rows, the files a block
+   each (their name, how each was read, their own fields), which wrap at a phone's width. A
+   file not read with the options set, in the warning colour. DRS's note a button opening it. */
+.filelist-bar { display: flex; justify-content: flex-end; margin: 12px 0 0; }
+.filelist-bar + div:not(:empty) { margin-top: 8px; }
+button.btn.io-btn { padding: 5px 12px; font-size: 12px; }
+.modal-box.io-box { width: min(620px, 94vw); }
+.modal-box.io-box.io-wide { width: min(980px, 96vw); }
+.io-box:focus { outline: none; }
+.io-box .confirm-head h3 .txt-meta { font-weight: 400; margin-left: 6px; }
+.io-intro { margin: 8px 0 6px; font-size: 12px; line-height: 1.5; }
+.io-box .param-head { margin-bottom: 8px; }
+.io-file { padding: 9px 0; border-top: 1px solid var(--line); min-width: 0; }
+.io-file:first-child { border-top: none; padding-top: 2px; }
+.io-fname { font-size: 13px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.io-read { margin-top: 2px; font-size: 12px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+.io-file.is-bad .io-read { color: var(--warn); }
+.io-own { margin-top: 7px; }
+.io-none { margin: 0; font-size: 12px; }
+.io-extra:empty { display: none; }
+button.io-note { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
+button.io-note:hover { color: var(--accent); }
 /* A question in a window (utils.js confirmModal): its title and × in a row, as the XRPD
    standard's window's head; the message; the answers at the foot, the primary last, as
    Save as… has them. They share the width equally, so they sit centred whatever their
@@ -3520,18 +3544,16 @@ button.an-add.is-drop { border-color: var(--accent); }
    5 px under it stacked) and its list scrolling in the room left. */
 :root.narrow-layout .fig-side > .param-head { margin-top: 5px; }
 .fig-pside > .pside-col.fig-side { gap: 0; }
-/* The Data card: the roles' box at the right of the file's arrows; the file's table whole,
-   across the card (v534: to v533 a Plot card's chart's width, the series' names beside it),
-   in a box as tall as a Plot card's chart (two thirds of the card's width less the .pside
-   gap, at φ : 1; the card's width, stacked), scrolling both ways inside it, the series'
-   names, the roles and the header staying at its top. At an end of it the wheel and the
-   touch go on to scroll the page (v534: to v533 overscroll-behavior: contain kept them in
-   the box, and the page did not scroll while the pointer was over it). */
+/* The columns (v630: in the Import Options window; the Data card to v628): the roles' box at
+   the right of the file's arrows; the file's table whole, across the window, in a box at
+   φ : 1 of its width and no taller than half the screen (to v628 a Plot card's chart's
+   height), scrolling both ways inside it, the series' names, the roles and the header staying
+   at its top. At an end of it the wheel and the touch go on to scroll the window (v534: to
+   v533 overscroll-behavior: contain kept them in the box). */
 .fig-data { container-type: inline-size; }
-.fig-data-nav { justify-content: space-between; flex-wrap: wrap; }
+.fig-data-nav { justify-content: space-between; flex-wrap: wrap; margin-top: 10px; }
 .fig-data-nav > .fig-same { margin: 0 0 0 auto; }
-.fig-head-wrap { overflow: auto; width: 100%; height: calc((100cqw - 16px) * 2 / 3 / 1.618); min-height: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); }
-:root.narrow-layout .fig-head-wrap { height: calc(100cqw / 1.618); }
+.fig-head-wrap { overflow: auto; width: 100%; height: min(50vh, calc(100cqw / 1.618)); min-height: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); }
 .fig-head-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 table.fig-cols { border-collapse: separate; border-spacing: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
 table.fig-cols thead { position: sticky; top: 0; z-index: 1; }

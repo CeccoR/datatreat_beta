@@ -94,8 +94,8 @@ test('a kinetics file read: columns, names, units, details; kept by its bytes', 
   assert.equal(M.tableOf(f), M.tableOf({ rawBytes: b })); assert.equal(M.traceOf(f).name, 'Sample <2>');
   assert.equal(M.traceOf({ rawBytes: b, k: 5 }), null); assert.equal(M.traceOf({ rawBytes: b, k: '1' }), null); assert.equal(M.tableOf({ rawBytes: [1] }), null);
   assert.equal(M.tableOf({ rawBytes: enc('x\n') }), null);
-  const b2 = enc('x'), t = { traces: [], n: 0 }; M.keepTable(b2, t); assert.equal(M.tableOf({ rawBytes: b2 }), t);
-  assert.equal(M.readBytes(b).n, 2);
+  assert.equal(M.tableAs(b).n, 2); assert.equal(M.tableAs(b), M.tableOf(f), 'one reading of its bytes');
+  assert.deepEqual(M.tableAs(enc('x\n')), { error: 'no columns of time and absorbance found' });
   assert.equal(M.tipOf({ rawBytes: b, k: 0, src: 'k.csv' }), 'Wavelength: 350 nm\nCollection time: 7/23/2025 1:15:02 PM\nFile: k.csv');
   assert.equal(M.tipOf({ rawBytes: b, k: 1, name: 'n' }), 'Wavelength: 352.5 nm\nFile: n');
   assert.equal(M.tipOf({ k: 0 }), '');
@@ -248,9 +248,8 @@ export function caseOf(seed){
 export function loadCase(c){
   const all = [];
   for (const file of c.files){
-    const rawBytes = enc(file.text), t = M.readBytes(rawBytes);
-    if (!t || t.error) continue;
-    M.keepTable(rawBytes, t);
+    const rawBytes = enc(file.text), t = M.tableAs(rawBytes);
+    if (t.error) continue;
     t.traces.forEach((tr, k)=>{ if (tr) all.push(M.traceRec(file.name, t, k, tr, rawBytes, PAGE.nextColor(all), M.DEF.minProm)); });
   }
   const S = { all: all.map(f=> M.fileIn({ ...f })).filter(Boolean), curName: null, ...M.stateIn(U, c.state) };

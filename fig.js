@@ -13,7 +13,8 @@ import { numText } from './textdata.js';
 
    Plots of the user's own tables: CSV and text files of columns, read as DRS and GC read
    theirs (textdata.js: the encoding, the separator, the decimal mark, the quotes and the
-   header found from the file). The Data card shows one file's head, the header and its
+   header found from the file, or set in its Import Options). Its columns (the Import Options
+   window's, v630; the Data card to v628) show one file's head, the header and its
    first rows, a role over each column (x, y, its errors, or none) as Origin gives them;
    each y is a series, with the x before it and its errors. The Plot cards (cards.js),
    none at first, each an XY plot, a bar chart or a box plot of series of any files, its
@@ -37,6 +38,9 @@ import { numText } from './textdata.js';
    drawing each series in its trace's colour (to v533 by its place in the plot); the Data
    card's list of series gone, the table across the card (as tall as a Plot card's chart)
    and the series named in place in its line over their columns.
+   v630: the Data card's columns (its file selector, the roles alike, the table) in the
+   Import Options window (importopts.js), with the text format (the user's request); the
+   card gone.
 
    MADE PER TAB, as every module (utils.js registerModule): createFig is the module's
    factory, each open Custom tab that is awake an instance of its own, made of its copy of
@@ -49,7 +53,7 @@ import { numText } from './textdata.js';
    series and what they plot, a file and a card as a project holds them, the trace list's
    rows and changes, the plots' series, ranges, bars, boxes and CSVs) in fig-model.js, its
    words and markup in fig-html.js, both tested in Node. Here the page: the instance's
-   state (S), the Data card, the Plot cards, the Add series window and their listeners.
+   state (S), the columns, the Plot cards, the Add series window and their listeners.
    Each is a function at module level of S, not a closure inside createFig (to v561 one of
    552 lines): what a listener holds is what it is handed.
 ========================================================= */
@@ -71,9 +75,10 @@ const P = H.P;
                           label, color, rawBytes, roles (a role a column), names (the series'
                           names typed, by column), colors, out }
      same                 the roles of the file on show go to every file
-     shownName, fileNext  the file the Data card shows (and a wake's: showNext)
+     shownName, fileNext  the file the columns show (and a wake's: showNext)
      order                the trace list's order, by the series' keys (fig-model.js tracesOf)
-     fileNav              the Data card's file selector (snav.js)
+     data, d(id)          the columns' part of the Import Options window, an element of it by id
+     fileNav              the columns' file selector (snav.js)
      pick, pickBody       the Add series window, its files' box
      pickFor, pickFrom    the card it is open for, the element focused before it
      onPickKey            its Escape (a document listener while it is open)
@@ -85,7 +90,6 @@ function createFig(ctx){
   S.kit = moduleKit('fig', kitHooks(S));
   S.allFiles = S.kit.all;
   wireDrop(S);
-  wireData(S);
   wirePick(S);
   S.deck = S.kit.deck(deckHooks(S));
   // A new project starts with no plot: + adds one, of the kind chosen.
@@ -94,10 +98,10 @@ function createFig(ctx){
 }
 function makeState({ key, root, layer, shown }){
   const $ = id => root.querySelector('#' + id);
-  // The file selector of the Data card (snav.js), its markup first: found by its ids after.
-  $('figFileNav').innerHTML = snavHtml({ prev: 'figFilePrev', idx: 'figFileIdx', next: 'figFileNext', name: 'figFileName', what: 'file', keys: false });
   const S = { key, root, layer, shown, $, stale: false, drawnAt: '', same: false, shownName: null, fileNext: null, order: [],
-    kit: null, allFiles: null, fileNav: null, pick: null, pickBody: null, pickFor: null, pickFrom: null, deck: null };
+    kit: null, allFiles: null, data: null, fileNav: null, pick: null, pickBody: null, pickFor: null, pickFrom: null, deck: null };
+  // (the columns' elements, in the Import Options window: found by their ids there, wireData)
+  S.d = id => S.data.querySelector('#' + id);
   S.onPickKey = e => onPickKey(S, e);
   return S;
 }
@@ -107,12 +111,17 @@ function kitHooks(S){
     root: S.root, key: S.key, layer: S.layer,
     traces: cb => traceList(S, cb),
     refresh: ()=> afterFilesChange(S),
-    // A label or a colour changed: the Data card's list and the series' files say it anew.
+    // A label or a colour changed: the columns and the series' files say it anew.
     redraw: ()=>{ renderData(S); S.deck.records.forEach(a=> paintPanel(S, a)); updateAll(S, true); },
     cleared: ()=>{ S.shownName = null; S.order = []; },
+    /* Its Import Options (v630): the text format, how each file was read, and its columns (the
+       Data card to v628, the user's request: its file selector, the roles alike, the table). */
+    importOpts: { what: 'Custom', ...M.IMPORT, wide: true, rows: ()=> S.allFiles.map(f=> M.importRow(f, S.kit.optsFor(f.name))),
+      extra: { html: H.dataHtml(snavHtml({ prev: 'figFilePrev', idx: 'figFileIdx', next: 'figFileNext', name: 'figFileName', what: 'file', keys: false })),
+        wire: el =>{ S.data = el; wireData(S); }, paint: ()=> renderData(S) } },
     snapshot: ()=> M.stateOf(S.same, S.order, S.deck.records, S.deck.saved),
-    // A file as a restore takes it (fig-model.js fileIn).
-    file: f => M.fileIn(U, f),
+    // A file as a restore takes it (fig-model.js fileIn: read with its options x).
+    file: (f, x)=> M.fileIn(U, f, x),
     restore: s => restore(S, s),
     redrawTab: ()=> redrawTab(S),
     // One CSV a plot with series, named after it: what it plots.
@@ -132,7 +141,7 @@ function deckHooks(S){
 // What it gives utils.js and tabs.js.
 function apiOf(S){
   return {
-    // The file the Data card shows: kept as the tab sleeps and in its record (tabs.js).
+    // The file the columns show: kept as the tab sleeps and in its record (tabs.js).
     shows(){ return M.showsOf(S.allFiles, S.shownName); },
     showNext(v){ S.fileNext = M.showNextIn(U, v); },
     destroy(){ closePick(S, false); S.pick.remove(); S.kit.destroy(); },
@@ -157,11 +166,10 @@ function redrawTab(S){
 // Files dropped: each read as a table (textdata.js), its roles its titles' or the
 // defaults (firstRoles), or the file on show's with `same`; the table kept by the file's bytes.
 function wireDrop(S){
-  S.kit.dropText(text =>{
-    const t = M.readTableText(text);
-    return t ? { roles: M.firstRoles(t), names: {}, table: t } : { error: 'no column of numbers found' };
+  S.kit.dropText((text, bytes, x)=>{
+    const t = M.tableAs(bytes, x, text);
+    return t ? M.withFmt({ roles: M.firstRoles(t), names: {} }, x) : { error: 'no column of numbers found' };
   }, had =>{
-    S.allFiles.slice(had).forEach(f=> M.keepTable(f));
     const src = shownFile(S);
     if (S.same && src) M.giveRoles(S.allFiles.slice(had), src);
     afterFilesChange(S);
@@ -199,7 +207,7 @@ function traceCb(S, ts, cb){
       repaint(S);
     },
     onReorder(from, to){ S.order = M.reordered(ts, from, to); afterFilesChange(S); },
-    // (a series renamed as in the Data card: empty, or as its header names it, back to that name)
+    // (a series renamed as in the columns: empty, or as its header names it, back to that name)
     onLabelChange(i, v){
       const t = ts[i];
       if (!t) return;
@@ -209,7 +217,7 @@ function traceCb(S, ts, cb){
     onRemove: i => removeTrace(S, ts[i], cb),
   };
 }
-/* A trace removed: its column, and its error's, no longer used (the Data card's roles,
+/* A trace removed: its column, and its error's, no longer used (the columns' roles,
    —); its file's last, or a file of none, the file removed. */
 function removeTrace(S, t, cb){
   if (!t) return;
@@ -217,13 +225,13 @@ function removeTrace(S, t, cb){
   M.dropSeries(t);
   afterFilesChange(S);
 }
-/* A series renamed, in the trace list or in place over its columns in the Data card (one
-   name). From the Data card (`inPlace`) its fields there take the name and the head is
+/* A series renamed, in the trace list or in place over its columns in the columns' table (one
+   name). From the table (`inPlace`) its fields there take the name and the head is
    not drawn anew, so the focus, gone on to another field, stays there. */
 function rename(S, f, col, v0, def, inPlace){
   const { v, names } = M.namesWith(f.names, col, v0, def);
   f.names = names;
-  if (inPlace) S.$('figHead').querySelectorAll(`thead input[data-col="${col}"]`).forEach(inp=>{ inp.value = v || def; });
+  if (inPlace) S.d('figHead').querySelectorAll(`thead input[data-col="${col}"]`).forEach(inp=>{ inp.value = v || def; });
   S.kit.showFiles();
   if (!inPlace) renderData(S);
   S.deck.records.forEach(a=> paintPanel(S, a));
@@ -238,28 +246,31 @@ function repaint(S){
   S.kit.commit();
 }
 
-/* ---- The Data card: the file on show (its arrows, as the other modules' samples: a view,
+/* ---- The columns (v630: in the Import Options window; the Data card to v628): the file on
+   show (its arrows, as the other modules' samples: a view,
    no step of the history), the roles of all files alike on its line, and the file's
    table across the card, a role over each column and its series' names over them
    (fig-html.js headHtml, nameCells) ---- */
 const shownFile = S => M.shownFileOf(S.allFiles, S.shownName);
+// (drawn while the window is open alone: as it opens, importopts.js paints it)
 function renderData(S){
-  const card = S.$('figDataCard');
-  card.style.display = S.allFiles.length ? '' : 'none';
+  if (!S.kit.io.isOpen()) return;
   const f = shownFile(S);
+  S.d('figDataNone').style.display = f ? 'none' : '';
+  S.d('figDataFile').style.display = f ? '' : 'none';
   if (!f) return;
   S.shownName = f.name;
   const fi = S.allFiles.indexOf(f), t = M.tableOf(f);
   S.fileNav.update();
-  S.$('figSame').checked = S.same;
+  S.d('figSame').checked = S.same;
   const ss = M.seriesOfFile(U, S.allFiles, f, fi);
   paintTable(S, t, H.headHtml(ss, f.roles, t, HU));
-  S.$('figWarn').innerHTML = H.warnHtml(M.shortOf(S.allFiles, f, t, S.same), f, t, HU);
+  S.d('figWarn').innerHTML = H.warnHtml(M.shortOf(S.allFiles, f, t, S.same), f, t, HU);
 }
 // The head: the series' names over their columns, the roles, the header. The rows, all
 // of them, built once a file shown (its table's), its scroll kept while it stays.
 function paintTable(S, t, head){
-  const box = S.$('figHead');
+  const box = S.d('figHead');
   if (box._t === t && box.querySelector('thead')) box.querySelector('thead').innerHTML = head;
   else {
     box._t = t;
@@ -282,18 +293,18 @@ function rolesChanged(S){
 function stepFile(S, d){ const n = S.allFiles.length, f = shownFile(S); if (n && f){ S.shownName = S.allFiles[(S.allFiles.indexOf(f) + d + n) % n].name; renderData(S); } }
 const shownAt = S => Math.max(0, S.allFiles.indexOf(shownFile(S)));
 function wireData(S){
-  S.$('figFilePrev').addEventListener('click', ()=> stepFile(S, -1));
-  S.$('figFileNext').addEventListener('click', ()=> stepFile(S, 1));
+  S.d('figFilePrev').addEventListener('click', ()=> stepFile(S, -1));
+  S.d('figFileNext').addEventListener('click', ()=> stepFile(S, 1));
   // (its list: any file, straight)
-  S.fileNav = snav(S.$('figFileNav').querySelector('.snav'), { count: ()=> S.allFiles.length, index: ()=> shownAt(S),
+  S.fileNav = snav(S.d('figFileNav').querySelector('.snav'), { count: ()=> S.allFiles.length, index: ()=> shownAt(S),
     label: i=> S.allFiles[i].label, title: i=> S.allFiles[i].name, go: i=> stepFile(S, i - shownAt(S)) });
-  S.$('figSame').addEventListener('change', e=>{ S.same = e.target.checked; rolesChanged(S); });
-  S.$('figHead').addEventListener('change', e=> onRole(S, e));
+  S.d('figSame').addEventListener('change', e=>{ S.same = e.target.checked; rolesChanged(S); });
+  S.d('figHead').addEventListener('change', e=> onRole(S, e));
   /* A series renamed over its columns, taken as the field is left (or on Enter): empty, or
      as its header names it, it goes back to that name; Escape puts back the one it had. */
-  S.$('figHead').addEventListener('focusin', e=>{ if (e.target.matches('input[data-col]')) e.target.dataset.was = e.target.value; });
-  S.$('figHead').addEventListener('change', e=> onNameIn(S, e));
-  S.$('figHead').addEventListener('keydown', onNameKey);
+  S.d('figHead').addEventListener('focusin', e=>{ if (e.target.matches('input[data-col]')) e.target.dataset.was = e.target.value; });
+  S.d('figHead').addEventListener('change', e=> onNameIn(S, e));
+  S.d('figHead').addEventListener('keydown', onNameKey);
 }
 function onRole(S, e){
   const sel = e.target.closest('select[data-col]'), f = shownFile(S);
