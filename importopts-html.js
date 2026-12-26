@@ -5,21 +5,18 @@
    choices } or { …, num, def }).
 ========================================================= */
 import { TEXT_FIELDS } from './importopts-model.js';
+import { winHtml } from './modal.js';
 
-/* The window: its head (the title, ×), what it is for, the sections (the text format, the
-   module's fields), the module's own part (Custom's columns), the files as each was read with
-   their own fields, Done. Its title is the module's (`what`); `info`, a module with nothing to
-   set (XRPD, SEM: importopts.js importInfo). */
+/* The window (modal.js winHtml: its head, what it is for, Done): the sections (the text format,
+   the module's fields), the module's own part (Custom's columns), the files as each was read with
+   their own fields. Its title is the module's (`what`); `info`, a module with nothing to set (XRPD,
+   SEM: importopts.js importInfo). */
 const INTRO = "How this tab's files are read. Automatic is the reading the module does by itself. A change reads every file of the list again from its original bytes, and recomputes; Ctrl+Z undoes it.";
 const INFO = 'How each file was read: its format says all the module needs, and there is nothing to set.';
-export const boxHtml = (what, u, info)=> `<div class="modal-box io-box" role="dialog" aria-modal="true" aria-label="${u.esc(`Import Options: ${what}`)}" tabindex="-1">
-      <div class="confirm-head"><h3 class="txt-head">Import Options <span class="txt-meta">${u.esc(what)}</span></h3><button type="button" class="an-ic confirm-x" data-done aria-label="Close" title="Close">${u.X_SVG(14)}</button></div>
-      <p class="txt-meta io-intro">${info ? INFO : INTRO}</p>
+export const boxHtml = (what, u, info)=> winHtml({ cls: 'io-box', title: 'Import Options', sub: what, intro: info ? INFO : INTRO, body: `
       <div class="io-secs"></div>
       <div class="io-extra"></div>
-      <div class="rvs-sec io-files-sec"><div class="txt-mini param-head"><span>Files</span></div><div class="io-files"></div></div>
-      <div class="dt-modal-foot"><button type="button" class="btn primary" data-done>Done</button></div>
-    </div>`;
+      <div class="rvs-sec io-files-sec"><div class="txt-mini param-head"><span>Files</span></div><div class="io-files"></div></div>` }, u);
 
 /* A field: a select of its choices or a numeric field (utils.js takeNum reads it, the
    window's listener), its value `v`; `part` where it goes ('text', 'mod' or a file's name),

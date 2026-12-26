@@ -1,4 +1,5 @@
 import { esc, X_SVG, takeNum } from './utils.js';
+import { modalWindow } from './modal.js';
 import { TEXT_FIELDS } from './importopts-model.js';
 import * as H from './importopts-html.js';
 
@@ -6,9 +7,10 @@ import * as H from './importopts-html.js';
    IMPORT OPTIONS (v630) — the window, every module's (its markup importopts-html.js's, what it
    sets importopts-model.js's; a module of the module kit gets it from modkit.js, XRPD and SEM,
    which have nothing to set, from importInfo below). It opens from the file list's Import
-   Options… button (and from a file's note, on that file: DRS's %R / F(R)), over the page: Done,
-   ×, Escape and a click beside it close it; the focus goes into it as it opens, stays in it
-   (Tab and Shift+Tab go round its controls) and goes back where it was as it closes.
+   Options… button (and from a file's note, on that file: DRS's %R / F(R)), over the page, a
+   window of modal.js (v631: its own code to v630): Done, ×, Escape and a click beside it close
+   it; the focus goes into it as it opens, stays in it (Tab and Shift+Tab go round its controls)
+   and goes back where it was as it closes.
 
    importOpts({ layer, button, what, spec, get, set, rows, extra, wide }) → { open(name), close(),
    paint(), isOpen(), el }:
@@ -30,19 +32,15 @@ import * as H from './importopts-html.js';
    and the files are (after an undo too), the focus kept on the field it was on.
 ========================================================= */
 const U = { esc, X_SVG };
-const FOCUSABLE = 'button, select, input, textarea, a[href], [tabindex]:not([tabindex="-1"])';
 
 export function importOpts(o){
-  const el = document.createElement('div');
-  el.className = 'modal-backdrop io-modal';
-  el.style.display = 'none';
-  el.innerHTML = H.boxHtml(o.what, U, !o.spec);
-  o.layer.appendChild(el);
-  const box = el.querySelector('.modal-box'), secs = el.querySelector('.io-secs'), list = el.querySelector('.io-files'), extra = el.querySelector('.io-extra');
-  if (o.wide) box.classList.add('io-wide');
+  // (Escape left to a text field of the module's part, which takes it back (Custom's series'
+  // names), and to a menu over the window (a selector's list))
+  const W = modalWindow({ layer: o.layer, cls: 'io-modal', html: H.boxHtml(o.what, U, !o.spec), button: o.button,
+    keep: e => !!(e.target.closest && e.target.closest('.io-extra input[type="text"], .an-menu')) });
+  const { box, isOpen } = W, secs = box.querySelector('.io-secs'), list = box.querySelector('.io-files'), extra = box.querySelector('.io-extra');
+  if (o.wide) box.classList.add('dt-win-wide');
   const spec = o.spec || { text: false, fields: [], per: [] };
-  let from = null;
-  const isOpen = ()=> el.style.display === 'flex';
   const defOf = (part, key)=> (part === 'text' ? TEXT_FIELDS : part === 'mod' ? spec.fields || [] : spec.per || []).find(f=> f.key === key);
   function paint(){
     if (!isOpen()) return;
@@ -59,27 +57,10 @@ export function importOpts(o){
     if (v === undefined) return;
     o.set(t.dataset.part, t.dataset.key, v);
   });
-  box.addEventListener('keydown', e=>{ if (e.key === 'Enter' && e.target.matches('input[type="text"][data-key]')){ e.preventDefault(); e.target.blur(); } });
-  /* Escape closes it (heard first and stopped: a window under it stays), but in a text field of
-     the module's part, which takes it back (Custom's series' names), or in a menu over it (a
-     selector's list); Tab goes round its controls. */
-  const onKey = e =>{
-    if (e.key === 'Escape' && e.target.closest && e.target.closest('.io-extra input[type="text"], .an-menu')) return;
-    if (e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); close(); return; }
-    if (e.key !== 'Tab') return;
-    const fs = [...box.querySelectorAll(FOCUSABLE)].filter(x=> !x.disabled && x.offsetParent !== null);
-    if (!fs.length) return;
-    const i = fs.indexOf(document.activeElement);
-    if (i < 0 || (e.shiftKey ? i === 0 : i === fs.length - 1)){ e.preventDefault(); fs[e.shiftKey ? fs.length - 1 : 0].focus(); }
-  };
   function open(name){
     // (the module's part made as it first opens: its module is whole by then)
     if (o.extra && !extra.firstChild){ extra.innerHTML = o.extra.html; o.extra.wire(extra); }
-    if (!isOpen()){
-      from = document.activeElement;
-      el.style.display = 'flex';
-      document.addEventListener('keydown', onKey, true);
-    }
+    W.open();
     paint();
     // (the module's part as it opens: after, the module draws it itself as its files change)
     if (o.extra) o.extra.paint(extra);
@@ -88,20 +69,8 @@ export function importOpts(o){
     if (row) row.scrollIntoView({ block: 'nearest' });
     (first || box).focus();
   }
-  function close(){
-    if (!isOpen()) return;
-    el.style.display = 'none';
-    document.removeEventListener('keydown', onKey, true);
-    const back = from && from.isConnected ? from : o.button;
-    from = null;
-    if (back && back.focus) back.focus();
-  }
-  // (a press on the box let go beside it, a text selected, is no click beside it)
-  let downOut = false;
-  el.addEventListener('mousedown', e=>{ downOut = e.target === el; });
-  el.addEventListener('click', e=>{ if ((e.target === el && downOut) || e.target.closest('[data-done]')) close(); });
   o.button.addEventListener('click', ()=> open());
-  return { el, open, close, paint, isOpen };
+  return { el: W.el, open, close: W.close, paint, isOpen };
 }
 
 /* The window of a module that has nothing to set (XRPD, SEM: their files say how they are read):

@@ -23,6 +23,7 @@ const ASSETS = [
   './importopts-model.js',
   './importopts-html.js',
   './importopts.js',
+  './modal.js',
   './smooth.js',
   './modkit.js',
   './modcharts.js',
