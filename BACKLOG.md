@@ -227,7 +227,10 @@ was proposed; nothing here is in the code yet.
   - "Suggest from the data": peaks matched to the GC table's columns by correlating their areas;
   - dynamic gases in the later cards.
 
-  Six phases, each releasable alone; awaiting the user's go and the phase to start from.
+  Six phases, each releasable alone. Revised for tcd-9 and the new modals in
+  research/gc-general/PLAN-v629.md (Italian; the setup per Integration card, the tables' gases in
+  GC's Import Options, phase 6 absorbed, phase 5 reduced, order 1 → 2 → 3 → 5 → 4). Postponed (the
+  user's decision, v629): its open questions are put to the user when the work starts.
 - **H₂ and O₂ areas never negative (decided; research/gc-negpeaks/, rounds 1–5; done in
   v623: gc-tcd.js noisePlan and decideSeries, the engine's id tcd-4).**
   - **Value:** the free fit's area, as today.
