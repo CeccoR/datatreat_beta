@@ -54,9 +54,9 @@ const atOrigin = P => P.xmin === P._origXmin && P.xmax === P._origXmax && P.ymin
    take them as made (to v517 a card kept its own, and a tab shown again made all again). */
 const smoothKept = keeper('xrd-smoothing'), procKept = keeper('xrd-peaks', 8), modelOf = new WeakMap();
 /* (v575) A phase's reflections over a pattern's range at a wavelength (xrd-rv-model.js
-   phaseReflections), kept by the phase (one object for one CIF: prepOf) for each; and a
-   sample's assignment (xrd-peaks-model.js sampleAssign), by its processing, under its CIF,
-   λ and 2θ (assignOf). */
+   phaseReflections), kept by the phase (one object for one CIF: prepOf) for each (v631: the
+   range's own and the range widened for a shifted cell, two a pattern); and a sample's assignment
+   (xrd-peaks-model.js refinedAssign), by its processing, under its CIF, λ and 2θ (assignOf). */
 const reflKept = new WeakMap(), asgKept = new WeakMap();
 function reflOf(prep, lam, x0, x1){
   let m = reflKept.get(prep);
@@ -423,13 +423,14 @@ function instrModel(S){
 }
 // The samples' correction, from the standard's model (host.instr).
 const instrOf = S => S.std ? null : S.host.instr();
-// Sample k's assignment (xrd-peaks-model.js sampleAssign: null with no CIF), kept (asgKept).
+// Sample k's assignment (xrd-peaks-model.js refinedAssign, its cell's shift refined from its peaks,
+// v631: null with no CIF), kept (asgKept).
 function assignOf(S, k){
   const pr = S.processed[k], q = S.cifs[k], f = files(S)[k];
   if (S.std || !pr || !q || !f) return null;
   const lam = paramsOf(S, k).lambda, key = [idOf(q), lam, idOf(f.x)].join('|'), c = asgKept.get(pr);
   if (c && c.key === key) return c.A;
-  const A = M.sampleAssign(f, pr, lam, q, reflOf);
+  const A = M.refinedAssign(f, pr, lam, q, reflOf);
   asgKept.set(pr, { key, A });
   return A;
 }
@@ -498,11 +499,12 @@ function drawAnalysisInto(S, idx, preserveView){
   if (D.base) plot.line(D.dense, D.base, '#ff9933', 1.2);
   // (the legend's entry stays, struck through: no baseline on this pattern)
   S.root.querySelectorAll('.lg-bl').forEach(e=> e.classList.toggle('is-off', !D.blOn));
-  drawTicks(plot, T.groups, T.fr);
+  D.peakMarks.forEach(mk=> plot.vline(mk.pos, M.PEAK_BASE, false));
+  // (over the peaks' lines, v631, the user's request: a named peak's line hid its tick)
+  drawTicks(plot, T.groups, T.fr, true);
   const lg = S.root.querySelector('.lg-ticks'), lh = legendHtml(T.groups.map(g=> [g.color, g.name]));
   if (lg.innerHTML !== lh) lg.innerHTML = lh;
   lg.hidden = !T.groups.length;
-  D.peakMarks.forEach(mk=> plot.vline(mk.pos, M.PEAK_BASE, false));
   S.ana = plot;
   plot._peakMarks = D.peakMarks;
   plot._fwhmMarks = D.fwhmMarks;
@@ -707,12 +709,15 @@ function drawStackedResults(S, curves){
 /* What the size chart shows (v575; to v574 every sample, and by peak the reflections the
    samples shared, matched by position): the samples' assignments (A) and how many have a
    CIF (n), its rows by what the chips ask (by peak where a peak is assigned: ok), the
-   species and the series (xrd-peaks-model.js sizeRows, speciesOf, sizeSeries). */
+   species and the series (xrd-peaks-model.js sizeRows, speciesOf, sizeSeries), each in its
+   species' colour in the list (cifColors, v631). */
 function sizeView(S){
   const fs = files(S), A = assignAll(S), fps = paramsAll(S), m = instrOf(S);
   const byPeak = M.sizeRows('peak', fs, A, S.processed, fps, m, U), ok = byPeak.length > 0, by = ok ? S.sizeBy : 'sample';
   const rows = by === 'peak' ? byPeak : M.sizeRows('sample', fs, A, S.processed, fps, m, U);
-  return { A, n: A.filter(Boolean).length, ok, by, rows, SER: M.sizeSeries(rows, M.speciesOf(A)) };
+  // (each species in its colour in the card's list, v631)
+  const col = M.cifColors(M.cifPhases(S.list, S.cifs));
+  return { A, n: A.filter(Boolean).length, ok, by, rows, SER: M.sizeSeries(rows, M.speciesOf(A), name => col.get(name)) };
 }
 // The chart as last drawn: what it draws (its rows, series, the chips in its corner) and its
 // size; the chips and the note under it as last written.

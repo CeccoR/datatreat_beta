@@ -16,7 +16,7 @@
    interpLinear), which need a page to load, are handed in (u: xrd-peaks.js U).
 ========================================================= */
 import { boxSmooth, boxWeights, meanStep, widthText } from './smooth.js';
-import { prepOf, phaseReflections, phaseColor, scanRange, tickFrame } from './xrd-rv-model.js';
+import { prepOf, phaseReflections, scanRange, tickFrame } from './xrd-rv-model.js';
 import { hklText } from './xrd-math.js';
 import { ANODE_LINES } from './xrd-instr.js';
 import { WHOLE, winOf, winAt, winIdx, winKey, winText } from './xrd-win.js';
@@ -424,16 +424,22 @@ function sampleSizes(pr, fp, m, std, u, A = null){
    reflection of a species over its samples' sizes there; each species a series in its
    colour, and with a standard in use its corrected sizes a second beside it, lighter; the
    mean ± the standard deviation written above each box. */
-// The species' colours, in the order the samples bring them (the first the chart's colour of
-// one series to v574), and the lighter one of the corrected sizes.
-const SPECIES_COLORS = ['#3aa0ff', '#ff7a59', '#5fcf6a', '#c77dff', '#ffd24a', '#e05f8a'];
+/* The card's CIFs' colours (v631, the user's request: the Scherrer card's own, none of the Rietveld
+   card's; to v629 the species', the chart's alone, in the order the samples brought them, the
+   list's keys and the ticks the Rietveld card's): a species a colour, by its place among the
+   list's species (cifColors), its list keys, its ticks and its series in the size chart the same.
+   None the sample plot's curves draw with (its smoothing's blue, its peaks' green, its baseline's
+   orange, its widths' red, its window's magenta), as v575–v629's first and third were; and the
+   lighter one of the corrected sizes. */
+const CIF_COLORS = ['#e05f8a', '#2bb5a8', '#d4a72c', '#8f7bff', '#ff7a59', '#a0785a'];
 const lighter = c => '#' + [1, 3, 5].map(i=> Math.round(parseInt(c.slice(i, i + 2), 16)*0.55 + 255*0.45).toString(16).padStart(2, '0')).join('');
-// The series (sps: the species' names; rows: sizeRows', each with its species' index sp):
-// each species that has a box, and its corrected sizes where a row of it has them.
-function sizeSeries(rows, sps){
+/* The series (sps: the species' names; rows: sizeRows', each with its species' index sp): each
+   species that has a box, in its colour (colorOf(name, i): the card's, cifColors'; by default
+   the i-th of the palette), and its corrected sizes where a row of it has them. */
+function sizeSeries(rows, sps, colorOf = (_, i)=> CIF_COLORS[i % CIF_COLORS.length]){
   const out = [];
   sps.forEach((name, i)=>{
-    const own = rows.filter(r=> r.sp === i), color = SPECIES_COLORS[i % SPECIES_COLORS.length];
+    const own = rows.filter(r=> r.sp === i), color = colorOf(name, i);
     if (own.some(r=> r.rawBox)) out.push({ k:'raw', sp: i, name, color });
     if (own.some(r=> r.corrBox)) out.push({ k:'corr', sp: i, name: name + ' corr.', color: lighter(color) });
   });
@@ -501,9 +507,18 @@ const reflLabel = rs => rs.map(r=> '(' + hklText(r.hkl) + ')').join('/');
    little other than the table's; a tube's Kα1 and its mean are 0.0012 Å apart at least); NaN
    for any other λ (a Kα1, a Kα2, a value of one's own). */
 const MEAN_TOL = 2e-4;
+// (v631) The tube whose Kα mean or Kα1 λ is, within MEAN_TOL: its Kα1 and Kα2 (a1, a2) and whether
+// λ is its Kα mean (mean); null for any other λ.
+function tubeOf(lam){
+  for (const [a1, a2] of Object.values(ANODE_LINES)){
+    const mean = Math.abs(lam - (2*a1 + a2)/3) <= MEAN_TOL;
+    if (mean || Math.abs(lam - a1) <= MEAN_TOL) return { a1, a2, mean };
+  }
+  return null;
+}
 function kAlpha1Of(lam){
-  for (const [a1, a2] of Object.values(ANODE_LINES)) if (Math.abs(lam - (2*a1 + a2)/3) <= MEAN_TOL) return a1;
-  return NaN;
+  const t = tubeOf(lam);
+  return t && t.mean ? t.a1 : NaN;
 }
 // The 2θ (°) of a line at 2θ tt, its wavelength multiplied by k (Bragg's law; past 180°, 180°).
 const ttScaled = (tt, k)=> 360/Math.PI*Math.asin(Math.min(1, k*Math.sin(tt*Math.PI/360)));
@@ -513,14 +528,149 @@ const ttScaled = (tt, k)=> 360/Math.PI*Math.asin(Math.min(1, k*Math.sin(tt*Math.
    within its tolerance and their label (rows; none, ''); null with no CIF (q), one that does
    not read as one, or no processing. With lam a tube's Kα mean (v607), that tube's Kα1 (lam1;
    else NaN): each reflection with its 2θ there too (tt1), those whose Kα1 2θ the range takes
-   with them. */
-function sampleAssign(f, pr, lam, q, reflOf = phaseReflections){
+   with them. (v631) With a shift sh ({ c, z }: the cell's d scaled by 1 + c, a zero z in °2θ;
+   refinedAssign), each reflection where the shifted cell puts it, its CIF's 2θ kept (cif: { tt,
+   tt1 }), those the range then takes; the CIF's reflections are listed over the range widened
+   by the largest shift taken (SHIFT), one list for every shift (reflOf keeps it). */
+function sampleAssign(f, pr, lam, q, reflOf = phaseReflections, sh = null){
   const prep = phaseOfCif(q);
   if (!prep || !pr) return null;
   const a = f.x[0], b = f.x[f.x.length - 1], lo = Math.min(a, b), hi = Math.max(a, b), lam1 = kAlpha1Of(lam);
-  const refl = lam1 > 0 ? reflOf(prep, lam, lo, ttScaled(hi, lam/lam1)).map(r=> ({ ...r, tt1: ttScaled(r.tt, lam1/lam) })) : reflOf(prep, lam, lo, hi);
+  const top = lam1 > 0 ? ttScaled(hi, lam/lam1) : hi, withK1 = r => lam1 > 0 ? { ...r, tt1: ttScaled(r.tt, lam1/lam) } : r;
+  const refl = !sh ? reflOf(prep, lam, lo, top).map(withK1)
+    : reflOf(prep, lam, ttScaled(Math.max(0, lo - SHIFT.zero), 1 - SHIFT.cell), ttScaled(top + SHIFT.zero, 1 + SHIFT.cell)).map(withK1)
+      .map(r=> ({ ...r, tt: shiftTt(r.tt, sh), ...(lam1 > 0 ? { tt1: shiftTt(r.tt1, sh) } : {}), cif: { tt: r.tt, tt1: r.tt1 } }))
+      .filter(r=> r.tt >= lo && (r.tt1 ?? r.tt) <= hi);
   const rows = pr.peaks.filter(pk=> !pk.removed).map(pk=>{ const rs = peakRefl(pk, refl); return { pk, refl: rs, label: reflLabel(rs) }; });
   return { prep, sp: prep.name, lam1, refl, rows };
+}
+/* ---- (v631) The sample's cell shifted from its CIF's, refined from its peaks ----
+   A cell other than its CIF's (a solid solution, strain) moves each peak by −2·tanθ·Δd/d, a zero
+   error by a constant: at high angle beyond a peak's tolerance, unassigned or named wrong. So the
+   card refines the shift from the peaks it names with confidence (isolated: not placed by hand, a
+   width of its own, twice its tolerance at least from the scan's ends, one reflection within its
+   tolerance and every other beyond twice it, that reflection no other such peak's) and names
+   every peak again by the shifted reflections, until those peaks are the same (SHIFT.rounds at
+   most). It starts from the cell factor, on a grid of
+   SHIFT.grid over ±SHIFT.cell, under which the most peaks are named with confidence (of several
+   as many, the nearest the CIF's: the CIF's own where it is one), so that a shift that takes the
+   peaks beyond their tolerance from the low angles up is found too. Weighted least squares on
+   their 2θ: from SHIFT.min2 such peaks the cell factor c (Δd/d) and the zero z, from SHIFT.min1
+   the cell alone; a peak whose residual is beyond SHIFT.sig times the residuals' robust spread
+   (and its own sd) left out, one at a time (a Kα2 peak named, its Kα1 one beyond its tolerance);
+   a parameter within SHIFT.sig of its sd dropped (the zero first, where both are), the rest
+   refitted, none left none taken.
+   Each 2θ's sd the pattern's step over √12 (a peak's top is a point of the pattern) and SHIFT.top
+   of the peak's width (where a top lies on the smoothed pattern: a neighbour, the smoothing's box
+   wider than the peak on a coarse scan), in quadrature. A Kα doublet moves a peak's top from its
+   Kα1 line (resolved) up to its centroid, a third of the split (the two unresolved), and the
+   smoothing, a box wider than narrow lines, up to half the split. So
+   where λ is a tube's Kα1 or Kα mean (a lab pattern, as a rule with its Kα2: a monochromator's
+   Kα1 alone reads within the doublet's reach, below) a reflection's 2θ is taken a quarter of the
+   split above its Kα1 2θ, that quarter added to its sd in quadrature; at any other λ its 2θ there,
+   its line taken alone; the sds scaled up by the fit's χ² where it is over its degrees of freedom.
+   There a shift that moves none of its peaks by more than that quarter (the doublet's reach: Cu's
+   cell 0.062 %) is not taken: a Kα doublet under the peaks could give it. A cell factor beyond
+   SHIFT.cell or a zero beyond SHIFT.zero is not taken either; the CIF's cell is kept, and the card
+   says why. No sample displacement (its shift goes as cosθ): over a lab scan it is the zero and a
+   little of the cell, too close to both to be told apart from them. */
+const SHIFT = { sig: 3, cell: 0.02, zero: 0.5, min1: 3, min2: 5, rounds: 5, grid: 0.001, top: 0.05 };
+// A line at 2θ tt (its CIF's) shifted by sh ({ c, z }).
+const shiftTt = (tt, sh)=> ttScaled(tt, 1/(1 + sh.c)) + sh.z;
+// The distance (°2θ) of a peak at x from a reflection, from its Kα1 2θ to its 2θ where it has both.
+const reflDist = (x, r)=> Math.max(0, (r.tt1 ?? r.tt) - x, x - r.tt);
+/* The peaks named with confidence in an assignment A (above; and none within twice its tolerance
+   of the scan's ends [lo, hi], its top and its width cut short there), each its 2θ (x), its
+   reflection's CIF 2θ (t; with the tube whose Kα1 or Kα mean λ is, tubeOf, its Kα doublet's: a
+   quarter of the split above its Kα1 line) and that 2θ's sd (s), with the pattern's step; by the
+   reflection's place (key). */
+function shiftPoints(A, step, [lo, hi], tube){
+  const cand = A.rows.flatMap(r=>{
+    const pk = r.pk, w = pk.fwhmClassic, tol = assignTol(w), q = r.refl[0];
+    if (pk.manual || !(w > 0) || Math.min(pk.detPos - lo, hi - pk.detPos) < 2*tol || r.refl.length !== 1 || A.refl.some(o=> o !== q && reflDist(pk.detPos, o) <= 2*tol)) return [];
+    // (its Kα1 line: at the Kα mean its 2θ there, at Kα1 its 2θ; a quarter of its split to Kα2 above)
+    const c = q.cif || q, k1 = c.tt1 ?? c.tt, quarter = tube ? (ttScaled(k1, tube.a2/tube.a1) - k1)/4 : 0;
+    return [{ x: pk.detPos, t: k1 + quarter, s: Math.hypot(step/Math.sqrt(12), SHIFT.top*w, quarter), key: A.refl.indexOf(q) }];
+  });
+  return cand.filter(p=> cand.filter(o=> o.key === p.key).length === 1);
+}
+/* The shift fitted to the points (shiftPoints') with the parameters par ('c', 'z'), by Gauss–Newton
+   from none (a line moves as the arcsine of its cell's scale: nearly linear within SHIFT), each
+   point weighed by its sd; the points beyond the residuals' spread left out (above): { c, z, sd:
+   { c, z }, n (the points kept) }, a parameter left out 0, its sd NaN; null where fewer than two
+   points more than the parameters are left. */
+function fitShift(pts, par){
+  let use = pts;
+  for (;;){
+    if (use.length < par.length + 2) return null;
+    const P = { c: 0, z: 0 }, at = p => shiftTt(p.t, P), dc = p => -360/Math.PI*Math.tan((at(p) - P.z)*Math.PI/360)/(1 + P.c);
+    const cols = par.map(k=> k === 'c' ? dc : ()=> 1), sum = f => use.reduce((s, p)=> s + f(p)/(p.s*p.s), 0);
+    let N = [];
+    for (let it = 0; it < 20; it++){
+      N = par.map((_, i)=> par.map((__, j)=> sum(p=> cols[i](p)*cols[j](p))));
+      const d = solve2(N, par.map((_, i)=> sum(p=> cols[i](p)*(p.x - at(p)))));
+      par.forEach((k, i)=>{ P[k] += d[i]; });
+      if (d.every(v=> !(Math.abs(v) >= 1e-13))) break;
+    }
+    const u = use.map(p=> (p.x - at(p))/p.s), spread = 1.4826*median(u.map(Math.abs)), worst = u.reduce((w, v, i)=> Math.abs(v) > Math.abs(u[w]) ? i : w, 0);
+    if (Math.abs(u[worst]) > SHIFT.sig*Math.max(1, spread)){ use = use.filter((_, i)=> i !== worst); continue; }
+    const scale = Math.max(1, u.reduce((s, v)=> s + v*v, 0)/(use.length - par.length)), inv = solve2(N, null), sd = { c: NaN, z: NaN };
+    par.forEach((k, i)=>{ sd[k] = Math.sqrt(scale*inv[i][i]); });
+    return { c: P.c, z: P.z, sd, n: use.length };
+  }
+}
+const median = v =>{ const o = [...v].sort((a, b)=> a - b), m = o.length >> 1; return o.length % 2 ? o[m] : (o[m - 1] + o[m])/2; };
+// The 1×1 or 2×2 system N·d = g solved (g null: N's inverse).
+function solve2(N, g){
+  if (N.length === 1) return g ? [g[0]/N[0][0]] : [[1/N[0][0]]];
+  const [[a, b], [c, d]] = N, det = a*d - b*c, inv = [[d/det, -b/det], [-c/det, a/det]];
+  return g ? [inv[0][0]*g[0] + inv[0][1]*g[1], inv[1][0]*g[0] + inv[1][1]*g[1]] : inv;
+}
+/* The shift the points support (above), the Kα doublet's reach r (a fraction of the cell: (Kα2 −
+   Kα1)/Kα1 over 4 at a tube's Kα1 or Kα mean, else 0): { n (the points kept), par (the parameters
+   kept, 'c' and/or 'z'), c, z, sd } where one is taken; else { n (the points), why }: 'few' (under
+   SHIFT.min1 points), 'none' (no parameter beyond SHIFT.sig sd), 'doublet' (no peak moved beyond
+   the doublet's reach) or 'large' (one beyond its bound), these two with the fit's par, c, z, sd. */
+function shiftOf(pts, r){
+  const n = pts.length;
+  if (n < SHIFT.min1) return { n, why: 'few' };
+  let par = n >= SHIFT.min2 ? ['c', 'z'] : ['c'];
+  for (;;){
+    // (a parameter the points do not fix, its sd infinite or none, dropped first; with too few
+    // points kept, every one; of two not significant, the zero: the cell is what is sought)
+    const F = fitShift(pts, par), sig = par.map(k=> F ? Math.abs(F[k])/F.sd[k] || 0 : 0), wz = par.indexOf('z');
+    const w = wz >= 0 && sig[wz] < SHIFT.sig ? wz : sig.indexOf(Math.min(...sig));
+    if (sig[w] >= SHIFT.sig){
+      const out = { par: par.join(''), ...F };
+      if (Math.abs(F.c) > SHIFT.cell || Math.abs(F.z) > SHIFT.zero) return { ...out, why: 'large' };
+      return r > 0 && pts.every(p=> Math.abs(shiftTt(p.t, F) - p.t) <= ttScaled(p.t, 1 + r) - p.t) ? { ...out, why: 'doublet' } : out;
+    }
+    par = par.filter((_, i)=> i !== w);
+    if (!par.length) return { n, why: 'none' };
+  }
+}
+/* A sample's assignment (sampleAssign) with its cell's shift refined (above): the shift taken
+   (shift: shiftOf's, its why none where one is taken) and every peak named by the reflections it
+   moves; with none taken the CIF's own assignment, as before (to v629 always). Null as
+   sampleAssign's. */
+function refinedAssign(f, pr, lam, q, reflOf = phaseReflections){
+  const A0 = sampleAssign(f, pr, lam, q, reflOf);
+  if (!A0) return null;
+  const step = meanStep(f.x), ends = scanRange(f), t = tubeOf(lam), r = t ? (t.a2 - t.a1)/t.a1/4 : 0;
+  const same = (a, b)=> a.length === b.length && a.every((p, i)=> p.x === b[i].x && p.t === b[i].t);
+  // (the start: the grid's cell factor under which the most peaks are named with confidence)
+  let pts = shiftPoints(A0, step, ends, t);
+  for (let k = 1; k <= Math.round(SHIFT.cell/SHIFT.grid); k++) for (const c of [k*SHIFT.grid, -k*SHIFT.grid]){
+    const P = shiftPoints(sampleAssign(f, pr, lam, q, reflOf, { c, z: 0 }), step, ends, t);
+    if (P.length > pts.length) pts = P;
+  }
+  let S = shiftOf(pts, r);
+  for (let k = 0; !S.why && k < SHIFT.rounds; k++){
+    const A = sampleAssign(f, pr, lam, q, reflOf, S), next = shiftPoints(A, step, ends, t);
+    if (same(next, pts)) return { ...A, shift: S };
+    pts = next; S = shiftOf(pts, r);
+  }
+  return S.why ? { ...A0, shift: S } : { ...sampleAssign(f, pr, lam, q, reflOf, S), shift: S };
 }
 // The samples' species (A: their assignments), each once, in the samples' order.
 const speciesOf = A => [...new Set(A.filter(Boolean).map(a=> a.sp))];
@@ -569,14 +719,24 @@ function cifList(list, cifs){
 }
 // The list a state holds (cifList, its texts in cifTexts: cifIn), none where it has none.
 const listIn = s => (Array.isArray(s.cifList) ? s.cifList : []).map(v=> cifIn(v, s.cifTexts));
-// The list's CIFs as its rows take them (xrd-phases.js): those that read as one (phaseOfCif),
-// each its place in the list as its id, and its colour by it (v629: its key, as its ticks on the
-// plot are drawn, anaTicks; to v628 no key, the plot drew no phase).
-const cifPhases = (list, cifs)=> cifList(list, cifs).map((q, i)=> ({ id: i, ...q, color: phaseColor(i), prep: phaseOfCif(q) })).filter(q=> q.prep);
-// A sample's CIF's colour (q), its row's in the list (cifPhases); none, ''.
+/* The list's CIFs as its rows take them (xrd-phases.js): those that read as one (phaseOfCif),
+   each its place in the list as its id, and its species' colour (cifColors; v629: its key, as its
+   ticks on the plot are drawn, anaTicks; to v628 no key, the plot drew no phase). */
+function cifPhases(list, cifs){
+  const rows = cifList(list, cifs).map((q, i)=> ({ id: i, ...q, prep: phaseOfCif(q) })).filter(q=> q.prep), col = cifColors(rows);
+  return rows.map(q=> ({ ...q, color: col.get(q.prep.name) }));
+}
+// The species' colours (CIF_COLORS) by their place among the list's (rows: cifPhases'), the first
+// CIF of each name placing it: two CIFs of one phase, one species, one colour.
+function cifColors(rows){
+  const col = new Map();
+  rows.forEach(q=>{ if (!col.has(q.prep.name)) col.set(q.prep.name, CIF_COLORS[col.size % CIF_COLORS.length]); });
+  return col;
+}
+// A sample's CIF's colour (q): its species' in the list (cifPhases); none, ''.
 function cifColor(list, cifs, q){
-  const i = q ? cifList(list, cifs).findIndex(o=> sameCif(o, q)) : -1;
-  return i < 0 ? '' : phaseColor(i);
+  const p = phaseOfCif(q), row = p && cifPhases(list, cifs).find(o=> o.prep.name === p.name);
+  return row ? row.color : '';
 }
 /* The CIFs of the tab's cards (list, { file, cif }: every Rietveld card's phases' and every
    Scherrer card's list's, in the cards' order: xrd.js cifPool), each once (by its file's name
@@ -1080,8 +1240,8 @@ function showNext(panel, v){ if (v && Number.isFinite(v.sel)) panel.sel = v.sel;
 
 export { nearestIdx, computeBaseline, findPeaks, computeFWHM, fwhmSigma, fwhmGeom, smoothingOf, processingOf,
   cagAt, fitCaglioti, instrModelOf, instrBetaOf, stdSpanOf, scherrerD, sizeCorr, belowInstr, sizeSummary, sampleSizes,
-  lighter, sizeSeries, seriesOf, boxTop, sizeTops, topOf,
-  cifRef, cifIn, phaseOfCif, ASSIGN, assignTol, peakRefl, reflLabel, MEAN_TOL, kAlpha1Of, sampleAssign, speciesOf, sizeRows, sameCif, cifList, listIn, cifPhases, cifColor, cifPool,
+  CIF_COLORS, lighter, sizeSeries, seriesOf, boxTop, sizeTops, topOf,
+  cifRef, cifIn, phaseOfCif, ASSIGN, assignTol, peakRefl, reflLabel, MEAN_TOL, tubeOf, kAlpha1Of, sampleAssign, SHIFT, shiftTt, shiftPoints, fitShift, shiftOf, refinedAssign, speciesOf, sizeRows, sameCif, cifList, listIn, cifPhases, cifColors, cifColor, cifPool,
   modeDef, FIELD_DEF, sharedDef, FIELD_MIN, WIDTHS, modeOf, objOf, entryOf, newEntry, fileParams, stateOf, readState,
   csvTables,
   fieldInputs, TOGGLES, SIZE_ONLY, PEAK_SEARCH, fieldIn, takeInputs, setWin, widthHint, presetOf, procKeys,

@@ -309,6 +309,7 @@ class Plot{
   }
   clearData(){
     this._stored=[]; this.gData.innerHTML=''; this.gOverlay.innerHTML='';
+    if (this.gFront) this.gFront.innerHTML='';
   }
   /* The vlines of a class (vline's cls) taken off, the others left: the Rietveld card's peaks
      picked beside its window's lines (v602: to v601 its clearOverlay took every one off, the
@@ -466,11 +467,22 @@ class Plot{
   }
   /* Separate straight segments in data units, pairs of points (xs[2i], ys[2i]) to
      (xs[2i+1], ys[2i+1]), drawn as one path: the tick rows that mark a phase's
-     reflections under a refined pattern. A line would join them. */
+     reflections under a refined pattern. A line would join them. meta.front (v631): drawn
+     over the overlay's lines (_front), as a Scherrer card's ticks over its peaks' lines. */
   segments(xs, ys, color, width, meta){
-    const entry = {type:'segments', xs, ys, color, width, label: meta && meta.label, key: meta && meta.key};
+    const entry = {type:'segments', xs, ys, color, width, label: meta && meta.label, key: meta && meta.key, front: !!(meta && meta.front)};
     this._stored.push(entry);
     return this._renderSegments(entry);
+  }
+  /* The layer over the overlay (v631): clipped as the data are, kept in the images (which empty
+     the overlay), no pointer on it; made at its first use, so a plot with nothing there draws
+     as before. */
+  _front(){
+    if (!this.gFront){
+      this.gFront = svgEl('g',{'class':'plot-gfront','clip-path':`url(#${this._clipId})`,'pointer-events':'none'});
+      this.svg.insertBefore(this.gFront, this.gCross);
+    }
+    return this.gFront;
   }
   _renderSegments(entry, proj){
     const {px,py} = proj || this._projector();
@@ -482,7 +494,7 @@ class Plot{
       d += 'M'+px(x0).toFixed(2)+','+py(y0).toFixed(2)+' L'+px(x1).toFixed(2)+','+py(y1).toFixed(2)+' ';
     }
     const p = svgEl('path',{d, fill:'none', stroke:entry.color, 'stroke-width':entry.width||1});
-    this.gData.appendChild(p);
+    (entry.front ? this._front() : this.gData).appendChild(p);
     return p;
   }
   /* Bar with a fixed PIXEL width, centred at data-x `xc` (+ optional pixel offset `dx`).
@@ -673,6 +685,7 @@ class Plot{
   }
   _redrawFromStored(){
     this.gData.innerHTML=''; this.gOverlay.innerHTML='';
+    if (this.gFront) this.gFront.innerHTML='';
     const proj = this._projector();
     for (const e of this._stored){
       if (e.type==='line') this._renderLine(e, proj);
