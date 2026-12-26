@@ -59,7 +59,10 @@
      no engine's id or another's, is integrated again as it opens from v588:
      oldprojects.test.mjs.) v591: a reload within the autosave's 5 s of the last result keeps
      every result, nothing integrated again. v592: a saved project's CSVs from the Projects
-     list the project bar's, chromatogram.csv among them. */
+     list the project bar's, chromatogram.csv among them.
+   - v631: the card's Options window (its injection methods, their gases, the files on them;
+     each change a step pending until Integrate, a file moved integrated alone), Windows' line of
+     the methods, Calibration… and Options… side by side. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -744,16 +747,19 @@ test('the Integration card: its two selectors, the chromatogram over its residua
     assert.deepEqual(vals.map(v=> v[0]), ['H2', 'O2']);
     assert.ok(Math.abs(num(vals[0][1]) - areas()[0][0]) < 0.01*areas()[0][0], `H₂ area ${vals[0][1]}`);
     // No trapezoid anywhere: neither in the Windows, nor in Peaks, nor in the CSV, nor on the plot.
-    assert.deepEqual(await card.locator('.gci-method input').evaluateAll(xs=> xs.map(x=> x.dataset.k)), ['w0:from', 'w0:to', 'inj:loop', 'inj:column', 'inj:split', 'inj:purge']);
+    // (v631: the injection's numbers in the Options window, a line of its methods here)
+    assert.deepEqual(await card.locator('.gci-method input').evaluateAll(xs=> xs.map(x=> x.dataset.k)), ['w0:from', 'w0:to']);
     assert.deepEqual(await card.locator('table.gci-values th').allTextContents(), ['Gas', 'Area ± sd', 'Apex (s)', 'χ²r', 'Conc.', 'GC table']);
     assert.equal(await card.locator('.gci-win-head > span').textContent(), 'Windows');
     assert.equal(await card.locator('.gci-values-head > span').textContent(), 'Peaks');
     const integ = (await zip(page))['integration.csv'];
     assert.ok(!integ[0].some(h=> /trap/i.test(h)), integ[0].join(' | '));
     assert.ok(!/trap/i.test(await card.locator('.gci-legend').first().textContent()));
-    // Calibration… at the foot of the side column, as wide as it.
-    const cb = await card.evaluate(c=>{ const s = c.querySelector('.gci-side').getBoundingClientRect(), b = c.querySelector('.gci-side > .gci-cal').getBoundingClientRect(); return [b.width - s.width, b.height]; });
-    assert.ok(Math.abs(cb[0]) < 1 && cb[1] > 30 && cb[1] < 36, `the button ${cb}`);
+    // Calibration… and Options… at the foot of the side column, side by side, together as wide as it (v631).
+    const cb = await card.evaluate(c=>{ const s = c.querySelector('.gci-side').getBoundingClientRect(), [a, b] = [...c.querySelectorAll('.gci-side > .gci-btns > .btn')].map(x=> x.getBoundingClientRect());
+      return [a.left - s.left, s.right - b.right, a.top - b.top, Math.abs(a.width - b.width), a.height]; });
+    assert.ok(Math.abs(cb[0]) < 1 && Math.abs(cb[1]) < 1 && Math.abs(cb[2]) < 1 && cb[3] < 1 && cb[4] > 30 && cb[4] < 36, `the buttons ${cb}`);
+    assert.deepEqual(await card.locator('.gci-side > .gci-btns > .btn').allTextContents(), ['Calibration…', 'Options…']);
     // The arrows: the next chromatogram (the keys too), the next file; the list straight to one.
     await card.locator('.gci-knext').click(); await settle(page);
     assert.equal(await idxOf(card, 'Inj'), '2/12');
@@ -847,35 +853,113 @@ test('the Integration card: its two selectors, the chromatogram over its residua
     assert.ok(Math.abs(rt.top - rt.frame) <= 1, `Windows' top on the frame's with the rule under a window: ${JSON.stringify(rt)}`);
     await card.locator('.gci-knext').click(); await settle(page);
     assert.equal(await card.locator('.gci-method .gci-win-rule').count(), 0, 'gone at the next drawing');
-    /* v627: the GC method's injection under the windows (loop, column, split, purge), each a numeric
-       field of the app's (utils.js numField: ',' read as the decimal mark, the value rewritten;
-       refused out of its rule, the rule said), its V/F said; v628: by default the user's standard
-       method's (0.25 mL, 14 mL/min, split 1:1, purge 0: V/F 0.536 s); each change a step, pending
-       until Integrate as the windows are; the split emptied, no τ₁ prior; the purge emptied 0. */
-    const fld = k => field(`inj:${k}`), injVals = ()=> Promise.all(['loop', 'column', 'split', 'purge'].map(k=> fld(k).inputValue()));
-    const note = ()=> card.locator('.gci-inj-note').textContent(), s1 = await steps(page);
-    const type = async (k, v)=>{ await fld(k).fill(v); await fld(k).press('Enter'); await settle(page); };
-    assert.deepEqual(await injVals(), ['0.25', '14', '1', '0'], 'the user\'s standard method by default');
-    assert.equal(await note(), 'V/F 0.536 s: each gas\'s τ₁ drawn to it');
-    await type('split', '');
-    assert.deepEqual([await injVals(), await note()], [['0.25', '14', '', '0'], 'no τ₁ prior while the loop, the column or the split is empty'], 'the split emptied');
-    await type('loop', '0,3'); await type('split', '2');
-    assert.deepEqual(await injVals(), ['0.3', '14', '2', '0'], '0,3 read and rewritten 0.3');
-    assert.equal(await note(), 'V/F 0.429 s: each gas\'s τ₁ drawn to it');
-    assert.equal(await steps(page), s1 + 3, 'a step each');
-    assert.equal(await card.locator('.gci-status').getAttribute('data-state'), 'pending', 'pending until Integrate');
-    await fld('loop').fill('0'); await fld('loop').press('Enter');
-    await page.waitForSelector('#tab-gc .gci-method input[data-k="inj:loop"].field-invalid');
+    /* v631: under the windows, a line of the card's injection methods (their numbers in the Options
+       window): Standard's, v628's default (0.25 mL, 14 mL/min, split 1:1: V/F 0.536 s), whole in
+       its tooltip; Windows' title still on the plot frame's top, the line inside the side column. */
+    assert.equal(await card.locator('.gci-inj-sum').textContent(), 'Standard (V/F 0.536 s)');
+    assert.equal(await card.locator('.gci-inj').getAttribute('title'), 'Injection: Standard (V/F 0.536 s)');
+    const it = await firstTop(page, '#tab-gc .an-card:nth-child(1)', { frame: 'svg.gci-chrom', head: '.gci-win-head' });
+    assert.ok(Math.abs(it.top - it.frame) <= 1, `Windows' top on the frame's with the injection's line: ${JSON.stringify(it)}`);
+    assert.ok(await card.evaluate(c=>{ const s = c.querySelector('.gci-side').getBoundingClientRect(), b = c.querySelector('.gci-inj').getBoundingClientRect(); return b.left >= s.left - 0.5 && b.right <= s.right + 0.5; }), 'inside the side column');
+    assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
+  } finally { await close(); }
+});
+
+/* v631: the card's Options window (the user's request: its settings that are not dragged on the
+   plot, the declared and the real gas, and injection methods of the user's own put on files; no
+   name read from the files). Opened from Options… beside Calibration…, the focus in it; Standard's
+   numbers v630's; a number a numeric field of the app's (',' read and rewritten, refused out of
+   its rule, the purge emptied 0), the real gas moving τ₁'s centre and not V/F; each change a step,
+   pending until Integrate, undone with the window open; + Method (Standard's copy, its name to
+   type), renamed (another's name refused, any case), changed with no file on it: applied at once;
+   a file ticked and put on it, pending, Integrate integrating that file alone; its CSV rows by
+   their method; files ticked with Shift+click, put back on Standard: nothing to integrate; a
+   method deleted, its files back on Standard; the card's line of methods following; Escape closing
+   it, the focus back on Options…. */
+test('the Options window (v631): methods made, renamed, changed and deleted, files ticked and put on one (that file alone integrated), each a step, undone', async ()=>{
+  const { page, errors, csp, close } = await env.page();
+  try {
+    await openModule(page, 'gc');
+    await load(page, [table('one.csv', tableRows()), tcd('one_TCD.csv', areas()), table('two.csv', tableRows()), tcd('two_TCD.csv', areas())], 2);
+    await integrated(page);
+    const card = page.locator('#tab-gc .an-card').nth(0), W = page.locator('.gco-modal');
+    const sum = ()=> card.locator('.gci-inj-sum').textContent(), state = ()=> card.locator('.gci-status').getAttribute('data-state');
+    const f = (m, k)=> W.locator(`[data-m="${m}"][data-k="${k}"]`), cell = (m, c)=> W.locator(`tr[data-m="${m}"] .${c}`).textContent();
+    const vals = m => Promise.all(['loop', 'column', 'split', 'purge'].map(k=> f(m, k).inputValue()));
+    const type = async (m, k, v)=>{ await f(m, k).fill(v); await f(m, k).press('Enter'); await settle(page); };
+    const rows = ()=> W.locator('.gco-file').evaluateAll(rs=> rs.map(r=> [r.querySelector('.gco-fname').textContent, r.querySelector('.gco-fmeth').selectedOptions[0].textContent, r.querySelector('.gco-tick').checked]));
+    const n0 = await fitted(page), s0 = await steps(page);
+    const open = async ()=>{ await card.locator('.gci-opts').click(); await page.waitForSelector('.gco-modal .modal-box', { state: 'visible' }); };
+    // (Integrate on the card, the window closed by Done, then opened again)
+    const integrate = async ()=>{ await W.locator('.dt-modal-foot [data-done]').click(); await page.waitForSelector('.gco-modal', { state: 'hidden' }); await card.locator('.gci-integ').click(); await integrated(page); };
+    await open();
+    assert.equal(await page.evaluate(()=> !!document.activeElement.closest('.gco-modal .modal-box')), true, 'the focus in it');
+    assert.deepEqual(await W.locator('.gco-meths tbody tr').evaluateAll(trs=> trs.map(tr=> [...tr.cells].map(c=>{ const i = c.querySelector('input, select'); return i ? (i.tagName === 'SELECT' ? i.selectedOptions[0].textContent : i.value) : c.textContent; }))),
+      [['Standard', '0.25', '14', '1', '0', 'N₂', 'Ar', '0.536', '0.536', '']], 'Standard, v630\'s');
+    assert.ok(await W.evaluate(w=>{ const b = w.querySelector('.modal-box').getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth; }), 'within the page');
+    // a number: ',' read and rewritten, a step, pending; refused out of its rule; the purge emptied 0, no step
+    await type(0, 'loop', '0,3');
+    assert.deepEqual([await f(0, 'loop').inputValue(), await steps(page), await state(), await sum()], ['0.3', s0 + 1, 'pending', 'Standard (V/F 0.643 s)']);
+    await f(0, 'loop').fill('0'); await f(0, 'loop').press('Enter');
+    await page.waitForSelector('.gco-modal input[data-k="loop"].field-invalid');
     assert.equal(await page.locator('.field-rule-float').textContent(), 'A number, above 0.');
     await settle(page);
-    assert.equal(await fld('loop').inputValue(), '0.3', 'refused: as it was');
-    await fld('purge').fill(''); await fld('purge').press('Enter'); await settle(page);
-    assert.deepEqual([await fld('purge').inputValue(), await steps(page)], ['0', s1 + 3], 'the purge emptied: 0, no step');
-    const it = await firstTop(page, '#tab-gc .an-card:nth-child(1)', { frame: 'svg.gci-chrom', head: '.gci-win-head' });
-    assert.ok(Math.abs(it.top - it.frame) <= 1, `Windows' top on the frame's with the injection: ${JSON.stringify(it)}`);
-    assert.ok(await card.evaluate(c=>{ const s = c.querySelector('.gci-side').getBoundingClientRect(), b = c.querySelector('.gci-inj').getBoundingClientRect(); return b.left >= s.left - 0.5 && b.right <= s.right + 0.5; }), 'inside the side column');
-    for (let i = 0; i < 3; i++) await undo(page);
-    assert.deepEqual([await injVals(), await steps(page)], [['0.25', '14', '1', '0'], s1], 'undone: the default\'s again');
+    assert.equal(await f(0, 'loop').inputValue(), '0.3', 'refused: as it was');
+    await type(0, 'purge', '');
+    assert.deepEqual([await f(0, 'purge').inputValue(), await steps(page)], ['0', s0 + 1], 'the purge emptied: 0, no step');
+    // the real gas He for N₂ declared: τ₁'s centre × 1.40 / 1.454, V/F as shown the same
+    await f(0, 'real').selectOption('he'); await settle(page);
+    assert.deepEqual([await cell(0, 'gco-vf'), await cell(0, 'gco-tau'), await sum(), await steps(page)], ['0.643', '0.619', 'Standard (V/F 0.643 s, τ₁ 0.619 s)', s0 + 2]);
+    await undo(page); await undo(page);
+    assert.deepEqual([await vals(0), await f(0, 'real').inputValue(), await steps(page), await state(), await sum()], [['0.25', '14', '1', '0'], 'ar', s0, 'done', 'Standard (V/F 0.536 s)'], 'undone, the window open: v630\'s, nothing pending');
+    assert.equal(await W.isVisible(), true);
+    // + Method: Standard's copy, "Method 2", its name to type; no file on it: applied at once
+    await W.locator('.gco-add').click(); await settle(page);
+    assert.equal(await page.evaluate(()=> document.activeElement.dataset.k), 'name', 'its name to type');
+    assert.deepEqual([await f(1, 'name').inputValue(), await vals(1), await steps(page), await state()], ['Method 2', ['0.25', '14', '1', '0'], s0 + 1, 'done']);
+    await type(1, 'name', ' split 2:1 ');
+    assert.deepEqual([await f(1, 'name').inputValue(), await steps(page), await sum()], ['split 2:1', s0 + 2, 'Standard (V/F 0.536 s) · split 2:1 (V/F 0.536 s)']);
+    await f(1, 'name').fill('STANDARD'); await f(1, 'name').press('Enter');
+    await page.waitForSelector('.gco-modal input[data-k="name"].field-invalid');
+    assert.equal(await page.locator('.field-rule-float').textContent(), 'A name no other method has.');
+    await settle(page);
+    assert.deepEqual([await f(1, 'name').inputValue(), await steps(page)], ['split 2:1', s0 + 2], 'another\'s name: refused');
+    await type(1, 'split', '2');
+    assert.deepEqual([await cell(1, 'gco-vf'), await steps(page), await state()], ['0.357', s0 + 3, 'done'], 'a method with no file: applied at once');
+    // the files: two ticked and put on split 2:1, one step, pending; Integrate: two's chromatograms alone
+    assert.deepEqual(await rows(), [['one', 'Standard', false], ['two', 'Standard', false]]);
+    await W.locator('.gco-file').nth(1).locator('.gco-tick').click(); await settle(page);
+    assert.equal(await W.locator('.gco-assign option').first().textContent(), 'Put the 1 file ticked on…');
+    await W.locator('.gco-assign').selectOption('1'); await settle(page);
+    assert.deepEqual([await rows(), await steps(page), await state()], [[['one', 'Standard', false], ['two', 'split 2:1', true]], s0 + 4, 'pending']);
+    await integrate();
+    assert.deepEqual([await fitted(page) - n0, await steps(page)], [N, s0 + 5], 'two alone integrated, applied in one step');
+    const integ = (await zip(page))['integration.csv'];
+    assert.deepEqual([column(integ, 'Method').slice(N - 1, N + 1), column(integ, 'Split ratio').slice(N - 1, N + 1), column(integ, 'Real gas')[0]], [['Standard', 'split 2:1'], ['1.00', '2.00'], 'Ar'], 'each file\'s row its method\'s');
+    await open();
+    assert.equal((await rows())[1][2], true, 'the files ticked kept');
+    await W.locator('.gco-file').nth(1).locator('.gco-tick').click(); await settle(page);
+    // both ticked (a click, then Shift+click), put on Standard: nothing to integrate, its results there still
+    await W.locator('.gco-file').nth(0).locator('.gco-tick').click(); await settle(page);
+    await W.locator('.gco-file').nth(1).locator('.gco-tick').click({ modifiers: ['Shift'] }); await settle(page);
+    assert.deepEqual((await rows()).map(r=> r[2]), [true, true], 'Shift+click: the rows between alike');
+    await W.locator('.gco-assign').selectOption('0'); await settle(page);
+    assert.deepEqual([(await rows()).map(r=> r[1]), await state()], [['Standard', 'Standard'], 'pending']);
+    await integrate();
+    assert.equal(await fitted(page) - n0, N, 'nothing more fitted');
+    await open();
+    // two back on split 2:1 by its own choice, then split 2:1 deleted: two back on Standard, nothing pending
+    await W.locator('.gco-file').nth(1).locator('.gco-fmeth').selectOption('1'); await settle(page);
+    assert.equal(await state(), 'pending');
+    await W.locator('[data-del="1"]').click(); await settle(page);
+    assert.deepEqual([await W.locator('.gco-meths tbody tr').count(), (await rows()).map(r=> r[1]), await state(), await sum()], [1, ['Standard', 'Standard'], 'done', 'Standard (V/F 0.536 s)']);
+    const sDel = await steps(page);
+    await undo(page);
+    assert.deepEqual([await W.locator('.gco-meths tbody tr').count(), (await rows()).map(r=> r[1]), await state(), await steps(page)], [2, ['Standard', 'split 2:1'], 'pending', sDel - 1], 'undone: the method and its file back');
+    // Escape closes it, the focus back on Options…
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.gco-modal', { state: 'hidden' });
+    assert.equal(await page.evaluate(()=> document.activeElement.classList.contains('gci-opts')), true);
     assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
   } finally { await close(); }
 });
@@ -1571,9 +1655,9 @@ test('Stop (v578): Integrate stopped part way keeps everything as it was, its re
     await slow(page, 300);
     await pressAfterTurn(page, btn);
     await running(page);
-    // CLAUDE.md, the side's order: Windows' top on the frame's; Peaks, the words, the bar, the button, Calibration….
+    // CLAUDE.md, the side's order: Windows' top on the frame's; Peaks, the words, the bar, the button, Calibration… and Options… (v631).
     const lay = await card.evaluate(c=>{ const r = s => c.querySelector(s).getBoundingClientRect(), side = r('.gci-side');
-      const ys = ['.gci-values-box', '.gci-side > .rv-status', '.gci-side > .rv-prog', '.gci-side > .rv-btns', '.gci-side > .gci-cal'].map(s=> [r(s).top, r(s).bottom]);
+      const ys = ['.gci-values-box', '.gci-side > .rv-status', '.gci-side > .rv-prog', '.gci-side > .rv-btns', '.gci-side > .gci-btns'].map(s=> [r(s).top, r(s).bottom]);
       return { order: ys.every((y, i)=> !i || y[0] >= ys[i - 1][1] - 0.5), wide: r('.gci-integ').width - side.width, h: r('.gci-integ').height }; });
     assert.ok(lay.order && Math.abs(lay.wide) < 1 && Math.abs(lay.h - 33) < 1, JSON.stringify(lay));
     const wt = await firstTop(page, '#tab-gc .an-card:nth-child(1)', { frame: 'svg.gci-chrom', head: '.gci-win-head' });
@@ -1752,9 +1836,9 @@ test('the project (v578): saved with its windows pending, opened again as it was
     assert.ok(await fitted(page) >= n1 + N, 'integrated on loading');
     const c = await integCard(page);
     assert.deepEqual([c.method.windows[0].to, 'edit' in c], [328, false], 'its windows the method');
-    // (v628: its method's injection none: the default's, the user's standard method, its τ₁ prior at V/F 0.536 s)
-    assert.deepEqual([c.method.injection, await card.locator('.gci-method input[data-k^="inj:"]').evaluateAll(xs=> xs.map(x=> x.value)), await card.locator('.gci-inj-note').textContent()],
-      [{ loop: 0.25, column: 14, split: 1, purge: 0 }, ['0.25', '14', '1', '0'], 'V/F 0.536 s: each gas\'s τ₁ drawn to it']);
+    // (v628: its method's injection none: the default's, the user's standard method, its τ₁ prior at V/F 0.536 s; v631 Standard's, no other method)
+    assert.deepEqual([c.method.injection, 'methods' in c.method, await card.locator('.gci-inj-sum').textContent()],
+      [{ loop: 0.25, column: 14, split: 1, purge: 0 }, false, 'Standard (V/F 0.536 s)']);
     assert.deepEqual([await card.locator('.gci-status').getAttribute('data-state'), await integ(card.locator('.gci-integ')), await card.locator('.gci-notice .alert').count()], ['done', ['Integrate', true, false], 0]);
     assert.ok(applied(Object.keys((await moduleState(page, 'gc')).integ), 328));
     assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);

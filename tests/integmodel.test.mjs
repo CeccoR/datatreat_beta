@@ -55,6 +55,7 @@ import { readTcd } from '../gc-tcd-read.js';
 import * as GM from '../gc-model.js';
 import * as M from '../gc-integ-model.js';
 import * as H from '../gc-integ-html.js';
+import * as I from '../gc-inj.js';
 import { boxHtml } from '../alerts.js';
 import { fieldNum } from '../textdata.js';
 
@@ -183,10 +184,12 @@ export const ROWS = [
    a clean one, a spike, a glitch zone; as the job keeps them, with their file's noise fits,
    none in 90 s, and decided, v623), made up for the others (their areas, sd, apex, χ²ᵣ
    and windows' marks, some not integrated, some the engine could not fit) ---- */
-const DEF = M.methodIn(U, null), ALT_M = M.methodIn(U, { windows: [{ key: 'H2O2', from: 270, to: 326 }] });
+const DEF = M.setupIn(U, null), ALT_M = M.setupIn(U, { windows: [{ key: 'H2O2', from: 270, to: 326 }] });
+// (their engine's methods: Standard's, every file's here, v631)
+const DEF_E = M.engineOf(DEF, 0), ALT_E = M.engineOf(ALT_M, 0);
 const MINI_RES = (()=>{
-  const d = readTcd(new TextDecoder().decode(BYTES['mini_TCD.csv'])), plan = G.noisePlan(d.t, d.cols, DEF);
-  return d.cols.reduce((res, y, c)=> M.resultsWith(res, c, M.resultIn(U, G.integrateChromatogram(d.t, y, DEF, plan[c]))), [null, null, null]);
+  const d = readTcd(new TextDecoder().decode(BYTES['mini_TCD.csv'])), plan = G.noisePlan(d.t, d.cols, DEF_E);
+  return d.cols.reduce((res, y, c)=> M.resultsWith(res, c, M.resultIn(U, G.integrateChromatogram(d.t, y, DEF_E, plan[c]))), [null, null, null]);
 })();
 function madeUp(R, rows, o = {}){
   return rows.map(([A, B], k)=>{
@@ -198,7 +201,7 @@ function madeUp(R, rows, o = {}){
 }
 function resultsFor(R, whole = false){
   // (a calibration's files under their standards' key, v624)
-  const out = {}, key = (name, m = DEF)=> M.keyOf(U, { rawBytes: BYTES[name], name }, m, /^(standards|stds2|old \(1\))_TCD/.test(name));
+  const out = {}, key = (name, m = DEF)=> M.keyOf(U, { rawBytes: BYTES[name], name }, M.engineOf(m, 0), /^(standards|stds2|old \(1\))_TCD/.test(name));
   out[key('mini_TCD.csv')] = MINI_RES.map(r=> R.u() < 0.1 ? null : r);
   out[key('run_TCD.csv')] = madeUp(R, areas(RUN).map(([a, b], k)=> k === 4 ? [a*1.4, b] : [a, b]), { err: R.u() < 0.3 ? 7 : -1 });
   if (whole || R.u() < 0.5) out[key('run_TCD.csv', ALT_M)] = madeUp(R, areas(RUN));
@@ -220,7 +223,7 @@ function instance(all, cards){
   const S = { ctx: { all, cards: ()=> cards, inst: id => apis.get(id), isTcd: GM.isTcd, readTable: t => GM.readGc(t, true), gases: GASES },
     ...M.gasTable(U, GASES), read: new WeakMap(), tabs: new WeakMap(), store: new Map(), job: null, failed: '', dead: false };
   const card = (a, view = ()=> [])=>{
-    const C = { a, method: M.methodIn(U, null), edit: M.methodIn(U, null), run: null, stopped: false, halted: false, cal: M.calIn(U, null), ovGas: 'h2', ovY: 'conc', selName: null, selK: 0, valuesKept: new Map(), calSel: 0, drawn: null, calDrawn: null };
+    const C = { a, method: M.setupIn(U, null), edit: M.setupIn(U, null), run: null, stopped: false, halted: false, cal: M.calIn(U, null), ovGas: 'h2', ovY: 'conc', selName: null, selK: 0, valuesKept: new Map(), calSel: 0, drawn: null, calDrawn: null, calMeth: 0 };
     apis.set(a.id, { tcdRecs: ()=> M.tcdRecs(S, C), isStd: r => M.isStd(C, r), method: ()=> C.method, runMethod: ()=> C.run ? C.run.m : null, inView: view, halted: ()=> C.halted });
     return C;
   };
@@ -228,30 +231,36 @@ function instance(all, cards){
 }
 
 test('the method, its key and the results\' with the engine\'s id (v588); a result as the store keeps it; the calibration read back', ()=>{
-  const m = M.methodIn(U, { windows: [{ key: 'H2O2', from: 270.4, to: 330 }, { key: 'X', from: 1, to: 2 }], trapezoid: 1 });
+  const m = M.setupIn(U, { windows: [{ key: 'H2O2', from: 270.4, to: 330 }, { key: 'X', from: 1, to: 2 }], trapezoid: 1 });
   assert.deepEqual([m.windows.length, m.windows[0].from, m.windows[0].to, 'trapezoid' in m], [1, 270.4, 330, false]);
   for (const bad of [null, 'x', { windows: 'x' }, { windows: [{ key: 'H2O2', from: 330, to: 270 }] }, { windows: [{ key: 'H2O2', from: '1', to: 300 }] }, { windows: [null, { key: 'H2O2', from: NaN, to: 300 }] }])
-    assert.equal(M.methodKey(U, M.methodIn(U, bad)), M.methodKey(U, DEF), JSON.stringify(bad));
-  assert.notEqual(M.methodKey(U, ALT_M), M.methodKey(U, DEF));
-  assert.ok(M.isDefault(U, DEF) && !M.isDefault(U, ALT_M));
+    assert.equal(M.setupKey(U, M.setupIn(U, bad)), M.setupKey(U, DEF), JSON.stringify(bad));
+  assert.notEqual(M.methodKey(U, ALT_E), M.methodKey(U, DEF_E));
+  assert.ok(M.isDefault(DEF) && !M.isDefault(ALT_M));
+  /* v631: the engine's method of Standard, N₂ declared with argon real, by default: v630's own to
+     the byte (DEFAULT_METHOD's JSON, the user's standard injection), so that no result's key
+     changes; a method saved (setupOut) is v630's as well, and read back the same. */
+  assert.equal(JSON.stringify(DEF_E), JSON.stringify(G.DEFAULT_METHOD));
+  assert.equal(JSON.stringify(M.setupOut(DEF)), JSON.stringify(G.DEFAULT_METHOD));
+  assert.equal(M.setupKey(U, M.setupIn(U, M.setupOut(ALT_M))), M.setupKey(U, ALT_M));
   /* v627: the GC method's injection, kept where each number is within its rule (the loop and the
      column above 0, the split and the purge at least 0), else none (the purge 0: a v627 project
      saved with them empty keeps them so); in the key; Windows' Default the windows alone, the
      injection kept. v628: by default the user's standard GC method's (0.25 mL, 14 mL/min, split
      1:1, purge 0), τ₁'s prior at V/F 15/28 s: a new card's, and an older project's (none saved) */
-  const STD = { loop: 0.25, column: 14, split: 1, purge: 0 };
+  const STD = { loop: 0.25, column: 14, split: 1, purge: 0 }, inj = s => s.methods[0].injection, vf = s => I.vfOf(s.methods[0]);
   for (const old of [null, {}, { windows: ALT_M.windows }, { windows: ALT_M.windows, injection: 'x' }])
-    assert.deepEqual([M.methodIn(U, old).injection, M.loopTimeOf(M.methodIn(U, old))], [STD, 15/28], JSON.stringify(old));
-  const mi = M.methodIn(U, { windows: ALT_M.windows, injection: { loop: 0.25, column: 14, split: 1, purge: 2 } });
-  assert.deepEqual([mi.injection, M.loopTimeOf(mi)], [{ loop: 0.25, column: 14, split: 1, purge: 2 }, 0.5]);
-  assert.deepEqual(M.methodIn(U, { injection: { loop: 0, column: -1, split: '1', purge: null } }).injection, { loop: null, column: null, split: null, purge: 0 });
-  assert.deepEqual(M.methodIn(U, { injection: { split: 0, purge: 0 } }).injection, { loop: null, column: null, split: 0, purge: 0 }, 'splitless');
-  assert.deepEqual(M.methodIn(U, { windows: ALT_M.windows }, mi).injection, mi.injection, 'an edit without one: its base\'s');
-  assert.notEqual(M.methodKey(U, mi), M.methodKey(U, ALT_M));
-  assert.deepEqual([M.defaultWindows(U, mi).windows, M.defaultWindows(U, mi).injection, M.isDefault(U, M.defaultWindows(U, mi)), M.isDefault(U, mi), M.loopTimeOf(DEF)], [DEF.windows, mi.injection, true, false, 15/28]);
+    assert.deepEqual([inj(M.setupIn(U, old)), vf(M.setupIn(U, old))], [STD, 15/28], JSON.stringify(old));
+  const mi = M.setupIn(U, { windows: ALT_M.windows, injection: { loop: 0.25, column: 14, split: 1, purge: 2 } });
+  assert.deepEqual([inj(mi), vf(mi)], [{ loop: 0.25, column: 14, split: 1, purge: 2 }, 0.5]);
+  assert.deepEqual(inj(M.setupIn(U, { injection: { loop: 0, column: -1, split: '1', purge: null } })), { loop: null, column: null, split: null, purge: 0 });
+  assert.deepEqual(inj(M.setupIn(U, { injection: { split: 0, purge: 0 } })), { loop: null, column: null, split: 0, purge: 0 }, 'splitless');
+  assert.deepEqual(inj(M.setupIn(U, { windows: ALT_M.windows }, mi)), inj(mi), 'an edit without one: its base\'s');
+  assert.notEqual(M.methodKey(U, M.engineOf(mi, 0)), M.methodKey(U, ALT_E));
+  assert.deepEqual([M.defaultWindows(mi).windows, inj(M.defaultWindows(mi)), M.isDefault(M.defaultWindows(mi)), M.isDefault(mi), vf(DEF)], [DEF.windows, inj(mi), true, false, 15/28]);
   assert.notEqual(M.clone(DEF), DEF); assert.ok(Object.isFrozen(G.DEFAULT_METHOD) && !Object.isFrozen(M.clone(DEF)));
   // a result's key: its file's bytes, the engine's id, the method (v588: to v587 no engine's)
-  assert.equal(M.keyOf(U, { rawBytes: BYTES['run_TCD.csv'] }, DEF), `${PAGE.bytesKey(BYTES['run_TCD.csv'])}|${G.ENGINE_ID}|${M.methodKey(U, DEF)}`);
+  assert.equal(M.keyOf(U, { rawBytes: BYTES['run_TCD.csv'] }, DEF_E), `${PAGE.bytesKey(BYTES['run_TCD.csv'])}|${G.ENGINE_ID}|${M.methodKey(U, DEF_E)}`);
   // a result kept: 8 digits, NaN as JSON's null and back, no parameters, typed arrays plain
   const r = M.compact(U, { gases: { h2: { area: 1.234567891234, sd: NaN, params: [1, 2] } }, windows: [{ p: new Float64Array([1/3, 2]), chi2r: -0 }] });
   assert.deepEqual([r.gases.h2.area, Number.isNaN(r.gases.h2.sd), 'params' in r.gases.h2, r.windows[0].p], [1.2345679, true, false, [0.33333333, 2]]);
@@ -279,10 +288,11 @@ test('the method, its key and the results\' with the engine\'s id (v588); a resu
   assert.deepEqual([c.files[0].levels[0].h2, c.zero.h2, cc.files[0].rawBytes === c.files[0].rawBytes], [0.1, false, true]);
   // the card's state saved and put back
   const { S, card } = instance([], []), C = card({ id: 1 });
-  M.restoreCard(U, S, C, { method: ALT_M, cal: c, ovGas: ['co2', 'o2', 'h2'], ovY: 'area' });
+  const ALT_S = M.setupOut(ALT_M), DEF_S = M.setupOut(DEF);
+  M.restoreCard(U, S, C, { method: ALT_S, cal: c, ovGas: ['co2', 'o2', 'h2'], ovY: 'area' });
   assert.deepEqual([C.method.windows[0].from, C.ovGas, C.ovY], [270, 'h2', 'area'], 'a list of more than one: its first gas in the module\'s order');
-  M.restoreCard(U, S, C, { method: ALT_M, cal: c, ovGas: ['co2', 'o2'], ovY: 'area' });
-  assert.equal(canon(M.snapshotOf(U, C)), canon({ method: ALT_M, cal: M.calCopy(C.cal), ovGas: ['o2'], ovY: 'area' }));
+  M.restoreCard(U, S, C, { method: ALT_S, cal: c, ovGas: ['co2', 'o2'], ovY: 'area' });
+  assert.equal(canon(M.snapshotOf(U, C)), canon({ method: ALT_S, cal: M.calCopy(C.cal), ovGas: ['o2'], ovY: 'area' }));
   /* v578: the windows as edited, pending until Integrate: `edit` beside the method applied, in
      the state only where they differ; a window an edit lacks (or one refused) the method's; no
      edit (a state of before, or none pending), the method's; a stop said let go. */
@@ -291,30 +301,39 @@ test('the method, its key and the results\' with the engine\'s id (v588); a resu
      and standards integrated: here its calibration's) applied as they are, nothing to keep; with
      one, pending as v578 made them. */
   assert.equal(M.takeEdit(U, S, C, DEF), true);
-  assert.deepEqual([M.isPending(U, C), M.isDefault(U, C.method), C.method !== C.edit], [false, true, true], 'applied, each its own copy');
+  assert.deepEqual([M.isPending(U, C), M.isDefault(C.method), C.method !== C.edit], [false, true, true], 'applied, each its own copy');
   C.method = M.clone(ALT_M); C.edit = M.clone(ALT_M);
-  S.store.set(M.keyOf(U, C.cal.files[0], ALT_M, true), [null, null]);
+  S.store.set(M.keyOf(U, C.cal.files[0], ALT_E, true), [null, null]);
   assert.equal(M.takeEdit(U, S, C, ALT_M), true, 'no chromatogram integrated: none yet');
   C.method = M.clone(ALT_M); C.edit = M.clone(ALT_M);
-  S.store.set(M.keyOf(U, C.cal.files[0], ALT_M, true), [null, { gases: {}, windows: [] }]);
+  S.store.set(M.keyOf(U, C.cal.files[0], ALT_E, true), [null, { gases: {}, windows: [] }]);
   assert.equal(M.takeEdit(U, S, C, { ...M.clone(DEF), extra: 1 }), false);
-  assert.deepEqual([M.isPending(U, C), M.methodKey(U, C.edit) === M.methodKey(U, DEF), 'extra' in C.edit, C.method.windows[0].from], [true, true, false, 270]);
-  assert.equal(canon(M.snapshotOf(U, C)), canon({ method: ALT_M, edit: DEF, cal: M.calCopy(C.cal), ovGas: ['o2'], ovY: 'area' }));
+  assert.deepEqual([M.isPending(U, C), M.setupKey(U, C.edit) === M.setupKey(U, DEF), 'extra' in C.edit, C.method.windows[0].from], [true, true, false, 270]);
+  assert.equal(canon(M.snapshotOf(U, C)), canon({ method: ALT_S, edit: DEF_S, cal: M.calCopy(C.cal), ovGas: ['o2'], ovY: 'area' }));
+  /* v631: an edit that changes no file's key applied at once (a method of the user's added, with no
+     file; here the card's standards on Standard) */
+  C.edit = M.clone(C.method);
+  assert.equal(M.takeEdit(U, S, C, I.withMethod(C.method)), true);
+  assert.deepEqual([M.isPending(U, C), C.method.methods.map(x=> x.name)], [false, ['Standard', 'Method 2']]);
+  assert.equal(M.takeEdit(U, S, C, I.assigned(C.method, [], [C.cal.files[0].name], 1)), true, 'its standard on a method of the same injection: the same key');
+  assert.equal(M.takeEdit(U, S, C, I.withValue(C.method, 1, 'split', 2)), false, 'that method\'s split changed: its standard to integrate again');
+  assert.deepEqual([M.isPending(U, C), C.method.methods[1].injection.split, C.edit.methods[1].injection.split], [true, 1, 2]);
+  C.method = M.clone(ALT_M); C.edit = M.clone(ALT_M);
   C.stopped = true;
-  M.restoreCard(U, S, C, { method: DEF, edit: { windows: [{ key: 'H2O2', from: 270 }] } });
+  M.restoreCard(U, S, C, { method: DEF_S, edit: { windows: [{ key: 'H2O2', from: 270 }] } });
   assert.deepEqual([M.isPending(U, C), C.edit.windows[0].from, C.stopped], [false, 268, false], 'a window refused: the method\'s');
-  M.restoreCard(U, S, C, { method: ALT_M, edit: { windows: [{ key: 'H2O2', from: 268, to: 331 }] } });
+  M.restoreCard(U, S, C, { method: ALT_S, edit: { windows: [{ key: 'H2O2', from: 268, to: 331 }] } });
   assert.deepEqual([M.isPending(U, C), C.method.windows[0].from, C.edit.windows[0].to], [true, 270, 331]);
-  M.restoreCard(U, S, C, { method: ALT_M, edit: 'junk' }); assert.equal(M.isPending(U, C), false);
-  M.restoreCard(U, S, C, 'junk'); assert.deepEqual([M.isPending(U, C), M.isDefault(U, C.method), C.ovGas, C.ovY], [false, true, 'h2', 'conc']);
+  M.restoreCard(U, S, C, { method: ALT_S, edit: 'junk' }); assert.equal(M.isPending(U, C), false);
+  M.restoreCard(U, S, C, 'junk'); assert.deepEqual([M.isPending(U, C), M.isDefault(C.method), C.ovGas, C.ovY], [false, true, 'h2', 'conc']);
   /* v628: a project saved with no injection (to v626) put back with the default's, its windows
      edited too, τ₁'s prior at V/F 15/28 s; one of v627 saved with them empty keeps them so, no
      prior */
   M.restoreCard(U, S, C, { method: { windows: ALT_M.windows }, edit: { windows: DEF.windows } });
-  assert.deepEqual([C.method.injection, C.edit.injection, M.loopTimeOf(C.method), M.isPending(U, C), C.method.windows[0].from], [STD, STD, 15/28, true, 270]);
-  M.restoreCard(U, S, C, { method: { ...ALT_M, injection: { loop: null, column: null, split: null, purge: 0 } } });
-  assert.deepEqual([C.method.injection, M.loopTimeOf(C.method), M.isPending(U, C)], [{ loop: null, column: null, split: null, purge: 0 }, null, false]);
-  assert.deepEqual(M.methodIn(U, { windows: [{ key: 'H2O2', from: 'x', to: 9 }] }, ALT_M).windows[0].from, 270, 'a base\'s edges where its own are none');
+  assert.deepEqual([inj(C.method), inj(C.edit), vf(C.method), M.isPending(U, C), C.method.windows[0].from], [STD, STD, 15/28, true, 270]);
+  M.restoreCard(U, S, C, { method: { ...ALT_S, injection: { loop: null, column: null, split: null, purge: 0 } } });
+  assert.deepEqual([inj(C.method), vf(C.method), M.isPending(U, C)], [{ loop: null, column: null, split: null, purge: 0 }, null, false]);
+  assert.deepEqual(M.setupIn(U, { windows: [{ key: 'H2O2', from: 'x', to: 9 }] }, ALT_M).windows[0].from, 270, 'a base\'s edges where its own are none');
   /* v621 (the user's decision): a calibration put back takes its pairs by the rule (calUnpaired):
      each file told by what it holds, one that cannot be one (two counts, two of a kind, by name or
      by hand) unpaired, its files waiting in its place (raw chromatograms with their levels, a
@@ -336,11 +355,11 @@ test('the method, its key and the results\' with the engine\'s id (v588); a resu
 test('the results taken in, saved and written into the states that hold their file; what the job integrates', ()=>{
   const all = [ROWS[0](), ROWS[4](), ROWS[7]()], cards = [{ id: 1, type: 'integ' }, { id: 2, type: 'rate' }];
   const { S, card } = instance(all, cards), C = card(cards[0]);
-  const kRun = M.keyOf(U, all[0].mate, DEF), kLone = M.keyOf(U, all[1], DEF);
+  const kRun = M.keyOf(U, all[0].mate, DEF_E), kLone = M.keyOf(U, all[1], DEF_E);
   assert.equal(M.fileKey(U, { name: 'x' }), 'name:x');
   /* malformed results dropped, JSON's null a NaN, a key of no engine's id none (v588); a result
      held never taken away; a longer array replaces one with none */
-  const kEnd = M.keyOf(U, { rawBytes: BYTES['end_TCD.csv'] }, DEF);
+  const kEnd = M.keyOf(U, { rawBytes: BYTES['end_TCD.csv'] }, DEF_E);
   M.loadResults(U, S.store, { [kRun]: [null, { gases: {}, windows: [] }, { gases: 1, windows: [] }, 5], [kLone]: 'x', [kEnd]: [{ gases: { h2: { area: null } }, windows: [] }], a: [{ gases: {}, windows: [] }] });
   assert.equal(canon(S.store.get(kRun)), canon([null, { gases: {}, windows: [] }, null, null]));
   assert.deepEqual([Number.isNaN(S.store.get(kEnd)[0].gases.h2.area), S.store.has('a')], [true, false]);
@@ -381,7 +400,7 @@ test('the results taken in, saved and written into the states that hold their fi
      under a method (the store's, a file used twice once). */
   const view = [], two = instance(all, cards), C2 = two.card(cards[0], ()=> view), S2 = two.S;
   C2.cal = C.cal;
-  const kStd = M.keyOf(U, C2.cal.files[0], DEF, true), ks = [kRun, kLone, kStd], alt = r => M.keyOf(U, r, ALT_M, M.isStd(C2, r)), recs = [all[0].mate, all[1], C2.cal.files[0]];
+  const kStd = M.keyOf(U, C2.cal.files[0], DEF_E, true), ks = [kRun, kLone, kStd], alt = r => M.keyOf(U, r, ALT_E, M.isStd(C2, r)), recs = [all[0].mate, all[1], C2.cal.files[0]];
   const W2 = ()=> M.wanted(U, S2).map(g=> [ks.indexOf(g.key) >= 0 ? ks.indexOf(g.key) : 'alt' + recs.findIndex(r=> alt(r) === g.key), g.miss.join()]);
   const all12 = '0,1,2,3,4,5,6,7,8,9,10,11';
   assert.deepEqual(W2(), [[0, all12], [1, '0,1,2'], [2, '0,1,2,3,4,5']]);
@@ -418,7 +437,7 @@ test('an old project: results of no engine\'s id or of another\'s integrated aga
   const all = [ROWS[2](), ROWS[4]()], cards = [{ id: 1, type: 'integ' }], mini = all[0].mate, lone = all[1];
   const state = { method: DEF, edit: ALT_M, ovGas: ['h2'], ovY: 'conc',
     cal: { unit: '%mol', files: [{ name: 'old (1)_TCD.csv', rawBytes: BYTES['old (1)_TCD.csv'], levels: [{ h2: 0.05 }, { h2: 0.1 }, { o2: 0.02 }, { o2: 0.05 }] }] } };
-  const stamp = `|${G.ENGINE_ID}|`, kMini = M.keyOf(U, mini, DEF), kLone = M.keyOf(U, lone, DEF), kOld = M.keyOf(U, { rawBytes: BYTES['old (1)_TCD.csv'] }, DEF);
+  const stamp = `|${G.ENGINE_ID}|`, kMini = M.keyOf(U, mini, DEF_E), kLone = M.keyOf(U, lone, DEF_E), kOld = M.keyOf(U, { rawBytes: BYTES['old (1)_TCD.csv'] }, DEF_E);
   const lones = madeUp(rng(3), areas(truth(3, 0.2, 0.1)));
   // (v623: the engine before the gases' areas were decided by their noise, tcd-3, too)
   const old = { [kMini.replace(stamp, '|')]: MINI_RES, [kMini.replace(stamp, '|tcd-3|')]: MINI_RES, [kLone.replace(stamp, '|tcd-0|')]: lones, [kOld.replace(stamp, '|')]: madeUp(rng(4), STD.slice(0, 4).map(([h, o])=> [h*S_H2, o*S_O2])) };
@@ -430,7 +449,7 @@ test('an old project: results of no engine\'s id or of another\'s integrated aga
     return { S, C };
   };
   const { S, C } = open(old);
-  assert.deepEqual([S.store.size, C.cal.files.length, M.calUsed(C).length, M.calRows(U, S, C).length, M.isPending(U, C), M.isDefault(U, C.method)], [0, 1, 0, 0, true, true],
+  assert.deepEqual([S.store.size, C.cal.files.length, M.calUsed(C).length, M.calRows(U, S, C).length, M.isPending(U, C), M.isDefault(C.method)], [0, 1, 0, 0, true, true],
     'nothing taken; the calibration\'s file waiting for its table (v618: to v617 none), no standard; its windows edited still');
   const w = M.wanted(U, S);
   assert.deepEqual(w.map(g=> [g.rec.name, g.key, g.miss]), [['mini_TCD.csv', kMini, [0, 1, 2]], ['lone_TCD.csv', kLone, [0, 1, 2]]], 'every chromatogram, the windows applied');
@@ -454,7 +473,7 @@ test('a Stop holds its own card\'s files alone (v581)', ()=>{
   const all = [ROWS[0](), ROWS[4]()], cards = [{ id: 1, type: 'integ' }, { id: 2, type: 'integ' }];
   const { S, card } = instance(all, cards), A = card(cards[0]), B = card(cards[1]);
   B.method = M.clone(ALT_M); B.edit = M.clone(ALT_M);
-  const keys = ()=> M.wanted(U, S).map(g=> [g.key === M.keyOf(U, g.rec, DEF) ? 'A' : g.key === M.keyOf(U, g.rec, ALT_M) ? 'B' : '?', g.rec.name]);
+  const keys = ()=> M.wanted(U, S).map(g=> [g.key === M.keyOf(U, g.rec, DEF_E) ? 'A' : g.key === M.keyOf(U, g.rec, ALT_E) ? 'B' : '?', g.rec.name]);
   assert.deepEqual(keys(), [['A', 'run_TCD.csv'], ['A', 'lone_TCD.csv'], ['B', 'run_TCD.csv'], ['B', 'lone_TCD.csv']]);
   A.halted = true;
   assert.deepEqual(keys(), [['B', 'run_TCD.csv'], ['B', 'lone_TCD.csv']], 'A\'s Stop holds A\'s alone');
@@ -475,7 +494,7 @@ test('a Stop holds its own card\'s files alone (v581)', ()=>{
 test('a Stop holds its card\'s results as they were: another card of the same windows applies nothing to it (v582)', ()=>{
   const all = [ROWS[2]()], cards = [{ id: 1, type: 'integ' }, { id: 2, type: 'integ' }];
   const { S, card } = instance(all, cards), A = card(cards[0]), B = card(cards[1]);
-  const tcd = all[0].mate, key = M.keyOf(U, tcd, DEF), work = [MINI_RES[0], null, null];
+  const tcd = all[0].mate, key = M.keyOf(U, tcd, DEF_E), work = [MINI_RES[0], null, null];
   S.job = { total: 6, done: 1, name: 'mini_TCD.csv', works: new Map([[key, work]]) };
   A.halted = true; A.stopRes = M.heldOf(S);
   assert.deepEqual([[...A.stopRes.keys()], A.stopRes.get(key), A.stopRes.get(key) === work], [[key], [MINI_RES[0], null, null], false], 'a copy of what it had');
@@ -495,7 +514,7 @@ test('a Stop holds its card\'s results as they were: another card of the same wi
 test('a Stop holds what there was at it: a file the card did not have then comes back with nothing come since (v584)', ()=>{
   const all = [ROWS[2](), ROWS[0]()], cards = [{ id: 1, type: 'integ' }, { id: 2, type: 'integ' }];
   const { S, card } = instance(all, cards), A = card(cards[0]), B = card(cards[1]);
-  const mini = all[0].mate, run = all[1].mate, kMini = M.keyOf(U, mini, DEF), kRun = M.keyOf(U, run, DEF), n = M.dataOf(S, run).cols.length;
+  const mini = all[0].mate, run = all[1].mate, kMini = M.keyOf(U, mini, DEF_E), kRun = M.keyOf(U, run, DEF_E), n = M.dataOf(S, run).cols.length;
   const some = new Array(n).fill(null); some[0] = { gases: {}, windows: [] };
   S.store.set(kMini, [MINI_RES[0], null, null]); S.store.set(kRun, some);
   all[1].included = false;
@@ -555,7 +574,7 @@ test('the entries, their results and names; the concentrations; what Analysis ta
   M.showNext(U, C, { file: 3, k: 2 }); M.showNext(U, C, null); M.showNext(U, C, { file: 'lone_TCD.csv', k: 2 }); assert.deepEqual([C.selName, C.selK], ['lone_TCD.csv', 2]);
   // results: none, those of the method applied, never the windows edited (v578: to v577 the
   // method before's, stale, the method changed)
-  const R = rng(5), res = resultsFor(R), kMini = M.keyOf(U, all[2].mate, DEF);
+  const R = rng(5), res = resultsFor(R), kMini = M.keyOf(U, all[2].mate, DEF_E);
   M.loadResults(U, S.store, { [kMini]: MINI_RES });
   assert.equal(M.resOf(U, S, C, all[0].mate).res, null);
   M.takeEdit(U, S, C, ALT_M);
@@ -602,27 +621,27 @@ test('the entries, their results and names; the concentrations; what Analysis ta
   assert.deepEqual(rows.map(x=> x.name), ['cal_H2_0.05%_001', 'cal_H2_0.1%_001', 'cal_H2_0.2%_001 <b>&', 'cal_O2_0.02%_001', 'injection 5', 'cal_O2_0.1%_001 and a long remark', 'injection 1', 'injection 2', 'injection 3', 'injection 4']);
   assert.equal(M.fullName(rows[1]), 'cal_H2_0.1%_001 (standards.csv, standards_TCD.csv, column 2)');
   assert.equal(M.fullName(rows[6]), 'injection 1 (nothing.csv, old (1)_TCD.csv, column 1)');
-  const L = M.calFit(U, S, C, 'h2'), pts = rows.slice(0, 3).map(x=> ({ conc: x.lv.h2, area: x.r.gases.h2.area }));
+  const L = M.calFit(U, S, C, 'h2', 0), pts = rows.slice(0, 3).map(x=> ({ conc: x.lv.h2, area: x.r.gases.h2.area }));
   const mx = pts.reduce((s, p)=> s + p.conc, 0)/3, my = pts.reduce((s, p)=> s + p.area, 0)/3;
   const slope = pts.reduce((s, p)=> s + (p.conc - mx)*(p.area - my), 0)/pts.reduce((s, p)=> s + (p.conc - mx)**2, 0);
   near(L.slope, slope, 1e-9, 'slope'); near(L.intercept, my - slope*mx, 1e-9, 'intercept');
   // (v623: its two O₂ standards ticked, made up at −360 and 0 area, are not detected: 0, no line)
-  assert.deepEqual([M.calFit(U, S, C, 'o2'), M.calPoints(U, S, C, 'o2').map(x=> [x.r.gases.o2.area, x.r.gases.o2.det])], [null, [[0, false], [0, false]]]);
-  const cv = M.convOf(U, S, C, 'h2', [], null); near(cv.f(5000), (5000 - L.intercept)/L.slope, 1e-12, 'a concentration');
-  C.cal.unit = 'ppm'; near(M.convOf(U, S, C, 'h2', [], null).f(5000), (5000 - L.intercept)/L.slope/1e4, 1e-12, 'ppm → %mol');
-  C.cal.zero.h2 = true; assert.equal(M.calFit(U, S, C, 'h2').intercept, 0);
+  assert.deepEqual([M.calFit(U, S, C, 'o2', 0), M.calPoints(U, S, C, 'o2', 0).map(x=> [x.r.gases.o2.area, x.r.gases.o2.det])], [null, [[0, false], [0, false]]]);
+  const cv = M.convOf(U, S, C, 'h2', [], null, 0); near(cv.f(5000), (5000 - L.intercept)/L.slope, 1e-12, 'a concentration');
+  C.cal.unit = 'ppm'; near(M.convOf(U, S, C, 'h2', [], null, 0).f(5000), (5000 - L.intercept)/L.slope/1e4, 1e-12, 'ppm → %mol');
+  C.cal.zero.h2 = true; assert.equal(M.calFit(U, S, C, 'h2', 0).intercept, 0);
   C.cal.unit = '%mol'; C.cal.zero.h2 = false;
-  assert.equal(M.calPoints(U, S, C, 'o2').length, 2);
-  assert.equal(M.stdsLeft(U, S, C), res[M.keyOf(U, { rawBytes: BYTES['old (1)_TCD.csv'] }, DEF, true)] ? 0 : 4);
+  assert.equal(M.calPoints(U, S, C, 'o2', 0).length, 2);
+  assert.equal(M.stdsLeft(U, S, C), res[M.keyOf(U, { rawBytes: BYTES['old (1)_TCD.csv'] }, DEF_E, true)] ? 0 : 4);
   // what Analysis takes: the standards' line for H₂ (O₂ none: the GC software's scale); none for a table alone; waiting; stopped; kept (v622: no count that differs)
   const v = M.valuesFor(U, S, C, all[0]);
   assert.deepEqual([v.how.h2, v.how.o2, Object.isFrozen(v.gas.h2) || Array.isArray(v.gas.h2)], ['cal', 'transfer', true]);
   assert.equal(M.valuesFor(U, S, C, all[0]), v, 'kept while nothing changes');
-  near(v.gas.h2[1], M.convOf(U, S, C, 'h2', [], null).f(v.areas.h2[1]), 1e-12, 'a sample\'s H₂');
+  near(v.gas.h2[1], M.convOf(U, S, C, 'h2', [], null, 0).f(v.areas.h2[1]), 1e-12, 'a sample\'s H₂');
   assert.equal(M.valuesFor(U, S, C, all[8]), null);
   C.method = ALT_M;
-  assert.deepEqual(M.valuesFor(U, S, C, all[0]), res[M.keyOf(U, all[0].mate, ALT_M)] ? M.valuesFor(U, S, C, all[0]) : { why: 'its integration is not done yet' });
-  C.halted = true; if (!res[M.keyOf(U, all[0].mate, ALT_M)]) assert.equal(M.valuesFor(U, S, C, all[0]).why, 'its integration was stopped before its end');
+  assert.deepEqual(M.valuesFor(U, S, C, all[0]), res[M.keyOf(U, all[0].mate, ALT_E)] ? M.valuesFor(U, S, C, all[0]) : { why: 'its integration is not done yet' });
+  C.halted = true; if (!res[M.keyOf(U, all[0].mate, ALT_E)]) assert.equal(M.valuesFor(U, S, C, all[0]).why, 'its integration was stopped before its end');
   C.halted = false; C.method = DEF;
   C.cal = M.calIn(U, null);
   const vt = M.valuesFor(U, S, C, all[0]);
@@ -635,12 +654,12 @@ test('the entries, their results and names; the concentrations; what Analysis ta
 test('what the plots draw: the chromatogram over its residuals, the run overview, the point nearest the pointer', ()=>{
   const all = [ROWS[2](), ROWS[0](), ROWS[4]()], cards = [{ id: 1, type: 'integ' }];
   const { S, card } = instance(all, cards), C = card(cards[0]);
-  M.loadResults(U, S.store, { [M.keyOf(U, all[0].mate, DEF)]: MINI_RES });
+  M.loadResults(U, S.store, { [M.keyOf(U, all[0].mate, DEF_E)]: MINI_RES });
   const es = M.entriesOf(S), e = es[0];
   assert.deepEqual([M.span(DEF), M.range(DEF)], [[268, 326], [258, 341.6]]);
   assert.deepEqual(M.intrusions(DEF), []);
-  assert.deepEqual(M.intrusions(M.methodIn(U, { windows: [{ key: 'H2O2', from: 264, to: 331 }] })).length, 2);
-  assert.equal(M.tooShort(M.methodIn(U, { windows: [{ key: 'H2O2', from: 300, to: 304 }] })).key, 'H2O2');
+  assert.deepEqual(M.intrusions(M.setupIn(U, { windows: [{ key: 'H2O2', from: 264, to: 331 }] })).length, 2);
+  assert.equal(M.tooShort(M.setupIn(U, { windows: [{ key: 'H2O2', from: 300, to: 304 }] })).key, 'H2O2');
   assert.equal(M.tooShort(DEF), undefined);
   assert.deepEqual([M.edgeAt(270.11), M.edgeAt(264.05), M.snap(1.31)], [270.2, 264.0, 1.4000000000000001]);
   // the panels' shared edge: a tick's number moved off it
@@ -664,7 +683,7 @@ test('what the plots draw: the chromatogram over its residuals, the run overview
   assert.deepEqual([M.chromOf(U, { d: null }, DEF).fail, M.chromOf(U, { d: { error: 'x' } }, DEF).fail], ['read', 'read']);
   assert.equal(M.chromOf(U, { d: { t: [1, 2], cols: [[1, 2]] }, k: 0 }, DEF).fail, 'empty');
   const none = M.chromOf(U, { d: e.d, k: 0, R: null }, DEF);
-  assert.deepEqual([none.r, none.curves, none.R], [null, [], { res: null, m: DEF }]);
+  assert.deepEqual([none.r, none.curves, none.R], [null, [], { res: null, m: DEF, i: 0 }]);
   // the overview: H₂ against the time (mini: no k, area), O₂, a gas that is none; the run: its injections' numbers when no table
   C.ovY = 'conc';
   const O = M.overviewOf(U, S, C, e);
@@ -696,7 +715,7 @@ test('the status, the alerts\' facts, the CSVs; the calibration window\'s files 
   S.failed = 'x'; assert.equal(st(), 'failed'); S.failed = '';
   S.job = { total: 3, done: 1, name: 'a' }; assert.deepEqual([st(), M.progressOf(U, S, C).pct], ['running', 33]); S.job = null;
   const R = rng(3), res = resultsFor(R);
-  for (const name of ['run_TCD.csv', 'short_TCD.csv', 'twinA_TCD.csv', 'twinB_TCD.csv', 'lone_TCD.csv']){ const k = M.keyOf(U, { rawBytes: BYTES[name] }, DEF); res[k] = madeUp(R, Array.from({ length: name === 'run_TCD.csv' ? 12 : name === 'short_TCD.csv' ? 11 : name === 'lone_TCD.csv' ? 3 : 2 }, ()=> [4000, 400])); }
+  for (const name of ['run_TCD.csv', 'short_TCD.csv', 'twinA_TCD.csv', 'twinB_TCD.csv', 'lone_TCD.csv']){ const k = M.keyOf(U, { rawBytes: BYTES[name] }, DEF_E); res[k] = madeUp(R, Array.from({ length: name === 'run_TCD.csv' ? 12 : name === 'short_TCD.csv' ? 11 : name === 'lone_TCD.csv' ? 3 : 2 }, ()=> [4000, 400])); }
   M.loadResults(U, S.store, res);
   assert.equal(st(), 'done');
   const noneS = instance([], cards); assert.equal(M.progressOf(U, noneS.S, noneS.card(cards[0])).state, 'none');
@@ -722,26 +741,31 @@ test('the status, the alerts\' facts, the CSVs; the calibration window\'s files 
   // (v623: each gas detected, its threshold and upper limit)
   assert.equal(csv[0], 'File;Table;Injection;Injection date;H2 area;H2 detected;H2 threshold (area);H2 upper limit (area);H2 area sd;H2 apex (s);H2 chi2r;H2 (%mol);H2 upper limit (%mol);H2 source;H2 table (%mol);H2 suspicious;'
     + 'O2 area;O2 detected;O2 threshold (area);O2 upper limit (area);O2 area sd;O2 apex (s);O2 chi2r;O2 (%mol);O2 upper limit (%mol);O2 source;O2 table (%mol);O2 suspicious;Flags;'
-    + 'Loop volume (mL);Column flow (mL/min);Split ratio;Purge (mL/min);H2-O2 window from (s);H2-O2 window to (s)');
+    + 'Method;Loop volume (mL);Column flow (mL/min);Split ratio;Purge (mL/min);Declared gas;Real gas;H2-O2 window from (s);H2-O2 window to (s)');
   assert.equal(csv.length, 1 + 12 + 11 + 2 + 2 + 3 + 1);
-  assert.match(csv[1], /^run_TCD\.csv;run\.csv;1;2026-11-13 10:00:00;\d+\.\d{6};yes;;;\d+\.\d{6};287\.\d{3};.*;0\.250;14\.00;1\.00;0\.00;268\.00;326\.00$/, 'v628: the default injection');
+  // (v631: its injection method's name and gases with its numbers)
+  assert.match(csv[1], /^run_TCD\.csv;run\.csv;1;2026-11-13 10:00:00;\d+\.\d{6};yes;;;\d+\.\d{6};287\.\d{3};.*;Standard;0\.250;14\.00;1\.00;0\.00;N2;Ar;268\.00;326\.00$/, 'v628: the default injection');
   assert.ok(csv.some(l=> /transfer \(k = /.test(l)));
   M.takeEdit(U, S, C, ALT_M);
   assert.equal(M.integrationCsv(U, S, C, es), csv.join('\n'), 'windows edited: the same, the windows applied');
   C.edit = M.clone(C.method);
   const mini = instance([ROWS[2]()], cards), Cm = mini.card(cards[0]);
-  M.loadResults(U, mini.S.store, { [M.keyOf(U, mini.S.ctx.all[0].mate, DEF)]: MINI_RES });
+  M.loadResults(U, mini.S.store, { [M.keyOf(U, mini.S.ctx.all[0].mate, DEF_E)]: MINI_RES });
   const em = M.entriesOf(mini.S)[0], D = M.chromOf(U, { d: em.d, k: 0, R: M.resOf(U, mini.S, Cm, em.tcd) }, DEF);
   // (v582: each window named in ASCII as the legend names it, H2-O2; to v581 by its key, H2O2)
-  const cc = M.chromCsv(U, mini.S.gasOf, { t: D.tt, y: D.yy, curves: D.curves, m: D.R.m }).split('\n');
+  const cc = M.chromCsv(U, mini.S.gasOf, M.drawnOf(D)).split('\n');
   assert.equal(cc[0], 'Time (s);TCD signal;model (H2-O2);baseline (H2-O2);H2 (on the baseline);O2 (on the baseline);S310 (on the baseline);residual (H2-O2);'
-    + 'Loop volume (mL);Column flow (mL/min);Split ratio;Purge (mL/min);H2-O2 window from (s);H2-O2 window to (s)');
+    + 'Method;Loop volume (mL);Column flow (mL/min);Split ratio;Purge (mL/min);Declared gas;Real gas;H2-O2 window from (s);H2-O2 window to (s)');
   assert.equal(cc.length, 451 + 2);
-  assert.match(cc[1], /^250\.0000;-?\d+\.\d{6};{7}0\.250;14\.00;1\.00;0\.00;268\.00;326\.00$/);
-  // (v627: the injection the results come from, at the row's end before the windows; empty where none)
-  const injRow = injection => M.chromCsv(U, mini.S.gasOf, { t: D.tt, y: D.yy, curves: D.curves, m: { ...D.R.m, injection } }).split('\n')[1];
-  assert.match(injRow({ loop: 0.25, column: 14, split: 1.5, purge: 2 }), /;0\.250;14\.00;1\.50;2\.00;268\.00;326\.00$/);
-  assert.match(injRow({ loop: null, column: null, split: null, purge: 0 }), /^250\.0000;-?\d+\.\d{6};{10}0\.00;268\.00;326\.00$/);
+  assert.match(cc[1], /^250\.0000;-?\d+\.\d{6};{7}Standard;0\.250;14\.00;1\.00;0\.00;N2;Ar;268\.00;326\.00$/);
+  // (v627: the injection the results come from, at the row's end before the windows; empty where none;
+  // v631 its method's, by its place i: its name, numbers and gases)
+  const injRow = (m, i = 0)=> M.chromCsv(U, mini.S.gasOf, { ...M.drawnOf(D), m, i }).split('\n')[1];
+  const m15 = I.withValue(I.withValue(D.R.m, 0, 'split', 1.5), 0, 'purge', 2);
+  assert.match(injRow(m15), /;Standard;0\.250;14\.00;1\.50;2\.00;N2;Ar;268\.00;326\.00$/);
+  assert.match(injRow(I.withValue(I.withValue(I.withValue(D.R.m, 0, 'loop', null), 0, 'column', null), 0, 'split', null)), /^250\.0000;-?\d+\.\d{6};{7}Standard;;;;0\.00;N2;Ar;268\.00;326\.00$/);
+  const two = I.withValue(I.withValue(I.withValue(I.withMethod(m15), 1, 'name', 'B; 2'), 1, 'decl', 'arch4'), 1, 'real', 'h2');
+  assert.match(injRow(two, 1), /;"B; 2";0\.250;14\.00;1\.50;2\.00;Ar\/CH4;H2;268\.00;326\.00$/, 'a method of the user\'s, its name quoted');
   // the calibration window: a file told by what it holds
   const T = M.takeDropped(S, 'x_TCD.csv', BYTES['standards_TCD.csv']), Tb = M.takeDropped(S, 'b.csv', BYTES['broken_TCD.csv']);
   assert.deepEqual([T.kind, T.d.cols.length, Tb.bad, M.takeDropped(S, 'n.csv', BYTES['notext.csv']).bad, M.takeDropped(S, 'h.csv', BYTES['nothing.csv']).bad.slice(0, 40), M.takeDropped(S, 's.csv', BYTES['standards.csv']).kind],
@@ -770,10 +794,10 @@ test('the status, the alerts\' facts, the CSVs; the calibration window\'s files 
   assert.equal(M.thumbPoints(d, 0, 258, 341.6, 72, 22).split(' ').length, 206, 'every other point, 258 s to 340 s');
   assert.equal(M.thumbPoints({ t: [1, 2], cols: [[1, NaN]] }, 0, 0, 3, 72, 22), '');
   C.cal = M.calCopy(R2.cal); C.cal.files[0].levels =[{ h2: 0.05, o2: null, on: true }, { h2: 0.1, o2: null, on: true }, { h2: 0.1, o2: null, on: true }, { h2: null, o2: 0.02, on: true }, { h2: null, o2: null, on: true }, { h2: null, o2: 0.1, on: true }];
-  M.loadResults(U, S.store, { [M.keyOf(U, { rawBytes: BYTES['standards_TCD.csv'] }, DEF, true)]: madeUp(rng(9), STD.map(([h, o])=> [h*S_H2, o*S_O2])) });
-  const Gh = M.calGasOf(U, S, C, 'h2'), lv = M.levelsOf(Gh.L);
+  M.loadResults(U, S.store, { [M.keyOf(U, { rawBytes: BYTES['standards_TCD.csv'] }, DEF_E, true)]: madeUp(rng(9), STD.map(([h, o])=> [h*S_H2, o*S_O2])) });
+  const Gh = M.calGasOf(U, S, C, 'h2', 0), lv = M.levelsOf(Gh.L);
   assert.deepEqual([Gh.xs, lv.map(([c, rs])=> [c, rs.length])], [[0.05, 0.1, 0.1], [['0.05', 1], ['0.1', 2]]]);
-  assert.deepEqual(M.calGasOf(U, S, C, 'co2'), { L: null, pts: [] });
+  assert.deepEqual(M.calGasOf(U, S, C, 'co2', 0), { L: null, pts: [] });
 });
 
 /* v592: the chromatogram on show as its CSV takes it (shownChrom), worked out from the card,
@@ -847,7 +871,7 @@ test('what the reading of raw chromatograms said, to check: the card\'s alerts, 
 
 test('the chromatogram on show for its CSV, drawn or not: the one chosen, the first where none is, the last for one past it; none for a file not read (v592)', ()=>{
   const cards = [{ id: 1, type: 'integ' }], { S, card } = instance([ROWS[2](), ROWS[7]()], cards), C = card(cards[0]);
-  M.loadResults(U, S.store, { [M.keyOf(U, S.ctx.all[0].mate, DEF)]: MINI_RES });
+  M.loadResults(U, S.store, { [M.keyOf(U, S.ctx.all[0].mate, DEF_E)]: MINI_RES });
   const [e, broken] = M.entriesOf(S), at = k => M.drawnOf(M.chromOf(U, { d: e.d, k, R: M.resOf(U, S, C, e.tcd) }, DEF));
   assert.deepEqual([C.selName, C.selK], [null, 0], 'none chosen');
   const first = M.shownChrom(U, S, C);
@@ -873,7 +897,7 @@ test('a gas not detected: 0 · not detected · < U in Peaks, a ring at 0 in the 
   const all = [ROWS[0]()], cards = [{ id: 1, type: 'integ' }];
   const { S, card } = instance(all, cards), C = card(cards[0]), R = rng(9), z = ()=> 2*R.n();
   const noisy = rows => madeUp(R, rows).map(r=> ({ ...r, own: false, gases: Object.fromEntries(Object.entries(r.gases).map(([g, x])=> [g, { ...x, noise: Array.from({ length: 20 }, z) }])) }));
-  const kRun = M.keyOf(U, all[0].mate, DEF), kStd = M.keyOf(U, { rawBytes: BYTES['standards_TCD.csv'] }, DEF, true);
+  const kRun = M.keyOf(U, all[0].mate, DEF_E), kStd = M.keyOf(U, { rawBytes: BYTES['standards_TCD.csv'] }, DEF_E, true);
   M.loadResults(U, S.store, { [kRun]: noisy(areas(RUN).map(([a, b], k)=> [k === 2 ? 3 : k === 5 ? -40 : a, b])), [kStd]: noisy(STD.map(([h, o])=> [h ? h*S_H2 - 30 : 1, o*S_O2])) });
   const res = S.store.get(kRun), h2 = res.map(r=> r.gases.h2), { T } = h2[0], noise = h2.flatMap(x=> x.noise);
   const s = Math.sqrt(noise.slice().sort((a, b)=> b - a).reduce((q, v)=> q + v*v, 0)/240);
@@ -912,9 +936,9 @@ test('a gas not detected: 0 · not detected · < U in Peaks, a ring at 0 in the 
   // the standards: the O₂ standards' H₂ blanks (1 area) not detected, at 0 in the line; 0 %mol for Analysis whatever the intercept
   C.cal = M.calIn(U, { files: [{ name: 'standards_TCD.csv', rawBytes: BYTES['standards_TCD.csv'], table: { name: 'standards.csv', rawBytes: BYTES['standards.csv'] },
     levels: [{ h2: 0.05 }, { h2: 0.1 }, { h2: 0.2 }, { h2: 0, o2: 0.02 }, { h2: 0, o2: 0.05 }, { h2: 0, o2: 0.1 }] }] });
-  const rows = M.calRows(U, S, C), L = M.calFit(U, S, C, 'h2');
+  const rows = M.calRows(U, S, C), L = M.calFit(U, S, C, 'h2', 0);
   assert.deepEqual([rows.map(x=> x.r.gases.h2.det), L.pts.map(p=> p.area).slice(3)], [[true, true, true, false, false, false], [0, 0, 0]]);
-  assert.ok(L.intercept < 0 && M.convOf(U, S, C, 'h2', [], null).f(0) > 0, 'an area of 0 through the line: above 0');
+  assert.ok(L.intercept < 0 && M.convOf(U, S, C, 'h2', [], null, 0).f(0) > 0, 'an area of 0 through the line: above 0');
   const v = M.valuesFor(U, S, C, all[0]);
   assert.deepEqual([v.how.h2, v.gas.h2[2], v.gas.h2[5], v.gas.h2[0] > 0], ['cal', 0, 0, true]);
   assert.ok(H.levelRowsHtml(HU, S.gasOf, rows, 0, 258, 341.6).includes(`<td class="gci-cal-a"><span title="Not detected: the fit&#39;s area 1, not above the threshold T = ${M.sig(rows[3].r.gases.h2.T, 3)}`));
@@ -924,6 +948,90 @@ test('a gas not detected: 0 · not detected · < U in Peaks, a ring at 0 in the 
   C.cal.files[0].levels[2].on = false;
   const out = M.alertFacts(U, S, C).warn.find(w=> w.kind === 'out' && w.g === 'h2');
   assert.deepEqual([out.n, out.out > 0], [10, true], 'ten detected of twelve');
+});
+
+/* v631: the injection methods of a card's files (the user's request: made in its Options window, no
+   name read from the files). Two methods in one tab: two V/F, two keys, each file integrated with
+   its own method's injection (the engine's method of Standard v630's, so its results stay); a file
+   put on another method the only one integrated again, a method changed its files alone; nothing
+   to integrate, applied at once; standards counting for the files of their own method alone (one
+   with none its tables' k, said); the window's chips; a project of v630 put back the same, its
+   results taken, nothing to integrate; empty injection numbers kept so; the state written as v630's
+   where Standard alone holds every file, with the methods otherwise, read back the same; the files
+   gone let go of their methods. */
+test('injection methods per file (v631): two V/F and two keys in one tab, a file moved integrated alone, standards for their own method, a project of v630 the same', ()=>{
+  const all = [ROWS[0](), ROWS[2]()], cards = [{ id: 1, type: 'integ' }], { S, card } = instance(all, cards), C = card(cards[0]);
+  const run = all[0].mate, mini = all[1].mate, R = rng(31);
+  C.cal = M.calIn(U, { files: [{ name: 'standards_TCD.csv', rawBytes: BYTES['standards_TCD.csv'], table: { name: 'standards.csv', rawBytes: BYTES['standards.csv'] },
+    levels: [{ h2: 0.05 }, { h2: 0.1 }, { h2: 0.2 }, { o2: 0.02 }, { o2: 0.05 }, { o2: 0.1 }] }] });
+  const std = C.cal.files[0], recs = [run, mini, std], isS = r => M.isStd(C, r);
+  const stdRes = ()=> madeUp(R, STD.map(([h, o])=> [h*S_H2, o*S_O2])), runRes = ()=> madeUp(R, areas(RUN));
+  const keysOf = s => recs.map(r=> M.recKey(U, s, r, isS(r)));
+  // a project of v630: its Standard's keys v630's own, its results taken, nothing wanted
+  const v630 = { method: JSON.parse(JSON.stringify(G.DEFAULT_METHOD)), cal: M.calCopy(C.cal) };
+  const k0 = [M.keyOf(U, run, G.DEFAULT_METHOD), M.keyOf(U, mini, G.DEFAULT_METHOD), M.keyOf(U, std, G.DEFAULT_METHOD, true)];
+  M.loadResults(U, S.store, { [k0[0]]: runRes(), [k0[1]]: MINI_RES, [k0[2]]: stdRes() });
+  M.restoreCard(U, S, C, withBytes(JSON.parse(JSON.stringify({ ...v630, cal: { files: [{ name: 'standards_TCD.csv', rawBytes: 'standards_TCD.csv', table: { name: 'standards.csv', rawBytes: 'standards.csv' }, levels: std.levels }] } }))));
+  const std2 = C.cal.files[0];
+  recs[2] = std2;
+  assert.deepEqual([keysOf(C.method).map((k, i)=> k === k0[i]), M.wanted(U, S), [...M.usedKeys(U, S)].sort()], [[true, true, true], [], [...k0].sort()], 'v630\'s keys, nothing to integrate');
+  assert.equal(canon(M.snapshotOf(U, C).method), canon(v630.method), 'written as v630 wrote it');
+  // a method of the user's, split 2:1, the run put on it: pending, the run alone integrated again
+  let m = I.withValue(I.withValue(I.withMethod(C.edit), 1, 'name', 'split 2:1'), 1, 'split', 2);
+  assert.equal(M.takeEdit(U, S, C, m), true, 'a method with no file: nothing to integrate, applied');
+  assert.equal(M.takeEdit(U, S, C, I.assigned(C.edit, [run.name], [], 1)), false, 'the run on it: pending');
+  const ke = recs.map(r=> M.recKey(U, C.edit, r, isS(r)));
+  assert.deepEqual([M.isPending(U, C), ke[0] !== k0[0], ke[1] === k0[1], ke[2] === k0[2]], [true, true, true, true], 'its key alone another');
+  assert.deepEqual([I.vfOf(C.edit.methods[I.methodAt(C.edit, run)]), I.vfOf(C.edit.methods[I.methodAt(C.edit, mini)])], [0.25/(14*3/60), 15/28], 'two V/F');
+  C.run = { m: M.clone(C.edit) };
+  const w = M.wanted(U, S);
+  assert.deepEqual(w.map(g=> [g.rec.name, g.key === ke[0], JSON.stringify(g.method.injection), G.loopTime(g.method.injection)]), [['run_TCD.csv', true, '{"loop":0.25,"column":14,"split":2,"purge":0}', 0.25/(14*3/60)]], 'the run alone, with its method\'s injection');
+  // Integrate's swap: applied; both keys used; the run's state written with its method
+  S.store.set(ke[0], runRes()); C.method = C.run.m; C.run = null;
+  assert.deepEqual([M.isPending(U, C), M.wanted(U, S), [...M.usedKeys(U, S)].sort()], [false, [], [ke[0], k0[1], k0[2]].sort()]);
+  const snap = M.snapshotOf(U, C);
+  assert.equal(canon(snap.method.methods), canon({ list: [{ name: 'split 2:1', injection: { loop: 0.25, column: 14, split: 2, purge: 0 }, decl: 'n2', real: 'ar' }], files: { 'run_TCD.csv': 1 } }));
+  assert.equal(M.setupKey(U, M.setupIn(U, JSON.parse(JSON.stringify(snap.method)))), M.setupKey(U, C.method), 'read back the same');
+  // its split changed: its files alone (the run) again; mini's and the standards' kept
+  M.takeEdit(U, S, C, I.withValue(C.edit, 1, 'split', 3)); C.run = { m: M.clone(C.edit) };
+  assert.deepEqual(M.wanted(U, S).map(g=> g.rec.name), ['run_TCD.csv']);
+  C.edit = M.clone(C.method); C.run = null;
+  // a rename changes no key: applied at once
+  assert.equal(M.takeEdit(U, S, C, I.withValue(C.edit, 1, 'name', 'A')), true);
+  assert.deepEqual([C.method.methods[1].name, M.isPending(U, C)], ['A', false]);
+  // the standards on Standard: Standard's files (mini) by them, the run (A, none) by its table's k, said
+  const e = M.entriesOf(S), cv = (x, g)=> M.convAll(U, S, C, x, M.resOf(U, S, C, x.tcd).res)[g];
+  assert.deepEqual([cv(e[1], 'h2').how, cv(e[0], 'h2').how, M.alertFacts(U, S, C).noStds, M.calMethods(S, C)], ['cal', 'transfer', ['A'], [0, 1]]);
+  assert.equal(M.valuesFor(U, S, C, all[0]).how.h2, 'transfer', 'Analysis: the run by its table');
+  assert.ok(M.calGasOf(U, S, C, 'h2', 0).L && !M.calGasOf(U, S, C, 'h2', 1).L, 'the lines: Standard\'s, none for A');
+  assert.ok(H.calMethHtml(HU, M.calMethods(S, C), C.method.methods.map(x=> x.name), 1).includes('class="mode-chip plot-chip gci-meth-chip is-on" data-m="1"'));
+  assert.equal(H.calMethHtml(HU, [0], ['Standard'], 0), '', 'one method: no chip');
+  // the standards on A: integrated again with A's injection, then the run calibrated by them, mini by its table
+  M.takeEdit(U, S, C, I.assigned(C.edit, [], [std2.name], 1)); C.run = { m: M.clone(C.edit) };
+  const ws = M.wanted(U, S);
+  assert.deepEqual(ws.map(g=> [g.rec.name, g.std]), [['standards_TCD.csv', true]], 'the standards alone');
+  S.store.set(ws[0].key, stdRes()); C.method = C.run.m; C.run = null;
+  assert.deepEqual([cv(e[0], 'h2').how, cv(e[1], 'h2').why, M.alertFacts(U, S, C).noStds], ['cal', 'no standards for H₂, and too few injections above the threshold to take the GC software\'s scale (k)', ['Standard']]);
+  assert.match(H.levelRowsHtml(HU, S.gasOf, M.calRows(U, S, C), 0, 258, 341.6, C.method.methods.map(x=> x.name)), /<span class="gci-cal-meth"> · A<\/span>/);
+  // a CSV row each its method's
+  const csv = M.integrationCsv(U, S, C, e).split('\n');
+  assert.ok(/;A;0\.250;14\.00;2\.00;0\.00;N2;Ar;268\.00;326\.00$/.test(csv[1]) && /;Standard;0\.250;14\.00;1\.00;0\.00;N2;Ar;268\.00;326\.00$/.test(csv[13]), csv[1] + '\n' + csv[13]);
+  // A deleted: its files back on Standard, their keys v630's again (their results there still)
+  M.takeEdit(U, S, C, I.withoutMethod(C.edit, 1));
+  assert.deepEqual([C.edit.methods.length, recs.map(r=> M.recKey(U, C.edit, r, isS(r))).every((k, i)=> k === k0[i])], [1, true]);
+  // the files gone let go of their methods: a file new to the card is on Standard
+  C.edit = M.clone(C.method);
+  S.ctx.all.splice(0, 1);
+  assert.equal(M.prune(S, C), true);
+  assert.deepEqual([C.method.files, C.edit.files, C.method.stds], [{}, {}, { 'standards_TCD.csv': 1 }]);
+  assert.equal(M.prune(S, C), false, 'nothing more');
+  // empty injection numbers kept so: no τ₁ prior, the engine handed none
+  M.restoreCard(U, S, C, { method: { ...G.DEFAULT_METHOD, injection: { loop: null, column: null, split: null, purge: 0 } } });
+  assert.deepEqual([M.engineOf(C.method, 0).injection, I.tauOf(C.method.methods[0])], [{ loop: null, column: null, split: null, purge: 0 }, null]);
+  // the gases: Standard declared He, really He: τ₁'s centre at 1.40 V/F, every file to integrate again (one key more each)
+  const he = I.withValue(I.withValue(M.setupIn(U, null), 0, 'decl', 'he'), 0, 'real', 'he');
+  assert.deepEqual([G.loopTime(M.engineOf(he, 0).injection)/(15/28), M.keyOf(U, mini, M.engineOf(he, 0)) !== k0[1]], [1.4, true]);
+  assert.equal(canon(M.setupOut(he).methods), canon({ gas: { decl: 'he', real: 'he' } }));
 });
 
 /* v624: a calibration's file judges each standard alone (the user's decision; to v623 its file a
@@ -936,11 +1044,11 @@ test('a calibration\'s file: each standard judged alone by its own 19 noise fits
   const all = [ROWS[0]()], cards = [{ id: 1, type: 'integ' }], { S, card } = instance(all, cards), C = card(cards[0]);
   C.cal = M.calIn(U, { files: [{ name: 'standards_TCD.csv', rawBytes: BYTES['standards_TCD.csv'], table: { name: 'standards.csv', rawBytes: BYTES['standards.csv'] },
     levels: [{ h2: 0.05 }, { h2: 0.1 }, { h2: 0.2 }, { o2: 0.02 }, { o2: 0.05 }, { o2: 0.1 }] }] });
-  const f = C.cal.files[0], run = all[0].mate, kStd = M.keyOf(U, f, DEF, true), kRun = M.keyOf(U, run, DEF);
+  const f = C.cal.files[0], run = all[0].mate, kStd = M.keyOf(U, f, DEF_E, true), kRun = M.keyOf(U, run, DEF_E);
   // the keys: a run's as before, a calibration's its own, the same bytes apart
-  assert.equal(kRun, `${PAGE.bytesKey(BYTES['run_TCD.csv'])}|${G.ENGINE_ID}|${M.methodKey(U, DEF)}`);
-  assert.equal(kStd, `${PAGE.bytesKey(BYTES['standards_TCD.csv'])}|${G.ENGINE_ID}|${PAGE.exactKey(['standards', ...JSON.parse(M.methodKey(U, DEF))])}`);
-  assert.notEqual(M.keyOf(U, { rawBytes: BYTES['run_TCD.csv'] }, DEF, true), kRun);
+  assert.equal(kRun, `${PAGE.bytesKey(BYTES['run_TCD.csv'])}|${G.ENGINE_ID}|${M.methodKey(U, DEF_E)}`);
+  assert.equal(kStd, `${PAGE.bytesKey(BYTES['standards_TCD.csv'])}|${G.ENGINE_ID}|${PAGE.exactKey(['standards', ...JSON.parse(M.methodKey(U, DEF_E))])}`);
+  assert.notEqual(M.keyOf(U, { rawBytes: BYTES['run_TCD.csv'] }, DEF_E, true), kRun);
   assert.deepEqual([M.isStd(C, f), M.isStd(C, run)], [true, false]);
   assert.deepEqual(M.wanted(U, S).map(g=> [g.rec.name, g.std, g.key === (g.std ? kStd : kRun)]), [['run_TCD.csv', false, true], ['standards_TCD.csv', true, true]]);
   assert.deepEqual([...M.usedKeys(U, S)].sort(), [kRun, kStd].sort());
@@ -970,36 +1078,36 @@ test('the markup: the instructions, the card\'s and the window\'s bodies, Window
   assert.ok(H.CAL_INFO.startsWith('The standards come in pairs of files'));
   const body = H.cardHtml(HU, 'gc7');
   // (v578: Integrate, its words and progress, under Peaks over Calibration…; no status bar over the card)
-  for (const id of ['gc7Status', 'gc7ProgWrap', 'gc7ProgBar', 'gc7Integrate', 'gc7Alerts', 'gc7Notice', 'gc7FileIdx', 'gc7Chrom', 'gc7Resid', 'gc7ChromLegend', 'gc7InjIdx', 'gc7Over', 'gc7OverLegend', 'gc7Method', 'gc7Values', 'gc7Cal']) assert.ok(body.includes(`id="${id}"`), id);
+  for (const id of ['gc7Status', 'gc7ProgWrap', 'gc7ProgBar', 'gc7Integrate', 'gc7Alerts', 'gc7Notice', 'gc7FileIdx', 'gc7Chrom', 'gc7Resid', 'gc7ChromLegend', 'gc7InjIdx', 'gc7Over', 'gc7OverLegend', 'gc7Method', 'gc7Values', 'gc7Cal', 'gc7Opts']) assert.ok(body.includes(`id="${id}"`), id);
   assert.ok(body.includes('class="txt-mini param-head aligned cap-title gci-head gci-win-head"') && !/gc7(Bar|Run|Stop)"/.test(body));
   const at = id => body.indexOf(`id="${id}"`);
   assert.ok(at('gc7Values') < at('gc7Status') && at('gc7Status') < at('gc7ProgWrap') && at('gc7ProgWrap') < at('gc7Integrate') && at('gc7Integrate') < at('gc7Cal'), 'under Peaks, over Calibration…');
+  // (v631: Options… beside Calibration…, in one row)
+  assert.ok(body.includes('<div class="gci-btns"><button type="button" class="btn plot-action-btn gci-cal" id="gc7Cal"') && at('gc7Cal') < at('gc7Opts') && body.includes('>Options…</button></div>'));
   assert.ok(body.includes('<div id="gc7Status" class="txt-meta rv-status gci-status" role="status"></div>') && body.includes('<div id="gc7ProgWrap" class="rv-prog" style="display:none"><div id="gc7ProgBar"></div></div>')
     && body.includes('<div class="rv-btns"><button type="button" class="btn gci-integ" id="gc7Integrate">Integrate</button></div>'), 'the Rietveld card\'s component');
   const cal = H.calHtml(HU, 'gc7');
   for (const s of ['id="gc7CalTitle"', 'id="gc7CalChrom"', 'id="gc7CalResid"', 'id="gc7CalLegend"', '<option value="%mol">%mol</option><option value="ppm">ppm</option>', 'gci-cal-levels', 'id="gc7CalStatus" class="txt-meta rv-status gci-cal-status"', 'id="gc7CalIntegrate"']) assert.ok(cal.includes(s), s);
   assert.ok(cal.indexOf('gci-cal-levels') < cal.indexOf('id="gc7CalIntegrate"'), 'under the standards\' table');
-  const gasOf = M.gasTable(U, GASES).gasOf;
-  const m = M.methodIn(U, { windows: [{ key: 'H2O2', from: 264, to: 331 }] });
+  const gasOf = M.gasTable(U, GASES).gasOf, noInj = x => ['loop', 'column', 'split'].reduce((y, k)=> I.withValue(y, 0, k, null), x);
+  const m = M.setupIn(U, { windows: [{ key: 'H2O2', from: 264, to: 331 }] });
   const mh = H.methodHtml(HU, gasOf, { ...m, windows: [{ ...m.windows[0], key: 'K<b>', peaks: m.windows[0].peaks.map(pk=> pk.gas ? pk : { ...pk, name: 'S<1>' }) }] }, [{ w: { key: 'a <i>', from: 1, to: 2 }, z: { name: 'z', from: 1, to: 2 } }]);
   // (v571: the windows' intrusions a compact warning, G08; a window not taken its rule in red
   // under it, C19 and G11; v578: a window named by its gases, H₂-O₂, its gases' peaks too, the
   // others as they are)
-  /* v627: under the windows and their warning, the GC method's injection, each number a field of
-     the app's (inputmode decimal, its words and unit), and the V/F it gives; v628: by default the
-     user's standard method's (0.25 mL, 14 mL/min, split 1:1, purge 0: V/F 0.536 s); emptied, no
-     τ₁ prior */
-  const injHtml = ([loop, column, split, purge], note)=> '<div class="gci-inj"><span class="gci-inj-name">Injection</span>'
-    + `<label title="the sample loop&#39;s volume (mL)">loop <input type="text" inputmode="decimal" data-k="inj:loop" value="${loop}" aria-label="Injection: the sample loop&#39;s volume (mL)"> mL</label>`
-    + `<label title="the column&#39;s flow (mL/min)">column <input type="text" inputmode="decimal" data-k="inj:column" value="${column}" aria-label="Injection: the column&#39;s flow (mL/min)"> mL/min</label>`
-    + `<label title="the split ratio (0 splitless) (:1)">split <input type="text" inputmode="decimal" data-k="inj:split" value="${split}" aria-label="Injection: the split ratio (0 splitless) (:1)">:1</label>`
-    + `<label title="the inlet&#39;s purge (septum or other flows through the inlet) (mL/min)">purge <input type="text" inputmode="decimal" data-k="inj:purge" value="${purge}" aria-label="Injection: the inlet&#39;s purge (septum or other flows through the inlet) (mL/min)"> mL/min</label>`
-    + `<span class="gci-inj-note">${note}</span></div>`;
-  const injStd = injHtml(['0.25', '14', '1', '0'], 'V/F 0.536 s: each gas\'s τ₁ drawn to it');
+  /* v627–v630: under the windows and their warning, the GC method's injection's four fields; v631 a
+     line of the card's injection methods instead (their numbers in the Options window), each its
+     name and V/F as shown (v628's default, the user's standard method: 0.536 s), τ₁'s centre beside
+     it where the gases make it another, no τ₁ prior where a number is empty; whole in its tooltip */
+  const injHtml = t => `<div class="gci-inj" title="Injection: ${t}"><span class="gci-inj-name">Injection</span><span class="gci-inj-sum">${t}</span></div>`;
+  const injStd = injHtml('Standard (V/F 0.536 s)');
   assert.ok(mh.includes('<span class="gci-win-name">H₂-O₂ fit</span>') && mh.includes('aria-label="H₂-O₂ window from (s)"') && mh.includes('aria-label="H₂-O₂ window to (s)"') && mh.includes('value="264"')
     && mh.endsWith('<div class="alert warn compact gci-flag">⚠ The a &lt;i&gt; window (1–2 s) reaches z (1–2 s), which its model has no peak for: the fit degrades there.</div>' + injStd), mh);
-  const none = H.methodHtml(HU, gasOf, { ...m, injection: { loop: null, column: null, split: null, purge: 0 } }, []);
-  assert.ok(none.endsWith(injHtml(['', '', '', '0'], 'no τ₁ prior while the loop, the column or the split is empty')), none);
+  const none = H.methodHtml(HU, gasOf, I.withValue(m, 0, 'split', null), []);
+  assert.ok(none.endsWith(injHtml('Standard (no τ₁ prior)')), none);
+  const two = I.withValue(I.withValue(I.withValue(I.withMethod(m), 1, 'split', 2), 1, 'name', 'A <2>'), 1, 'real', 'he');
+  assert.ok(H.methodHtml(HU, gasOf, two, []).endsWith(injHtml('Standard (V/F 0.536 s) · A &lt;2&gt; (V/F 0.357 s, τ₁ 0.344 s)')), 'two methods, the second He for N₂: τ₁ at V/F × 1.40/1.454');
+  assert.equal(H.injText(I.withValue(two, 1, 'decl', 'he')), 'Standard (V/F 0.536 s) · A <2> (V/F 0.357 s, τ₁ 0.5 s)', 'declared as it is: τ₁ at 1.40 V/F');
   /* v581: the window's red rule and its edge in a neighbour named as Windows names it (H₂-O₂),
      not by its key (H2O2); a window of no gas by its key. */
   const ins = M.intrusions(m), wh = H.methodHtml(HU, gasOf, m, ins);
@@ -1008,7 +1116,7 @@ test('the markup: the instructions, the card\'s and the window\'s bodies, Window
   assert.equal(H.tooShortText(gasOf, m.windows[0]), 'The H₂-O₂ window must start at least 5 s before it ends.');
   assert.equal(H.intrusionText(gasOf, { w: { key: 'K', from: 1, to: 9 }, z: { name: 'Z', from: 2, to: 3 } }), 'The K window (1–9 s) reaches Z (2–3 s), which its model has no peak for: the fit degrades there.');
   assert.ok(mh.includes('H₂ 287.3 · O₂ 302.3 · S&lt;1&gt; 310.2') && !mh.includes('field-rule'), mh);
-  const nogas = H.methodHtml(HU, gasOf, { windows: [{ key: 'K<b>', from: 1, to: 9, peaks: [{ name: 'X2', t: 3 }] }] }, []);
+  const nogas = H.methodHtml(HU, gasOf, { ...m, windows: [{ key: 'K<b>', from: 1, to: 9, peaks: [{ name: 'X2', t: 3 }] }] }, []);
   assert.ok(nogas.includes('<span class="gci-win-name">K&lt;b&gt; fit</span>') && nogas.includes('X2 3.0'), 'no gas: its key, its peaks as they are');
   const refused = H.methodHtml(HU, gasOf, m, [], { wi: 0, text: H.tooShortText(gasOf, { key: 'K<b>' }) });
   assert.ok(refused.endsWith('</div><p class="field-rule gci-win-rule" role="alert">The K&lt;b&gt; window must start at least 5 s before it ends.</p>' + injStd) && !refused.includes('alert warn'), refused);
@@ -1038,22 +1146,29 @@ test('the markup: the instructions, the card\'s and the window\'s bodies, Window
     [`<span>The results shown come from ${from}, not from these windows.</span>`, `<span>Stopped: the results shown come from ${from}, not from these windows.</span>`,
       `<span>Stopped: 3 chromatograms of the standards not integrated; the results shown come from ${from}, not from these windows.</span>`]);
   assert.ok(['pending', 'stopped', 'left', 'running'].every(s=> !/[!—]|v\d{3}/.test(H.statusHtml(HU, gasOf, { ...ed, state: s, left: 2 }))), 'R4: no "!", no "—", no version');
-  assert.equal(H.windowsText(gasOf, { windows: [{ key: 'A<', from: 1, to: 2 }, m.windows[0]] }), 'A< fit 1–2 s, H₂-O₂ fit 264–331 s');
+  assert.equal(H.windowsText(gasOf, { ...noInj(m), windows: [{ key: 'A<', from: 1, to: 2 }, m.windows[0]] }), 'A< fit 1–2 s, H₂-O₂ fit 264–331 s');
   // (v627: the injection the results come from, where it has one)
-  assert.equal(H.windowsText(gasOf, { ...m, injection: { loop: 0.25, column: 14, split: 2, purge: 0 } }), 'H₂-O₂ fit 264–331 s, injection 0.25 mL at 14 mL/min, split 2:1, purge 0 mL/min');
+  assert.equal(H.windowsText(gasOf, I.withValue(m, 0, 'split', 2)), 'H₂-O₂ fit 264–331 s, injection 0.25 mL at 14 mL/min, split 2:1, purge 0 mL/min');
+  // (v631: each injection method by its name where there are more than Standard, its gases where not N₂ declared for argon)
+  assert.equal(H.windowsText(gasOf, I.withValue(I.withValue(I.withMethod(m), 1, 'split', 2), 1, 'real', 'he')),
+    'H₂-O₂ fit 264–331 s, Standard 0.25 mL at 14 mL/min, split 1:1, purge 0 mL/min; Method 2 0.25 mL at 14 mL/min, split 2:1, purge 0 mL/min, N₂ declared for He');
   assert.equal(H.windowsText(gasOf, m), from, 'the default\'s');
-  assert.equal(H.windowsText(gasOf, { ...m, injection: { loop: null, column: null, split: null, purge: 0 } }), 'H₂-O₂ fit 264–331 s', 'none: the windows alone');
+  assert.equal(H.windowsText(gasOf, noInj(m)), 'H₂-O₂ fit 264–331 s', 'none: the windows alone');
   // Integrate's tooltip, every state
   assert.deepEqual([{ state: 'running' }, { state: 'pending', pending: true }, { state: 'stopped', left: 2 }, { state: 'done' }].map(H.integrateTitle), ['Stop the integration: what is shown stays as it is',
     'Integrate every file and standard with the windows as edited: all of it changes at once when they are done', 'Integrate the chromatograms not integrated yet', 'Every chromatogram is integrated with these windows']);
   const e = { label: 'L<b>', n: 1, tcd: { name: 't<i>' }, d: { error: 'e<>' } };
-  const ah = H.alertsHtml(HU, gasOf, { errs: [e], warn: [{ kind: 'read', e, note: 'line 5, <empty>: left out.' }, { kind: 'alone', e }, { kind: 'out', e, g: 'o2', out: 2, n: 5, lo: 0.02, hi: 0.1, below: true, L: { intercept: -123.456 } }] });
+  const ah = H.alertsHtml(HU, gasOf, { errs: [e], warn: [{ kind: 'read', e, note: 'line 5, <empty>: left out.' }, { kind: 'alone', e }, { kind: 'out', e, g: 'o2', out: 2, n: 5, lo: 0.02, hi: 0.1, below: true, L: { intercept: -123.456 } }], noStds: [] });
   for (const s of ['t&lt;i&gt;: e&lt;&gt;', '⚠ Raw chromatograms to check:<br>t&lt;i&gt;: line 5, &lt;empty&gt;: left out.<br>L&lt;b&gt;: 2 of 5',
     'L&lt;b&gt;: 2 of 5 injections\' O<sub>2</sub> outside the standards\' range (0.02–0.1 %mol): extrapolated, below the lowest standard, where the intercept (-123.5) weighs most.']) assert.ok(ah.includes(s), s);
   // (v567: raw chromatograms with no table a grey line here; to check under the drop zone; the GC
   // software's scale said by the Production Rate cards)
   assert.ok(ah.endsWith('</div><p class="txt-meta gci-shown">L&lt;b&gt;: shown here, no injection times.</p>') && !ah.includes('software'), ah);
-  assert.equal(H.alertsHtml(HU, gasOf, { errs: [], warn: [] }), '');
+  assert.equal(H.alertsHtml(HU, gasOf, { errs: [], warn: [], noStds: [] }), '');
+  /* v631: the injection methods with files and no standards of their own, while another has some:
+     their files take the GC software's scale (k), said in an info box */
+  assert.equal(H.alertsHtml(HU, gasOf, { errs: [], warn: [], noStds: ['A<1>'] }), boxHtml('info', 'Standards count only for the files of their own injection method: A&lt;1&gt; has none of its own, so its files&#39; concentrations come from the GC software&#39;s scale (k) of their tables.', 'gci-nostds'));
+  assert.equal(H.noStdsText(['A', 'B', 'C']), 'Standards count only for the files of their own injection method: A, B and C have none of their own, so their files\' concentrations come from the GC software\'s scale (k) of their tables.');
   // (v571: the card's boxes compact, with no ×, G07)
   assert.ok(ah.startsWith('<div class="alert bad compact">✕ Raw chromatograms that could not be read:<br>t&lt;i&gt;: e&lt;&gt;</div><div class="alert warn compact">⚠ Raw chromatograms to check:<br>') && !ah.includes('alert-dismiss'), ah);
   assert.deepEqual(['The integration failed', 'The integration worker failed.', 'out of memory', '', null].map(H.failedText),
@@ -1195,7 +1310,7 @@ export function caseEnv(c){
 const renderSel = (S, C)=>{ const e = M.curOf(S, C); if (e){ C.selName = e.name; if (C.selK >= e.n) C.selK = Math.max(0, e.n - 1); } return e; };
 // (v578: windows edited, pending; applied by Integrate's swap, its run's windows the card's: 'apply')
 // (v581: on a card with no result of the windows applied, applied as they are: takeEdit)
-function setMethod(S, C, m){ if (M.tooShort(m) || M.methodKey(U, m) === M.methodKey(U, C.edit)) return; M.takeEdit(U, S, C, m); }
+function setMethod(S, C, m){ if (M.tooShort(m) || M.setupKey(U, M.setupIn(U, M.setupOut(m), C.edit)) === M.setupKey(U, C.edit)) return; M.takeEdit(U, S, C, m); }
 export function step(E, [op, a, b, x]){
   const { S, C, W, all } = E;
   const calChanged = ()=> C.valuesKept.clear();
@@ -1206,7 +1321,7 @@ export function step(E, [op, a, b, x]){
   else if (op === 'gas'){ if (S.GAS[a] && a !== C.ovGas) C.ovGas = a; }
   else if (op === 'y'){ if (a !== C.ovY) C.ovY = U.oneOf(a, ['conc', 'area']); }
   else if (op === 'edge'){ const v = fieldNum(b), m = M.clone(C.edit); if (v != null){ m.windows[0][a] = v; setMethod(S, C, m); } }
-  else if (op === 'reset') setMethod(S, C, M.defaultWindows(U, C.edit));
+  else if (op === 'reset') setMethod(S, C, M.defaultWindows(C.edit));
   else if (op === 'apply'){ C.method = M.clone(C.edit); calChanged(); }
   else if (op === 'open') W.open = true;
   else if (op === 'close'){ if (W.open){ W.open = false; W.alerts = ''; } }
@@ -1286,7 +1401,7 @@ export function outputs(E){
     o.over = [H.ovGasHtml(S.gasOf, Object.keys(S.GAS), O.g), H.ovYHtml(HU, O), H.overLegendHtml(O, S.C_FIT, M.C_BAD), ov];
   }
   o.values = H.valuesHtml(HU, S.gasOf, M.peaksOf(U, S, C, e));
-  o.method = [H.methodHtml(HU, S.gasOf, C.edit, M.intrusions(C.edit)), M.isDefault(U, C.edit)];
+  o.method = [H.methodHtml(HU, S.gasOf, C.edit, M.intrusions(C.edit)), M.isDefault(C.edit)];
   if (W.open) o.cal = calOutputs(E);
   // what it gives gc.js: its CSVs, state, sig, Analysis's values, the results saved
   const n = 'Card', out = !es.length ? (W.open && C.calDrawn ? [[`${n} - standard_chromatogram.csv`, M.chromCsv(U, S.gasOf, C.calDrawn)]] : []) : [[`${n} - integration.csv`, M.integrationCsv(U, S, C, es)]];
@@ -1295,7 +1410,7 @@ export function outputs(E){
   if (es.length && W.open && C.calDrawn) out.push([`${n} - standard_chromatogram.csv`, M.chromCsv(U, S.gasOf, C.calDrawn)]);
   o.csv = out.map(([k, t])=> [k, sha(t)]);
   o.state = M.snapshotOf(U, C);
-  o.sig = U.exactKey([M.methodKey(U, C.method), M.calKey(U, C)]);
+  o.sig = U.exactKey([M.setupKey(U, C.method), M.calKey(U, C)]);
   o.valuesFor = all.filter(GM.isTable).map(f=> M.valuesFor(U, S, C, f));
   o.saved = M.savedResults(U, S);
   return o;
@@ -1311,13 +1426,17 @@ function calOutputs(E){
   if (C.calSel >= rows.length) C.calSel = Math.max(0, rows.length - 1);
   o.status = H.calStatusHtml(HU, S.gasOf, M.progressOf(U, S, C), M.stdsLeft(U, S, C), rows.length);
   const [lo, hi] = M.range(C.method);
-  o.rows = H.levelRowsHtml(HU, S.gasOf, rows, C.calSel, lo, hi);
+  o.rows = H.levelRowsHtml(HU, S.gasOf, rows, C.calSel, lo, hi, M.calMethods(S, C).length > 1 ? C.method.methods.map(x=> x.name) : null);
   const x = rows[C.calSel] || null, pc = { d: x ? x.d : null, k: x ? x.j : 0, R: x ? M.resOf(U, S, C, x.f, true) : null, file: x ? x.f.name : '', what: x ? x.name : '' };
   const D = M.chromOf(U, pc, C.method);
   C.calDrawn = x && !D.fail ? { x, ...M.drawnOf(D) } : null;
   o.notice = H.pairNotice(HU, pc, D);
   o.fit = H.calFitHtml(HU, S.gasOf, Object.keys(S.GAS), x);
-  o.stats = Object.keys(S.GAS).map(g=> H.calStatsHtml(HU, S.gasOf, g, M.calGasOf(U, S, C, g), C.cal.unit, C.cal.zero[g]));
+  // (v631: the lines of the injection method chosen, gc-integ.js paintFits)
+  const ms = M.calMethods(S, C);
+  if (!ms.includes(C.calMeth)) C.calMeth = ms.length ? ms[0] : 0;
+  o.meths = H.calMethHtml(HU, ms, C.method.methods.map(x=> x.name), C.calMeth);
+  o.stats = Object.keys(S.GAS).map(g=> H.calStatsHtml(HU, S.gasOf, g, M.calGasOf(U, S, C, g, C.calMeth), C.cal.unit, C.cal.zero[g]));
   o.fits = H.calFitsHtml(HU, S.gasOf, Object.keys(S.GAS), 'gc3', C.cal.zero);
   o.alerts = W.alerts;
   return o;

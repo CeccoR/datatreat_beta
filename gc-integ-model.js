@@ -1,8 +1,10 @@
 /* =========================================================
    GC — the Integration cards' calculations, which touch no page (gc-integ.js wires them to
    the cards; tests/integmodel.test.mjs calls them in Node): the method (the engine's, its
-   windows' edges the card's) as a project holds it and its key, the results' keys (the
-   engine's id in each, v588), a result as the store keeps it, the calibration (its unit,
+   windows' edges the card's; v631 its injection methods and the files on them, gc-inj.js, the
+   engine's method of each) as a project holds it and its key, the results' keys (the engine's
+   id in each, v588; each file's under its own injection method's, v631), a result as the store
+   keeps it, the calibration (its unit,
    intercepts, files and levels) as a project holds it; the raw chromatograms and a
    calibration's table read once per file; the results held, taken from a state and saved, the states a result is written
    into, what the job integrates (the files in view first), what a card's run has left; the
@@ -32,7 +34,8 @@
    calibration (cal), the overview's gas and y (ovGas, ovY), what it shows (selName, selK)
    and Analysis's values kept (valuesKept).
 ========================================================= */
-import { DEFAULT_METHOD, ENGINE_ID, windowCurves, fitCalibration, transferK, noisePlan, decideSeries, loopTime } from './gc-tcd.js';
+import { DEFAULT_METHOD, ENGINE_ID, windowCurves, fitCalibration, transferK, noisePlan, decideSeries } from './gc-tcd.js';
+import { injIn, methodsIn, methodsOut, methodAt, effective, INJECTION, CARRIERS } from './gc-inj.js';
 import { readTcd } from './gc-tcd-read.js';
 import { decodeText } from './textdata.js';
 import { looksTcd, pairUp, pairByHand, pairedLines, unpaired, NEITHER } from './gc-pair.js';
@@ -87,41 +90,47 @@ export function gasTable(U, gases){
   return { GAS, gasOf: k => GAS[k] || { label: U.esc(k), txt: k, csv: k, color: '#4cc9a0' }, C_FIT: GAS.h2.color };
 }
 
-/* ---- The method: the engine's own, its windows' edges and its injection the card's ---- */
+/* ---- The method: the engine's own, its windows' edges and its injection methods the card's ----
+   A card's method (applied, and as edited: gc-integ.js C.method, C.edit), v631: the engine's less
+   its injection (windows, transfer, fit: DEFAULT_METHOD's, the windows' edges the card's), its
+   injection methods (`methods`: Standard and the user's own, gc-inj.js) and the files on the
+   user's (`files`, `stds`). Each file is integrated with the engine's method of its own injection
+   method (engineFor): the windows, and that method's injection as the engine is handed it
+   (gc-inj.js effective: Standard's, N₂ declared with argon real, today's to the byte). */
 // (DEFAULT_METHOD is deep-frozen: a card's method is a copy)
 export const clone = m => structuredClone(m);
-/* The GC method's injection (v627, gc-tcd.js DEFAULT_METHOD.injection: τ1's prior at the loop's
-   washout V/F; from v628 by default the user's standard GC method's, 0.25 mL, 14 mL/min, split
-   1:1, purge 0), its four numbers as Windows shows them: each its key, its words, its unit, its
-   least value (MIN: above 0) and its decimals in the CSVs; emptied, none (null), but the purge, 0. */
-const MIN = Number.MIN_VALUE;
-export const INJECTION = [
-  { k: 'loop', label: 'loop', unit: 'mL', title: 'the sample loop\'s volume', min: MIN, dec: 3 },
-  { k: 'column', label: 'column', unit: 'mL/min', title: 'the column\'s flow', min: MIN, dec: 2 },
-  { k: 'split', label: 'split', unit: ':1', title: 'the split ratio (0 splitless)', min: 0, dec: 2 },
-  { k: 'purge', label: 'purge', unit: 'mL/min', title: 'the inlet\'s purge (septum or other flows through the inlet)', min: 0, none: 0, dec: 2 },
-];
-/* A method as a project holds it (RESTORED): the default's (or `base`'s: an edit's are its
-   card's method's), each window's edges where the saved one has that window with edges that
-   are numbers, its start before its end, and where it has an injection (v627) each of its
-   numbers within its rule, else none (the purge 0; the loop, column or split emptied: no τ1
-   prior). What else a method holds is the engine's, as it is (a v544 project's trapezoids
-   ignored; one saved with no injection, to v626, the default's, CLAUDE.md's new parameter at
-   its default: the user's standard GC method, τ1's prior at V/F 0.536 s). */
-export function methodIn(U, m, base = DEFAULT_METHOD){
-  const out = clone(base);
-  const ws = U.isObj(m) && Array.isArray(m.windows) ? m.windows : [];
+const ENGINE_KEYS = Object.keys(DEFAULT_METHOD);
+/* A method as a project holds it (RESTORED: its `method`, or its `edit`, setupOut's): the default's
+   (or `base`'s: an edit's are its card's method's) windows, each window's edges where the saved one
+   has that window with edges that are numbers, its start before its end; Standard's injection
+   where it has one (v627), each of its numbers within its rule (gc-inj.js injIn: the purge 0; the
+   loop, column or split emptied, no τ1 prior), else the default's (or base's: a project saved with
+   none, to v626, the default's, CLAUDE.md's new parameter at its default: the user's standard GC
+   method); its methods (gc-inj.js methodsIn: a project of v630 or before, Standard alone, every file
+   on it). What else a method holds is the engine's (a v544 project's trapezoids ignored). */
+export function setupIn(U, m, base = null){
+  const o = U.isObj(m) ? m : {}, out = {};
+  ENGINE_KEYS.forEach(k=>{ if (k !== 'injection') out[k] = clone(k === 'windows' && base ? base.windows : DEFAULT_METHOD[k]); });
+  const ws = Array.isArray(o.windows) ? o.windows : [];
   out.windows.forEach(w=>{
-    const s = ws.find(x=> U.isObj(x) && x.key === w.key);
-    if (s && fin(s.from) && fin(s.to) && s.from < s.to){ w.from = s.from; w.to = s.to; }
+    const x = ws.find(y=> U.isObj(y) && y.key === w.key);
+    if (x && fin(x.from) && fin(x.to) && x.from < x.to){ w.from = x.from; w.to = x.to; }
   });
-  if (U.isObj(m) && U.isObj(m.injection)) INJECTION.forEach(f=>{ const v = m.injection[f.k]; out.injection[f.k] = fin(v) && v >= f.min ? v : f.none ?? null; });
-  return out;
+  const inj = U.isObj(o.injection) ? injIn(o.injection) : { ...(base ? base.methods[0].injection : DEFAULT_METHOD.injection) };
+  return Object.assign(out, methodsIn(U, o.methods, inj));
 }
-// The windows' default (Windows' Default), the method's injection kept.
-export const defaultWindows = (U, m)=> methodIn(U, { injection: m.injection });
-// The loop's washout V/F (s) a method's injection gives (gc-tcd.js loopTime), or null: no τ₁ prior.
-export const loopTimeOf = m => loopTime(m.injection);
+// What a project holds of a method (setupIn reads it): the engine's for Standard as shown (v630's whole), its methods where not Standard's alone.
+export function setupOut(s){
+  const out = {}, ms = methodsOut(s);
+  ENGINE_KEYS.forEach(k=>{ out[k] = k === 'injection' ? { ...s.methods[0].injection } : s[k]; });
+  return ms ? { ...out, methods: ms } : out;
+}
+// The engine's method of method i: the windows, transfer and fit, method i's injection as handed (DEFAULT_METHOD's keys, in its order).
+export const engineOf = (s, i)=> Object.fromEntries(ENGINE_KEYS.map(k=> [k, k === 'injection' ? effective(s.methods[i]) : s[k]]));
+export const engineFor = (s, rec, std)=> engineOf(s, methodAt(s, rec, std));
+// The windows' default (Windows' Default), the methods kept; whether a method's windows are it.
+export const defaultWindows = s =>{ const d = clone(s); d.windows = clone(DEFAULT_METHOD.windows); return d; };
+export const isDefault = s => JSON.stringify(s.windows) === JSON.stringify(DEFAULT_METHOD.windows);
 /* A window's name (v578, gc-integ-html.js's to v581): by its gases' peaks, a hyphen between,
    as shown (`as` 'txt': "H₂-O₂") or in a CSV's ASCII ('csv': "H2-O2", v582; to v581 the CSVs
    and the chromatogram's lines named it by its key, "H2O2"); a window with no gas's peak, by
@@ -135,11 +144,12 @@ export const peakName = (gasOf, pk)=> pk.gas ? gasOf(pk.gas).txt : pk.name;
 export const curveName = (gasOf, m, wr, as)=> windowName(gasOf, m.windows.find(w=> w.key === wr.key) || wr, as);
 // (a stored result's null, JSON's NaN, read back as NaN, never as 0)
 export const deNull = (U, v)=> v === null ? NaN : Array.isArray(v) ? v.map(x=> deNull(U, x)) : U.isObj(v) ? Object.fromEntries(Object.entries(v).map(([k, x])=> [k, deNull(U, x)])) : v;
+// (an engine's method's key, part of its results'; a card's method's, all of it: its sources' key)
 const methodParts = m => m.windows.map(w=> [w.key, w.from, w.to]).concat([JSON.stringify(m)]);
 export const methodKey = (U, m)=> U.exactKey(methodParts(m));
-export const isDefault = (U, m)=> methodKey(U, m) === methodKey(U, defaultWindows(U, m));
-// (windows edited and not integrated yet: Integrate's to apply, v578)
-export const isPending = (U, C)=> methodKey(U, C.edit) !== methodKey(U, C.method);
+export const setupKey = (U, s)=> U.exactKey([JSON.stringify(s)]);
+// (windows or methods edited and not integrated yet: Integrate's to apply, v578)
+export const isPending = (U, C)=> setupKey(U, C.edit) !== setupKey(U, C.method);
 /* A result as the store keeps it (and the project): JSON's (a NaN is null, read back as
    none), its numbers to 8 digits, a peak's physical parameters left out (the window's `p`
    gives them, windowCurves draws from it). */
@@ -216,6 +226,8 @@ export function tableOf(S, b){
    the method's parts after "standards" (v624: a standard judged by its own noise alone,
    planOf). */
 export const keyOf = (U, rec, m, std = false)=> `${fileKey(U, rec)}|${ENGINE_ID}|${std ? U.exactKey(['standards', ...methodParts(m)]) : methodKey(U, m)}`;
+// A card's file's key under a card's method s (v631: the engine's method of its own injection method, engineFor).
+export const recKey = (U, s, rec, std = false)=> keyOf(U, rec, engineFor(s, rec, std), std);
 // Whether a card's file is a calibration's (its standards), not a run's (v624).
 export const isStd = (C, rec)=> C.cal.files.includes(rec);
 // (the job's own, as they come, over the store's)
@@ -242,7 +254,7 @@ function resIn(S, C, key, stored){
 export const integCards = S => S.ctx.cards().filter(a=> a.type === 'integ').map(a=> S.ctx.inst(a.id)).filter(Boolean);
 export function usedKeys(U, S){
   const out = new Set();
-  integCards(S).forEach(c=> c.tcdRecs().forEach(r=> out.add(keyOf(U, r, c.method(), c.isStd(r)))));
+  integCards(S).forEach(c=> c.tcdRecs().forEach(r=> out.add(recKey(U, c.method(), r, c.isStd(r)))));
   return out;
 }
 // The module state's `integ`: the results the cards use, none where there are none.
@@ -295,13 +307,14 @@ export function withUsed(U, S, s){
    integrates (Integrate: applied all at once when its every file is, gc-integ.js swap). A
    card's files in view first (c.inView(): the chromatogram on show, the standard on show in
    its calibration's window), each its chromatogram on show first, then the rest in list
-   order (v578; to v577 the files in list order, the method's alone). */
+   order (v578; to v577 the files in list order, the method's alone). Each file with the engine's
+   method of its own injection method (v631, engineFor). */
 export function wanted(U, S){
   const out = [], seen = new Set(), cards = integCards(S);
-  const add = (c, m)=>{
+  const add = (c, s)=>{
     const view = c.inView(), recs = c.tcdRecs(), at = r => view.find(v=> v.rec === r);
     [...new Set([...view.map(v=> v.rec).filter(r=> recs.includes(r)), ...recs])].forEach(r=>{
-      const std = c.isStd(r), key = keyOf(U, r, m, std);
+      const std = c.isStd(r), m = engineFor(s, r, std), key = keyOf(U, r, m, std);
       if (seen.has(key)) return;
       seen.add(key);
       const d = dataOf(S, r);
@@ -321,7 +334,7 @@ export function wanted(U, S){
 export function leftUnder(U, S, C, m){
   const seen = new Set();
   return tcdRecs(S, C).reduce((s, r)=>{
-    const key = keyOf(U, r, m, isStd(C, r)), d = dataOf(S, r);
+    const key = recKey(U, m, r, isStd(C, r)), d = dataOf(S, r);
     if (seen.has(key) || d.error) return s;
     seen.add(key);
     const have = resIn(S, C, key, true) || [];
@@ -379,9 +392,9 @@ export const tcdRecs = (S, C)=> [...entriesOf(S).map(e=> e.tcd), ...calUsed(C)];
 export const curOf = (S, C)=>{ const es = entriesOf(S); return es.find(e=> e.name === C.selName) || es[0] || null; };
 export const aligned = e => !!(e && e.table && !e.d.error);
 // The results of a file: under the method they come from (to v577, the windows changed and
-// the file not integrated again, the method's before them, said: no more, v578).
-// (std: a calibration's file, its standards' results: v624)
-export const resOf = (U, S, C, rec, std = false)=> ({ res: resIn(S, C, keyOf(U, rec, C.method, std)), m: C.method });
+// the file not integrated again, the method's before them, said: no more, v578), and its
+// injection method's place there (i, v631). (std: a calibration's file, its standards' results: v624)
+export const resOf = (U, S, C, rec, std = false)=> ({ res: resIn(S, C, recKey(U, C.method, rec, std)), m: C.method, i: methodAt(C.method, rec, std) });
 // (the file's and the chromatogram's on show, its selectors' choice: a step of d, around)
 export function stepFile(S, C, d){
   const es = entriesOf(S), c = curOf(S, C), i = c ? es.findIndex(x=> x.name === c.name) : -1;
@@ -407,33 +420,35 @@ export function calRows(U, S, C){
   const rows = [];
   C.cal.files.forEach((f, fi)=>{
     if (!isUsed(f)) return;
-    const d = dataOf(S, f), res = d.error ? null : resIn(S, C, keyOf(U, f, C.method, true));
+    const d = dataOf(S, f), res = d.error ? null : resIn(S, C, recKey(U, C.method, f, true)), mi = methodAt(C.method, f, true);
     const n = d.error ? 0 : d.cols.length;
-    for (let j = 0; j < n; j++) rows.push({ f, fi, j, d, lv: f.levels[j] || blankLevel(), r: res && res[j], name: stdName(S, f, j) });
+    for (let j = 0; j < n; j++) rows.push({ f, fi, j, d, mi, lv: f.levels[j] || blankLevel(), r: res && res[j], name: stdName(S, f, j) });
   });
   return rows;
 }
 // (a standard's whole name: its injection's, its files' and its column)
 export const fullName = x => `${x.name} (${x.f.table.name}, ${x.f.name}, column ${x.j + 1})`;
-// The standards of gas g that its line takes: ticked, with a level and a fitted area.
-export const calPoints = (U, S, C, g)=> calRows(U, S, C).filter(x=> x.lv.on && fin(x.lv[g]) && x.r && x.r.gases && x.r.gases[g] && fin(x.r.gases[g].area));
-export function calFit(U, S, C, g){
-  const pts = calPoints(U, S, C, g).map(x=> ({ conc: x.lv[g], area: x.r.gases[g].area }));
+/* The standards of gas g that its line takes: ticked, with a level and a fitted area, on injection
+   method i (v631: a standard's response holds for the split and the makeup it was measured with,
+   so the standards of a method are its files' alone; one with none takes its tables' k). */
+export const calPoints = (U, S, C, g, i)=> calRows(U, S, C).filter(x=> x.mi === i && x.lv.on && fin(x.lv[g]) && x.r && x.r.gases && x.r.gases[g] && fin(x.r.gases[g].area));
+export function calFit(U, S, C, g, i){
+  const pts = calPoints(U, S, C, g, i).map(x=> ({ conc: x.lv[g], area: x.r.gases[g].area }));
   let fit;
   try { fit = pts.length ? fitCalibration(pts, { zeroIntercept: C.cal.zero[g] }) : null; } catch(e){ fit = null; }
   return fit && fin(fit.slope) && fit.slope ? { ...fit, pts } : null;
 }
-export const calKey = (U, C)=> U.exactKey([C.cal.unit, C.cal.zero, calUsed(C).map(f=> [fileKey(U, f), f.levels])]);
+export const calKey = (U, C)=> U.exactKey([C.cal.unit, C.cal.zero, calUsed(C).map(f=> [fileKey(U, f), f.levels, methodAt(C.method, f, true)])]);
 /* A gas's concentration (c: convOf's with f; x: the gas's result): a gas not detected is 0 (v623),
    whatever the line's intercept would make of an area of 0; else its area through f. */
 export const concOf = (c, x)=> x.det === false ? 0 : c.f(x.area);
 // The free fit's area of a gas's result (v623: the area reported is 0 where not detected).
 export const freeArea = x => 'free' in x ? x.free : x.area;
-/* How a gas's areas become %mol for an entry: { how: 'cal', f } with the standards, else
-   { how: 'transfer', k, n, f } from the table (`tableVals`, %mol, the injections'), else
-   { why }. */
-export function convOf(U, S, C, g, areas, tableVals){
-  const L = calFit(U, S, C, g);
+/* How a gas's areas become %mol for an entry on injection method i: { how: 'cal', f } with that
+   method's standards, else { how: 'transfer', k, n, f } from the table (`tableVals`, %mol, the
+   injections'), else { why }. */
+export function convOf(U, S, C, g, areas, tableVals, i){
+  const L = calFit(U, S, C, g, i);
   if (L) return { how: 'cal', fit: L, f: A => toPct((A - L.intercept)/L.slope, C.cal.unit) };
   if (!tableVals) return { why: `no standards for ${S.gasOf(g).txt}, and no GC table for the GC software's scale (k)` };
   let T = null;
@@ -441,12 +456,12 @@ export function convOf(U, S, C, g, areas, tableVals){
   if (!T || !fin(T.k) || !T.k) return { why: `no standards for ${S.gasOf(g).txt}, and too few injections above the threshold to take the GC software's scale (k)` };
   return { how: 'transfer', k: T.k, n: T.n, f: A => A/T.k };
 }
-// Each gas's conversion for entry e (its areas from `res`).
+// Each gas's conversion for entry e (its areas from `res`), by its method's standards.
 export function convAll(U, S, C, e, res){
-  const out = {};
+  const out = {}, i = methodAt(C.method, e.tcd, false);
   Object.keys(S.GAS).forEach(g=>{
     const areas = (res || []).map(x=> x && x.gases && x.gases[g] && fin(x.gases[g].area) ? x.gases[g].area : NaN);
-    out[g] = convOf(U, S, C, g, areas, aligned(e) ? e.table.gas[g] : null);
+    out[g] = convOf(U, S, C, g, areas, aligned(e) ? e.table.gas[g] : null, i);
   });
   return out;
 }
@@ -462,23 +477,23 @@ export function valuesFor(U, S, C, f){
   if (!tcd) return null;
   const d = dataOf(S, tcd);
   if (d.error) return { why: `its raw chromatograms could not be read: ${d.error.replace(/\.$/, '')}` };
-  const res = resIn(S, C, keyOf(U, tcd, C.method));
+  const key = recKey(U, C.method, tcd), i = methodAt(C.method, tcd, false), res = resIn(S, C, key);
   if (!res || res.some(x=> !x)){
     if (progressOf(U, S, C).state === 'failed') return { why: 'its integration failed', failed: S.failed };
     return { why: C.halted ? 'its integration was stopped before its end' : 'its integration is not done yet' };
   }
-  const vk = U.exactKey([keyOf(U, tcd, C.method), calKey(U, C), Object.keys(f.gas).map(k=> [k, U.objId(f.gas[k])]), U.objId(res)]);
+  const vk = U.exactKey([key, i, calKey(U, C), Object.keys(f.gas).map(k=> [k, U.objId(f.gas[k])]), U.objId(res)]);
   if (C.valuesKept.has(vk)) return C.valuesKept.get(vk);
-  const out = sampleValues(U, S, C, f, res);
+  const out = sampleValues(U, S, C, f, res, i);
   if (C.valuesKept.size > 64) C.valuesKept.delete(C.valuesKept.keys().next().value);
   C.valuesKept.set(vk, out);
   return out;
 }
-function sampleValues(U, S, C, f, res){
+function sampleValues(U, S, C, f, res, i){
   const gas = {}, how = {}, why = {}, k = {};
   Object.keys(S.GAS).forEach(g=>{
     const xs = res.map(x=> x.gases && x.gases[g] && fin(x.gases[g].area) ? x.gases[g] : null);
-    const c = convOf(U, S, C, g, xs.map(x=> x ? x.area : NaN), f.gas[g]);
+    const c = convOf(U, S, C, g, xs.map(x=> x ? x.area : NaN), f.gas[g], i);
     if (c.f){ gas[g] = fixed(xs.map(x=> x ? concOf(c, x) : NaN)); how[g] = c.how; if (c.how === 'transfer') k[g] = { k: c.k, n: c.n }; }
     else if (f.gas[g]){ gas[g] = f.gas[g]; how[g] = 'table'; why[g] = c.why; }
   });
@@ -591,7 +606,7 @@ export function chromOf(U, o, method){
   // (the y range the windows' own: a neighbour, N₂ above all, may run off the top)
   const inW = yy.filter((_, i)=> tt[i] >= wa && tt[i] <= wb);
   if (!inW.length) return { fail: 'empty' };
-  const R = o.R || { res: null, m: method }, r = R.res && R.res[k];
+  const R = o.R || { res: null, m: method, i: 0 }, r = R.res && R.res[k];
   let curves = [];
   // (the windows' curves on the points their fit used; a peak's on its baseline)
   if (r) try { curves = (r.windows || []).map(wr=> ({ wr, c: windowCurves(t, y, R.m, wr) })).filter(x=> x.c && x.c.t && x.c.t.length); } catch(err){ curves = []; }
@@ -601,8 +616,8 @@ export function chromOf(U, o, method){
   const [c0, c1] = offEdge(U, ymin - pad5, ymax + pad5, -1, 0.03);
   return { k, tt, yy, lo, hi, c0, c1, R, r, curves };
 }
-// A chromatogram drawn (chromOf's), as its CSV takes it (chromCsv): { k, t, y, curves, m (their method) }.
-export const drawnOf = D => ({ k: D.k, t: D.tt, y: D.yy, curves: D.curves, m: D.R.m });
+// A chromatogram drawn (chromOf's), as its CSV takes it (chromCsv): { k, t, y, curves, m (their method), i (its injection method's place) }.
+export const drawnOf = D => ({ k: D.k, t: D.tt, y: D.yy, curves: D.curves, m: D.R.m, i: D.R.i });
 /* The chromatogram on show (curOf's entry, its chromatogram selK) as the card draws it
    (drawnOf), or null where none is drawn (no entry, one not read, no point in its windows).
    Worked out from the card, drawn or not: a card folded, a project's CSVs from the Projects
@@ -762,9 +777,12 @@ export function progressOf(U, S, C){
 /* The facts the card's alerts say (gc-integ-html.js alertsHtml): the files that could not
    be read (errs); what to check (warn: what the reading of a file said, v615, its note, raw
    chromatograms alone, a gas's injections outside its standards' range; v622 no count that
-   differs: a pair is no other). */
+   differs: a pair is no other); the injection methods with files and no standards of their own
+   while another has some (noStds, v631: their names; their files take their tables' k). */
 export function alertFacts(U, S, C){
-  const es = entriesOf(S), warn = [];
+  const es = entriesOf(S), warn = [], used = new Set(calUsed(C).map(f=> methodAt(C.method, f, true)));
+  const runs = [...new Set(es.map(e=> methodAt(C.method, e.tcd, false)))].sort((a, b)=> a - b);
+  const noStds = used.size ? runs.filter(i=> !used.has(i)).map(i=> C.method.methods[i].name) : [];
   es.forEach(e=>{
     if (e.d.error) return;
     if (e.d.note) warn.push({ kind: 'read', e, note: e.d.note });
@@ -773,40 +791,45 @@ export function alertFacts(U, S, C){
   /* A gas calibrated by standards whose injections fall outside the standards' range:
      extrapolated, said (below the lowest standard the intercept weighs most: the real O₂
      runs, about 0.03 %mol, lie far under the 0.2 %mol standard). */
-  Object.keys(S.GAS).forEach(g=>{
-    const L = calFit(U, S, C, g);
+  Object.keys(S.GAS).forEach(g=> runs.forEach(i=>{
+    const L = calFit(U, S, C, g, i);
     if (!L) return;
     const cs = L.pts.map(q=> toPct(q.conc, C.cal.unit)), lo = Math.min(...cs), hi = Math.max(...cs);
     es.forEach(e=>{
       const R = resOf(U, S, C, e.tcd);
-      if (e.d.error || !R.res) return;
+      if (e.d.error || !R.res || R.i !== i) return;
       // (a gas not detected is below the range of no standard: v623)
       const v = R.res.map(x=> x && x.gases && x.gases[g] && fin(x.gases[g].area) && x.gases[g].det !== false ? toPct((x.gases[g].area - L.intercept)/L.slope, C.cal.unit) : NaN).filter(fin);
       const out = v.filter(c=> c < lo || c > hi).length;
       if (out) warn.push({ kind: 'out', e, g, out, n: v.length, lo, hi, below: v.some(c=> c < lo), L });
     });
-  });
-  return { errs: es.filter(e=> e.d.error), warn };
+  }));
+  return { errs: es.filter(e=> e.d.error), warn, noStds };
 }
 
 /* ---- Its CSVs ----
-   Each row ends with the method its results come from: its injection (v627: blank where none)
-   and its windows (v578: the method applied, never windows edited and not integrated; to v577
-   none, and the windows changed, chromatogram.csv gave the previous method's model with no word
-   of it, integration.csv no values). */
-const INJ_HEADS = ['Loop volume (mL)', 'Column flow (mL/min)', 'Split ratio', 'Purge (mL/min)'];
+   Each row ends with the method its results come from: its injection method (v631: its name, its
+   injection, blank where none (v627), its declared and real gases) and its windows (v578: the
+   method applied, never windows edited and not integrated; to v577 none, and the windows changed,
+   chromatogram.csv gave the previous method's model with no word of it, integration.csv no
+   values). */
+const INJ_HEADS = ['Method', 'Loop volume (mL)', 'Column flow (mL/min)', 'Split ratio', 'Purge (mL/min)', 'Declared gas', 'Real gas'];
 const winHeads = (gasOf, m)=> [...INJ_HEADS, ...m.windows.flatMap(w=>{ const n = windowName(gasOf, w, 'csv'); return [`${n} window from (s)`, `${n} window to (s)`]; })];
-const winCells = (U, m)=> [...INJECTION.map(f=>{ const v = m.injection[f.k]; return fin(v) ? U.fmtNum(v, f.dec) : ''; }), ...m.windows.flatMap(w=> [U.fmtNum(w.from, 2), U.fmtNum(w.to, 2)])];
+// (s: the card's method, i: the file's injection method's place there)
+const winCells = (U, s, i)=>{
+  const x = s.methods[i];
+  return [x.name, ...INJECTION.map(f=>{ const v = x.injection[f.k]; return fin(v) ? U.fmtNum(v, f.dec) : ''; }), CARRIERS[x.decl].csv, CARRIERS[x.real].csv, ...s.windows.flatMap(w=> [U.fmtNum(w.from, 2), U.fmtNum(w.to, 2)])];
+};
 /* integration.csv: every chromatogram's values (the run overview's); each gas detected or not,
    its threshold and, not detected, its upper limit, as area and %mol (v623: its area and %mol
    then 0). */
 export function integrationCsv(U, S, C, es){
-  const gs = Object.keys(S.GAS), gasOf = S.gasOf, win = winCells(U, C.method);
+  const gs = Object.keys(S.GAS), gasOf = S.gasOf;
   let t = U.csvLine(['File', 'Table', 'Injection', 'Injection date', ...gs.flatMap(g=>{ const n = gasOf(g).csv; return [`${n} area`, `${n} detected`, `${n} threshold (area)`, `${n} upper limit (area)`, `${n} area sd`, `${n} apex (s)`, `${n} chi2r`,
     `${n} (%mol)`, `${n} upper limit (%mol)`, `${n} source`, `${n} table (%mol)`, `${n} suspicious`]; }), 'Flags', ...winHeads(gasOf, C.method)]);
   es.forEach(e=>{
     if (e.d.error) return;
-    const res = resOf(U, S, C, e.tcd).res || [], conv = convAll(U, S, C, e, res), J = judge(S, e, res);
+    const R = resOf(U, S, C, e.tcd), res = R.res || [], conv = convAll(U, S, C, e, res), J = judge(S, e, res), win = winCells(U, C.method, R.i);
     for (let k = 0; k < e.n; k++){
       const r = res[k], times = aligned(e) ? e.table.injDates : null;
       t += U.csvLine([e.tcd.name, e.table ? e.table.name : '', String(k + 1), times ? isoLocal(times[k]) : '', ...gs.flatMap(g=>{
@@ -834,7 +857,7 @@ export function chromCsv(U, gasOf, d){
     if (c.residual) put(`residual (${n})`, c.t, c.residual);
   });
   d.t.forEach((x, i)=> at.set(x, d.y[i]));
-  const win = winCells(U, d.m);
+  const win = winCells(U, d.m, d.i);
   let ct = U.csvLine(['Time (s)', 'TCD signal', ...heads, ...winHeads(gasOf, d.m)]);
   d.t.forEach(x=>{ ct += U.csvLine([U.fmtNum(x, 4), U.fmtNum(at.get(x), 6), ...cols.map(m=> m.has(x) ? U.fmtNum(m.get(x), 6) : ''), ...win]); });
   return ct;
@@ -944,8 +967,11 @@ export function calDrop(S, cal, got){
   fresh.forEach(x=>{ if (placed.has(x) && noteOf.get(x)) check.push(`${x.name}: ${full(noteOf.get(x))}`); });
   return { cal: fresh.some(x=> placed.has(x)) ? { ...cal, files: out.map(calRow) } : cal, dup, check, made };
 }
+/* The injection methods the calibration window draws the lines of (v631): those with files, a run's
+   or a standard (their places, in order); chips choose among them where they are more than one. */
+export const calMethods = (S, C)=> [...new Set([...entriesOf(S).map(e=> methodAt(C.method, e.tcd, false)), ...calUsed(C).map(f=> methodAt(C.method, f, true))])].sort((a, b)=> a - b);
 // How many of the standards' chromatograms are not integrated with the card's method.
-export const stdsLeft = (U, S, C)=> calUsed(C).reduce((s, f)=>{ const r = resIn(S, C, keyOf(U, f, C.method, true)); return s + (r ? r.filter(x=> !x).length : dataOf(S, f).error ? 0 : dataOf(S, f).cols.length); }, 0);
+export const stdsLeft = (U, S, C)=> calUsed(C).reduce((s, f)=>{ const r = resIn(S, C, recKey(U, C.method, f, true)); return s + (r ? r.filter(x=> !x).length : dataOf(S, f).error ? 0 : dataOf(S, f).cols.length); }, 0);
 // A thumbnail's polyline of a standard's chromatogram over the windows (range lo–hi), or ''.
 export function thumbPoints(d, j, lo, hi, W, H){
   const t = d.t, y = d.cols[j], xs = [], ys = [];
@@ -954,10 +980,10 @@ export function thumbPoints(d, j, lo, hi, W, H){
   const y0 = Math.min(...ys), y1 = Math.max(...ys) || y0 + 1;
   return xs.map((x, i)=> `${((x - lo)/(hi - lo)*W).toFixed(1)},${(H - 1 - (ys[i] - y0)/((y1 - y0) || 1)*(H - 2)).toFixed(1)}`).join(' ');
 }
-/* A gas's standards as its plot draws them: the line (L, or null), the standards (pts),
-   their levels (xs) and areas (ys), the plot's x top (xmax) and y range (ylo, ymax). */
-export function calGasOf(U, S, C, g){
-  const L = calFit(U, S, C, g), pts = calPoints(U, S, C, g);
+/* A gas's standards of injection method i as its plot draws them: the line (L, or null), the
+   standards (pts), their levels (xs) and areas (ys), the plot's x top (xmax) and y range (ylo, ymax). */
+export function calGasOf(U, S, C, g, i){
+  const L = calFit(U, S, C, g, i), pts = calPoints(U, S, C, g, i);
   if (!pts.length) return { L, pts };
   const xs = pts.map(x=> x.lv[g]), ys = pts.map(x=> x.r.gases[g].area);
   const xmax = Math.max(...xs) || 1, ymax = Math.max(...ys, L ? L.slope*xmax + L.intercept : 0) || 1;
@@ -972,16 +998,16 @@ export function levelsOf(L){
 
 /* ---- The card's state: saved and put back ---- */
 // (ovGas a list of one gas, as every version from v544 writes it)
-// (and the windows as edited where they are not those applied: `edit`, v578)
-export const snapshotOf = (U, C)=> ({ method: clone(C.method), ...(isPending(U, C) ? { edit: clone(C.edit) } : {}), cal: calCopy(C.cal), ovGas: [C.ovGas], ovY: C.ovY });
-/* A state put back: the method its results come from, the windows as edited (a window an
+// (and the method as edited where it is not the one applied: `edit`, v578; each as setupOut writes it, v631)
+export const snapshotOf = (U, C)=> ({ method: clone(setupOut(C.method)), ...(isPending(U, C) ? { edit: clone(setupOut(C.edit)) } : {}), cal: calCopy(C.cal), ovGas: [C.ovGas], ovY: C.ovY });
+/* A state put back: the method its results come from, the method as edited (a window an
    edit lacks, the method's; none, the method's), its calibration with its pairs taken by the
    rule (why those unpaired: calApart, v621; its files left out: calLost), the overview's gas
    and y; no stop said. */
 export function restoreCard(U, S, C, s0){
   const s = U.isObj(s0) ? s0 : {};
-  C.method = methodIn(U, s.method);
-  C.edit = U.isObj(s.edit) ? methodIn(U, s.edit, C.method) : clone(C.method);
+  C.method = setupIn(U, s.method);
+  C.edit = U.isObj(s.edit) ? setupIn(U, s.edit, C.method) : clone(C.method);
   const P = calUnpaired(S, calIn(U, s.cal));
   C.cal = P.cal; C.calApart = P.said;
   C.calLost = calLost(U, s.cal);
@@ -990,16 +1016,40 @@ export function restoreCard(U, S, C, s0){
   C.stopped = false;
   C.valuesKept.clear();
 }
-/* Windows edited (setMethod): taken as the card's, pending until Integrate applies them (v578:
-   to v577 applied at once, integrated a moment after); on a card with no result of the windows
-   applied (none of its files and standards integrated yet, or none loaded), nothing to keep:
-   applied as they are (v581; to v580 pending all the same, the files loaded after them
-   integrated with the windows before). → whether applied. */
+/* Whether every file of a card has the same key under methods a and b (v631: a method renamed, a
+   method with no file changed, a file put on a method of the same injection: nothing to integrate). */
+export const sameWork = (U, S, C, a, b)=> tcdRecs(S, C).every(r=>{ const std = isStd(C, r); return recKey(U, a, r, std) === recKey(U, b, r, std); });
+/* A method edited (setMethod: its windows, v631 its injection methods and their files, the
+   Options window's): taken as the card's (normalized: setupIn), pending until Integrate applies it
+   (v578: to v577 applied at once, integrated a moment after); on a card with no result of the
+   method applied (none of its files and standards integrated yet, or none loaded), nothing to
+   keep: applied as it is (v581; to v580 pending all the same, the files loaded after them
+   integrated with the windows before); and so where it changes no file's key (sameWork, v631).
+   → whether applied. */
 export function takeEdit(U, S, C, m){
-  const none = !tcdRecs(S, C).some(r=> (resIn(S, C, keyOf(U, r, C.method, isStd(C, r))) || []).some(Boolean));
-  C.edit = methodIn(U, m);
-  if (none) C.method = clone(C.edit);
-  return none;
+  const none = !tcdRecs(S, C).some(r=> (resIn(S, C, recKey(U, C.method, r, isStd(C, r))) || []).some(Boolean));
+  C.edit = setupIn(U, setupOut(m), C.method);
+  const now = none || sameWork(U, S, C, C.edit, C.method);
+  if (now) C.method = clone(C.edit);
+  return now;
+}
+/* The files on a method of the user's that are no longer the card's let go (v631): a file new to
+   the card is on Standard, though one of its name was on another before (its raw chromatograms
+   in the tab's list, included or not; its standards in the calibration). In place; → whether any. */
+export function prune(S, C){
+  const runs = new Set(S.ctx.all.flatMap(r=> [r, r.mate]).filter(r=> r && S.ctx.isTcd(r)).map(r=> r.name)), stds = new Set(C.cal.files.map(f=> f.name));
+  let any = false;
+  const keep = (o, has)=>{ const n = Object.fromEntries(Object.entries(o).filter(([k])=> has.has(k))); any = any || Object.keys(n).length < Object.keys(o).length; return n; };
+  [C.method, C.edit].forEach(s=>{ s.files = keep(s.files, runs); s.stds = keep(s.stds, stds); });
+  return any;
+}
+/* The files the Options window lists under method s (v631, gc-opts-html.js filesHtml): the runs'
+   raw chromatograms (entriesOf's: their label, their files' names in the tooltip), then the
+   standards (the calibration's pairs used), each { key ('r:' or 's:' and its name), label, title,
+   std, m: its method's place }. */
+export function optsFiles(S, C, s){
+  const runs = entriesOf(S).map(e=> ({ key: 'r:' + e.tcd.name, label: e.label, title: fileTitle(e), std: false, m: methodAt(s, e.tcd, false) }));
+  return runs.concat(calUsed(C).map(f=>{ const l = calListRow(f).label; return { key: 's:' + f.name, label: l, title: `${l} (${f.table.name} + ${f.name}, standards)`, std: true, m: methodAt(s, f, true) }; }));
 }
 // (what gc.js shows of a card beside its state, and what it gives back)
 export const showsOf = (S, C)=>{ const e = curOf(S, C); return e ? { file: e.name, k: C.selK } : null; };

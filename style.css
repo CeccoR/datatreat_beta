@@ -2614,6 +2614,31 @@ button.btn.io-btn { padding: 5px 12px; font-size: 12px; }
 .io-extra:empty { display: none; }
 button.io-note { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
 button.io-note:hover { color: var(--accent); }
+/* ===== GC's Integration Options (v631, gc-opts.js): a window of modal.js, as Import Options';
+   the methods a table (scrolled sideways at a phone's width), their numbers short fields; the
+   files a row each, its box, its name (cut with "…", whole in its tooltip) and its method. */
+.modal-box.dt-win.gco-box { width: min(920px, 96vw); }
+.gco-scroll { overflow-x: auto; }
+table.gco-meths { border-collapse: collapse; width: 100%; font-size: 12px; }
+table.gco-meths th { text-align: left; font-weight: 600; color: var(--muted); padding: 3px 5px; white-space: nowrap; }
+table.gco-meths td { padding: 3px 5px; white-space: nowrap; }
+table.gco-meths input.gco-num { width: 62px; padding: 2px 5px; }
+table.gco-meths input.gco-name { width: 140px; padding: 2px 5px; }
+table.gco-meths select { width: auto; padding: 2px 4px; }
+.gco-std { font-weight: 600; color: var(--text); }
+.gco-vf, .gco-tau { font-variant-numeric: tabular-nums; }
+.gco-add { margin-top: 8px; }
+.gco-note { margin: 8px 0 0; font-size: 11px; line-height: 1.5; }
+.gco-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+.modal-box .gco-bar label.gco-all-l { display: flex; align-items: center; gap: 5px; margin: 0; font-size: 12px; }
+.gco-bar select { width: auto; max-width: 100%; padding: 2px 4px; }
+.gco-file { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); min-width: 0; }
+.gco-file.is-ticked { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.gco-file input[type="checkbox"], .gco-bar input[type="checkbox"] { width: auto; margin: 0; }
+.gco-fname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.gco-file select { flex: 0 1 auto; width: auto; max-width: 45%; padding: 2px 4px; }
+.gco-sub { margin: 10px 0 2px; }
+.gco-none { margin: 0; font-size: 12px; }
 /* A question in a window (utils.js confirmModal): its title and × in a row, as the XRPD
    standard's window's head; the message; the answers at the foot, the primary last, as
    Save as… has them. They share the width equally, so they sit centred whatever their
@@ -3716,12 +3741,14 @@ svg.plot.gci-over { aspect-ratio: 3.236; }
 .gci-side > .peak-box { margin-top: 0; }
 .gci-side > .gci-values-head { margin: 14px 0 6px; }
 .gci-method { font-size: 12px; padding: 2px 2px 0; }
-.gci-win, .gci-inj { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 2px 0; color: var(--muted); }
+.gci-win { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 2px 0; color: var(--muted); }
 .gci-win-name, .gci-inj-name { color: var(--text); font-weight: 600; min-width: 48px; }
-.gci-win input, .gci-inj input { width: 58px; padding: 2px 5px; margin-left: 3px; }
-.gci-win-peaks, .gci-inj-note { font-size: 11px; flex-basis: 100%; }
-/* (v627: the GC method's injection under the windows, a line between) */
-.gci-inj { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.gci-win input { width: 58px; padding: 2px 5px; margin-left: 3px; }
+.gci-win-peaks { font-size: 11px; flex-basis: 100%; }
+/* (the card's injection methods under the windows, a line between, on one line cut with "…",
+   whole in its tooltip: v631; v627–v630 the injection's four fields) */
+.gci-inj { display: flex; align-items: baseline; gap: 12px; margin-top: 6px; padding: 6px 0 2px; border-top: 1px solid var(--line); color: var(--muted); min-width: 0; }
+.gci-inj-sum { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 table.gci-values th, table.gci-values td { white-space: nowrap; padding: 4px 6px; }
 table.gci-values td.gci-nd { white-space: normal; }
 .gci-bad { color: var(--bad); font-weight: 600; }
@@ -3738,7 +3765,8 @@ table.gci-values td.gci-nd { white-space: normal; }
 .gci-side > .rv-prog { margin-top: 8px; }
 .gci-side > .rv-btns { margin-top: 12px; }
 .gci-cal-side > .rv-status:not(:empty), .gci-cal-side > .rv-prog, .gci-cal-side > .rv-btns { margin-top: 8px; }
-.gci-side > .gci-cal { margin-top: 8px; }
+.gci-side > .gci-btns { display: flex; gap: 8px; margin-top: 8px; }
+.gci-btns > .plot-action-btn { flex: 1 1 0; min-width: 0; margin-top: 0; }
 /* (with no standards, the window's drop zone alone and what a drop said, v578) */
 .gci-cal-none .gci-cal-unit, .gci-cal-none .gci-cal-pside, .gci-cal-none .gci-cal-fits { display: none; }
 /* The calibration's window: XRPD's standard's (.xrd-std-box), its levels' table and a plot a gas. */
@@ -3763,6 +3791,11 @@ table.gci-cal-dev th, table.gci-cal-dev td { padding: 3px 7px; font-size: 12px; 
 /* (the calibration's plots a strip each, under the standards) */
 .gci-cal-gas svg.plot { aspect-ratio: 2.4; }
 .gci-cal-fits { margin-top: 16px; }
+/* (v631: the injection methods whose lines are drawn, a chip each, over the lines; a standard's
+   method beside its name where there are several) */
+.gci-cal-meths:not(:empty) { margin-top: 16px; gap: 4px; }
+.gci-cal-meths:not(:empty) + .gci-cal-fits { margin-top: 8px; }
+.gci-cal-meth { color: var(--muted); font-size: 11px; }
 /* The calibration's window (v549): the standard chosen at the left, drawn as the card's
    chromatogram, and the standards' table at the right, half and half, a .pside: the
    table's box spans the plot's height and scrolls inside (its head kept in view), its

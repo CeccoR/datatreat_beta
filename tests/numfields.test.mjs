@@ -1,5 +1,5 @@
 /* Every numeric field of the app alike (v619, CLAUDE.md, the user's request): a sweep that
-   opens every module, its cards, its settings windows, GC's Calibration window, the figure
+   opens every module, its cards, its settings windows, GC's Calibration and Options windows, the figure
    composers and the colour picker, finds every numeric field on show (a text box with
    inputmode decimal or numeric; an <input type="number"> as well, which none may be any more),
    and types into each, as it holds a value (one in its range, whatever its rules):
@@ -240,7 +240,7 @@ test('XRPD: the Scherrer card\'s settings and its window, its standard\'s, the R
   } finally { await close(); }
 });
 
-test('GC: the parameters, the Integration card\'s windows, the Calibration window\'s standards, and the plots\' figure composer: every numeric field alike', async ()=>{
+test('GC: the parameters, the Integration card\'s windows, its Options window\'s injection, the Calibration window\'s standards, and the plots\' figure composer: every numeric field alike', async ()=>{
   const { page, errors, close } = await env.page();
   try {
     await watchFlash(page);
@@ -251,9 +251,21 @@ test('GC: the parameters, the Integration card\'s windows, the Calibration windo
     await settle(page);
     // The injection delay by hand; the raw chromatograms' Integration card made with them.
     await uncheck(page, '#tab-gc .gcDelayAuto');
-    count(await sweep(page, '#tab-gc', seen), 13, 'GC: the Integration card\'s window\'s two edges and its injection\'s four numbers (v627); the delay, m, Q, T, p, the interval\'s two ends');
-    // (the injection's numbers, v628's default 0.25 mL, 14 mL/min, split 1:1, purge 0, swept in their other forms ('0,25', '.25'): left as they were, the method as applied)
-    assert.deepEqual(await Promise.all(['loop', 'column', 'split', 'purge'].map(k=> page.locator(`#tab-gc input[data-k="inj:${k}"]`).inputValue())), ['0.25', '14', '1', '0']);
+    count(await sweep(page, '#tab-gc', seen), 9, 'GC: the Integration card\'s window\'s two edges; the delay, m, Q, T, p, the interval\'s two ends');
+    // Its Options window (v631; to v630 its injection's four numbers on the card): Standard's four, a
+    // method of the user's four more (v628's default 0.25 mL, 14 mL/min, split 1:1, purge 0, swept
+    // in their other forms ('0,25', '.25'): left as they were, the method as applied)
+    const integ = page.locator('#tab-gc .an-card').filter({ has: page.locator('.gci-opts') }).first();
+    await integ.locator('.gci-opts').click();
+    await page.waitForSelector('.gco-modal', { state: 'visible' });
+    await page.locator('.gco-modal .gco-add').click(); await settle(page);
+    count(await sweep(page, '.gco-modal', seen, true), 8, 'Options: each method\'s loop, column, split and purge');
+    assert.deepEqual(await Promise.all(['loop', 'column', 'split', 'purge'].map(k=> page.locator(`.gco-modal input[data-m="0"][data-k="${k}"]`).inputValue())), ['0.25', '14', '1', '0']);
+    assert.equal(await typed(page, '.gco-modal input[data-m="1"][data-k="loop"]', '0,5'), '0.5');
+    assert.equal(await typed(page, '.gco-modal input[data-m="1"][data-k="split"]', '.2'), '0.2');
+    const om = (await moduleState(page, 'gc')).cards.find(c=> c.type === 'integ').method.methods.list[0].injection;
+    assert.deepEqual([om.loop, om.split], [0.5, 0.2]);
+    await escape(page);
     assert.equal(await typed(page, '#tab-gc .gcShared[data-f="m"]', '1,5'), '1.5');
     assert.equal(await typed(page, '#tab-gc .gcShared[data-f="q"]', '.2'), '0.2');
     const P = (await moduleState(page, 'gc')).cards.find(c=> c.type === 'rate');

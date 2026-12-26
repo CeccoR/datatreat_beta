@@ -305,9 +305,30 @@ was proposed; nothing here is in the code yet.
     user's 442 chromatograms every result and decision the same to the bit as research/gc-fast's
     harness (C1); 0.32 of its reference R's time, 0.47 of v626's. Every project is integrated again
     once as it opens.
-  - **Left for later:** the injection's numbers per file (a card's method is every file's: runs of
-    another split ratio go in a GC tab of their own); RB's worst stress windows (FINAL.md §5: a
-    rebound with R's robust pass where the least-squares pass ends with S310 at its bound).
+  - **Left for later:** RB's worst stress windows (FINAL.md §5: a rebound with R's robust pass
+    where the least-squares pass ends with S310 at its bound). (The injection's numbers per file,
+    left here at v627, done in v631: the card's Options window, below.)
+- **GC Integration: the Options window, injection methods per file, the declared and real gas
+  (the user's request; done in v631, the engine unchanged, its id tcd-9).**
+  - **Done:** the card's settings not dragged on its plot in a window from Options… beside
+    Calibration… (modal.js, Import Options' window made generic); Standard (today's method, N₂
+    declared, argon real) and the user's own methods (+ Method, named by the user, renamed,
+    deleted: their files back on Standard; no name read from the files), each its loop, column,
+    split, purge, declared gas (N₂, He, H₂, Ar/CH₄) and real gas (N₂, He, H₂, Ar, Ar/CH₄), its V/F
+    and τ₁'s centre; the files and standards put on methods (ticked, several at once); each file
+    integrated with its method's injection, a change integrating its files alone; standards
+    counting for their own method's files, a method with none taking its tables' k (said),
+    chips per method over the Calibration window's lines; the CSVs' rows with their method. The
+    gas correction, outside the engine: τ₁'s centre 1.40 × V/F_real = V/F as shown × 1.40 ×
+    K_declared / K_real (MKS's thermal factors, argon 1.40), handed as an effective injection
+    whose flows are scaled; for N₂ with argon the engine's method v630's to the byte, nothing
+    integrated again.
+  - **Left for later:** the anchored model is an inference, checked only for N₂ declared with
+    argon real: on another gas or instrument, H₂'s free τ₁ on its first runs should be compared
+    with the centre (a restrictor-set inlet would make argon's factor 0.79, not 1.40). The
+    research plan's phase 7 reading a method's name from the files' `Reprocessing method` column
+    is dropped (the user's decision); its other phases (research/gc-general/PLAN-v629.md) stay
+    to do.
 - **Parked, to be tested again (the user's decision).**
   1. **The Calibration standards' fixed shape** (round 4: a switch in the Calibration window,
      "use the fixed shapes from these standards", with a drift check δ falling back to the free

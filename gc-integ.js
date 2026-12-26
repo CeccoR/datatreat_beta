@@ -8,6 +8,7 @@ import { snavHtml, snav } from './snav.js';
 import * as M from './gc-integ-model.js';
 import * as H from './gc-integ-html.js';
 import { numText } from './textdata.js';
+import { gcOpts } from './gc-opts.js';
 
 /* =========================================================
    GC: THE INTEGRATION CARD (v544; laid out as a DRS card from v545; the calibration's
@@ -216,10 +217,11 @@ function paint(S, all){
 /* =========================================================
    A CARD: `a` its record (cards.js), `el` its element; its state C:
      a, el, p, $(id)        its record, its element, its ids' prefix, an element of it by its id's end
-     method, edit           the method its results come from (applied), and its windows as
-                            edited (the same while nothing is pending: v578; to v577 the
-                            method before it, its results shown until the file was
-                            integrated again)
+     method, edit           the method its results come from (applied), and as edited (the
+                            same while nothing is pending: v578; to v577 the method before
+                            it, its results shown until the file was integrated again): its
+                            windows, v631 its injection methods and their files
+                            (gc-integ-model.js setupIn)
      run, stopped, halted   Integrate's run ({ m: the windows it integrates, mark: the
                             history's, kit.hold }) or null; whether one was stopped (said);
                             whether a Stop holds its files (v581: its own; to v580 a Stop on
@@ -242,20 +244,23 @@ function paint(S, all){
      calSel, calPlots, calDrawn   the calibration window's standard on show (its row), its
                            plots, what it drew (for its CSV)
      valuesKept             Analysis's values, kept while nothing changes (valuesFor)
-     W                      its calibration's window (calWindow)
+     W                      its calibration's window (calWindow), and the injection method
+                            whose lines it draws (calMeth, v631)
+     opts                   its Options window (gc-opts.js, v631)
    It gives gc.js what every card of the deck gives (cardApi).
 ========================================================= */
 function makeCard(S, a, el){
   const p = 'gc' + a.id;
   const C = {
     a, el, p, $: id => el.querySelector('#' + p + id),
-    method: M.methodIn(U, null), edit: M.methodIn(U, null), run: null, stopped: false, halted: false, stopRes: null, pressT: -Infinity, turnT: -Infinity,
+    method: M.setupIn(U, null), edit: M.setupIn(U, null), run: null, stopped: false, halted: false, stopRes: null, pressT: -Infinity, turnT: -Infinity,
     cal: M.calIn(U, null), calLost: [], calApart: [], ovGas: 'h2', ovY: 'conc', selName: null, selK: 0, chrom: null, resid: null, over: null, ovPts: [],
-    calSel: 0, calPlots: { chrom: null, resid: null }, calDrawn: null,
-    W: null, valuesKept: new Map(), shownJ: null, fileNav: null, injNav: null, drag: null, hovK: -1, ovLook: null,
+    calSel: 0, calPlots: { chrom: null, resid: null }, calDrawn: null, calMeth: 0,
+    W: null, opts: null, valuesKept: new Map(), shownJ: null, fileNav: null, injNav: null, drag: null, hovK: -1, ovLook: null,
   };
   C.W = calWindow(S, C);
   el.querySelector('.gci-body').innerHTML = H.cardHtml(HU, p);
+  C.opts = gcOpts({ layer: S.ctx.layer, button: C.$('Opts'), get: ()=> C.edit, rows: ()=> M.optsFiles(S, C, C.edit), set: m => setMethod(S, C, m) });
   wireNav(S, C);
   wireCard(S, C);
   return cardApi(S, C);
@@ -288,7 +293,7 @@ function wireCard(S, C){
   const { el, $ } = C;
   $('Integrate').addEventListener('click', ()=> press(S, C));
   $('Cal').addEventListener('click', ()=> openCal(S, C, C.W));
-  el.querySelector('.gci-reset').addEventListener('click', ()=> setMethod(S, C, M.defaultWindows(U, C.edit)));
+  el.querySelector('.gci-reset').addEventListener('click', ()=> setMethod(S, C, M.defaultWindows(C.edit)));
   $('Over').addEventListener('pointermove', ev=>{ const k = ovAt(C, ev); if (k !== C.hovK){ C.hovK = k; paintHl(C); } });
   $('Over').addEventListener('pointerleave', ()=>{ if (C.hovK >= 0){ C.hovK = -1; paintHl(C); } });
   $('Over').addEventListener('click', ev=> onOverClick(S, C, ev));
@@ -310,7 +315,7 @@ function cardApi(S, C){
     isStd: r => M.isStd(C, r),
     valuesFor: f => M.valuesFor(U, S, C, f),
     // (a change of its that the cards below read: their sources' key)
-    sig: ()=> exactKey([M.methodKey(U, C.method), M.calKey(U, C)]),
+    sig: ()=> exactKey([M.setupKey(U, C.method), M.calKey(U, C)]),
     // (its calibration's window, open: its run's line, and drawn anew where results came in)
     paintStatus(all){ paintStatus(S, C, all); if (C.W.isOpen){ if (all) paintWindow(S, C, C.W); else paintCalRun(S, C, C.W); } },
     // (what gc.js asks of every card: no per-sample arrays, no sample picked, no bars, no Results)
@@ -320,7 +325,8 @@ function cardApi(S, C){
     shows: ()=> M.showsOf(S, C),
     showNext: v => M.showNext(U, C, v),
     bars(){},
-    renderTable(){ renderSel(S, C); paintAlerts(S, C); paintStatus(S, C); },
+    // (the files changed: those gone let go of their methods, v631)
+    renderTable(){ M.prune(S, C); renderSel(S, C); paintAlerts(S, C); paintStatus(S, C); C.opts.paint(); },
     compute(keep){ draw(S, C, keep); },
     computeQuiet(){ renderSel(S, C); paintAlerts(S, C); paintStatus(S, C); },
     hasResults: ()=> false,
@@ -330,12 +336,13 @@ function cardApi(S, C){
     // (a run goes on through an undo or a redo, which the history it holds keeps above its
     // start; a state put back with other windows applied, a project's, ends it)
     restore(s0){
-      const was = M.methodKey(U, C.method);
+      const was = M.setupKey(U, C.method);
       M.restoreCard(U, S, C, s0);
-      if (C.run && M.methodKey(U, C.method) !== was) endRun(S, C);
+      if (C.run && M.setupKey(U, C.method) !== was) endRun(S, C);
       if (C.W.isOpen) paintWindow(S, C, C.W);
+      C.opts.paint();
     },
-    destroy(){ if (C.run) endRun(S, C); destroyCal(C.W); C.fileNav.close(); C.injNav.close(); },
+    destroy(){ if (C.run) endRun(S, C); destroyCal(C.W); C.opts.destroy(); C.fileNav.close(); C.injNav.close(); },
   };
 }
 // The chromatograms in view, integrated first (gc-integ-model.js wanted): the standard on show
@@ -383,21 +390,23 @@ function endRun(S, C){ const r = C.run; C.run = null; S.kit.release(r.mark); }
 /* The run done, every file and standard of the card integrated with the windows it took:
    applied at once, one step of the history (its mark let go first; an undo brings back the
    results before, which its states hold, nothing fitted again), and drawn in one frame: the
-   card, its calibration's window, the cards below. Windows edited while it ran stay edited. */
+   card, its calibration's window, the cards below. Windows edited while it ran stay edited; an
+   edit since that changes no file's key (a method renamed, v631) applied with it. */
 function swap(S, C){
   const r = C.run;
   C.run = null; C.stopped = false;
   S.kit.release(r.mark);
-  C.method = r.m;
+  C.method = M.sameWork(U, S, C, C.edit, r.m) ? M.clone(C.edit) : r.m;
   shown(S, C);
 }
 // The windows applied changed (a run's swap, an edit on a card with no result: setMethod): a
-// step; the card, its calibration's window and the cards below drawn with them.
+// step; the card, its calibration's window, its Options window and the cards below drawn with them.
 function shown(S, C){
   C.valuesKept.clear();
   S.kit.commit();
   draw(S, C, true);
   if (C.W.isOpen) paintWindow(S, C, C.W);
+  C.opts.paint();
   S.ctx.changed();
 }
 // Windows edited on a card with no result, applied at once (setMethod): a run under way let
@@ -544,16 +553,17 @@ function onDrop(S, C, wi, side, v){
   m.windows[wi][side] = M.edgeAt(v);
   setMethod(S, C, m, `w${wi}:${side}`);
 }
-/* Windows set (a step): taken as edited, pending until Integrate applies them (v578: the
-   results, plots, calibration and CSVs stay those of the windows applied; to v577 the method
-   applied at once and integrated a second later, the previous method's results shown
-   meanwhile). Their lines, fields and the line over Integrate follow; nothing else is drawn.
+/* Windows set (a step), or v631 the injection methods and their files (the Options window): taken
+   as edited, pending until Integrate applies them (v578: the results, plots, calibration and CSVs
+   stay those of the windows applied; to v577 the method applied at once and integrated a second
+   later, the previous method's results shown meanwhile). Their lines, fields, the Options window
+   and the line over Integrate follow; nothing else is drawn.
    A window made too short is not taken: its edge's field flashes and the rule is said in red
    under the window until the next drawing (v571, ALERTS-REVIEW.md C19, G11: to v570 a warning
    box "Not taken:" over the chromatogram). `edge`: the field's key (w0:from…) when typed or
-   dragged. On a card with no result of its windows applied, nothing to keep: applied at once
-   (gc-integ-model.js takeEdit, v581), its run let go, everything drawn with them and its files
-   integrated so. */
+   dragged. On a card with no result of its method applied, nothing to keep, or where it changes
+   no file's key (v631): applied at once (gc-integ-model.js takeEdit, v581), its run let go,
+   everything drawn with it and its files integrated so. */
 function setMethod(S, C, m, edge){
   const w = M.tooShort(m);
   if (w){
@@ -564,11 +574,12 @@ function setMethod(S, C, m, edge){
     if (f) flashFieldInvalid(f);
     return;
   }
-  const to = M.methodKey(U, m) !== M.methodKey(U, C.edit);
+  const to = M.setupKey(U, M.setupIn(U, M.setupOut(m), C.edit)) !== M.setupKey(U, C.edit);
   if (to){ C.stopped = false; if (M.takeEdit(U, S, C, m)){ applied(S, C); return; } }
   overlay(S, C);
   paintMethod(S, C);
   paintStatus(S, C);
+  C.opts.paint();
   if (to) S.kit.commit();
 }
 
@@ -578,17 +589,15 @@ function paintMethod(S, C, m = C.edit, refused = null){
   const box = C.$('Method'), reset = C.el.querySelector('.gci-reset');
   const focus = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.k : null;
   const warn = M.intrusions(m);
-  reset.hidden = M.isDefault(U, m);
+  reset.hidden = M.isDefault(m);
   box.innerHTML = H.methodHtml(HU, S.gasOf, m, warn, refused);
   box.querySelectorAll('input').forEach(inp=> wireField(S, C, inp));
   if (focus){ const f = box.querySelector(`input[data-k="${focus}"]`); if (f) f.focus(); }
 }
-/* A window's edge typed, or a number of the injection (v627: within its rule, empty none, the
-   purge's 0): a numeric field (utils.js numField: refused, put back). */
+/* A window's edge typed: a numeric field (utils.js numField: refused, put back). (v627–v630 the
+   injection's numbers here too: the Options window's from v631, gc-opts.js.) */
 function wireField(S, C, inp){
-  const k = inp.dataset.k, f = k.startsWith('inj:') ? M.INJECTION.find(x=> x.k === k.slice(4)) : null;
-  if (f){ numField(inp, { min: f.min, blank: true }, v=>{ const n = M.clone(C.edit); n.injection[f.k] = v ?? f.none ?? null; setMethod(S, C, n, k); }); return; }
-  const [wi, side] = k.slice(1).split(':');
+  const k = inp.dataset.k, [wi, side] = k.slice(1).split(':');
   numField(inp, {}, v=>{ const n = M.clone(C.edit); n.windows[+wi][side] = v; setMethod(S, C, n, k); });
 }
 /* ---- Peaks: the values of the chromatogram on show ---- */
@@ -751,9 +760,9 @@ function openCal(S, C, W){ if (W.isOpen) return; W.isOpen = true; W.from = docum
 // (what a drop said let go)
 function closeCal(W){ if (!W.isOpen) return; W.isOpen = false; W.q('.gci-cal-alerts').innerHTML = ''; W.stdNav.close(); W.m.style.display = 'none'; document.removeEventListener('keydown', W.onKey); if (W.from && W.from.isConnected) W.from.focus({ preventScroll: true }); W.from = null; }
 function destroyCal(W){ closeCal(W); W.stdNav.close(); W.m.remove(); }
-// A change: the card's, a step; the cards below follow.
+// A change: the card's, a step; the cards below follow. (Standards gone let go of their methods, v631.)
 // (`levels`: a level typed or ticked, its field kept as it is: the fits drawn again, not the table)
-function calChanged(S, C, W, levels){ C.valuesKept.clear(); draw(S, C, true); if (levels) paintFits(S, C, W); else paintWindow(S, C, W); S.kit.commit(); S.ctx.changed(); }
+function calChanged(S, C, W, levels){ M.prune(S, C); C.valuesKept.clear(); draw(S, C, true); if (levels) paintFits(S, C, W); else paintWindow(S, C, W); C.opts.paint(); S.kit.commit(); S.ctx.changed(); }
 
 /* The files dropped (v549), each told by what it holds and paired (gc-integ-model.js
    takeDropped, calDrop): a pair loaded when its table has as many injections as there are
@@ -824,6 +833,11 @@ function wireCalEdits(S, C, W){
     const c = M.calCopy(C.cal), g = b.dataset.g, z = b.dataset.zero === '1';
     if (c.zero[g] === z) return;
     c.zero[g] = z; C.cal = c; calChanged(S, C, W);
+  });
+  // (an injection method's chip, v631: its standards' lines drawn, the window's own, no step)
+  q('.gci-cal-meths').addEventListener('click', e=>{
+    const b = e.target.closest('[data-m]');
+    if (b && +b.dataset.m !== C.calMeth){ C.calMeth = +b.dataset.m; paintFits(S, C, W); }
   });
 }
 /* A level typed, a numeric field (utils.js takeNum: blank, none; a number at least 0, else
@@ -903,7 +917,7 @@ function paintWindow(S, C, W){
   if (C.calSel >= rows.length) C.calSel = Math.max(0, rows.length - 1);
   paintCalRun(S, C, W);
   const [lo, hi] = M.range(C.method);
-  W.q('.gci-cal-levels tbody').innerHTML = H.levelRowsHtml(HU, S.gasOf, rows, C.calSel, lo, hi);
+  W.q('.gci-cal-levels tbody').innerHTML = H.levelRowsHtml(HU, S.gasOf, rows, C.calSel, lo, hi, M.calMethods(S, C).length > 1 ? C.method.methods.map(x=> x.name) : null);
   box.scrollTop = top;
   if (was) refocus(W, was);
   W.stdNav.update();
@@ -915,7 +929,7 @@ function paintWindow(S, C, W){
    gases' lines stayed under the drop zone, hidden), drawn anew with the next. */
 function noStds(C, W){
   W.rowsNow = []; C.calDrawn = null; C.calPlots = { chrom: null, resid: null };
-  ['.gci-cal-levels tbody', 'svg.gci-chrom', 'svg.gci-resid', '.gci-cal-legend', '.gci-cal-fit', '.gci-cal-notice', '.gci-cal-status', '.gci-cal-fits'].forEach(s=>{ W.q(s).innerHTML = ''; });
+  ['.gci-cal-levels tbody', 'svg.gci-chrom', 'svg.gci-resid', '.gci-cal-legend', '.gci-cal-fit', '.gci-cal-notice', '.gci-cal-status', '.gci-cal-meths', '.gci-cal-fits'].forEach(s=>{ W.q(s).innerHTML = ''; });
   W.q('.gci-cal-status')._html = '';
   W.stdNav.update();
 }
@@ -948,13 +962,17 @@ function changeOnLeave(f){
   f.addEventListener('blur', left, { once: true });
   f.addEventListener('change', took, { once: true });
 }
+/* Each gas's line, of the injection method chosen (v631: a chip each over them where the card's
+   files are on more than one, calMethods; the one chosen kept while it has files, else the first). */
 function paintFits(S, C, W){
-  const fits = W.q('.gci-cal-fits');
+  const fits = W.q('.gci-cal-fits'), ms = M.calMethods(S, C);
+  if (!ms.includes(C.calMeth)) C.calMeth = ms.length ? ms[0] : 0;
+  W.q('.gci-cal-meths').innerHTML = H.calMethHtml(HU, ms, C.method.methods.map(x=> x.name), C.calMeth);
   fits.innerHTML = H.calFitsHtml(HU, S.gasOf, Object.keys(S.GAS), C.p, C.cal.zero);
   Object.keys(S.GAS).forEach(g=> drawCalGas(S, C, g, fits.querySelector(`.gci-cal-gas[data-g="${g}"]`)));
 }
 function drawCalGas(S, C, g, box){
-  const G = M.calGasOf(U, S, C, g), stats = box.querySelector('.gci-cal-stats'), svg = box.querySelector('svg.plot');
+  const G = M.calGasOf(U, S, C, g, C.calMeth), stats = box.querySelector('.gci-cal-stats'), svg = box.querySelector('svg.plot');
   const P = new Plot(svg, { xlabel: `${S.gasOf(g).txt} (${C.cal.unit})`, ylabel: 'Area' });
   if (G.pts.length){
     P.setRange(0, G.xmax*1.08, G.ylo, G.ymax*1.08);
