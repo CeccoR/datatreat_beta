@@ -1,7 +1,7 @@
 /* =========================================================
    TEXT DATA
    Reading a table of text as instruments and spreadsheets write it, for every module
-   that takes one (DRS, GC, Figure):
+   that takes one (DRS, GC, Figure; XRPD's text files from v635, readBlock):
    - the bytes decoded: UTF-8 with or without its byte-order mark, UTF-16 LE or BE by its
      mark or, without one, by the NUL byte beside each character of ASCII text (as
      xrd-instr.js decodeXml finds an XML file's). Blob.text() decodes UTF-8 alone (Chromium
@@ -286,4 +286,52 @@ export function nameUnit(s){
   const m = /^(.*?)\s*(?:\(([^()]*)\)|\[([^[\]]*)\])$/.exec(s) || /^(.+?)\s+\/\s+(\S.*)$/.exec(s);
   if (!m || !m[1].trim()) return { name: s, unit: '' };
   return { name: m[1].trim(), unit: (m[2] ?? m[3] ?? '').trim() };
+}
+
+/* A block of numbers (v635: how XRPD and EPR read a text file, a pattern or a spectrum): the
+   longest run of lines in a row whose first `need` fields are numbers and nothing else (isNum),
+   under the separator that gives the longest, on a tie the first of the reader's (a ',' that is
+   a decimal mark breaks the numbers it splits: '10,5 123' on ',' is 10 | 5 123). A line between
+   two of them whose first fields hold a number and something else ('10.04 -', '10.04 NaN') is
+   in the block, for the module to leave out and say; any other line ends it. The line just
+   before it is the columns' header where it names two at least, holds no number and is no
+   setting ('Anode: Cu', 'X=1'), a comment's marks before it left out ('# 2Theta Intensity';
+   under a run of spaces, its names split at single spaces where the run gives fewer fields than
+   the data have: '2Theta Intensity' over columns aligned by several). The lines above the block,
+   as they are, the header's too (the file's own: an instrument's settings, keyValues).
+   R: the reader of the file's format.
+   → { sep, rows (the block's fields), head (the header's fields, or null), top (lines) } or null */
+export function readBlock(lines, need = 2, R = AUTO){
+  const t = bestSep(lines, rows =>{
+    let best = 0, at = -1, end = -1, start = -1, n = 0;
+    rows.forEach((r, i)=>{
+      const first = r.length >= need ? r.slice(0, need) : [];
+      if (!first.some(R.isNum)){ start = -1; n = 0; return; }
+      if (!first.every(R.isNum)) return;
+      if (start < 0) start = i;
+      if (++n > best){ best = n; at = start; end = i; }
+    });
+    return best ? { score: best, at, end } : null;
+  }, R.seps);
+  if (!t) return null;
+  const rows = t.rows.slice(t.at, t.end + 1), l = t.at > 0 ? lines[t.at - 1].replace(/^[\s#;%!*]+/, '') : '';
+  let h = l && !/=|:\s/.test(l) ? splitFields(l, t.sep) : null;
+  if (h && t.sep === '  ' && width(h) < width(rows[0])) h = splitFields(l, ' ');
+  return { sep: t.sep, rows, head: h && width(h) >= 2 && !h.some(R.isNum) ? h : null, top: lines.slice(0, t.at) };
+}
+/* The settings a file's header writes, a name and its value a line (keyValues): 'K-Alpha1
+   wavelength,1.540598', '_WL1=1.540600', '*HW_XG_WAVE_LENGTH_ALPHA1 "1.540593"', '# Frequency:
+   9.43 GHz', 'MWFQ 9.4e9'; a comment's marks before the name (# ; % ! *) left out, the value's
+   quotes and a separator after it too. The name, lower case, its words joined by '_' (key: 'K-Alpha1
+   wavelength' is k_alpha1_wavelength), for a module to match its own. A line of one word (a title)
+   or in brackets ('[Scan points]', a section's) gives none. → [{ key, value }] */
+export function keyValues(lines){
+  const out = [];
+  for (const l of lines){
+    const s = l.replace(/^[\s#;%!*]+/, '').trim(), m = !/^\[.*\]$/.test(s) && (/^([^=:,;\t]+?)\s*[=:,;\t]\s*(.+)$/.exec(s) || /^(\S+)\s+(.+)$/.exec(s));
+    const key = m ? m[1].toLowerCase().split(/[^a-z0-9α-ω]+/).filter(Boolean).join('_') : '';
+    const value = m ? m[2].replace(/[,;\s]+$/, '').replace(/^(["'])(.*)\1$/, '$2').trim() : '';
+    if (key && value) out.push({ key, value });
+  }
+  return out;
 }

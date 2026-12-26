@@ -132,7 +132,7 @@ async function typed(page, sel, text){
   await el.fill(text); await el.press('Enter'); await settle(page);
   return el.inputValue();
 }
-const MODAL = '.modal-backdrop[style*="flex"]';
+const MODAL = '.modal-backdrop[style*="flex"]', IO = '.io-modal:not([style*="none"])';
 const escape = async page =>{ await page.keyboard.press('Escape'); await settle(page); };
 async function uncheck(page, sel){
   for (const b of await page.locator(sel).filter({ visible: true }).all()) if (await b.isChecked() && await b.isEnabled()){ await b.uncheck(); await settle(page); }
@@ -197,7 +197,7 @@ test('Settings, DRS, EPR, Iodometry, Custom and the colour picker: every numeric
   } finally { await close(); }
 });
 
-test('XRPD: the Scherrer card\'s settings and its window, its standard\'s, the Rietveld card\'s settings and its standard\'s: every numeric field alike', async ()=>{
+test('XRPD: the Scherrer card\'s settings and its window, its standard\'s, the Rietveld card\'s settings and its standard\'s, Import Options: every numeric field alike', async ()=>{
   const { page, errors, close } = await env.page();
   try {
     await watchFlash(page);
@@ -236,6 +236,18 @@ test('XRPD: the Scherrer card\'s settings and its window, its standard\'s, the R
     await page.click('#xrdR2Std'); await page.waitForSelector('#xrdStdRv', { state: 'visible' });
     await page.click('#xrdStdRSettings'); await page.waitForSelector('#xrdStdRFit_maxIter', { state: 'visible' });
     count(await sweep(page, `${MODAL}:has(#xrdStdRFit_maxIter)`, seen, true), 4, 'the standard\'s Rietveld settings', true);
+    await escape(page); await escape(page);
+    // Import Options (v635): the text format's lines skipped, the text files' counting time and
+    // instrument, a text file's own time and Kα₁ (the ratio, the radius and the Sollers given a value
+    // in their range first: '1,5' and '.2' are not)
+    await loadFiles(page, 'xrd', [{ name: 'p.xy', mimeType: 'text/plain', buffer: Buffer.from(Array.from({ length: 50 }, (_, i)=> `${20 + i/10} ${100 + (i % 7)}`).join('\n')) }]);
+    await page.click('#xrdImportOpts'); await page.waitForSelector(IO);
+    for (const [k, v] of [['ratio', '0.5'], ['radius', '240'], ['sollerI', '0.04'], ['sollerD', '0.04']]) await typed(page, `${IO} [data-part="mod"][data-key="${k}"]`, v);
+    count(await sweep(page, IO, seen, true), 10, 'XRPD\'s Import Options: lines skipped, the time, the instrument\'s seven, a text file\'s time and Kα₁');
+    assert.equal(await typed(page, `${IO} [data-part="mod"][data-key="lam1"]`, '1,5'), '1.5');
+    assert.equal(await typed(page, `${IO} [data-part="p.xy"][data-key="time"]`, '.2'), '0.2');
+    const io = (await moduleState(page, 'xrd')).importOpts;
+    assert.deepEqual([io.mod.lam1, io.per[0].time], [1.5, 0.2]);
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });

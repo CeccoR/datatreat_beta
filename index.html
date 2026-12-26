@@ -280,15 +280,15 @@
     <section class="tab" id="tab-xrd" role="tabpanel" tabindex="0">
       <div class="card">
         <h3 class="txt-head" style="margin:0 0 12px">File</h3>
-        <div class="instr-block" style="max-width:100%">Compatible with XPERT diffractometer. Accepts PANalytical XML format files.</div>
+        <div class="instr-block" style="max-width:100%">Compatible with XPERT diffractometer: PANalytical XML format files, the instrument read from their header. A pattern in a text file too, its 2θ (°) and intensities in columns under any header lines (.xy, .xye, .csv, .txt, a PANalytical CSV, Bruker's UXD, Rigaku's RAS): <b>Import Options…</b> sets how it is read and the instrument it does not describe.</div>
         <div class="dropzone" id="xrdDropzone">
           <div class="dz-icon">⤒</div>
           <div class="dz-title">Drag here your files, or click to select them.</div>
-          <div class="txt-meta">.xrdml, .xml</div>
-          <input type="file" id="xrdFiles" multiple accept=".xrdml,.xml" style="display:none">
+          <div class="txt-meta">.xrdml, .xml · text: .xy, .xye, .csv, .txt…</div>
+          <input type="file" id="xrdFiles" multiple accept=".xrdml,.xml,.xy,.xye,.txt,.csv,.dat,.asc,.uxd,.ras" style="display:none">
         </div>
         <div id="xrdAlerts"></div>
-        <div class="filelist-bar"><button type="button" class="btn io-btn" id="xrdImportOpts" aria-haspopup="dialog" title="How each pattern was read">Import Options…</button></div>
+        <div class="filelist-bar"><button type="button" class="btn io-btn" id="xrdImportOpts" aria-haspopup="dialog" title="How each pattern was read; a text file's columns, intensities and instrument">Import Options…</button></div>
         <div id="xrdFileTableWrap"></div>
       </div>
       <!-- The analysis cards are built by xrd.js, above the "+" bar. -->
@@ -538,7 +538,7 @@
       </div>
     </section>
 
-    <footer>DataTreat <span class="app-version">v632</span> — <a href="https://github.com/CeccoR/datatreat" target="_blank" rel="noopener">open source</a> · all processing runs in your browser, no data is sent to any server.</footer>
+    <footer>DataTreat <span class="app-version">v635</span> — <a href="https://github.com/CeccoR/datatreat" target="_blank" rel="noopener">open source</a> · all processing runs in your browser, no data is sent to any server.</footer>
   </main>
 
   <!-- Save project as… dialog -->

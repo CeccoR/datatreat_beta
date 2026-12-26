@@ -342,7 +342,9 @@ function plotRuns(shown, hkl){
    first measurement's, a scan measured otherwise refined with the first's wavelengths). Read
    once, kept by the bytes and the measurement (an undo, a tab woken read none again), and on
    the file (f.instr), so that a state holds it as it holds the pattern's arrays: a file whose
-   bytes are not held has the instrument its record holds (none: null). */
+   bytes are not held has the instrument its record holds (none: null). A text file's (v635) is
+   its reading's (xrd-text.js: the file's own header and Import Options; `text` true), on its
+   record as xrd-model.js reads it. */
 const instrs = new WeakMap();
 // A pattern's file's bytes (none: a project of no bytes, or opened without them, not stored
 // in this browser any more), or null; whether it is held.
@@ -350,7 +352,7 @@ const bytesIn = f => f.rawBytes instanceof Uint8Array && f.rawBytes.length ? f.r
 const bytesHeld = f => !!bytesIn(f);
 function instrOf(f){
   const b = bytesIn(f);
-  if (!b) return f.instr || null;
+  if (!b || (isObj(f.instr) && f.instr.text)) return f.instr || null;
   const k = Number.isInteger(f.meas) && f.meas > 0 ? f.meas : 0;
   let m = instrs.get(b);
   if (!m) instrs.set(b, m = new Map());

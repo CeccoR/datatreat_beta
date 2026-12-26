@@ -3,7 +3,9 @@ import { createRietveld, RV_INFO, RV_STD_INFO } from './xrd-rv.js';
 import { instrOf } from './xrd-rv-model.js';
 import { createPeakAnalysis, PEAKS_INFO, STD_INFO } from './xrd-peaks.js';
 import { readXrdmlScans, decodeXml } from './xrd-instr.js';
-import { importInfo } from './importopts.js';
+import { IMPORT as XIO, scansOf as textScans, looksXml } from './xrd-text.js';
+import { optsIn, optsOut, optsFor, withField } from './importopts-model.js';
+import { importOpts } from './importopts.js';
 import { createDeck, cardInfo, fileSafe } from './cards.js';
 import { isObj } from './modkit.js';
 import * as M from './xrd-model.js';
@@ -55,22 +57,29 @@ const HU = { esc, X_SVG, fileAlertHtml, fileLine };
    The raw intensities are kept untouched (no minimum subtraction): the constant offset is
    absorbed by the SNIP background, so the whole pipeline — analysis and fit alike — runs
    on the true raw data and stays consistent with the CSVs.
+   A file that is not XML (v635) is a text file's columns, read with its Import Options
+   (xrd-text.js), its instrument with them.
    Every scan of the file is a pattern (xrd-model.js patternsOf); the caller gives each its
    colour. A file whose bytes cannot be read (gone from the disk) is refused with why
    (utils.js NOT_READ; to v566 the browser's own message). */
-async function readFile(f){
-  const rawBytes = await bytesOf(f);
-  if (!rawBytes) return { error: NOT_READ };
-  const xml = new DOMParser().parseFromString(decodeXml(rawBytes), 'text/xml');
-  const scans = xml.getElementsByTagName('parsererror').length ? [{ error: 'not well-formed XML' }] : readXrdmlScans(xml);
-  M.keepScans(rawBytes, scans);
-  return M.patternsOf(f.name, rawBytes, scans, sampleName(xml));
+function readBytes(S, name, b){
+  const scans = M.readingOf(U, b, xOf(S, name), name), named = scans.find(sc=> sc.sample);
+  return M.patternsOf(name, b, scans, named ? named.sample : '');
 }
-// A file's bytes, of a project, read again (xrd-model.js readAgain): its scans, or why not.
-function scansOf(b){
+// An XRDML file's scans (xrd-instr.js readXrdmlScans), each with the sample's name the file gives.
+function xmlScans(b){
   const xml = new DOMParser().parseFromString(decodeXml(b), 'text/xml');
-  return xml.getElementsByTagName('parsererror').length ? [{ error: 'not well-formed XML' }] : readXrdmlScans(xml);
+  if (xml.getElementsByTagName('parsererror').length) return [{ error: 'not well-formed XML' }];
+  const sample = sampleName(xml);
+  return readXrdmlScans(xml).map(sc=> ({ ...sc, sample }));
 }
+// A file's bytes read (xrd-model.js readingOf, readAgain): an XRDML file's scans, or a text file's
+// read with the options x (v635), or why not.
+function scansOf(b, x, name){ return textScans(b, x, name, xmlScans); }
+// The options a file is read with (importopts-model.js optsFor: its own over the tab's), by its name.
+const xOf = (S, name)=> optsFor(XIO, S.opts, name);
+// The scans a pattern's file was read into, with its options (xrd-model.js keptScans).
+const keptOf = S => f => M.keptScans(f, xOf(S, M.fileKey(f)));
 /* The sample's name the file gives (XRDML: <sample>'s <name>, else its <id>), or '': the
    name its traces are loaded under (v532; to v531 the file's, which a file of none still
    gives). */
@@ -113,16 +122,22 @@ function sampleName(xml){
                           (showNext), by id; the pattern on show, by its name; the
                           standard's two, its window's (its Scherrer's and its Rietveld's)
      resList              the Results' list, each card's section in it
-     io                   the Import Options window (importopts.js importInfo, v630): how each
-                          pattern was read, nothing to set
+     io, opts             the Import Options window (importopts.js, v630) and what it sets
+                          (importopts-model.js optsIn's; v635: a text file's columns, intensities
+                          and instrument, xrd-text.js; to v634 nothing, an XRDML file saying all)
+     refused, unread      the last drop's files the reader refused, with their bytes ({ name,
+                          bytes, why, text }), tried again as the options change (retry), and the
+                          lines of those whose bytes could not be read
      deck                 the cards (cards.js), made once their callbacks exist
      hist                 its history (utils.js registerHistory)
 ========================================================= */
 // An XRPD tab's instance (utils.js makeInstance: ctx { key, root, layer, shown }).
 function createXrd(ctx){
   const S = makeState(ctx);
-  // The file list's Import Options… (v630): nothing to set, how each pattern was read.
-  S.io = importInfo({ layer: S.layer, button: S.$('xrdImportOpts'), what: 'XRPD', rows: ()=> S.allFiles.map(f=> M.importRow(f, M.keptScans(f))) });
+  // The file list's Import Options… (v630; v635 a text file's columns, intensities and instrument):
+  // how each pattern was read; nothing changes while a refinement runs (it reads them as they were).
+  S.io = importOpts({ layer: S.layer, button: S.$('xrdImportOpts'), what: 'XRPD', spec: XIO, get: ()=> S.opts, set: (part, k, v)=> setField(S, part, k, v), rows: ()=> ioRows(S),
+    locked: ()=> busyOf(S).busy() ? 'A refinement is running: it reads the patterns as they were when it started. They can be read otherwise once it ends.' : '' });
   // Delegated click handling for dynamically generated alert dismiss buttons.
   S.root.addEventListener('click', e=> onDismiss(S, e));
   setupDropzone(S.$('xrdDropzone'), S.$('xrdFiles'), fileList => onDrop(S, fileList));
@@ -141,7 +156,7 @@ function createXrd(ctx){
 }
 function makeState({ key, root, layer, shown }){
   const $ = id => root.querySelector('#' + id);
-  const S = { key, root, layer, shown, $, allFiles: [], files: [], curIdx: 0, stdFile: null, deck: null, io: null, loadAlerts: '', leftOut: '', uploadAlerts: '',
+  const S = { key, root, layer, shown, $, allFiles: [], files: [], curIdx: 0, stdFile: null, deck: null, io: null, opts: optsIn(XIO, null), refused: [], unread: [], loadAlerts: '', leftOut: '', uploadAlerts: '',
     peaksModal: null, rvModal: null, openModal: null, stdSaid: NO_SAID, stdPeaks: null, stdRv: null, live: new Map(), cardsNext: null, patNext: null, stdNext: null, resList: null, hist: null,
     staging: false, due: new Set(), dueT: 0, dueHeld: false, dueWait: [] };
   S.onStdKey = e => onStdKey(S, e);
@@ -190,9 +205,9 @@ function shows(S){
 }
 // What the reading of the files said (xrd-html.js fileNotes), the standard's what a project
 // opened found in it too.
-const fileNotes = S => H.fileNotes(S.allFiles, S.stdFile, M.keptScans, HU);
+const fileNotes = S => H.fileNotes(S.allFiles, S.stdFile, keptOf(S), HU);
 // What the reading of the standard's file said, in its windows (xrd-html.js stdNotes).
-const stdNotes = S => H.stdNotes(S.stdFile, M.keptScans, HU);
+const stdNotes = S => H.stdNotes(S.stdFile, keptOf(S), HU);
 // A box's ×: a drop's emptied; one of the notes', its files marked seen in the list, the
 // standard and the history (alerts.js markSeen), a project opened's line with them.
 function onDismiss(S, e){
@@ -250,7 +265,7 @@ function fileCallbacks(S){
 function removeAll(S){
   S.allFiles.length=0;
   cards(S).forEach(a=>{ const e = S.live.get(a.id); if (a.type === 'scherrer' && e) e.inst.clear(); const s = a.states.scherrer; if (a.type !== 'scherrer' && s) M.keptClear(s); });
-  S.loadAlerts = ''; S.leftOut = ''; S.uploadAlerts = ''; afterFilesChange(S);
+  S.loadAlerts = ''; S.leftOut = ''; S.uploadAlerts = ''; S.refused = []; S.unread = []; afterFilesChange(S);
 }
 
 /* Files dropped. Each file on its own: one that cannot be read at all (its bytes gone from
@@ -263,13 +278,14 @@ function removeAll(S){
 async function onDrop(S, fileList){
   // (by the patterns' names: a file of several scans is tested scan by scan, below)
   const existing = new Set(S.allFiles.map(f=> f.name));
-  const alreadyLoaded = [], invalidFiles = [], back = [], fresh = [];
+  const alreadyLoaded = [], unread = [], refused = [], back = [], fresh = [];
   const lacking = name => S.allFiles.some(f=> f.name === name && !(f.rawBytes instanceof Uint8Array));
   for (const f of fileList){
     if (existing.has(f.name) && !lacking(f.name)){ alreadyLoaded.push(esc(f.name)); continue; }
-    let r;
-    try { r = await readFile(f); } catch (e){ r = { error: thrownWhy(e) }; }
-    if (r.error){ invalidFiles.push(esc(fileLine(f.name, r.error))); continue; }
+    const bytes = await bytesOf(f);
+    if (!bytes){ unread.push(esc(fileLine(f.name, NOT_READ))); continue; }
+    const r = tryRead(S, f.name, bytes);
+    if (r.error){ refused.push({ name: f.name, bytes, why: r.error, text: !looksXml(bytes) }); continue; }
     // A scan whose name is in the list stays as it is (xrd-model.js freshOf), its bytes taken
     // back where it is one without them, the same (heldBack); the others load; every scan
     // there and none taken back, the file is already loaded.
@@ -282,9 +298,50 @@ async function onDrop(S, fileList){
   // (the bytes taken back first: what the tab was saved as, with them, is its state then)
   if (back.length){ const fix = backFix(back); S.allFiles = fix(S.allFiles); S.files = includedOf(S.allFiles); takeBack(S.key, fix); }
   fresh.forEach(p=> addPattern(S, p, existing));
-  const A = H.dropAlerts(invalidFiles, alreadyLoaded, HU);
+  S.refused = refused; S.unread = unread;
+  const A = H.dropAlerts([...unread, ...refusedLines(S)], alreadyLoaded, HU);
   S.loadAlerts = A.load; S.uploadAlerts = A.upload;
   afterFilesChange(S);
+}
+// A file's bytes read (readBytes), a reader that throws giving why (alerts.js thrownWhy).
+function tryRead(S, name, bytes){ try { return readBytes(S, name, bytes); } catch (e){ return { error: thrownWhy(e) }; } }
+const refusedLines = S => S.refused.map(e=> esc(fileLine(e.name, e.why)));
+/* The last drop's files the reader refused, read again (the Import Options changed, v635): those
+   read loaded, as a drop loads them (a step of their own: afterFilesChange), the others said
+   again. → whether any was loaded. */
+function retry(S){
+  if (!S.refused.length) return false;
+  const existing = new Set(S.allFiles.map(f=> f.name)), still = [];
+  let any = false;
+  for (const e of S.refused){
+    const r = tryRead(S, e.name, e.bytes);
+    if (r.error){ still.push({ ...e, why: r.error }); continue; }
+    for (const q of M.freshOf(r, existing)) if (!existing.has(q.f.name)){ addPattern(S, q.f, existing); any = true; }
+  }
+  S.refused = still;
+  S.loadAlerts = H.dropAlerts([...S.unread, ...refusedLines(S)], [], HU).load;
+  return any;
+}
+/* What the Import Options window lists (importopts.js rows): every pattern as it was read (its own
+   fields where it is a text file's: xrd-model.js importRow), the standard's, then the last drop's
+   files the reader refused (a text file's own fields beside, xrd-text.js OWN). */
+function ioRows(S){
+  const kept = keptOf(S);
+  return [...S.allFiles.map(f=> M.importRow(f, kept(f))), ...stdFiles(S).map(f=> M.importRow(f, kept(f), true)),
+    ...S.refused.map(e=> ({ name: e.name, read: `Not loaded: ${e.why}.`, bad: true, own: e.text ? M.OWN : [] }))];
+}
+/* An Import Options field changed (v635): the tab's state put back with the options so, as a step
+   (every file read again from its bytes, xrd-model.js readsOf); the Rietveld results of the
+   patterns whose reading changes (a text file's 2θ, intensities, weights or instrument), refined
+   on the reading before, cleared with it, said (undone, they come back); then the last drop's
+   files refused tried again (retry). The drop's alerts stay. */
+function setField(S, part, k, v){
+  const s = { ...snapshot(S), importOpts: optsOut(XIO, withField(XIO, S.opts, part, k, v)) }, ch = M.changedReads(U, s, S.allFiles, S.stdFile);
+  const said = [S.loadAlerts, S.uploadAlerts], cut = M.withoutResults(s, ch);
+  putBack(S, cut.s, true);
+  [S.loadAlerts, S.uploadAlerts] = said;
+  S.leftOut = H.clearedLine(cut, HU);
+  if (retry(S)) afterFilesChange(S); else rebuildXrdAlerts(S);
 }
 /* A pattern dropped whose name is in `files`: where they hold it without its file's bytes, the
    same (xrd-model.js backOf), its put (with its instrument read from them, as a pattern on show
@@ -358,7 +415,7 @@ function stdRvHost(S){
     changed: ()=> eachCard(S, (e, a)=>{ if (a.type === 'rietveld') e.inst.redraw(); }),
     hidden: ()=> S.openModal !== S.rvModal, unseen: ()=> !S.shown(), layer: S.layer,
     blocked: ()=> rvCards(S).some(i=> i.running()) ? 'A sample refinement is running: the standard can be refined once it ends (a batch takes one instrumental profile throughout).' : '',
-    onBusy: ()=> syncRv(S), ...holder(S, null),
+    onBusy: ()=> syncRv(S), ...holder(S, null), importOpts: name => S.io.open(name),
     // (its run's progress on every Rietveld card's Instrumental standard…)
     onProgress: ()=> rvCards(S).forEach(i=> i.syncStd()),
   };
@@ -392,8 +449,7 @@ function toggleInstr(info0, instr){
 async function onStdDrop(S, m, fl){
   const f = fl[0];
   if (!f) return;
-  let r;
-  try { r = await readFile(f); } catch (e){ r = { error: thrownWhy(e) }; }
+  const bytes = await bytesOf(f), r = bytes ? tryRead(S, f.name, bytes) : { error: NOT_READ };
   if (r.error){ S.stdSaid = { at: m, bad: fileAlertHtml('bad', [esc(fileLine(f.name, r.error))], 'xrd-std-dismiss-bad'), read: '' }; rebuildXrdAlerts(S); return; }
   // The standard without its file's bytes, the same: its bytes taken back, its analyses as they
   // are (v604, heldBack), not a standard set anew.
@@ -481,10 +537,11 @@ function onStdKey(S, e){ if (e.key === 'Escape' && S.shown()) closeStd(S); }
    meanwhile keeps them. Up to v508 undo and redo waited for every run to end. */
 // (the Rietveld cards' panels)
 const rvCards = S => [...S.live.values()].map(e=> e.inst).filter(i=> i.running);
-// A run started or ended: every Rietveld panel's buttons follow.
+// A run started or ended: every Rietveld panel's buttons follow, and Import Options (locked while one runs).
 function syncRv(S){
   rvCards(S).forEach(i=> i.sync());
   S.stdRv.sync();
+  S.io.paint();
   // (the tab's time hidden, for its sleep, counted from a job's end: tabs.js)
   busyChanged(S.key);
 }
@@ -553,7 +610,7 @@ function cardHost(S, a, el){
     openStd: ()=> openStd(S, a.type === 'rietveld' ? 'rv' : 'peaks'),
     stdLoaded: ()=> !!S.stdFile, refineStd: tell=> S.stdRv.run(tell), stopStd: commit=> S.stdRv.cancel(commit), stdRun: ()=> S.stdRv.progress(),
     blocked: ()=> S.stdRv.running() ? 'The standard is being refined: the samples can be refined once it ends (a batch takes one instrumental profile throughout).' : '',
-    onBusy: ()=> syncRv(S), ...holder(S, a.id),
+    onBusy: ()=> syncRv(S), ...holder(S, a.id), importOpts: name => S.io.open(name),
     changed: ()=>{} };
 }
 const seen = (S, a)=> S.shown() && !S.staging && !S.due.has(a.id);
@@ -589,6 +646,8 @@ function snapshot(S){
     std: S.stdFile ? {...S.stdFile} : null,
     stdPeaks: S.stdPeaks.snapshot(), stdRv: S.stdRv.snapshot(),
     curIdx: S.curIdx,
+    // (v635: what is not Automatic, none as to v634)
+    ...ioState(S),
     cards: cards(S).map(a=>{
       const states = M.otherStates(a);
       states[a.type] = S.live.get(a.id).inst.snapshot();
@@ -611,8 +670,11 @@ function restore(S, s0, step){
   S.due = new Set(cards(S).map(a=> a.id)); drawDue(S);
   return new Promise(r=> S.dueWait.push(r));
 }
+// The Import Options a state holds: those not Automatic, nothing where every one is.
+const ioState = S =>{ const o = optsOut(XIO, S.opts); return o ? { importOpts: o } : {}; };
 function putBack(S, s0, step){
   const s = isObj(s0) ? s0 : {}, R = M.readsOf(U, s);
+  S.opts = optsIn(XIO, s.importOpts);
   S.allFiles = R.reads.filter(Boolean);
   S.files = includedOf(S.allFiles);
   S.stdFile = R.stdRead;

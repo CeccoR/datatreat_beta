@@ -56,7 +56,38 @@ export function rng(seed){
 const L1 = 1.540598, L2 = 1.544426;
 const PEROV = [[1,0,0,800],[1,1,0,5000],[1,1,1,1500],[2,0,0,2500],[2,1,0,60],[2,1,1,2000],[2,2,0,1200],[3,0,0,40],[3,1,0,700],[3,1,1,250]];
 export const PEROV_HI = [[4,0,0,1500],[4,1,0,800],[4,1,1,1200],[3,3,1,600],[4,2,0,1000],[4,2,1,700],[3,3,2,500]];
-export function xrdml(k = 0, { n = 5384, a = 3.905*(1 - 0.00035*k), seed = 101 + k, lo = 10, hi = 80, refl = PEROV } = {}){
+export function xrdml(k = 0, o = {}){
+  const { lo, hi, y } = perovskite(k, o);
+  return Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>
+<xrdMeasurements xmlns="http://www.xrdml.com/XRDMeasurement/1.5" status="Completed">
+ <xrdMeasurement measurementType="Scan" status="Completed">
+  <usedWavelength intended="K-Alpha 1"><kAlpha1 unit="Angstrom">1.5405980</kAlpha1><kAlpha2 unit="Angstrom">1.5444260</kAlpha2><kBeta unit="Angstrom">1.3922500</kBeta><ratioKAlpha2KAlpha1>0.5000</ratioKAlpha2KAlpha1></usedWavelength>
+  <scan appendNumber="0" mode="Continuous" scanAxis="Gonio" status="Completed">
+   <dataPoints>
+    <positions axis="2Theta" unit="deg"><startPosition>${lo}</startPosition><endPosition>${hi}</endPosition></positions>
+    <commonCountingTime unit="seconds">50.0</commonCountingTime>
+    <intensities unit="counts">${y.join(' ')}</intensities>
+   </dataPoints>
+  </scan>
+ </xrdMeasurement>
+</xrdMeasurements>`, 'utf8');
+}
+/* The same pattern in a text file (v635, xrd-text.js), 2θ to 4 decimals: 'xy', two columns under no
+   header; 'xye', a third, √counts; 'csv', as PANalytical's HighScore writes it (its measurement's
+   conditions, the anode, Kα₁, Kα₂, their ratio and the goniometer's radius among them, then the
+   scan's points under Angle,Intensity); 'cps', the intensities per second over a header naming
+   them, a decimal comma and ';' (each point counted `t` s). */
+export function xyText(k = 0, { form = 'xy', t = 2, ...o } = {}){
+  const { lo, hi, n, y } = perovskite(k, o), x = i => (lo + (hi - lo)*i/(n - 1)).toFixed(4);
+  const rows = form === 'cps' ? y.map((v, i)=> `${x(i).replace('.', ',')};${String(+(v/t).toFixed(3)).replace('.', ',')}`)
+    : y.map((v, i)=> [x(i), v, ...(form === 'xye' ? [Math.sqrt(Math.max(v, 1)).toFixed(3)] : [])].join(form === 'csv' ? ',' : ' '));
+  const head = form === 'csv' ? ['[Measurement conditions:]', 'File name,C:\\XRD\\s.xrdml', 'Sample identification,perovskite ' + k, 'Anode material,Cu',
+    'K-Alpha1 wavelength,1.540598', 'K-Alpha2 wavelength,1.544426', 'Ratio K-Alpha2/K-Alpha1,0.5', 'K-Beta wavelength,1.39225', 'Goniometer radius,240.00', '[Scan points]', 'Angle,Intensity']
+    : form === 'cps' ? ['2Theta;Intensity (cps)'] : [];
+  return Buffer.from([...head, ...rows].join('\r\n') + '\r\n', 'utf8');
+}
+// The perovskite's pattern (xrdml's, xyText's): its range, points and counts.
+function perovskite(k, { n = 5384, a = 3.905*(1 - 0.00035*k), seed = 101 + k, lo = 10, hi = 80, refl = PEROV } = {}){
   const r = rng(seed), y = new Array(n);
   const pk = [];
   for (const [h, kk, l, I] of refl){
@@ -72,19 +103,7 @@ export function xrdml(k = 0, { n = 5384, a = 3.905*(1 - 0.00035*k), seed = 101 +
     }
     y[i] = Math.max(0, Math.round(v + Math.sqrt(v)*r.n()*0.3));
   }
-  return Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>
-<xrdMeasurements xmlns="http://www.xrdml.com/XRDMeasurement/1.5" status="Completed">
- <xrdMeasurement measurementType="Scan" status="Completed">
-  <usedWavelength intended="K-Alpha 1"><kAlpha1 unit="Angstrom">1.5405980</kAlpha1><kAlpha2 unit="Angstrom">1.5444260</kAlpha2><kBeta unit="Angstrom">1.3922500</kBeta><ratioKAlpha2KAlpha1>0.5000</ratioKAlpha2KAlpha1></usedWavelength>
-  <scan appendNumber="0" mode="Continuous" scanAxis="Gonio" status="Completed">
-   <dataPoints>
-    <positions axis="2Theta" unit="deg"><startPosition>${lo}</startPosition><endPosition>${hi}</endPosition></positions>
-    <commonCountingTime unit="seconds">50.0</commonCountingTime>
-    <intensities unit="counts">${y.join(' ')}</intensities>
-   </dataPoints>
-  </scan>
- </xrdMeasurement>
-</xrdMeasurements>`, 'utf8');
+  return { lo, hi, n, y };
 }
 
 /* GC: the instrument's export, an injection every 15 min, H2 (and O2) in %mol rising as

@@ -1,0 +1,158 @@
+/* Text files in XRPD (v635, the user's request: "an import of text files for every module but
+   SEM, above all XRPD, which reads only XML"), in the page: a two-column .xy, a
+   PANalytical CSV (its sample's name the trace's, its header's wavelengths), intensities per
+   second under ';' with a decimal comma (the time estimated from the noise), each said under the
+   drop zone; the Rietveld card's instrument under the pattern, its assumptions in their boxes, and
+   its Import Options… button opening the window on its file; the anode set for all files (its
+   lines), a file's own Kα₁, undone; a refinement's result cleared as its file's reading changes,
+   said, brought back by an undo; the window locked while a refinement runs; a text file refused
+   (per second, nothing to estimate the time from) loaded as its own time is typed; the standard a
+   text file; the project opened again with its options; at a phone's width, no sideways
+   scroll. Every file here is made up. The readers in Node: tests/textimport.test.mjs. */
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { start, openModule, settle, moduleState, undo } from './helpers.mjs';
+import { xyText } from './fixtures.mjs';
+
+let env;
+before(async ()=>{ env = await start(); });
+after(()=> env && env.close());
+
+const IO = '.io-modal:not([style*="none"])';
+const P = '#xrdR2';
+const file = (name, buffer)=> ({ name, mimeType: 'text/plain', buffer });
+async function drop(page, mod, files, rows){
+  await page.setInputFiles(`#${mod}Files`, files);
+  await page.waitForFunction(([sel, n])=> document.querySelectorAll(sel).length >= n && !document.querySelector('.dz-loading'), [`#${mod}FileTableWrap tr.file-row`, rows], { timeout: 20000 });
+  await settle(page);
+}
+async function setField(page, part, key, v){
+  const el = page.locator(`${IO} [data-part="${part}"][data-key="${key}"]`);
+  if (await el.evaluate(e=> e.tagName === 'SELECT')) await el.selectOption(v);
+  else { await el.fill(v); await el.press('Enter'); }
+  await settle(page);
+}
+const instr = page => page.textContent(P + 'Instr');
+const notes = page => page.locator(P + 'InstrNotes').innerText();
+const rvResults = async page => Object.keys(((await moduleState(page, 'xrd')).cards.find(c=> c.id === 2) || {}).states?.rietveld?.results || {});
+const idle = page => page.waitForFunction(s=> document.querySelector(s).textContent === 'Refine', P + 'Refine', { timeout: 180000 });
+// A refinement without the standard (its question answered so), done.
+async function refine(page){
+  await page.waitForTimeout(650);
+  await page.click(P + 'Refine');
+  await page.waitForSelector('.confirm-modal');
+  await page.click('.confirm-modal .btn:not(.primary)');
+  await page.waitForFunction(()=> !document.querySelector('.confirm-modal'));
+}
+
+test('XRPD: text patterns read, said, their instrument set in Import Options (from the Rietveld card too), a result cleared as the reading changes', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    await openModule(page, 'xrd');
+    await drop(page, 'xrd', [file('p0.xy', xyText(0, { n: 1500, lo: 20, hi: 50 })), file('p1.csv', xyText(1, { form: 'csv', n: 1500, lo: 20, hi: 50 })), file('p2.txt', xyText(2, { form: 'cps', n: 1500, lo: 20, hi: 50 }))], 3);
+    const st = await moduleState(page, 'xrd', true);
+    assert.deepEqual(st.files.map(f=> [f.name, f.label, f.x.length]), [['p0.xy', 'p0', 1500], ['p1.csv', 'perovskite 1', 1500], ['p2.txt', 'p2', 1500]]);
+    assert.equal(st.importOpts, undefined, 'nothing set: nothing saved');
+    const said = await page.locator('#xrdAlerts').innerText();
+    assert.match(said, /p0\.xy: read as text: 2θ \(°\) column 1, intensities column 2 in counts \(not said by the file\), the weights from the counts\./);
+    assert.match(said, /p1\.csv: read as text: 2θ \(°\) column 1 \(Angle\), intensities column 2 \(Intensity\)/);
+    assert.match(said, /p2\.txt: intensities in counts per second with no counting time: [\d.]+ s per point estimated from the noise, for the weights\./);
+    // The Rietveld card: the instrument assumed, said in its boxes, Import Options… beside
+    await page.click(P + 'Next'); await page.click(P + 'Prev'); await settle(page);
+    assert.equal(await instr(page), 'Cu Kα₁ 1.540598 Å, Kα₂ 1.544426 Å (×0.5) · R 240 mm');
+    assert.match(await notes(page), /^⚠ No wavelength in the file: Cu Kα assumed \(Kα₁ 1\.540598 Å, Kα₂ 1\.544426 Å, Kα₂\/Kα₁ 0\.5\)\.\n.*Not in a text file, assumed: a 240 mm goniometer, no monochromator/s);
+    await page.click(`${P}InstrNotes [data-io]`);
+    await page.waitForSelector(IO);
+    assert.equal(await page.evaluate(()=> document.activeElement.closest('.io-file') && document.activeElement.closest('.io-file').dataset.file), 'p0.xy', 'opened on its file, the focus in its own fields');
+    // The anode for all: Co's lines on the card; a file's own Kα₁, one line; undone, Cu again
+    await setField(page, 'mod', 'anode', 'Co');
+    assert.equal(await instr(page), 'Co Kα₁ 1.788965 Å, Kα₂ 1.79285 Å (×0.5) · R 240 mm');
+    assert.deepEqual((await moduleState(page, 'xrd')).importOpts, { mod: { anode: 'Co' } });
+    await setField(page, 'p0.xy', 'lam1', '0,72932');
+    assert.equal(await page.inputValue(`${IO} [data-part="p0.xy"][data-key="lam1"]`), '0.72932');
+    assert.equal(await instr(page), 'Co Kα₁ 0.72932 Å · R 240 mm');
+    await page.keyboard.press('Escape'); await settle(page);
+    await undo(page); await undo(page); await settle(page);
+    assert.equal(await instr(page), 'Cu Kα₁ 1.540598 Å, Kα₂ 1.544426 Å (×0.5) · R 240 mm');
+    // A result refined, then the file's reading changed: the result cleared, said; undone, back
+    await page.setInputFiles(P + 'CifInput', env.fx.cif);
+    await page.waitForSelector(P + 'PhaseList input[data-on]');
+    await refine(page);
+    // (locked while it runs)
+    await page.click('#xrdImportOpts'); await page.waitForSelector(IO);
+    if (await page.textContent(P + 'Refine') !== 'Refine'){
+      assert.match(await page.textContent(`${IO} .io-lock`), /^A refinement is running/);
+      assert.equal(await page.locator(`${IO} [data-key]:not([disabled])`).count(), 0, 'every field disabled');
+    }
+    await idle(page); await settle(page);
+    assert.equal(await page.locator(`${IO} .io-lock`).isVisible(), false, 'unlocked as it ends');
+    assert.deepEqual(await rvResults(page), ['p0.xy']);
+    await setField(page, 'mod', 'radius', '200');
+    assert.deepEqual(await rvResults(page), [], 'cleared');
+    assert.match(await page.locator('#xrdAlerts').innerText(), /Rietveld results of pattern "p0\.xy" cleared: refined on a reading the import options changed \(undo brings them back\)\./);
+    assert.match(await instr(page), /R 200 mm$/);
+    await page.keyboard.press('Escape'); await settle(page);
+    await undo(page); await settle(page);
+    assert.deepEqual(await rvResults(page), ['p0.xy'], 'undone: back');
+    assert.match(await instr(page), /R 240 mm$/);
+    // A setting that changes nothing read (the esd column of files with none): no result cleared
+    await page.click('#xrdImportOpts'); await page.waitForSelector(IO);
+    await setField(page, 'mod', 'esd', 'none');
+    assert.deepEqual(await rvResults(page), ['p0.xy']);
+    await page.keyboard.press('Escape'); await settle(page);
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+test('XRPD: a text file refused, loaded as its own time is set; the standard a text file; the project opened again with its options; a phone\'s width', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    await openModule(page, 'xrd');
+    const flat = 'x;y (cps)\n' + Array.from({ length: 60 }, (_, i)=> `${20 + i/10};5`).join('\n') + '\n';
+    await drop(page, 'xrd', [file('p0.xy', xyText(0, { n: 800, lo: 20, hi: 50 })), file('flat.csv', Buffer.from(flat))], 1);
+    assert.match(await page.locator('#xrdAlerts').innerText(), /flat\.csv: intensities in counts per second with no counting time, and none could be estimated \(Import Options… sets it\)\./);
+    await page.click('#xrdImportOpts'); await page.waitForSelector(IO);
+    assert.match(await page.locator(`${IO} .io-file[data-file="flat.csv"] .io-read`).innerText(), /^Not loaded: /);
+    await setField(page, 'flat.csv', 'time', '2');
+    await page.waitForFunction(()=> document.querySelectorAll('#xrdFileTableWrap tr.file-row').length === 2);
+    const st = await moduleState(page, 'xrd', true);
+    assert.deepEqual([st.files[1].name, st.files[1].varMul[0], st.importOpts], ['flat.csv', 0.5, { per: [{ name: 'flat.csv', time: 2 }] }]);
+    assert.doesNotMatch(await page.locator('#xrdAlerts').innerText(), /none could be estimated/, 'no longer said');
+    await page.keyboard.press('Escape'); await settle(page);
+    // The standard, a text file: in its window, its row in Import Options
+    await page.click(P + 'Std');
+    await page.waitForSelector('#xrdStdRv', { state: 'visible' });
+    await page.setInputFiles('#xrdStdRvFiles', file('lab6.xye', xyText(11, { form: 'xye', n: 800, lo: 20, hi: 50 })));
+    await page.waitForFunction(()=> /lab6\.xye/.test(document.querySelector('#xrdStdRv .xrd-std-file').textContent));
+    assert.equal(await page.textContent('#xrdStdRInstr'), 'Cu Kα₁ 1.540598 Å, Kα₂ 1.544426 Å (×0.5) · R 240 mm');
+    // its Import Options… over its window
+    await page.click('#xrdStdRInstrNotes [data-io]'); await page.waitForSelector(IO);
+    assert.match(await page.locator(`${IO} .io-file[data-file="lab6.xye"] .io-read`).innerText(), /^The instrumental standard\. 2θ 20–50° \(800 points\); read as text: .* the weights from the esd in column 3\.$/);
+    const top = await page.evaluate(()=> document.elementFromPoint(innerWidth/2, innerHeight/2).closest('.modal-backdrop').className);
+    assert.match(top, /io-modal/, 'over the standard\'s window');
+    await setField(page, 'mod', 'mono', 'graphite');
+    assert.match(await page.textContent('#xrdStdRInstr'), /diffracted graphite\(002\) monochromator \(K 0\.\d{3}\)$/);
+    await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await settle(page);
+    // Kept with the project: opened again (after an undo to no monochromator), its options, its files read so
+    const saved = await page.evaluate(async ()=>{ const u = await import('./utils.js'), db = await import('./db.js'); return db.encode(u.getModuleState('xrd')); });
+    await undo(page);
+    assert.doesNotMatch(await instr(page), /monochromator/);
+    await page.evaluate(async s=>{ const u = await import('./utils.js'), db = await import('./db.js'); await u.restoreModuleState('xrd', db.decode(s)); }, saved);
+    await settle(page);
+    const back = await moduleState(page, 'xrd');
+    assert.deepEqual(back.importOpts, { mod: { mono: 'graphite' }, per: [{ name: 'flat.csv', time: 2 }] });
+    assert.deepEqual(back.files.map(f=> f.name), ['p0.xy', 'flat.csv']);
+    assert.match(await instr(page), /diffracted graphite\(002\) monochromator/);
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+  // At a phone's width: the window and its files' rows within the screen
+  const ph = await env.page({ viewport: { width: 360, height: 740 } });
+  try {
+    await openModule(ph.page, 'xrd');
+    await drop(ph.page, 'xrd', [file('a-long-name-of-a-pattern.xy', xyText(0, { n: 400 })), file('b.csv', xyText(1, { form: 'csv', n: 400 }))], 2);
+    await ph.page.click('#xrdImportOpts'); await ph.page.waitForSelector(IO);
+    const m = await ph.page.evaluate(()=>{ const b = document.querySelector('.io-modal:not([style*="none"]) .modal-box').getBoundingClientRect(); return { l: b.left, r: b.right, sw: document.documentElement.scrollWidth, w: innerWidth, inner: [...document.querySelectorAll('.io-modal:not([style*="none"]) .modal-box *')].filter(e=>{ const q = e.getBoundingClientRect(); return q.width && q.right > b.right + 1; }).length }; });
+    assert.ok(m.l >= 0 && m.r <= m.w && m.sw <= m.w && m.inner === 0, JSON.stringify(m));
+    assert.deepEqual(ph.errors, []);
+  } finally { await ph.close(); }
+});

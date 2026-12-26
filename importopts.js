@@ -12,8 +12,8 @@ import * as H from './importopts-html.js';
    it; the focus goes into it as it opens, stays in it (Tab and Shift+Tab go round its controls)
    and goes back where it was as it closes.
 
-   importOpts({ layer, button, what, spec, get, set, rows, extra, wide }) → { open(name), close(),
-   paint(), isOpen(), el }:
+   importOpts({ layer, button, what, spec, get, set, rows, extra, wide, locked }) → { open(name),
+   close(), paint(), isOpen(), el }:
      layer, button   the instance's layer it goes in; the button that opens it
      what            the module's name, its title's
      spec            the module's fields (importopts-model.js); none, nothing to set (importInfo)
@@ -27,6 +27,9 @@ import * as H from './importopts-html.js';
                      as it first opens, painted as it opens (then by the module itself, as
                      its files change); none, nothing
      wide            a wider window (Custom's table)
+     locked()        why its fields cannot change now, or '' (v635: XRPD's while a refinement
+                     runs, which reads the patterns as they were): its fields disabled, the
+                     words under what it is for; none, never
    A change in it is taken at once (a select's, a numeric field's on Enter or as it is left,
    utils.js takeNum), as XRPD's settings window takes its own. paint() draws it as the options
    and the files are (after an undo too), the focus kept on the field it was on.
@@ -38,7 +41,8 @@ export function importOpts(o){
   // names), and to a menu over the window (a selector's list))
   const W = modalWindow({ layer: o.layer, cls: 'io-modal', html: H.boxHtml(o.what, U, !o.spec), button: o.button,
     keep: e => !!(e.target.closest && e.target.closest('.io-extra input[type="text"], .an-menu')) });
-  const { box, isOpen } = W, secs = box.querySelector('.io-secs'), list = box.querySelector('.io-files'), extra = box.querySelector('.io-extra');
+  const { box, isOpen } = W, secs = box.querySelector('.io-secs'), list = box.querySelector('.io-files'), extra = box.querySelector('.io-extra'), lock = box.querySelector('.io-lock');
+  const why = ()=> o.locked ? o.locked() : '';
   if (o.wide) box.classList.add('dt-win-wide');
   const spec = o.spec || { text: false, fields: [], per: [] };
   const defOf = (part, key)=> (part === 'text' ? TEXT_FIELDS : part === 'mod' ? spec.fields || [] : spec.per || []).find(f=> f.key === key);
@@ -47,12 +51,16 @@ export function importOpts(o){
     const a = document.activeElement, at = a && box.contains(a) && a.dataset.key ? [a.dataset.part, a.dataset.key] : null, opts = o.get && o.get();
     if (opts) secs.innerHTML = H.secsHtml(spec, opts, o.what, U);
     list.innerHTML = H.filesHtml(o.rows(), spec.per, opts || { per: new Map() }, U, o.spec ? undefined : 'No file loaded yet.');
+    const no = why();
+    lock.textContent = no; lock.hidden = !no;
+    if (no) box.querySelectorAll('[data-key]').forEach(e=>{ e.disabled = true; });
     if (at){ const f = [...box.querySelectorAll('[data-key]')].find(e=> e.dataset.part === at[0] && e.dataset.key === at[1]); if (f) f.focus(); }
   }
   // A field changed: a choice as it is; a number as takeNum reads it (refused: shaken, its value back).
   box.addEventListener('change', e=>{
     const t = e.target, f = t.dataset && t.dataset.key ? defOf(t.dataset.part, t.dataset.key) : null;
     if (!f) return;
+    if (why()){ paint(); return; }
     const v = f.choices ? t.value : takeNum(t, { ...f.num, blank: f.def == null });
     if (v === undefined) return;
     o.set(t.dataset.part, t.dataset.key, v);

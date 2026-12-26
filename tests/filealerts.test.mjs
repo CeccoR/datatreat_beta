@@ -87,7 +87,7 @@ const MODS = {
   iodo: { name: 'Iodometry', files: k => [kinetics(`k${k}.csv`, 40, k)], junk: csv('junk.csv', 'hello\n'),
     why: 'no columns of time and absorbance found', names: st => [...new Set(st.files.map(f=> f.src || f.name))] },
   xrd: { name: 'XRPD', files: k => [{ name: `s${k}.xrdml`, buffer: xrdml(k, { n: 400 }) }], junk: csv('junk.xrdml', 'hello'),
-    why: 'not well-formed XML', names: st => st.files.map(f=> f.name) },
+    why: 'neither XRDML nor columns of numbers (2θ and intensity) as text', names: st => st.files.map(f=> f.name) },
   epr: { name: 'EPR', files: pairs, junk: csv('junk.txt', 'hello'), why: 'not a .DTA or .DSC file', names: st => st.files.map(f=> f.name) },
 };
 // The unreadable file of a module's drop, and the lines it gives (EPR: its partner, loaded,

@@ -109,11 +109,13 @@ function instrLine(ins){
    description at all, what the model assumes (to v570 said only once refined, among the
    results), where the file is held (`held`): a pattern whose file a project opened without
    (its bytes not stored any more) is said so as it opens, not taken for one of no header
-   (v572). */
-function instrNotesHtml(ins, held){
+   (v572). A text file's (v635: xrd-text.js), with a button opening Import Options on its file
+   (`name`), where its instrument is set. */
+function instrNotesHtml(ins, held, name){
   if (!ins) return held ? boxHtml('warn', esc(NO_INSTR)) : '';
   const ms = instrMsgs(ins), of = k => ms.filter(m=> m.kind === k).map(m=> esc(m.text) + '.');
-  return boxHtml('warn', of('warn')) + boxHtml('info', of('info'));
+  const io = ins.text ? [`<button type="button" class="io-note" data-io="${esc(name)}" title="The instrument of this text file, its columns and its intensities">Import Options…</button>`] : [];
+  return boxHtml('warn', of('warn')) + boxHtml('info', [...of('info'), ...io]);
 }
 const group = (title, body, phase) => `<div class="rv-group"><div class="txt-mini${phase ? ' rv-phase-name' : ''}">${title}</div>${body}</div>`;
 // What a result was refined with, or what Refine will refine (renderFitSet: done, a result

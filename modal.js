@@ -19,8 +19,9 @@ const FOCUSABLE = 'button, select, input, textarea, a[href], [tabindex]:not([tab
    layer, the instance's layer it goes in; cls, its backdrop's class; html, its box (winHtml's);
    button, what opens it (the focus goes back to it as it closes, where what had it is gone);
    keep(e), a key event Escape is left to (a field that takes it back, a menu over the window).
-   open() shows it (→ false where it was open already); the caller paints and focuses it. Escape
-   is heard first (capture) and stopped: a window under it stays. */
+   open() shows it (→ false where it was open already), over every other of its layer (v635: XRPD's
+   Import Options from a standard's window); the caller paints and focuses it. Escape is heard
+   first (capture) and stopped: a window under it stays. */
 export function modalWindow({ layer, cls, html, button, keep }){
   const el = document.createElement('div');
   el.className = 'modal-backdrop ' + cls;
@@ -42,6 +43,7 @@ export function modalWindow({ layer, cls, html, button, keep }){
   function open(){
     if (isOpen()) return false;
     from = document.activeElement;
+    layer.appendChild(el);
     el.style.display = 'flex';
     document.addEventListener('keydown', onKey, true);
     return true;

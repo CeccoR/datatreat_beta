@@ -11,6 +11,8 @@ import { heldLine } from './alerts.js';
 import { scanOf } from './xrd-model.js';
 
 /* ---- The instrumental standard's windows ---- */
+// The files the file choosers offer (index.html's samples' too): XRDML, and text (v635, xrd-text.js).
+const ACCEPT = '.xrdml,.xml,.xy,.xye,.txt,.csv,.dat,.asc,.uxd,.ras';
 // A window (its id, its title, its instructions): a head with its ×, what is under it
 // scrolling (the instructions, the drop zone of the one file, the alerts, the file, the
 // body its card's panel is built in).
@@ -25,8 +27,8 @@ export const stdModalHtml = (id, title, info, u)=> `
         <div class="dropzone xrd-std-dz" id="${id}Dz">
           <div class="dz-icon">⤒</div>
           <div class="dz-title">Drag here the standard's file, or click to select it.</div>
-          <div class="txt-meta">.xrdml, .xml · one file: it replaces the one loaded</div>
-          <input type="file" id="${id}Files" accept=".xrdml,.xml" style="display:none">
+          <div class="txt-meta">.xrdml, .xml, or text: .xy, .xye, .csv, .txt… · one file: it replaces the one loaded</div>
+          <input type="file" id="${id}Files" accept="${ACCEPT}" style="display:none">
         </div>
         <div class="xrd-std-alerts"></div>
         <div class="xrd-std-file"></div>
@@ -61,9 +63,10 @@ export const stdDropLine = (n, name, u)=> n > 1 ? u.esc(`${n} files dropped: the
 export const scansNote = (name, n, k)=> `${name}: ${n} scans, ${k === n ? '' : k + ' of them loaded, '}each a pattern of its own.`;
 /* Whether a note of a file loaded (xrd-instr.js readScan's, a file's scans) says how it was
    read, the normal case's choice, nothing to check: a file of several scans, counts over
-   unequal times read as counts per second, a time per point estimated from the noise. The
-   others (a scan not read, points left out, factors or times missing) are to check. */
-export const isReadNote = t => /: \d+ scans, |(^|: )counts over unequal counting times|with no counting time: .* estimated from the noise/.test(t);
+   unequal times read as counts per second, a time per point estimated from the noise, a text
+   file's columns and unit (v635, xrd-text.js). The others (a scan not read, points left out,
+   factors or times missing) are to check. */
+export const isReadNote = t => /: \d+ scans, |(^|: )counts over unequal counting times|with no counting time: .* estimated from the noise|(^|: )read as text: /.test(t);
 /* A drop's alerts (its lines escaped, each "{file}: {what}."): the files refused, those
    already loaded (v567: to v566 every caveat in one warning, "Loaded, with a caveat:"; what
    the reading of the files loaded said, fileNotes, v572). */
@@ -104,6 +107,13 @@ export function fileNotes(all, std, scans, u){
   }
   if (std) opened(std);
   return out;
+}
+/* The Rietveld results an Import Options change cleared (v635: xrd-model.js withoutResults, refined
+   on a reading those options change), in the box Opened, to check: the patterns', the standard's;
+   '' none. */
+export function clearedLine(ch, u){
+  const n = [...ch.names].map(x=> `"${x}"`), what = [...(n.length ? [`${n.length > 1 ? 'patterns' : 'pattern'} ${n.join(', ')}`] : []), ...(ch.std ? ['the standard'] : [])];
+  return what.length ? u.esc(`Rietveld results of ${what.join(' and ')} cleared: refined on a reading the import options changed (undo brings them back).`) : '';
 }
 /* What a project opened left out (no file in the list), beside those notes in its box
    (utils.js notesHtml's `more`): the files with no pattern to show (lost), and the

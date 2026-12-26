@@ -12,7 +12,7 @@
    refused), Iodometry (the time's unit; a delimiter under which a file does not read, kept as
    read before), Custom (its Data card gone, its columns in the window; a project of v628 with
    its roles, names and the roles alike opened as it was; lines skipped), XRPD and SEM (what each
-   file was read as, nothing to set). The reading itself in Node: tests/importopts.test.mjs. */
+   file was read as, nothing of its own to set; XRPD's text files: tests/textimportui.test.mjs). The reading itself in Node: tests/importopts.test.mjs. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { start, openModule, loadFiles, settle, undo, moduleState, history, download, readZip, injected, PAYLOAD } from './helpers.mjs';
@@ -264,13 +264,13 @@ test('Custom: no Data card, its columns in the window; a project of v628 with it
   } finally { await close(); }
 });
 
-test('XRPD and SEM: what each file was read as, nothing to set', async ()=>{
+test('XRPD and SEM: what each file was read as; nothing of its own to set (an XRDML file, v635)', async ()=>{
   const { page, errors, close } = await env.page();
   try {
     await openModule(page, 'xrd');
     await loadFiles(page, 'xrd', env.fx.files.xrd.slice(0, 1));
     await openIO(page, 'xrd');
-    assert.equal(await page.locator(`${IO} [data-key]`).count(), 0, 'nothing to set');
+    assert.equal(await page.locator(`${IO} .io-file [data-key]`).count(), 0, 'nothing of its own to set');
     assert.match((await rows(page))[0][1], /^2θ 10–80° \(5384 points\); intensities in counts, read as counts\.$/);
     await page.keyboard.press('Escape'); await settle(page);
     await openModule(page, 'sem');

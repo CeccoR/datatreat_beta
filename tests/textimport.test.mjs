@@ -1,0 +1,208 @@
+/* Text files read by XRPD (v635, the user's request: "an import of text files for every module
+   but SEM, above all XRPD, which reads only XML"), in Node: no browser. The shared part (textdata.js: a block of numbers under its header and the
+   lines above it, readBlock; the settings a header writes, keyValues); XRPD's reading
+   (xrd-text.js): two bare columns, a commented header, a .xye's esd, a PANalytical CSV's header
+   (its wavelengths, ratio, radius and sample), Bruker's UXD (its wavelengths, ratio, step time and
+   cps), Rigaku's RAS, a wavelength alone, a decimal comma under ';', intensities per second (the
+   time typed, the file's, estimated from the noise, none to estimate: refused), the columns set,
+   the lines left out; the instrument (the anode chosen, a Kα₁ typed alone or with Kα₂, the ratio,
+   a monochromator, the radius, the Sollers, each assumption said); xrd-model.js reading a text
+   file with its options (read once a bytes and options, an XRDML file whatever they are), the
+   patterns whose reading other options change and their Rietveld results cleared, what the
+   Import Options window says. Every file here is made up. The pages: tests/textimportui.test.mjs. */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readBlock, keyValues, textLines, textReader } from '../textdata.js';
+import { optsIn, optsFor, withField, optsOut } from '../importopts-model.js';
+import { secsHtml, filesHtml } from '../importopts-html.js';
+import * as XT from '../xrd-text.js';
+import * as M from '../xrd-model.js';
+import { readXrdmlScanText } from '../xrd-instr.js';
+import { xrdml, xyText } from './fixtures.mjs';
+
+const esc = s => String(s).replace(/[&<>"']/g, c=> ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const enc = t => new TextEncoder().encode(t);
+const X0 = optsFor(XT.IMPORT, optsIn(XT.IMPORT, null), 'f');
+// The options with fields set (the tab's: 'mod'), as the file is read with them.
+const xWith = (o, name = 'f')=>{ let p = optsIn(XT.IMPORT, null); for (const [k, v] of Object.entries(o)) p = withField(XT.IMPORT, p, k === 'text' ? 'text' : 'mod', ...(k === 'text' ? Object.entries(v)[0] : [k, v])); return optsFor(XT.IMPORT, p, name); };
+const one = (t, x = X0, name = 'f.xy')=> XT.readXrdText(t, x, name)[0];
+const texts = sc => sc.instr.warnings.map(w=> w.kind + ': ' + w.text);
+// A noisy pattern of n points from 10°, step 0.02°, a peak at 30° (counts, Poisson-like), as rows.
+function rows(n = 400, scale = 1){
+  let s = 7;
+  const u = ()=> (s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff)/0x7fffffff;
+  return Array.from({ length: n }, (_, i)=>{ const t = 10 + 0.02*i, mu = 200 + 3000*Math.exp(-(((t - 30)/0.1)**2)), c = Math.max(0, Math.round(mu + Math.sqrt(mu)*Math.sqrt(-2*Math.log(Math.max(u(), 1e-12)))*Math.cos(2*Math.PI*u()))); return [+t.toFixed(2), c*scale]; });
+}
+
+test('textdata: a block of numbers under its header, the lines above it, the settings they write', ()=>{
+  const L = textLines('[Measurement conditions:]\nAnode material,Cu\nK-Alpha1 wavelength,1.540598\n[Scan points]\nAngle,Intensity\n10.0084,123\n10.0251,130\n');
+  const b = readBlock(L);
+  assert.deepEqual([b.sep, b.head, b.rows, b.top.length], [',', ['Angle', 'Intensity'], [['10.0084', '123'], ['10.0251', '130']], 5]);
+  assert.deepEqual(keyValues(b.top), [{ key: 'anode_material', value: 'Cu' }, { key: 'k_alpha1_wavelength', value: '1.540598' }, { key: 'angle', value: 'Intensity' }], 'a section in brackets gives none');
+  // a commented header; names split at single spaces over columns aligned by several
+  assert.deepEqual(readBlock(textLines('# 2Theta Intensity esd\n10.00  5  2.2\n10.02  6  2.4\n')).head, ['2Theta', 'Intensity', 'esd']);
+  assert.deepEqual(readBlock(textLines('2Theta Intensity\n10.00   123\n10.02   124,5\n')).head, ['2Theta', 'Intensity']);
+  // a decimal comma: ';', spaces or a tab, never ','
+  for (const [t, sep] of [['10,0;5\n11,0;6', ';'], ['10,0 5\n11,0 6', ' '], ['10,0\t5\n11,0\t6', '\t']]) assert.equal(readBlock(textLines(t)).sep, sep, t);
+  // a line of one field, or holding a number, no header; the longest run of numbers the block
+  const c = readBlock(textLines('_2THETACPS\n10 1\n11 2\n'));
+  assert.deepEqual([c.head, c.top], [null, ['_2THETACPS']]);
+  assert.deepEqual(readBlock(textLines('Anode: Cu\n10 1\n11 2\n')).head, null, 'a setting no header');
+  assert.equal(readBlock(textLines('1 2\nx\n10 1\n11 2\n12 3\n')).rows.length, 3);
+  // a line of a number and something else inside the block, in it; at its ends, not
+  assert.deepEqual(readBlock(textLines('9 -\n10 1\n11 NaN\n12 3\n13 -\nend\n')).rows, [['10', '1'], ['11', 'NaN'], ['12', '3']]);
+  assert.equal(readBlock(textLines('hello\nworld')), null);
+  // the settings: a comment's marks and the value's quotes left out
+  assert.deepEqual(keyValues(['_WL1=1.540600', '*HW_XG_WAVE_LENGTH_ALPHA1 "1.540593"', '# Frequency: 9.43 GHz', 'MWFQ 9.4e9', "XUNI 'G'", 'Title']),
+    [{ key: 'wl1', value: '1.540600' }, { key: 'hw_xg_wave_length_alpha1', value: '1.540593' }, { key: 'frequency', value: '9.43 GHz' }, { key: 'mwfq', value: '9.4e9' }, { key: 'xuni', value: 'G' }]);
+});
+
+test('XRPD: text files of every common form, their columns, unit and weights, what is said', ()=>{
+  const R = rows();
+  // two bare columns: counts, assumed, said; Cu assumed, warned
+  let sc = one(R.map(r=> r.join(' ')).join('\n'));
+  assert.deepEqual([sc.x.length, sc.y[0], sc.varMul, sc.rate, sc.text], [400, R[0][1], null, false, true]);
+  assert.deepEqual(sc.notes, ['read as text: 2θ (°) column 1, intensities column 2 in counts (not said by the file), the weights from the counts']);
+  assert.deepEqual(texts(sc), ['warn: No wavelength in the file: Cu Kα assumed (Kα₁ 1.540598 Å, Kα₂ 1.544426 Å, Kα₂/Kα₁ 0.5)',
+    "info: Not in a text file, assumed: a 240 mm goniometer, no monochromator, no Soller slits (the axial divergence by Finger–Cox–Jephcoat's one parameter), a fixed divergence slit, Bragg–Brentano reflection with a coupled θ–2θ scan (Import Options… sets the instrument)"]);
+  assert.deepEqual([sc.instr.lam1, sc.instr.lam2, sc.instr.ratio, sc.instr.radius, sc.instr.monochromator, sc.instr.text], [1.540598, 1.544426, 0.5, 240, false, true]);
+  // the fixture's PANalytical CSV: its header's wavelengths, ratio, radius and sample (the Kβ none); its columns named
+  sc = one(xyText(0, { form: 'csv', n: 300 }).toString());
+  assert.deepEqual([sc.instr.lam1, sc.instr.lam2, sc.instr.ratio, sc.instr.radius, sc.instr.anode, sc.sample, sc.x.length], [1.540598, 1.544426, 0.5, 240, 'Cu', 'perovskite 0', 300]);
+  assert.match(sc.notes[0], /column 1 \(Angle\), intensities column 2 \(Intensity\)/);
+  assert.deepEqual(texts(sc).map(t=> t.split(':')[0]), ['info'], 'the wavelengths the file\'s: no warning');
+  assert.match(texts(sc)[0], /assumed: no monochromator, no Soller slits/, 'its radius the file\'s');
+  // a .xye: its third column the esd, var = esd² (√counts: one count, 1); the same named in a header; None
+  const xye = R.map(([t, c])=> [t, c/4, (Math.sqrt(Math.max(c, 1))/4).toFixed(4)].join(' ')).join('\n');
+  sc = one(xye, X0, 'f.xye');
+  assert.ok(sc.varMul.every((m, i)=> Math.abs(m - (R[i][1] > 0 ? Math.max(R[i][1], 1)/R[i][1]/4 : sc.varMul[i])) < 1e-3), 'var = esd²: a quarter of a count each');
+  assert.match(sc.notes[0], /the weights from the esd in column 3$/);
+  assert.equal(one(xye, X0, 'f.xy').varMul, null, 'a .xy\'s third column no esd');
+  assert.match(one(xye, X0, 'f.xy').notes[0], /column 3 not read/);
+  assert.ok(one('2theta I sigma\n' + xye).varMul, 'named in a header');
+  assert.equal(one(xye, xWith({ esd: 'none' }), 'f.xye').varMul, null, 'None');
+  // Bruker's UXD: wavelengths, ratio and step time; its _2THETACPS a rate, weighed 1/t
+  sc = one('; (c) Bruker\n_WL1=1.540600\n_WL2=1.544390\n_WLRATIO=0.500000\n_STEPTIME=2.0\n_SAMPLE=\'ZnO\'\n_2THETACPS\n' + R.map(([t, c])=> `${t} ${c/2}`).join('\n'));
+  assert.deepEqual([sc.instr.lam1, sc.instr.lam2, sc.rate, sc.varMul[0], sc.sample], [1.5406, 1.54439, true, 0.5, 'ZnO']);
+  assert.match(sc.notes[0], /in counts per second, the weights from 2 s a point$/);
+  assert.match(one('_WL1=1.5406\n_COUNTS\n1 2 3 4\n5 6 7 8\n').error, /UXD file of counts alone/);
+  // Rigaku's RAS: its wavelengths and anode, its third column (the attenuator's) not read
+  sc = one('*RAS_DATA_START\n*RAS_HEADER_START\n*HW_XG_TARGET_NAME "Co"\n*HW_XG_WAVE_LENGTH_ALPHA1 "1.788965"\n*HW_XG_WAVE_LENGTH_ALPHA2 "1.792850"\n*HW_XG_WAVE_LENGTH_BETA "1.620790"\n*RAS_HEADER_END\n*RAS_INT_START\n'
+    + R.map(([t, c])=> `${t} ${c} 1.0000`).join('\n') + '\n*RAS_INT_END\n*RAS_DATA_END\n');
+  assert.deepEqual([sc.instr.anode, sc.instr.lam1, sc.instr.lam2, sc.x.length, sc.varMul], ['Co', 1.788965, 1.79285, 400, null]);
+  // a wavelength alone: one line, no Kα₂
+  sc = one('# Wavelength: 0.72932\n' + R.map(r=> r.join('\t')).join('\n'));
+  assert.deepEqual([sc.instr.lam1, sc.instr.lam2, sc.instr.ratio], [0.72932, 0.72932, 0]);
+  // a decimal comma under ';', intensities per second by the header's unit: estimated from the noise, said; the time typed; none to estimate
+  const cps = '2Theta;Intensity (cps)\n' + R.map(([t, c])=> `${String(t).replace('.', ',')};${String(c/4).replace('.', ',')}`).join('\n');
+  sc = one(cps);
+  assert.equal(sc.rate, true);
+  assert.ok(Math.abs(1/sc.varMul[0] - 4) < 1.2, `the time estimated from the noise near 4 s (${1/sc.varMul[0]})`);
+  assert.match(sc.notes[1], /^intensities in counts per second with no counting time: [\d.]+ s per point estimated from the noise, for the weights$/);
+  assert.deepEqual(one(cps, xWith({ time: 4 })).varMul.slice(0, 2), [0.25, 0.25]);
+  assert.match(one(cps, xWith({ time: 4 })).notes[0], /the weights from 4 s a point, as set$/);
+  const flat = 'x;y (cps)\n' + Array.from({ length: 30 }, (_, i)=> `${i};5`).join('\n');
+  assert.match(one(flat).error, /counts per second with no counting time, and none could be estimated/);
+  assert.equal(one(flat, xWith({ unit: 'counts' })).rate, false, 'read as counts, as set');
+  // the columns set; refused where they cannot be
+  const four = 'a b c d\n' + R.map(([t, c])=> `${c} ${t} 1 ${c*2}`).join('\n');
+  sc = one(four, xWith({ tt: '2', y: '4' }));
+  assert.deepEqual([sc.x[0], sc.y[0]], [R[0][0], R[0][1]*2]);
+  assert.match(one(four, xWith({ tt: '2', y: '2' })).error, /2θ and the intensities in one column/);
+  assert.match(one(four, xWith({ y: '6' })).error, /no column 6 for the intensities: the file has 4/);
+  // lines whose 2θ or intensity is no number left out, said; fewer than two refused
+  sc = one('10 1\n10.02 2\n10.04 -\n10.06 4\n');
+  assert.deepEqual([sc.x.length, sc.dropped, sc.notes[1]], [3, 1, '1 of 4 lines left out, their 2θ or intensity not a number']);
+  assert.match(one('hello\nworld').error, /neither XRDML nor columns of numbers/);
+  // the text format: lines skipped, a decimal mark set
+  const bytes = (t, x)=> XT.scansOf(enc(t), x, 'f.xy', ()=> assert.fail('not XML'))[0];
+  assert.equal(bytes('1 2\n3 4\n5 6\n', xWith({ text: { skip: 1 } })).x[0], 3);
+  assert.equal(bytes('1,5 2\n3,5 4\n', xWith({ text: { dec: ',' } })).x[0], 1.5);
+});
+
+test('XRPD: a text file\'s instrument, from Import Options over the file, each assumption said', ()=>{
+  const R = rows(200), t = R.map(r=> r.join(' ')).join('\n'), csv = xyText(0, { form: 'csv', n: 200 }).toString();
+  // the anode chosen: its lines, over the file's
+  let i = one(csv, xWith({ anode: 'Co' })).instr;
+  assert.deepEqual([i.anode, i.lam1, i.lam2, i.ratio], ['Co', 1.788965, 1.79285, 0.5]);
+  // a Kα₁ typed alone: one line; with Kα₂ and a ratio, two
+  i = one(t, xWith({ lam1: 0.8 })).instr;
+  assert.deepEqual([i.lam1, i.lam2, i.ratio], [0.8, 0.8, 0]);
+  assert.ok(!texts({ instr: i }).some(w=> /No wavelength/.test(w)), 'typed: no warning');
+  i = one(t, xWith({ lam1: 1.5406, lam2: 1.5444, ratio: 0.48 })).instr;
+  assert.deepEqual([i.lam1, i.lam2, i.ratio], [1.5406, 1.5444, 0.48]);
+  // a ratio of 0: Kα₁ alone
+  assert.deepEqual([one(t, xWith({ ratio: 0 })).instr.lam2, one(t, xWith({ ratio: 0 })).instr.ratio], [1.544426 * 0 + 1.540598, 0]);
+  // a monochromator: graphite's polarisation (cos²2θ_M, mosaic); an incident Ge(111) passes Kα₁ alone, said
+  i = one(t, xWith({ mono: 'graphite' })).instr;
+  assert.deepEqual([i.monochromator, i.monoSide, i.monochromators[0].crystal], [true, 'diffracted', 'graphite(002)']);
+  assert.ok(Math.abs(i.monoK - Math.cos(2*Math.asin(1.540598/(2*3.3539)))**2) < 1e-6);
+  i = one(t, xWith({ mono: 'Ge' })).instr;
+  assert.deepEqual([i.monoSide, i.ratio, i.lam2], ['incident', 0, i.lam1]);
+  assert.ok(texts({ instr: i }).some(w=> /^info: Incident-beam Ge\(111\) monochromator: it passes Kα₁ alone, so the Kα₂\/Kα₁ ratio of 0.5 is not used$/.test(w)));
+  assert.ok(!texts({ instr: i }).some(w=> /no monochromator/.test(w)));
+  // the radius and the Sollers typed: no longer assumed
+  i = one(t, xWith({ radius: 200, sollerI: 0.04, sollerD: 0.04, mono: 'none' })).instr;
+  assert.deepEqual([i.radius, i.soller], [200, { incident: 0.04, diffracted: 0.04 }]);
+  assert.equal(texts({ instr: i })[1], 'info: Not in a text file, assumed: a fixed divergence slit, Bragg–Brentano reflection with a coupled θ–2θ scan (Import Options… sets the instrument)');
+  // the anode the file names alone: its lines, warned so; one with no table: Cu, said
+  assert.match(texts(one('Anode: Mo\n' + t))[0], /^warn: No wavelength in the file: Mo Kα assumed, its anode's \(Kα₁ 0.7093 Å, Kα₂ 0.71359 Å/);
+  assert.match(texts(one('Target: W\n' + t))[0], /Cu Kα assumed .*\(no line table for a W anode\)$/);
+});
+
+test('XRPD: a text file read with its options (xrd-model.js), once a bytes and options; its Rietveld results cleared as they change', ()=>{
+  const b = new Uint8Array(xyText(0, { n: 300 })), xml = new Uint8Array(xrdml(0, { n: 200 }));
+  let reads = 0;
+  const U = { isObj: v => !!v && typeof v === 'object' && !Array.isArray(v), colorOf: i => '#' + i, scansOf: (bytes, x, name)=>{ reads++; return XT.scansOf(bytes, x, name, by=> [readXrdmlScanText(by)]); } };
+  const co = xWith({ anode: 'Co' }, 's.xy');
+  const a = M.readingOf(U, b, X0, 's.xy'), c = M.readingOf(U, b, co, 's.xy');
+  assert.equal(M.readingOf(U, b, X0, 's.xy'), a, 'read once');
+  assert.notEqual(c, a, 'other options, read again');
+  assert.equal(reads, 2);
+  assert.equal(M.readingOf(U, xml, co, 's.xrdml'), M.readingOf(U, xml, X0, 's.xrdml'), 'an XRDML file whatever the options');
+  assert.equal(reads, 3);
+  // its pattern carries its instrument; read again with other options, the other's
+  const p = M.patternsOf('s.xy', b, a).pats[0].f;
+  assert.equal(p.instr, a[0].instr);
+  assert.equal(M.readAgain(U, p, co).instr.anode, 'Co');
+  assert.equal(M.keptScans(p, co), c);
+  assert.equal(M.keptScans({ rawBytes: xml, name: 's.xrdml' }, co).length, 1);
+  // a state's options (importOpts) read its files so; the standard too
+  const opts = withField(XT.IMPORT, optsIn(XT.IMPORT, null), 'mod', 'anode', 'Co'), s = { files: [p], std: { ...p, name: 's.xy' }, importOpts: optsOut(XT.IMPORT, opts) };
+  const R = M.readsOf(U, s);
+  assert.deepEqual([R.reads[0].instr.anode, R.stdRead.instr.anode], ['Co', 'Co']);
+  // what the options change: the pattern and the standard; their results cleared, a card's and the standard's
+  const ch = M.changedReads(U, s, [p], { ...p });
+  assert.deepEqual([[...ch.names], ch.std], [['s.xy'], true]);
+  assert.deepEqual(M.changedReads(U, { files: [p], std: null }, [p], null), { names: new Set(), std: false }, 'the same options: nothing');
+  const res = { 's.xy': { at: 1 }, other: { at: 2 } }, st = { cards: [{ id: 1, type: 'rietveld', states: { rietveld: { results: res } } }, { id: 2, type: 'scherrer', states: { scherrer: {} } }], stdRv: { results: { 's.xy': { at: 3 } } } };
+  const cut = M.withoutResults(st, ch);
+  assert.deepEqual([Object.keys(cut.s.cards[0].states.rietveld.results), cut.s.cards[1] === st.cards[1], Object.keys(cut.s.stdRv.results), [...cut.names], cut.std], [['other'], true, [], ['s.xy'], true]);
+  assert.deepEqual(M.withoutResults(st, { names: new Set(['none']), std: false }), { s: st, names: new Set(), std: false }, 'nothing to clear: the state itself');
+  // what the window says: its reading and its own fields; an XRDML file's none; a file not read with these options, its pattern kept
+  const row = M.importRow(p, a);
+  assert.deepEqual([row.own, row.bad], [XT.OWN, false]);
+  assert.match(row.read, /^2θ 10–80° \(300 points\); read as text: 2θ \(°\) column 1, intensities column 2 in counts \(not said by the file\), the weights from the counts\.$/);
+  assert.match(M.importRow(p, [{ error: 'no column 4' }]).read, /^Not read with these options: no column 4; the pattern read before is kept/);
+  assert.deepEqual(M.importRow({ name: 'x.xrdml', x: [1, 2] }, null).own, []);
+  assert.match(M.importRow(p, a, true).read, /^The instrumental standard\. /);
+  // the window's sections: the text format, then XRPD's two; a file's own fields, escaped
+  const html = secsHtml(XT.IMPORT, optsIn(XT.IMPORT, null), 'XRPD', { esc });
+  assert.deepEqual([...html.matchAll(/param-head"><span>([^<]+)/g)].map(m=> m[1]), ['Text format', 'Text files: columns and intensities', 'Text files: the instrument, where the file does not say']);
+  assert.match(html, /data-key="lam1"[^>]*placeholder="automatic"/);
+  const files = filesHtml([{ name: 'a<b>.xy', read: 'r', own: XT.OWN }, { name: 'c.xrdml', read: 'r', own: [] }], XT.IMPORT.per, optsIn(XT.IMPORT, null), { esc });
+  assert.equal((files.match(/data-part="a&lt;b&gt;.xy"/g) || []).length, XT.OWN.length);
+  assert.ok(!files.includes('data-part="c.xrdml"'));
+});
+
+test('XRPD: the text reader takes what the text format sets (UTF-16, Windows-1252, a delimiter)', ()=>{
+  const t = '2θ;Intensität\n10,0;5\n10,02;6\n10,04;7\n';
+  const w1252 = Uint8Array.from([...t].map(ch=> ch === 'θ' ? 0x3f : ch === 'ä' ? 0xe4 : ch.charCodeAt(0)));
+  const sc = XT.scansOf(w1252, X0, 'f.csv', ()=> assert.fail('not XML'))[0];
+  assert.deepEqual([sc.x, sc.y], [[10, 10.02, 10.04], [5, 6, 7]]);
+  const u16 = new Uint8Array([0xff, 0xfe, ...[...'10 5\n11 6\n'].flatMap(ch=> [ch.charCodeAt(0), 0])]);
+  assert.deepEqual(XT.scansOf(u16, X0, 'f.xy', ()=> assert.fail('not XML'))[0].y, [5, 6]);
+  assert.equal(textReader(xWith({ text: { sep: ';' } }).text).seps[0], ';');
+  // an XML file, whatever its name, to the XML reader
+  assert.equal(XT.scansOf(enc('\ufeff  <?xml version="1.0"?><x/>'), X0, 'f.txt', ()=> 'xml'), 'xml');
+});

@@ -12,24 +12,43 @@
    values to the last bit.
 
    utils.js's and modkit.js's helpers, and the page's reading of a file's bytes, are handed
-   in as one object, U = { isObj, colorOf, scansOf } (xrd.js U; scansOf: a file's bytes
-   parsed as XML, xrd-instr.js readXrdmlScans' scans, or why not).
+   in as one object, U = { isObj, colorOf, scansOf } (xrd.js U; scansOf(bytes, x, name): a
+   file's bytes read, an XRDML file parsed as XML, xrd-instr.js readXrdmlScans' scans, a text
+   file read with the options x, xrd-text.js readXrdText's (v635), or why not).
 ========================================================= */
-import { fixed, own, setOwn } from './db.js';
+import { fixed, own, setOwn, isObj } from './db.js';
 import { keepSeen, thrownWhy, sameKeys } from './alerts.js';
 import { cifRef, cifIn, newEntry, cifList, listIn } from './xrd-peaks-model.js';
+import { optsIn, optsFor } from './importopts-model.js';
+import { IMPORT, OWN, readKey } from './xrd-text.js';
+
+export { OWN };
 
 /* A file's scans as read, kept by its bytes for every instance (the file's bytes are the
    same array in the tabs, their histories and their parked states): a tab woken, or an
    undo, reads none again, and its patterns are the same arrays as before, shared by its
-   history (to v517 one cache, the module's one instance's). */
+   history (to v517 one cache, the module's one instance's). An XRDML file's under '',
+   whatever the options; a text file's under the key of the options it is read with (v635,
+   xrd-text.js readKey): the same bytes read once per options, as importopts-model.js
+   readingsBy keeps the other modules' (a tab's states, its undo, two tabs of other options). */
 const reread = new WeakMap();
-// A file just read: its scans kept by its bytes (as readAgain keeps its readings: up to
-// v490 the first restore after a file was loaded, an undo, read it again).
-export const keepScans = (bytes, scans)=>{ reread.set(bytes, scans); };
-// The scans a pattern's file was read into, kept by its bytes (what the reading said of it,
-// xrd-html.js fileNotes); null where none are (no bytes).
-export const keptScans = f => f.rawBytes && typeof f.rawBytes === 'object' ? reread.get(f.rawBytes) || null : null;
+/* The scans of a file's bytes, read once a bytes and options (U.scansOf; a reader that throws
+   gives why, alerts.js thrownWhy), whose patterns are the same arrays each time: a drop's, a
+   restore's (readAgain), the options changed. x: the options the file is read with
+   (importopts-model.js optsFor's); name: the file's. */
+export function readingOf(U, b, x, name){
+  let m = reread.get(b);
+  if (!m) reread.set(b, m = new Map());
+  const k = m.has('') ? '' : readKey(x, name);
+  if (m.has(k)) return m.get(k);
+  let all, key = k;
+  try { all = U.scansOf(b, x, name); if (!all.some(sc=> sc.text)) key = ''; } catch (e){ all = [{ error: thrownWhy(e) }]; }
+  m.set(key, all);
+  return all;
+}
+// The scans a pattern's file was read into, under the options x (what the reading said of it,
+// xrd-html.js fileNotes); null where none are (no bytes, or not read with these options).
+export const keptScans = (f, x)=>{ const m = f.rawBytes && typeof f.rawBytes === 'object' ? reread.get(f.rawBytes) : null; return m ? m.get('') || m.get(readKey(x, f.src || f.name)) || null : null; };
 /* A pattern's scan among those its file was read into (`all`): its own (f.scan; the first,
    none given), or why it has none: its file not read at all, why (v589: to v588 every pattern
    but the first of such a file "no such scan"); its scan past those the file holds, how many
@@ -56,6 +75,9 @@ export const ascending = f => f.x.length > 1 && f.x[0] > f.x[f.x.length-1]
 export const fixedArrs = f => { ['x', 'y', 'varMul'].forEach(k=> fixed(f[k])); return f; };
 export const scanArrays = sc => sc.arrs || (sc.arrs = fixedArrs(ascending({ x: sc.x, y: sc.y, ...(sc.varMul ? { varMul: sc.varMul } : {}) })));
 
+// A text file's instrument, as its reading (xrd-text.js) makes it from its header and the options,
+// on its pattern (xrd-rv-model.js instrOf: an XRDML file's from its header, whatever a record holds).
+const instrIn = sc => sc.instr ? { instr: sc.instr } : {};
 /* A file's scans, each a pattern of its own: one scan, the file as it was read up to
    v483; several (a series measured in one go), "<file> (scan k)" each (labelled with the
    sample's name the file gives in place of the file's, v532), k counting every
@@ -71,7 +93,7 @@ export function patternsOf(name, rawBytes, scans, sample = ''){
   if (!ok.length) return { error: n > 1 ? scans.map((sc, k)=> `scan ${k+1}: ${sc.error}`).join('; ') : scans[0].error };
   const pats = ok.map(({ sc, k })=>{ const a = scanArrays(sc);
     return { k, notes: sc.notes, f: { name: n > 1 ? `${base} (scan ${k+1})${ext}` : name, label: n > 1 ? `${own} (scan ${k+1})` : own,
-      x: a.x, y: a.y, rawBytes, ...(n > 1 ? { src: name, scan: k } : {}), ...(sc.meas ? { meas: sc.meas } : {}), ...(a.varMul ? { varMul: a.varMul } : {}) } }; });
+      x: a.x, y: a.y, rawBytes, ...(n > 1 ? { src: name, scan: k } : {}), ...(sc.meas ? { meas: sc.meas } : {}), ...(a.varMul ? { varMul: a.varMul } : {}), ...instrIn(sc) } }; });
   return { pats, n, skipped: scans.map((sc, k)=> sc.error ? `scan ${k+1} not read: ${sc.error}` : null).filter(Boolean) };
 }
 // A file's patterns a drop loads: those whose names are not in the list (`existing`); a
@@ -83,16 +105,46 @@ export const freshOf = (r, existing)=> r.pats.filter(q=> !(q.f.src && existing.h
    patternsOf gives), given back with them; else null. */
 export const backOf = (q, x)=> x.name === q.f.name && !(x.rawBytes instanceof Uint8Array) && sameKeys(x, q.f, ['x', 'y']) ? { ...x, rawBytes: q.f.rawBytes } : null;
 
-/* What the Import Options window says of a pattern (v630, importopts.js importInfo: XRPD has
-   nothing to set, an XRDML file saying all its reading needs): its 2θ range and points, its
-   scan where its file has several, its intensities' unit (counts, or a rate: counts per second)
-   and what its scan's reading noted. scans: its file's (keptScans), none: its record alone. */
-export function importRow(f, scans){
-  const sc = scans && scans[Number.isInteger(f.scan) ? f.scan : 0], n = f.x ? f.x.length : 0;
+/* What the Import Options window says of a pattern (v630, importopts.js): its 2θ range and
+   points, its scan where its file has several; an XRDML file's intensities' unit (counts, or a
+   rate: counts per second) and what its scan's reading noted, nothing to set; a text file's
+   (v635) how it was read (its columns, its unit, its weights) and its own fields (OWN), or why
+   it does not read with these options (its data as read before). scans: its file's under the
+   options it is read with (keptScans), none: its record alone. `std`: the instrumental
+   standard's. */
+export function importRow(f, scans, std = false){
+  const sc = scans && scanOf(scans, f), n = f.x ? f.x.length : 0, text = f.instr && f.instr.text;
   const range = n ? `2θ ${+f.x[0].toFixed(3)}–${+f.x[n - 1].toFixed(3)}° (${n} points)` : 'no points';
+  const pre = `${std ? 'The instrumental standard. ' : ''}${Number.isInteger(f.scan) ? `Scan ${f.scan + 1} of ${f.src || 'its file'}: ` : ''}`;
+  if (text) return { name: f.name, own: OWN, bad: !!(sc && sc.error), read: sc && sc.error ? `${pre}Not read with these options: ${sc.error}; the pattern read before is kept (${range}).` : `${pre}${range}; ${sc ? sc.notes.join('; ') : 'read as text'}.` };
   const unit = sc && !sc.error ? `; intensities${sc.unit ? ` in ${sc.unit}` : ''}, read as ${sc.rate ? 'counts per second' : 'counts'}` : '';
   const notes = sc && !sc.error && sc.notes && sc.notes.length ? `; ${sc.notes.join('; ')}` : '';
-  return { name: f.name, read: `${Number.isInteger(f.scan) ? `Scan ${f.scan + 1} of ${f.src || 'its file'}: ` : ''}${range}${unit}${notes}.` };
+  return { name: f.name, own: [], read: `${pre}${range}${unit}${notes}.` };
+}
+/* The patterns other options read otherwise (v635: a text file's 2θ, intensities, their
+   variance factors or its instrument; an XRDML file's never): s, the state with those options
+   (readsOf); files and std, the patterns and the standard as they are. → { names (the samples'),
+   std (whether the standard's) } */
+export function changedReads(U, s, files, std){
+  const R = readsOf(U, s), moved = (f, was)=> !!f && !!was && f.name === was.name && f.rawBytes === was.rawBytes && !sameKeys(f, was, ['x', 'y', 'varMul', 'instr']);
+  return { names: new Set(R.reads.filter(f=> f && moved(f, files.find(g=> g.name === f.name))).map(f=> f.name)), std: moved(R.stdRead, std) };
+}
+/* A state without the Rietveld results of the patterns other options read otherwise (ch,
+   changedReads: they were refined on the reading before): every card's (its Rietveld settings,
+   kept while it is a Scherrer card too), the standard's. → { s (a copy; the state itself where
+   none goes), names (the patterns whose results went), std (whether the standard's did) } */
+export function withoutResults(s, ch){
+  const names = new Set(), cut = (rv, out)=>{
+    const gone = rv && isObj(rv.results) ? Object.keys(rv.results).filter(out) : [];
+    gone.forEach(k=> names.add(k));
+    return gone.length ? { ...rv, results: Object.fromEntries(Object.entries(rv.results).filter(([k])=> !out(k))) } : rv;
+  };
+  const cards = (Array.isArray(s.cards) ? s.cards : []).map(c=>{
+    const rv = isObj(c) && isObj(c.states) ? c.states.rietveld : null, r = cut(rv, k=> ch.names.has(k));
+    return r !== rv ? { ...c, states: { ...c.states, rietveld: r } } : c;
+  });
+  const std = ch.std && isObj(s.stdRv) && isObj(s.stdRv.results) && Object.keys(s.stdRv.results).length > 0, stdRv = std ? { ...s.stdRv, results: {} } : s.stdRv;
+  return { s: cards.some((c, i)=> c !== s.cards[i]) || stdRv !== s.stdRv ? { ...s, cards, stdRv } : s, names, std };
 }
 /* Restored, a file is read again from its own bytes (rawBytes), as a file loaded now is:
    its arrays those of its scan, whatever the project held; one whose bytes were not kept,
@@ -103,19 +155,16 @@ export function importRow(f, scans){
    file again. A pattern is its scan of the file (f.scan; the first, none given), so a file
    of several gives its scans again, in their order. (reread: the module's, above) Whatever
    its name: the reader takes an XRDML measurement by what it holds (xrd.js readFile; v587: to
-   v586 a file not named .xrdml or .xml, loaded so, was not read again). */
-export function readAgain(U, f){
+   v586 a file not named .xrdml or .xml, loaded so, was not read again). A text file (v635) is
+   read with the options x (importopts-model.js optsFor's), its instrument with it (instrIn); one
+   that does not read with them keeps its data (and its instrument) as read before. */
+export function readAgain(U, f, x){
   const b = f.rawBytes;
   if (!(b instanceof Uint8Array)) return fixedArrs(ascending({ ...f }));
-  let all = reread.get(b);
-  if (!all){
-    try { all = U.scansOf(b); } catch (e){ all = [{ error: thrownWhy(e) }]; }
-    reread.set(b, all);
-  }
-  const sc = scanOf(all, f);
+  const sc = scanOf(readingOf(U, b, x, f.src || f.name), f);
   if (sc.error) return fixedArrs(ascending({ ...f }));
   const { varMul: _, ...rest } = f, a = scanArrays(sc);
-  return { ...rest, x: a.x, y: a.y, ...(a.varMul ? { varMul: a.varMul } : {}) };
+  return { ...rest, x: a.x, y: a.y, ...(a.varMul ? { varMul: a.varMul } : {}), ...instrIn(sc) };
 }
 /* A project read in may hold anything (an imported .json): the restore takes what it reads
    only as what it should be — a file an object with its pattern, 2θ and intensities as
@@ -131,7 +180,7 @@ export const KINDS = { scherrer: 'Scherrer', rietveld: 'Rietveld' };
 export const START = ['scherrer', 'rietveld'];
 // (a kind of KINDS' own: 'constructor', 'toString' and the like are none)
 export const isKind = k => Object.prototype.hasOwnProperty.call(KINDS, k);
-export function keptFile(U, f, i, color){
+export function keptFile(U, f, i, color, x){
   if (!U.isObj(f)) return null;
   const name = typeof f.name === 'string' && f.name ? f.name : `file ${i+1}`;
   const g = keepSeen({ ...f, name, label: typeof f.label === 'string' ? f.label : name.replace(/\.[^.]+$/, ''), color: typeof f.color === 'string' ? f.color : color });
@@ -139,7 +188,7 @@ export function keptFile(U, f, i, color){
   if (g.rawBytes != null && !(g.rawBytes instanceof Uint8Array)) g.rawBytes = null;
   if (!(isArr(g.varMul) && isArr(g.y) && g.varMul.length === g.y.length)) delete g.varMul;
   let r;
-  try { r = readAgain(U, g); } catch (e){ return null; }
+  try { r = readAgain(U, g, x); } catch (e){ return null; }
   return isArr(r.x) && isArr(r.y) && r.x.length === r.y.length && r.x.length > 1 ? r : null;
 }
 // A kind's settings, the card's or kept while it is the other kind: an object, and the
@@ -156,13 +205,23 @@ export function keptState(U, k, v, gone){
    out; the CIFs a file left out holds, whole again: heldIn), the standard's, how many are
    lost, and the places among the included of the files left out (an entry that is no file
    counts as included: it holds no included:false), whose entries the cards' per-sample
-   lists drop. → { reads, stdRead, lost, gone } */
+   lists drop. Each with the options its state holds for it (v635: a text file's, optsOf).
+   → { reads, stdRead, lost, gone } */
 export function readsOf(U, s){
-  const raw = Array.isArray(s.files) ? s.files : [], at = cifStates(U, cardsIn(U, s)), reads = raw.map((f, i)=> heldIn(U, keptFile(U, f, i, U.colorOf(i)), at));
-  const stdRead = s.std ? keptFile(U, s.std, 0, '#d4a72c') : null, lost = reads.filter(r=> !r).length;
+  const xOf = optsOf(s), raw = Array.isArray(s.files) ? s.files : [], at = cifStates(U, cardsIn(U, s));
+  const reads = raw.map((f, i)=> heldIn(U, keptFile(U, f, i, U.colorOf(i), xOf(f)), at));
+  const stdRead = s.std ? keptFile(U, s.std, 0, '#d4a72c', xOf(s.std)) : null, lost = reads.filter(r=> !r).length;
   const gone = new Set();
   raw.reduce((j, f, i)=>{ if (U.isObj(f) && f.included === false) return j; if (!reads[i]) gone.add(j); return j + 1; }, 0);
   return { reads, stdRead, lost, gone };
+}
+/* The options a state's files are read with (v635, importopts-model.js: those it holds, the
+   defaults where it holds none, as a project of v632 or older): f → its own over the module's,
+   by its file's name (a pattern of a file of several scans, src). */
+export const fileKey = f => f && typeof f === 'object' && typeof (f.src || f.name) === 'string' ? f.src || f.name : '';
+function optsOf(s){
+  const o = optsIn(IMPORT, s.importOpts);
+  return f => optsFor(IMPORT, o, fileKey(f));
 }
 // The sample on show stays the one it was, or the one now in its place (n: the samples).
 export function curIdxOf(s, gone, n){

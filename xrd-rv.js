@@ -94,6 +94,8 @@ const HU = { snavHtml, PLOT_DL_ICON, CSV_ICON };
      placed()       the card is still its deck's, not closed (samples): one waiting for the
                     standard's run starts its own as that ends
      layer          where its settings window goes (the instance's layer)
+     importOpts(name)  the tab's Import Options opened on a file (v635: a text file's
+                    instrument, from the button under its pattern)
    }
    o: { prefix, standard } */
 export function createRietveld(host, root, o){
@@ -601,7 +603,7 @@ function drawPlot(S, f, r, preserve){
   const drawn = !(S.plot && key === S.plotKey && (preserve || atOrigin(S.plot)));
   if (drawn){ S.plotKey = ''; drawPattern(S, f, r, svg, preserve); S.plotKey = key; }
   else S.plot._stored.forEach(e=>{ if (e.key === f.name) e.label = f.label; });
-  const ins = M.instrOf(f), it = H.instrLine(ins), nt = H.instrNotesHtml(ins, M.bytesHeld(f));
+  const ins = M.instrOf(f), it = H.instrLine(ins), nt = H.instrNotesHtml(ins, M.bytesHeld(f), f.src || f.name);
   if (it !== S.instrTxt){ S.instrTxt = it; S.$('Instr').textContent = it; }
   // (what it rests on, under it: v571, X05 and X06)
   if (nt !== S.instrNotes){ S.instrNotes = nt; S.$('InstrNotes').innerHTML = nt; }
@@ -1280,6 +1282,8 @@ function wireButtons(S){
     press(S, false);
   };
   S.$('Clear').onclick = ()=>{ const f = curFile(S); if (!f || M.locked(S) || !own(S.results, f.name)) return; delete S.results[f.name]; draw(S, true); S.host.commit(); if (S.std) S.host.changed(); };
+  // (a text file's instrument, under its pattern: Import Options on its file, v635)
+  S.$('InstrNotes').addEventListener('click', e=>{ const b = e.target.closest('[data-io]'); if (b) S.host.importOpts(b.dataset.io); }, { signal: S.ac.signal });
   if (S.std) return;
   S.$('RefineAll').onclick = ()=>{ if (!quickPress(S) && !M.locked(S)) press(S, true); };
   S.$('ClearAll').onclick = ()=>{ if (M.locked(S) || !Object.keys(S.results).length) return; S.results = {}; draw(S, true); S.host.commit(); };

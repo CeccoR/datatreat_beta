@@ -60,6 +60,8 @@ export const read = { n: 0 };
 export function scansOf(b){ read.n++; try { return JSON.parse(dec(b)).scans; } catch(e){ return [{ error: 'not well-formed XML' }]; } }
 export const sampleOf = b =>{ let j; try { j = JSON.parse(dec(b)); } catch(e){ return ''; } const s = j.sample || {}; const t = k => typeof s[k] === 'string' ? s[k].trim() : ''; return t('name') || t('id'); };
 export const U = { isObj: PAGE.isObj, colorOf: PAGE.colorOf, scansOf };
+// A file's bytes read as these scans (xrd-model.js readingOf, by a page whose reader gives them).
+const keep = (b, scans)=> M.readingOf({ scansOf: ()=> scans }, b);
 export const HU = { esc: PAGE.esc, X_SVG: PAGE.X_SVG, fileAlertHtml: PAGE.fileAlertHtml, fileLine: PAGE.fileLine };
 export const dg = a => a == null ? String(a) : sha(Array.from(a, v=> Object.is(v, -0) ? '-0' : String(v)).join(',')).slice(0, 16);
 export const canon = v => JSON.stringify(v, function(k, x){ const o = this[k];
@@ -102,7 +104,7 @@ test('a file read again: by its bytes (once), its arrays theirs whatever it held
   // no bytes: its arrays as held, said so
   assert.equal(H.openedNote(M.readAgain(U, { name: 'a.txt', y: [0, 1], x: [1, 2] }), M.keptScans), 'its bytes are not stored: its data are those the project holds; load it again to take its bytes back');
   assert.equal(M.readAgain(U, { name: 'b.xrdml', rawBytes: enc('<no'), y: [1, 1], x: [1, 2] }).y.join(), '1,1');
-  const bad = enc('q'); M.keepScans(bad, [{ error: 'x' }]); read.n = 0; M.readAgain(U, { name: 'c.xrdml', rawBytes: bad, x: [1, 2], y: [1, 2] }); assert.equal(read.n, 0);
+  const bad = enc('q'); M.readingOf(U, bad); read.n = 0; M.readAgain(U, { name: 'c.xrdml', rawBytes: bad, x: [1, 2], y: [1, 2] }); assert.equal(read.n, 0);
   // as a restore takes it
   const f2 = { name: 'f2', x: [1, 2], y: [1, 2] };
   assert.equal(M.keptFile(U, 5, 0, '#1'), null);
@@ -288,8 +290,8 @@ test('the markup: the standard\'s window and file, its alerts, the drop\'s, a re
      until its box's × marks it seen; the drop's line of the files dropped beside them; to v572
      the drop's words, gone at the next undo or restore.) */
   const bs = enc('std'), bo = enc('one'), sbox = (st, line)=> PAGE.notesHtml(H.stdNotes(st, M.keptScans, HU), w=> 'xrd-std-dismiss-' + w, { read: line ? [line] : [] });
-  M.keepScans(bs, [{ error: 'no scan data' }, scan([1, 2], [1, 2], { notes: ['n<', 'counts over unequal counting times: loaded as counts per second'] }), scan([1, 2], [1, 2])]);
-  M.keepScans(bo, [scan([1, 2], [1, 2])]);
+  keep(bs, [{ error: 'no scan data' }, scan([1, 2], [1, 2], { notes: ['n<', 'counts over unequal counting times: loaded as counts per second'] }), scan([1, 2], [1, 2])]);
+  keep(bo, [scan([1, 2], [1, 2])]);
   const sd = { name: 'f<1> (scan 2).xrdml', src: 'f<1>.xrdml', scan: 1, rawBytes: bs }, SREAD = ['f&lt;1&gt;.xrdml: 3 scans: the standard is scan 2, the first that could be read; the others are not used.',
     'f&lt;1&gt; (scan 2).xrdml: counts over unequal counting times: loaded as counts per second.'], DROP = '2 files dropped: the first, f&lt;1&gt;.xrdml, is the standard; the others are not used.';
   assert.equal(H.stdDropLine(2, 'f<1>.xrdml', HU), DROP);
@@ -309,8 +311,8 @@ test('the markup: the standard\'s window and file, its alerts, the drop\'s, a re
   // bytes were read into, a file's (how many, those not read) and each pattern's; what a project
   // opened found, the standard's too; what it left out beside them.
   const b1 = enc('f'), b2 = enc('g');
-  M.keepScans(b1, [scan([1, 2], [1, 2]), { error: 'no scan data' }, scan([1, 2], [1, 2], { notes: ['n<'] })]);
-  M.keepScans(b2, [scan([1, 2], [1, 2], { notes: ['intensities in cps with no counting time: 0.5 s per point estimated from the noise, for the weights'] })]);
+  keep(b1, [scan([1, 2], [1, 2]), { error: 'no scan data' }, scan([1, 2], [1, 2], { notes: ['n<'] })]);
+  keep(b2, [scan([1, 2], [1, 2], { notes: ['intensities in cps with no counting time: 0.5 s per point estimated from the noise, for the weights'] })]);
   assert.equal(M.keptScans({ name: 'f (scan 1).xrdml', rawBytes: b1 }).length, 3);
   // (whatever its name, v587: to v586 none for a file not named .xrdml or .xml)
   assert.deepEqual([M.keptScans({ name: 'f.txt', rawBytes: b1 }).length, M.keptScans({ name: 'f.xrdml' }), M.keptScans({ name: 'f.xrdml', rawBytes: enc('h') })], [3, null, null]);
@@ -384,8 +386,7 @@ function dropCase(S, c, names){
   for (const name of names){
     const file = c.files.find(f=> f.name === name);
     if (existing.has(name)){ already.push(PAGE.esc(name)); continue; }
-    const b = S.bytes.get(name) || S.bytes.set(name, enc(file.text)).get(name), scans = scansOf(b);
-    M.keepScans(b, scans);
+    const b = S.bytes.get(name) || S.bytes.set(name, enc(file.text)).get(name), scans = M.readingOf(U, b);
     const rr = M.patternsOf(name, b, scans, sampleOf(b));
     if (rr.error){ invalid.push(PAGE.esc(PAGE.fileLine(name, rr.error))); continue; }
     const fresh = M.freshOf(rr, existing);

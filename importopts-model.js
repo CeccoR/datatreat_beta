@@ -12,8 +12,10 @@
    itself, as to v628.
 
    A module describes its fields as data, { key, label, title, choices: [[value, label]] } (a
-   select, its first choice Automatic, '') or { key, label, title, num: takeNum's rules, def }
-   (a numeric field, utils.js takeNum; def its default, none: null). Its spec:
+   select, its first choice Automatic, '') or { key, label, title, num: takeNum's rules, def,
+   empty } (a numeric field, utils.js takeNum; def its default, none: null; empty, the words of
+   an empty one, 'none' by default); `sec`, the title of the section a module's field is in (v635:
+   XRPD's columns and its instrument; none, the module's name). Its spec:
    { text (whether the text format applies), fields, per }.
 
    The options in memory: { text: { enc, sep, dec, skip }, mod: { key: value }, per: Map(file
@@ -35,6 +37,9 @@ export const TEXT_FIELDS = [
   { key: 'skip', label: 'Lines to skip', title: 'The lines at the top of each file not read (a preamble). 0: none', num: { min: 0, max: 1e6, whole: true }, def: 0 },
 ];
 export const TEXT_AUTO = Object.freeze({ enc: '', sep: '', dec: '', skip: 0 });
+// The choices of a column of a text file (v635: XRPD's and EPR's): Automatic (`auto`, what the
+// module finds), then those of `more` ([value, label]), then the first six columns by number.
+export const colChoices = (auto, more = [])=> [['', auto], ...more, ...[1, 2, 3, 4, 5, 6].map(i=> [String(i), 'Column ' + i])];
 
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const defOf = f => f.choices ? '' : f.def ?? null;

@@ -14,6 +14,7 @@ import { winHtml } from './modal.js';
 const INTRO = "How this tab's files are read. Automatic is the reading the module does by itself. A change reads every file of the list again from its original bytes, and recomputes; Ctrl+Z undoes it.";
 const INFO = 'How each file was read: its format says all the module needs, and there is nothing to set.';
 export const boxHtml = (what, u, info)=> winHtml({ cls: 'io-box', title: 'Import Options', sub: what, intro: info ? INFO : INTRO, body: `
+      <p class="txt-meta io-lock" hidden></p>
       <div class="io-secs"></div>
       <div class="io-extra"></div>
       <div class="rvs-sec io-files-sec"><div class="txt-mini param-head"><span>Files</span></div><div class="io-files"></div></div>` }, u);
@@ -24,14 +25,18 @@ export const boxHtml = (what, u, info)=> winHtml({ cls: 'io-box', title: 'Import
 export function fieldHtml(f, v, part, u, blank){
   const at = `data-part="${u.esc(part)}" data-key="${f.key}" title="${u.esc(f.title || '')}" aria-label="${u.esc(f.label)}"`;
   if (f.choices) return `<select class="pg-field" ${at}>${f.choices.map(([k, l], i)=> `<option value="${u.esc(k)}"${k === v ? ' selected' : ''}>${u.esc(i || !blank ? l : blank)}</option>`).join('')}</select>`;
-  return `<input type="text" class="pg-field" inputmode="${f.num.whole ? 'numeric' : 'decimal'}" autocomplete="off" ${at} value="${v == null ? '' : u.esc(String(v))}" placeholder="${u.esc(blank && f.def == null ? 'as set above' : 'none')}">`;
+  return `<input type="text" class="pg-field" inputmode="${f.num.whole ? 'numeric' : 'decimal'}" autocomplete="off" ${at} value="${v == null ? '' : u.esc(String(v))}" placeholder="${u.esc(blank && f.def == null ? 'as set above' : f.empty || 'none')}">`;
 }
 // A section: its title over its fields, a row each (the name, the field).
 const secHtml = (title, defs, vals, part, u)=> `<div class="rvs-sec io-sec"><div class="txt-mini param-head"><span>${u.esc(title)}</span></div><div class="param-grid">${defs.map(f=>
   `<span class="txt-label" title="${u.esc(f.title || '')}">${u.esc(f.label)}</span>${fieldHtml(f, vals[f.key], part, u)}`).join('')}</div></div>`;
-// The sections: the text format where the module reads text, then the module's own fields (titled `what`).
-export const secsHtml = (spec, o, what, u)=> (spec.text ? secHtml('Text format', TEXT_FIELDS, o.text, 'text', u) : '')
-  + (spec.fields && spec.fields.length ? secHtml(what, spec.fields, o.mod, 'mod', u) : '');
+// The sections: the text format where the module reads text, then the module's own fields, by
+// the section each names (`sec`; none, titled `what`), in the order they first come.
+export function secsHtml(spec, o, what, u){
+  const secs = new Map();
+  for (const f of spec.fields || []){ const t = f.sec || what; secs.set(t, [...(secs.get(t) || []), f]); }
+  return (spec.text ? secHtml('Text format', TEXT_FIELDS, o.text, 'text', u) : '') + [...secs].map(([t, defs])=> secHtml(t, defs, o.mod, 'mod', u)).join('');
+}
 
 /* The files, a block each (a list, not a table: it wraps at a phone's width): its name, what it
    was read as (`read`, plain text; `bad`, not read with these options: in the warning colour),
