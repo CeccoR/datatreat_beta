@@ -36,7 +36,9 @@ was proposed; nothing here is in the code yet.
   under the pattern, drawn by the Rietveld card's code where the assignment puts the reflections;
   since v631 its cell's shift (a cell factor and a zero) is refined from the peaks it names with
   confidence before every peak is named again (no displacement term: over a lab scan it is a
-  zero and a little of the cell). The reflections at Kα2 (v576–v602: a
+  zero and a little of the cell); since v633 the CSVs give it (crystallite_size.csv a sample's
+  cell and zero, their sds, its peaks and whether it was applied or why not; peaks.csv each peak's
+  reflections' 2θ, shifted, and the CIF's). The reflections at Kα2 (v576–v602: a
   peak whose nearest line was a reflection's Kα2, with a taller peak below assigned to it,
   named "(hkl) Kα2" and left out of the sizes) are gone (v603, the user's decision: the peaks
   are the user's to choose, a Kα2 one too, removed by its ×): among dense reflections the rule

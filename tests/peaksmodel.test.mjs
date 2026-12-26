@@ -494,6 +494,8 @@ const cells = h => [...h.matchAll(/<tr class="([^"]*)"[^>]*>(.*?)<\/tr>/g)].map(
 // Markup as the page serialises it (an element closed by />, an attribute with no value).
 const asPage = s => s.replace(/<line([^>]*)\/>/g, '<line$1></line>');
 
+// crystallite_size.csv's columns of before v631, its species and its cell's shift (v633) left out.
+const NO_SHIFT = /^(Species|(Cell|Zero)_shift_(sd_)?(percent|deg)|Shift_(peaks|status))$/;
 // A CSV's columns whose heads match re left out (its cells ';'-separated, none quoted here).
 function dropCols(text, re){
   const rows = text.split('\n'), out = rows[0].split(';').map(h=> !re.test(h));
@@ -528,11 +530,12 @@ test('the fixture\'s samples and standard as the page analyses them: the CSVs, t
   assert.equal(sha(byName['diffractograms.csv']), '175d979d35278ccf51f80cc94c10434f90937ffc');
   assert.equal(byName['diffractograms.csv'].split('\n').slice(0, 2).join('\n'), '2Theta_s00;s00;Raw_s00;Smoothed_s00 (w=19.23 pts);SNIP_background_s00 (W=384.5 pts);2Theta_s01;s01;Raw_s01;Smoothed_s01 (w=19.23 pts);SNIP_background_s01 (W=384.5 pts);2Theta_s02;s02;Raw_s02;Smoothed_s02 (w=19.23 pts);SNIP_background_s02 (W=384.5 pts)\n'
     + '10.000000;0.000000;232.000000;231.975195;231.975195;10.000000;0.000000;232.000000;232.905039;232.905039;10.000000;0.000000;232.000000;233.187289;233.187289');
-  assert.equal(dropCols(byName['crystallite_size.csv'], /^Species$/), 'Sample;Crystallite_size_nm;Crystallite_size_std_nm;Crystallite_size_n;Crystallite_size_median_nm;Crystallite_size_Q1_nm;Crystallite_size_Q3_nm\n'
+  assert.equal(dropCols(byName['crystallite_size.csv'], NO_SHIFT), 'Sample;Crystallite_size_nm;Crystallite_size_std_nm;Crystallite_size_n;Crystallite_size_median_nm;Crystallite_size_Q1_nm;Crystallite_size_Q3_nm\n'
     + 's00;26.66;2.33;7;27.24;25.01;28.35\ns01;26.67;2.31;7;27.20;25.02;28.35\ns02;26.65;2.36;7;27.15;25.00;28.39\n');
   assert.deepEqual(col(byName['crystallite_size.csv'], 1), ['', '', ''], 'no species');
-  assert.deepEqual(byName['peaks.csv'].split('\n')[0].split(';').slice(0, 3), ['Peak_2Theta_s00', 'Peak_Species_s00', 'Peak_hkl_s00']);
-  assert.deepEqual([1, 2, 7, 8].map(j=> col(byName['peaks.csv'], j).join()), ['', '', '', ''].map(()=> ',,,,,,'), 'no species, no hkl');
+  assert.deepEqual(byName['peaks.csv'].split('\n')[0].split(';').slice(0, 5), ['Peak_2Theta_s00', 'Peak_Species_s00', 'Peak_hkl_s00', 'Peak_hkl_2Theta_s00', 'Peak_hkl_2Theta_CIF_s00']);
+  assert.deepEqual([1, 2, 3, 4, 9, 10, 11, 12].map(j=> col(byName['peaks.csv'], j).join()), [1, 2, 3, 4, 9, 10, 11, 12].map(()=> ',,,,,,'), 'no species, no hkl, no 2θ of theirs');
+  assert.deepEqual(col(byName['crystallite_size.csv'], 8).concat(col(byName['crystallite_size.csv'], 13)), ['', '', '', '', '', ''], 'no CIF: no shift');
   assert.equal(dropCols(byName['peaks.csv'], /^Peak_(Species|hkl)_/), 'Peak_2Theta_s00;Peak_RelIntensity_s00;Peak_FWHM_deg_s00;Peak_Size_nm_s00;Peak_2Theta_s01;Peak_RelIntensity_s01;Peak_FWHM_deg_s01;Peak_Size_nm_s01;Peak_2Theta_s02;Peak_RelIntensity_s02;Peak_FWHM_deg_s02;Peak_Size_nm_s02\n'
     + '22.769831;0.152827;0.27517;29.450;22.782835;0.152897;0.27502;29.466;22.795839;0.152348;0.27499;29.471\n'
     + '32.431730;1.000000;0.28762;28.765;32.431730;1.000000;0.28787;28.741;32.444733;1.000000;0.28742;28.786\n'
@@ -573,7 +576,7 @@ test('the fixture\'s samples and standard as the page analyses them: the CSVs, t
   // The samples with it: the corrected sizes.
   const corr = Object.fromEntries(M.csvTables('Scherrer - ', view(m), U).map(e=> [e.name.replace('Scherrer - ', ''), e.text]));
   assert.equal(corr['diffractograms.csv'], byName['diffractograms.csv']);
-  assert.equal(dropCols(corr['crystallite_size.csv'], /^Species$/), 'Sample;Crystallite_size_nm;Crystallite_size_std_nm;Crystallite_size_n;Crystallite_size_median_nm;Crystallite_size_Q1_nm;Crystallite_size_Q3_nm;Crystallite_size_corr_nm;Crystallite_size_corr_std_nm;Crystallite_size_corr_n;Crystallite_size_corr_median_nm;Crystallite_size_corr_Q1_nm;Crystallite_size_corr_Q3_nm\n'
+  assert.equal(dropCols(corr['crystallite_size.csv'], NO_SHIFT), 'Sample;Crystallite_size_nm;Crystallite_size_std_nm;Crystallite_size_n;Crystallite_size_median_nm;Crystallite_size_Q1_nm;Crystallite_size_Q3_nm;Crystallite_size_corr_nm;Crystallite_size_corr_std_nm;Crystallite_size_corr_n;Crystallite_size_corr_median_nm;Crystallite_size_corr_Q1_nm;Crystallite_size_corr_Q3_nm\n'
     + 's00;26.66;2.33;7;27.24;25.01;28.35;42.40;4.18;7;42.65;39.64;45.69\ns01;26.67;2.31;7;27.20;25.02;28.35;42.51;4.36;7;42.49;39.64;45.81\ns02;26.65;2.36;7;27.15;25.00;28.39;42.31;4.04;7;42.33;39.78;45.70\n');
   assert.equal(corr['crystallite_size_by_peak.csv'], undefined, 'no CIF: none by peak');
   assert.equal(sha(dropCols(corr['peaks.csv'], /^Peak_(Species|hkl)_/)), '2832017f1d6a8b928b12d9aabbf9253811ccd488');
@@ -586,13 +589,14 @@ test('the fixture\'s samples and standard as the page analyses them: the CSVs, t
   const withSto = mm => Object.fromEntries(M.csvTables('', view(mm, sto), U).map(e=> [e.name, e.text]));
   const C = withSto(null), CM = withSto(m);
   assert.deepEqual(Object.keys(C), ['diffractograms.csv', 'crystallite_size.csv', 'crystallite_size_by_peak.csv', 'peaks.csv']);
-  assert.equal(dropCols(C['crystallite_size.csv'], /^Species$/), dropCols(byName['crystallite_size.csv'], /^Species$/));
+  assert.equal(dropCols(C['crystallite_size.csv'], NO_SHIFT), dropCols(byName['crystallite_size.csv'], NO_SHIFT));
   assert.deepEqual(col(C['crystallite_size.csv'], 1), ['SrTiO3', 'SrTiO3', 'SrTiO3']);
+  assert.deepEqual(col(C['crystallite_size.csv'], 13), sto.map(a=> 'not applied: ' + M.shiftWhy(a.shift)), 'the fixture: no shift');
   assert.equal(dropCols(C['crystallite_size_by_peak.csv'], /^(Species|hkl)$/), dropCols(BY_PEAK_V551, /^Reflection_2theta_deg$/));
   assert.deepEqual([col(C['crystallite_size_by_peak.csv'], 0), col(C['crystallite_size_by_peak.csv'], 1)], [HKL.map(()=> 'SrTiO3'), HKL]);
   assert.deepEqual([col(C['peaks.csv'], 1), col(C['peaks.csv'], 2)], [HKL.map(()=> 'SrTiO3'), HKL]);
   assert.equal(dropCols(C['peaks.csv'], /^Peak_(Species|hkl)_/), dropCols(byName['peaks.csv'], /^Peak_(Species|hkl)_/));
-  assert.equal(dropCols(CM['crystallite_size.csv'], /^Species$/), dropCols(corr['crystallite_size.csv'], /^Species$/));
+  assert.equal(dropCols(CM['crystallite_size.csv'], NO_SHIFT), dropCols(corr['crystallite_size.csv'], NO_SHIFT));
   assert.equal(sha(dropCols(CM['peaks.csv'], /^Peak_(Species|hkl)_/)), '2832017f1d6a8b928b12d9aabbf9253811ccd488');
   // (v551's, the same once its first column is dropped and the two put in its place)
   assert.equal(sha(BY_PEAK_V551_CORR), '0212ccb6eaea2e89d1c4e1e00b33c5a1bd1d2318');
@@ -959,6 +963,42 @@ test('no shift: nothing taken, the CIF\'s own assignment bit for bit; too few pe
   const t = H.peakTableHtml([r1.pk], { std: false, m: null, fp: { K: 0.9, lambda: MONO }, picked: null, st: { rawMean: 1, rawStd: NaN, rawN: 1, below: 0, outside: 0 }, A: { ...A, rows: [r1] } }, U);
   assert.ok(t.includes(`<td title="Calculated 2θ, the cell shifted: ${q1.tt.toFixed(3)} (CIF ${q1.cif.tt.toFixed(3)})°">(100)</td>`), t);
   assert.ok(t.includes(H.shiftHtml(A.shift)), 'the shift under the rule');
+});
+
+/* v633: the cell's shift in the CSVs. crystallite_size.csv, a sample a row: the cell's Δd/d (%)
+   and the zero (°) with their sds where the shift taken fitted them, the peaks named with
+   confidence it rests on, "applied" or "not applied: " and why (the table's words); a sample of
+   no CIF none. peaks.csv: each peak's reflections' 2θ at λ where the shifted cell puts them, and
+   the CIF's (the same where none is taken; none with no CIF). crystallite_size_by_peak.csv, a
+   row a reflection over every sample, each its own shift, has none of them. */
+test('the cell\'s shift in the CSVs: crystallite_size.csv per sample, peaks.csv\'s 2θ of the reflections (v633)', ()=>{
+  const run = L =>{ const f = linePat(L.map(l=> l.tt), { lo: 20, hi: 140, w: 0.12, k2: false, seed: 3 }), fp = { ...DEF, lambda: MONO }, pr = M.processingOf(f, M.smoothingOf(f.x, f.y, fp), fp, [], [], U);
+    return { f, fp, pr, A: M.refinedAssign(f, pr, MONO, { file: 'x.cif', cif: STO.cif }) }; };
+  const taken = run(shiftedLines(STO.cif, { c: 0.003, z: -0.05 }, MONO)), kept = run(shiftedLines(STO.cif, {}, MONO)), S = taken.A.shift, K = kept.A.shift;
+  assert.deepEqual([S.why, S.par, K.why], [undefined, 'cz', 'none']);
+  const rs = [taken, kept, kept], C = Object.fromEntries(M.csvTables('', { files: rs.map((r, k)=> ({ ...r.f, label: 's' + k })), procs: rs.map(r=> r.pr), fps: rs.map(r=> r.fp),
+    asg: [taken.A, kept.A, null], m: null, norm: 'global', std: false }, U).map(e=> [e.name, e.text]));
+  const rows = C['crystallite_size.csv'].trimEnd().split('\n').map(l=> l.split(';')), at = rows[0].indexOf('Cell_shift_percent');
+  assert.deepEqual(rows[0].slice(at), ['Cell_shift_percent', 'Cell_shift_sd_percent', 'Zero_shift_deg', 'Zero_shift_sd_deg', 'Shift_peaks', 'Shift_status']);
+  assert.deepEqual(rows.slice(1).map(r=> r.slice(at)), [
+    [(S.c*100).toFixed(4), (S.sd.c*100).toFixed(4), S.z.toFixed(4), S.sd.z.toFixed(4), String(S.n), 'applied'],
+    ['', '', '', '', String(K.n), `not applied: no shift beyond 3 sd from its ${K.n} peaks named with confidence`],
+    ['', '', '', '', '', '']]);
+  // Only the zero, or only the cell, taken: the other's cells empty; found beyond its bound: none, why said.
+  assert.deepEqual(M.csvTables('', { files: [{ ...taken.f, label: 's' }], procs: [taken.pr], fps: [taken.fp], asg: [{ ...taken.A, shift: { ...S, par: 'z' } }], m: null, norm: 'global', std: false }, U)[1].text.trimEnd().split('\n')[1].split(';').slice(at),
+    ['', '', S.z.toFixed(4), S.sd.z.toFixed(4), String(S.n), 'applied']);
+  const big = { ...S, c: 0.025, why: 'large' };
+  assert.equal(M.csvTables('', { files: [{ ...taken.f, label: 's' }], procs: [taken.pr], fps: [taken.fp], asg: [{ ...taken.A, shift: big }], m: null, norm: 'global', std: false }, U)[1].text.trimEnd().split('\n')[1].split(';').slice(at).join(';'),
+    `;;;;${S.n};not applied: the shift found (cell +2.500 % (± ${(S.sd.c*100).toFixed(3)}), zero −${(-S.z).toFixed(3)}° (± ${S.sd.z.toFixed(3)})) is beyond 2 % in the cell or 0.5° in the zero`);
+  // peaks.csv: the reflections' 2θ, shifted, and the CIF's.
+  const pk = C['peaks.csv'], head = pk.split('\n')[0].split(';'), cells = (h, n)=> col(pk, head.indexOf(h)).slice(0, n), tt = (A, of)=> A.rows.map(r=> r.refl.map(q=> of(q).tt.toFixed(4)).join('/'));
+  assert.deepEqual(head.slice(0, 5), ['Peak_2Theta_s0', 'Peak_Species_s0', 'Peak_hkl_s0', 'Peak_hkl_2Theta_s0', 'Peak_hkl_2Theta_CIF_s0']);
+  const n0 = taken.A.rows.length, n1 = kept.A.rows.length;
+  assert.deepEqual([cells('Peak_hkl_2Theta_s0', n0), cells('Peak_hkl_2Theta_CIF_s0', n0)], [tt(taken.A, q=> q), tt(taken.A, q=> q.cif)]);
+  assert.ok(taken.A.rows.every(r=> r.refl.every(q=> q.cif && Math.abs(q.tt - q.cif.tt) > 0.01)), 'shifted');
+  assert.deepEqual([cells('Peak_hkl_2Theta_s1', n1), cells('Peak_hkl_2Theta_CIF_s1', n1)], [tt(kept.A, q=> q), tt(kept.A, q=> q)]);
+  assert.ok([...cells('Peak_hkl_2Theta_s2', n1), ...cells('Peak_hkl_2Theta_CIF_s2', n1)].every(v=> v === ''), 'no CIF');
+  assert.ok(!/2Theta|shift/i.test(C['crystallite_size_by_peak.csv'].split('\n')[0]), 'none by peak');
 });
 
 /* v576: the samples' CIFs saved once each. A state holds each distinct text once (cifTexts) and

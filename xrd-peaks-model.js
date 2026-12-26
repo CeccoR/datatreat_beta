@@ -672,6 +672,19 @@ function refinedAssign(f, pr, lam, q, reflOf = phaseReflections){
   }
   return S.why ? { ...A0, shift: S } : { ...sampleAssign(f, pr, lam, q, reflOf, S), shift: S };
 }
+/* The shift's words (S: refinedAssign's shift), the table's line under the rule's (xrd-peaks-html.js
+   shiftHtml) and the CSVs' (v633): its parameters with their sds; why the CIF's cell was kept (too
+   few peaks named with confidence, none significant, within the Kα doublet's reach, beyond its
+   bound), the shift found where there is one. */
+const pct = v => (v < 0 ? '−' : '+') + Math.abs(v*100).toFixed(3) + ' %', deg = v => (v < 0 ? '−' : '+') + Math.abs(v).toFixed(3) + '°';
+const shiftParts = S => [...(S.par.includes('c') ? [`cell ${pct(S.c)} (± ${(S.sd.c*100).toFixed(3)})`] : []), ...(S.par.includes('z') ? [`zero ${deg(S.z)} (± ${S.sd.z.toFixed(3)})`] : [])].join(', ');
+const SHIFT_WHY = {
+  few: S => `${S.n} peak${S.n === 1 ? '' : 's'} named with confidence, ${SHIFT.min1} needed`,
+  none: S => `no shift beyond ${SHIFT.sig} sd from its ${S.n} peaks named with confidence`,
+  doublet: S => `the shift found (${shiftParts(S)}) moves no peak beyond what a Kα doublet under it can`,
+  large: S => `the shift found (${shiftParts(S)}) is beyond ${SHIFT.cell*100} % in the cell or ${SHIFT.zero}° in the zero`,
+};
+const shiftWhy = S => SHIFT_WHY[S.why](S);
 // The samples' species (A: their assignments), each once, in the samples' order.
 const speciesOf = A => [...new Set(A.filter(Boolean).map(a=> a.sp))];
 /* The size chart's rows (by: 'sample' or 'peak') from the samples' assignments (A), their
@@ -872,16 +885,21 @@ function diffractoCols(f, pr, kp, mx, { fmtNum }){
   ];
 }
 /* Classic peak-search block: 2θ, a sample's species and hkl (sp; v575: A its assignment,
-   sampleAssign's, both empty with none; a peak of none, unassigned), rel. intensity, FWHM, and
+   sampleAssign's, both empty with none; a peak of none, unassigned) and its reflections' 2θ at λ
+   (v633: where the cell's shift puts them, then the CIF's; several joined by '/', as the hkl
+   are), rel. intensity, FWHM, and
    a sample's crystallite size [, corrected by the standard's model m: withCorr]; the standard's
    (std) its widths' σ in its place (v610: to v609 a size as well, at 0.9 and Cu Kα1). The peaks
    of a window (v600) say it in their 2θ's head. */
 function peakCols(f, pr, kp, { withCorr, std, m, sp, A }, { fmtNum }){
   const pks=pr.peaks.filter(pk=>!pk.removed), r = winAt(kp.win, f.x);
   const maxH=Math.max(...pks.map(pk=>pk.height))||1;
+  // (v633: the reflections' 2θ, where the cell's shift puts them, and their CIF's)
+  const tts = at => A ? A.rows.map(r=> r.refl.map(q=> fmtNum(at(q).tt, 4)).join('/')) : pks.map(()=> '');
   const cols=[
     {h:'Peak_2Theta_'+f.label+(r ? ` (window ${winText(r)})` : ''), v:pks.map(pk=>fmtNum(pk.pos,6))},
-    ...(sp ? [{h:'Peak_Species_'+f.label, v:pks.map(()=> A ? A.sp : '')}, {h:'Peak_hkl_'+f.label, v:A ? A.rows.map(r=> r.label || 'unassigned') : pks.map(()=> '')}] : []),
+    ...(sp ? [{h:'Peak_Species_'+f.label, v:pks.map(()=> A ? A.sp : '')}, {h:'Peak_hkl_'+f.label, v:A ? A.rows.map(r=> r.label || 'unassigned') : pks.map(()=> '')},
+      {h:'Peak_hkl_2Theta_'+f.label, v:tts(q=> q)}, {h:'Peak_hkl_2Theta_CIF_'+f.label, v:tts(q=> q.cif || q)}] : []),
     {h:'Peak_RelIntensity_'+f.label, v:pks.map(pk=>fmtNum(pk.height/maxH,6))},
     {h:'Peak_FWHM_deg_'+f.label,     v:pks.map(pk=>isFinite(pk.fwhmClassic)?fmtNum(pk.fwhmClassic,5):'')},
     // The standard's: each width's counting uncertainty, the Caglioti fit's weights; a sample's size.
@@ -898,10 +916,20 @@ function sizeCsvCells(st, k, { fmtNum }){
   const n = st[k+'N'], b = st[k+'Box'], num = v => isFinite(v) ? fmtNum(v, 2) : '';
   return [num(st[k+'Mean']), n > 1 ? num(st[k+'Std']) : '', String(n), b ? num(b.med) : '', b ? num(b.q1) : '', b ? num(b.q3) : ''];
 }
+/* (v633) A sample's cell shift (A: its assignment, refinedAssign's): the cell's Δd/d and the zero
+   with their sds where the shift taken fitted them, the peaks named with confidence it rests on,
+   and whether it was applied or why not (shiftWhy, the table's words); a sample of no CIF none. */
+const SHIFT_HEAD = ['Cell_shift_percent', 'Cell_shift_sd_percent', 'Zero_shift_deg', 'Zero_shift_sd_deg', 'Shift_peaks', 'Shift_status'];
+function shiftCells(A, { fmtNum }){
+  const S = A && A.shift;
+  if (!S) return SHIFT_HEAD.map(()=> '');
+  const has = k => !S.why && S.par.includes(k), val = (k, f)=> has(k) ? [fmtNum(f*S[k], 4), fmtNum(f*S.sd[k], 4)] : ['', ''];
+  return [...val('c', 100), ...val('z', 1), String(S.n), S.why ? 'not applied: ' + shiftWhy(S) : 'applied'];
+}
 /* The CSVs, each named after the card (pre: "<name> - "); the standard's in one file. The
    card's files, their processings (procs) and settings (fps), the samples' assignments
-   (asg: sampleAssign's, or null; v575), the standard's model (m, or null), the Results'
-   normalisation. */
+   (asg: sampleAssign's, or null, v575; refinedAssign's, its cell's shift with it, v631), the
+   standard's model (m, or null), the Results' normalisation. */
 function csvTables(pre, { files: fs, procs: processed, fps, asg, m, norm, std }, u){
   const { maxArr, csvLine, fmtNum } = u;
   if (!fs.length || !processed.length) return [];
@@ -922,13 +950,14 @@ function csvTables(pre, { files: fs, procs: processed, fps, asg, m, norm, std },
   { const cols=[]; all.forEach(k=>cols.push(...diffractoCols(fs[k], processed[k], fps[k], refinedNorm(k), u)));
     if (cols.length) entries.push({name:pre + 'diffractograms.csv', text:wideCsv(cols, u)}); }
   // Crystallite size (classic) — per-sample summary: its species (v575; none, no CIF), its
-  // sizes' mean ± std, n, and the box the chart draws (a sample with a CIF, its species').
-  { let ct = csvLine(['Sample', 'Species', ...sizeCsvHead(anyStd)]);
+  // sizes' mean ± std, n, and the box the chart draws (a sample with a CIF, its species'); its
+  // cell's shift (v633: shiftCells).
+  { let ct = csvLine(['Sample', 'Species', ...sizeCsvHead(anyStd), ...SHIFT_HEAD]);
     all.forEach(k=>{
       const st = sampleSizes(processed[k], fps[k], m, std, u, asg[k]);
       const row = [fs[k].label, asg[k] ? asg[k].sp : '', ...sizeCsvCells(st, 'raw', u)];
       if (anyStd) row.push(...sizeCsvCells(st, 'corr', u));
-      ct += csvLine(row);
+      ct += csvLine([...row, ...shiftCells(asg[k], u)]);
     });
     entries.push({name:pre + 'crystallite_size.csv', text:ct}); }
   // crystallite_size_by_peak.csv — per reflection of a species (v575: its species and hkl;
@@ -1241,7 +1270,7 @@ function showNext(panel, v){ if (v && Number.isFinite(v.sel)) panel.sel = v.sel;
 export { nearestIdx, computeBaseline, findPeaks, computeFWHM, fwhmSigma, fwhmGeom, smoothingOf, processingOf,
   cagAt, fitCaglioti, instrModelOf, instrBetaOf, stdSpanOf, scherrerD, sizeCorr, belowInstr, sizeSummary, sampleSizes,
   CIF_COLORS, lighter, sizeSeries, seriesOf, boxTop, sizeTops, topOf,
-  cifRef, cifIn, phaseOfCif, ASSIGN, assignTol, peakRefl, reflLabel, MEAN_TOL, tubeOf, kAlpha1Of, sampleAssign, SHIFT, shiftTt, shiftPoints, fitShift, shiftOf, refinedAssign, speciesOf, sizeRows, sameCif, cifList, listIn, cifPhases, cifColors, cifColor, cifPool,
+  cifRef, cifIn, phaseOfCif, ASSIGN, assignTol, peakRefl, reflLabel, MEAN_TOL, tubeOf, kAlpha1Of, sampleAssign, SHIFT, shiftTt, shiftPoints, fitShift, shiftOf, refinedAssign, shiftParts, shiftWhy, speciesOf, sizeRows, sameCif, cifList, listIn, cifPhases, cifColors, cifColor, cifPool,
   modeDef, FIELD_DEF, sharedDef, FIELD_MIN, WIDTHS, modeOf, objOf, entryOf, newEntry, fileParams, stateOf, readState,
   csvTables,
   fieldInputs, TOGGLES, SIZE_ONLY, PEAK_SEARCH, fieldIn, takeInputs, setWin, widthHint, presetOf, procKeys,
