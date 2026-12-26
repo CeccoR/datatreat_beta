@@ -122,13 +122,6 @@ was proposed; nothing here is in the code yet.
     ellipsoids and other lattices; more than one random seed.
   - The basin of a start was judged on its brief refinement.
   - The same box with its axes permuted can count twice.
-- **A broad component under the SrTiO₃ patterns (found in v430).** On the user's twelve
-  samples a hump at 29–31° (FWHM 5–7°, 14–37 % of the (110)'s area) lies under the
-  pattern, larger the lower the refined Sr occupancy (r −0.89): a disordered, Sr-poor
-  part, perhaps the lamellae's surface. The Chebyshev background takes it up only in
-  part, and pulled up at 22.7° it takes the weak (100) with it. Proposed: an amorphous
-  term in the background (a pseudo-Voigt hump, position and width refined), offered as a
-  setting; with it a free-area fit moved (100) from 0–0.2 to 0.2–0.7 of the model.
 - **The Ni filter's continuum (found in v430; tried in v432, not kept).** Between the Ni K
   edge (1.488 Å) and Cu Kα₁ the filter passes the tube's continuum: on LaB6_real a step
   under every line, 0.7 per Å of the line's intensity (2–3 % of its area), on its
@@ -273,9 +266,8 @@ was proposed; nothing here is in the code yet.
     their branches; the SVD in place, past the augmented block's zero rows, its dot products
     eight columns a pass. 1.6 times faster; on the user's 11 files all 476 results and every
     decision the same to the bit. Every project is integrated again once as it opens.
-  - **Left for later:** a 4th worker (×1.19 here; the page's core shared during a run, the gain
-    the processor's), finer jobs (6–8 % on a file of standards run alone), identical
-    chromatograms integrated once.
+  - **Closed (the user's decision, v628):** the speed was taken as far as research/gc-fast went
+    (tcd-8); a 4th worker, finer jobs and identical chromatograms integrated once are not pursued.
 - **GC fit's shape derivatives analytic (research/gc-analytic/; done in v626, the engine's id
   tcd-7).**
   - **Done:** the peak shape's 7 columns of the fit's Jacobian in closed form, from the EMG terms
@@ -308,13 +300,7 @@ was proposed; nothing here is in the code yet.
     another split ratio go in a GC tab of their own); RB's worst stress windows (FINAL.md §5: a
     rebound with R's robust pass where the least-squares pass ends with S310 at its bound).
 - **Parked, to be tested again (the user's decision).**
-  1. **O₂'s shape for H₂'s decision (round 3, R4b).** H₂ searched with the same chromatogram's
-     O₂ shape, height alone free, to decide "detected or not" (never for the value: O₂ has no
-     shoulder, −25 %).
-     - It halves the noise areas: threshold about 1.2 against 2 ppm H₂.
-     - It detects 87 % against 66 % of peaks at 15 area.
-     - Dropped for now.
-  2. **The Calibration standards' fixed shape** (round 4: a switch in the Calibration window,
+  1. **The Calibration standards' fixed shape** (round 4: a switch in the Calibration window,
      "use the fixed shapes from these standards", with a drift check δ falling back to the free
      fit above 1 %).
      - It is 13× faster and exactly reproducible, with the same replicate CVs.
@@ -368,11 +354,49 @@ was proposed; nothing here is in the code yet.
 
 ## EPR
 
-- **Baseline.** Drawn through the first and last raw points only, so a noisy end
-  tilts it. Being reworked by the user; left as it is meanwhile.
-- The rest of what the module does not do yet (2D data, a non-linear field axis, spectra
-  with and without a frequency on one axis, normalisation by the acquisition's gain,
-  scans, power and modulation, the CSV's columns): [EPR-TODO.md](EPR-TODO.md).
+What the module does not do yet, found in the review of v471 (until v628 in EPR-TODO.md). Each says
+what happens now and what is proposed. What they name is in `epr-model.js` from v563: the reading
+(`parseDsc`, `buildBAxis`, `dscError`; `dtaValues` and `spectrumOf`, which `processPair` in `epr.js`
+hands a pair's bytes), the smoothed columns (`smoothedOut`), the plot's stacking (`stackOf`, where
+`gmax` is) and the CSV's columns (`csvCols`).
+
+- **Baseline.** A straight line through the first and last raw points only (`processPair`), so a
+  noisy end tilts it. To be redone by us later (the user's decision, v628); left as it is meanwhile.
+- **2D data.** A `.DSC` with `YPTS` > 1 (a series of spectra: power, temperature or angle steps) is
+  read for its first `XPTS` values only (`processPair`); the other slices are dropped without a
+  word. Proposed: say so when the file loads, and later offer which slice to show, or each slice as
+  a sample of its own.
+- **A field axis that is not linear.** `XTYP IGD` (the field of each point listed in a `.XGF` file
+  beside the pair) is taken as linear from `XMIN` and `XWID` (`buildBAxis`). Proposed: read the
+  `.XGF` when it is there; without it, refuse the file or warn.
+- **Spectra with and without `MWFQ` on one axis.** A spectrum whose `.DSC` has no frequency is drawn
+  on the field it was measured at, the others on their field rescaled to 9.5 GHz; with one of each
+  the axis is titled "Magnetic Field (mT)", the g axis goes, and the two kinds do not line up by g.
+  Proposed: say which spectra are not rescaled (the legend, a note), or let the user type the
+  missing frequency.
+- **Normalisation by the acquisition (needed later).** Today the spectra are compared as they come
+  (none) or each divided by a peak-to-peak (global or local). Intensities from two acquisitions are
+  comparable only once the acquisition's own factors are divided out, and the `.DSC` carries them:
+
+  | Factor | `.DSC` key | How the signal grows with it |
+  |---|---|---|
+  | Receiver gain | `RCAG` (in dB on Xenon: × 10^(RCAG/20)) | linearly |
+  | Number of scans | `AVGS` | linearly, if the spectrum is summed (not if averaged) |
+  | Microwave power | `MWPW` (W) | as √P, while the line is not saturated |
+  | Modulation amplitude | `B0MA` (T) | linearly, while it is well under the line width |
+  | Conversion time | `SPTP` (s) | linearly, unless the acquisition already normalised it |
+
+  Proposed: a "normalise by the acquisition" option, before the stacking normalisation, that
+  divides each spectrum by gain × scans × √power × modulation amplitude (× conversion time where
+  needed), shows each factor used, and leaves a missing one at 1 with a note. Then, for spin
+  counting, the double integral of each spectrum relative to a reference sample measured the same
+  way. To check against real `.DSC` files from the instrument before it is written (which keys it
+  writes, in which units, and which normalisations the acquisition software has already applied).
+- **The CSV's columns.** Its "Raw_" column is the intensity after the baseline, not the file's raw
+  values; its "Smoothed_" column takes the first point as the background (`smoothedOut`).
+  Proposed: name the columns for what they hold, and give the file's raw intensities as well.
+- **Edge cases.** Global normalisation of spectra that are all flat divides by zero (the plot's
+  `gmax`); an `XPTS` of 1 gives a field axis of NaN (`buildBAxis` divides by `npts − 1`).
 - **A pair named after an object's own property is lost (found in v563, bug 23, done in v581).**
   A drop's files were grouped by stem in a plain object (`epr-model.js` `groupsOf`): a pair
   whose stem is a name every object has (`constructor`, `toString`, `valueOf`, …) found that
@@ -1195,14 +1219,6 @@ was proposed; nothing here is in the code yet.
   Save and Delete on). Read and written as own keys (db.js own, setOwn), as bug 23's maps. No
   other object of the app is keyed by a name typed (the per-plot memory's keys hold a tab's id
   and a `/`).
-- **The browser storage is shared with every page of the same origin.** On GitHub Pages
-  the app lives at `ceccor.github.io/datatreat_beta/`, and every project published under
-  `ceccor.github.io` is the same origin: any of them can read and write DataTreat's
-  IndexedDB (the saved projects and open tabs) and localStorage (settings, palettes,
-  presets). Nothing in the app can wall them apart. Proposed: serve DataTreat from an
-  origin of its own (a custom domain for the Pages site, or a dedicated host), and until
-  then publish nothing else under `ceccor.github.io` that runs untrusted code. The user
-  decided (v592) not to address it: it stays as it is.
 - **Number arrays as typed arrays.** The patterns, spectra and curves are plain arrays of
   numbers. Chromium stores a frozen one at 16 bytes an element against 8 (measured for
   v518 in Chromium 141: 400 arrays of 5000 doubles, the heap after a GC; the prototype's
