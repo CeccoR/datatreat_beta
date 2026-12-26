@@ -549,8 +549,9 @@ function sampleAssign(f, pr, lam, q, reflOf = phaseReflections, sh = null){
    error by a constant: at high angle beyond a peak's tolerance, unassigned or named wrong. So the
    card refines the shift from the peaks it names with confidence (isolated: not placed by hand, a
    width of its own, twice its tolerance at least from the scan's ends, one reflection within its
-   tolerance and every other beyond twice it, that reflection no other such peak's) and names every peak again by the shifted reflections, until
-   those peaks are the same (SHIFT.rounds at most). It starts from the cell factor, on a grid of
+   tolerance and every other beyond twice it, that reflection no other such peak's) and names
+   every peak again by the shifted reflections, until those peaks are the same (SHIFT.rounds at
+   most). It starts from the cell factor, on a grid of
    SHIFT.grid over ±SHIFT.cell, under which the most peaks are named with confidence (of several
    as many, the nearest the CIF's: the CIF's own where it is one), so that a shift that takes the
    peaks beyond their tolerance from the low angles up is found too. Weighted least squares on
@@ -561,9 +562,9 @@ function sampleAssign(f, pr, lam, q, reflOf = phaseReflections, sh = null){
    refitted, none left none taken.
    Each 2θ's sd the pattern's step over √12 (a peak's top is a point of the pattern) and SHIFT.top
    of the peak's width (where a top lies on the smoothed pattern: a neighbour, the smoothing's box
-   wider than the peak on a coarse scan), in quadrature. A Kα doublet
-   moves a peak's top from its Kα1 line (resolved) up to its centroid, a third of the split (the
-   two unresolved), and the smoothing, a box wider than narrow lines, up to half the split. So
+   wider than the peak on a coarse scan), in quadrature. A Kα doublet moves a peak's top from its
+   Kα1 line (resolved) up to its centroid, a third of the split (the two unresolved), and the
+   smoothing, a box wider than narrow lines, up to half the split. So
    where λ is a tube's Kα1 or Kα mean (a lab pattern, as a rule with its Kα2: a monochromator's
    Kα1 alone reads within the doublet's reach, below) a reflection's 2θ is taken a quarter of the
    split above its Kα1 2θ, that quarter added to its sd in quadrature; at any other λ its 2θ there,
@@ -571,8 +572,8 @@ function sampleAssign(f, pr, lam, q, reflOf = phaseReflections, sh = null){
    There a shift that moves none of its peaks by more than that quarter (the doublet's reach: Cu's
    cell 0.062 %) is not taken: a Kα doublet under the peaks could give it. A cell factor beyond
    SHIFT.cell or a zero beyond SHIFT.zero is not taken either; the CIF's cell is kept, and the card
-   says why. No sample displacement (its shift goes as cosθ): over a lab scan it is the zero and a little
-   of the cell, too close to both to be told apart from them. */
+   says why. No sample displacement (its shift goes as cosθ): over a lab scan it is the zero and a
+   little of the cell, too close to both to be told apart from them. */
 const SHIFT = { sig: 3, cell: 0.02, zero: 0.5, min1: 3, min2: 5, rounds: 5, grid: 0.001, top: 0.05 };
 // A line at 2θ tt (its CIF's) shifted by sh ({ c, z }).
 const shiftTt = (tt, sh)=> ttScaled(tt, 1/(1 + sh.c)) + sh.z;
@@ -626,10 +627,10 @@ function solve2(N, g){
   return g ? [inv[0][0]*g[0] + inv[0][1]*g[1], inv[1][0]*g[0] + inv[1][1]*g[1]] : inv;
 }
 /* The shift the points support (above), the Kα doublet's reach r (a fraction of the cell: (Kα2 −
-   Kα1)/Kα1 over 4 at a tube's Kα1 or Kα mean, else 0): { n (the points kept), par (the parameters kept, 'c' and/or 'z'), c, z,
-   sd } where one is taken; else { n (the points), why }: 'few' (under SHIFT.min1 points), 'none'
-   (no parameter beyond SHIFT.sig sd), 'doublet' (no peak moved beyond the doublet's reach) or
-   'large' (one beyond its bound), these two with the fit's par, c, z and sd. */
+   Kα1)/Kα1 over 4 at a tube's Kα1 or Kα mean, else 0): { n (the points kept), par (the parameters
+   kept, 'c' and/or 'z'), c, z, sd } where one is taken; else { n (the points), why }: 'few' (under
+   SHIFT.min1 points), 'none' (no parameter beyond SHIFT.sig sd), 'doublet' (no peak moved beyond
+   the doublet's reach) or 'large' (one beyond its bound), these two with the fit's par, c, z, sd. */
 function shiftOf(pts, r){
   const n = pts.length;
   if (n < SHIFT.min1) return { n, why: 'few' };
