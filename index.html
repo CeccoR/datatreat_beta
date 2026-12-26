@@ -335,15 +335,15 @@
     <section class="tab" id="tab-epr" role="tabpanel" tabindex="0">
       <div class="card">
         <h3 class="txt-head" style="margin:0 0 12px">File</h3>
-        <div class="instr-block" style="max-width:100%">Compatible with Bruker EPR spectrometers (BES3T format). Upload paired .DTA and .DSC files: both are required for each sample. Pairs are matched by filename stem and share a row of the list; a file dropped alone waits there, not plotted, until its partner is dropped or dragged onto it by its own grip, whatever its name (dragged off every file, a file leaves its partner).</div>
+        <div class="instr-block" style="max-width:100%">Compatible with Bruker EPR spectrometers (BES3T format). Upload paired .DTA and .DSC files: both are required for each sample. Pairs are matched by filename stem and share a row of the list; a file dropped alone waits there, not plotted, until its partner is dropped or dragged onto it by its own grip, whatever its name (dragged off every file, a file leaves its partner). A spectrum in a text file too, its field and intensity in columns under any header lines (.txt, .csv, .asc, a Bruker ASCII export), a row of its own (several side by side, a row each): its field's unit (G, mT, T) and microwave frequency from its header, else from <b>Import Options…</b>.</div>
         <div class="dropzone" id="eprDropzone">
           <div class="dz-icon">⤒</div>
           <div class="dz-title">Drag here your files, or click to select them.</div>
-          <div class="txt-meta">.DTA / .DSC (Bruker BES3T pairs)</div>
-          <input type="file" id="eprFiles" multiple accept=".dta,.DTA,.dsc,.DSC" style="display:none">
+          <div class="txt-meta">.DTA / .DSC (Bruker BES3T pairs) · text: .txt, .csv, .asc…</div>
+          <input type="file" id="eprFiles" multiple accept=".dta,.DTA,.dsc,.DSC,.txt,.csv,.asc,.dat,.xy" style="display:none">
         </div>
         <div id="eprAlerts"></div>
-        <div class="filelist-bar"><button type="button" class="btn io-btn" id="eprImportOpts" aria-haspopup="dialog" title="How this tab's spectra are read: the microwave frequency where a .DSC has none">Import Options…</button></div>
+        <div class="filelist-bar"><button type="button" class="btn io-btn" id="eprImportOpts" aria-haspopup="dialog" title="How this tab's spectra are read: the microwave frequency where a file has none; a text file's field unit and columns">Import Options…</button></div>
         <div id="eprFileTableWrap"></div>
       </div>
       <!-- The analysis cards are built by epr.js, above the "+" bar. -->
@@ -538,7 +538,7 @@
       </div>
     </section>
 
-    <footer>DataTreat <span class="app-version">v636</span> — <a href="https://github.com/CeccoR/datatreat" target="_blank" rel="noopener">open source</a> · all processing runs in your browser, no data is sent to any server.</footer>
+    <footer>DataTreat <span class="app-version">v637</span> — <a href="https://github.com/CeccoR/datatreat" target="_blank" rel="noopener">open source</a> · all processing runs in your browser, no data is sent to any server.</footer>
   </main>
 
   <!-- Save project as… dialog -->

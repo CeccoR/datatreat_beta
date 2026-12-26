@@ -52,6 +52,8 @@ test('XRPD: text patterns read, said, their instrument set in Import Options (fr
   const { page, errors, close } = await env.page();
   try {
     await openModule(page, 'xrd');
+    // (the file choosers offer text files: the samples' and the standard's)
+    for (const id of ['#xrdFiles', '#xrdStdPeaksFiles', '#xrdStdRvFiles']) assert.match(await page.getAttribute(id, 'accept'), /^\.xrdml,\.xml,\.xy,\.xye,\.txt,\.csv,/, id);
     await drop(page, 'xrd', [file('p0.xy', xyText(0, { n: 1500, lo: 20, hi: 50 })), file('p1.csv', xyText(1, { form: 'csv', n: 1500, lo: 20, hi: 50 })), file('p2.txt', xyText(2, { form: 'cps', n: 1500, lo: 20, hi: 50 }))], 3);
     const st = await moduleState(page, 'xrd', true);
     assert.deepEqual(st.files.map(f=> [f.name, f.label, f.x.length]), [['p0.xy', 'p0', 1500], ['p1.csv', 'perovskite 1', 1500], ['p2.txt', 'p2', 1500]]);
@@ -185,6 +187,7 @@ test('EPR: text spectra beside a pair, their unit and frequency from their heade
   const { page, errors, close } = await env.page();
   try {
     await openModule(page, 'epr');
+    assert.match(await page.getAttribute('#eprFiles', 'accept'), /\.dta,.*\.txt,\.csv,\.asc/, 'the file chooser offers text files');
     const e = eprPair({ title: 'pair' });
     await drop(page, 'epr', [{ name: 'e.DSC', mimeType: 'text/plain', buffer: e.dsc }, { name: 'e.DTA', mimeType: 'application/octet-stream', buffer: e.dta },
       file('bare.txt', eprText({ form: 'bare' })), file('named.csv', eprText({ unit: 'mT', B0: 3395 })), file('xepr.txt', eprText({ form: 'xepr', ghz: 9.8, B0: 3500 }))], 3);
