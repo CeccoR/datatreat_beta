@@ -63,7 +63,7 @@ import * as M from '../xrd-peaks-model.js';
 import * as H from '../xrd-peaks-html.js';
 import * as XM from '../xrd-model.js';
 import { phaseRowsHtml } from '../xrd-rv-html.js';
-import { prepOf, phaseReflections, readCifs, tickRows, tickFrame, drawTicks } from '../xrd-rv-model.js';
+import { prepOf, phaseReflections, readCifs, tickRows, tickFrame, drawTicks, PHASE_COLORS } from '../xrd-rv-model.js';
 
 // The page's declarations as they stand there (utils.js, snav.js, modcharts.js need a page to
 // load): a function to its closing brace, a const to its line's end; the CSVs' settings as a
@@ -285,9 +285,11 @@ test('the sizes summarised: a sample\'s, by reflection; the chart\'s series', ()
   // The chart: a series a species, in its colour, and its corrected sizes in a lighter one;
   // each box's top its whisker or an outlier above, of its own species' series.
   assert.equal(M.lighter('#3aa0ff'), '#93cbff');
-  assert.deepEqual(M.sizeSeries([{ sp: 0, rawBox: {}, corrBox: null }], ['X']).map(x=> [x.k, x.sp, x.name, x.color]), [['raw', 0, 'X', '#3aa0ff']]);
+  assert.deepEqual(M.sizeSeries([{ sp: 0, rawBox: {}, corrBox: null }], ['X']).map(x=> [x.k, x.sp, x.name, x.color]), [['raw', 0, 'X', '#e05f8a']]);
   const SER2 = M.sizeSeries([{ sp: 0, rawBox: {}, corrBox: {} }, { sp: 1, rawBox: {}, corrBox: null }, { sp: 2, rawBox: null, corrBox: null }], ['X', 'Y', 'Z']);
-  assert.deepEqual(SER2.map(x=> [x.k, x.sp, x.name, x.color]), [['raw', 0, 'X', '#3aa0ff'], ['corr', 0, 'X corr.', '#93cbff'], ['raw', 1, 'Y', '#ff7a59']], 'Z, with no box, none');
+  assert.deepEqual(SER2.map(x=> [x.k, x.sp, x.name, x.color]), [['raw', 0, 'X', '#e05f8a'], ['corr', 0, 'X corr.', '#eea7bf'], ['raw', 1, 'Y', '#2bb5a8']], 'Z, with no box, none');
+  // (v631: the card's colour of each species, colorOf)
+  assert.deepEqual(M.sizeSeries([{ sp: 0, rawBox: {}, corrBox: {} }, { sp: 1, rawBox: {}, corrBox: null }], ['X', 'Y'], n => ({ X: '#111111', Y: '#222222' })[n]).map(x=> x.color), ['#111111', '#7c7c7c', '#222222']);
   assert.deepEqual(M.seriesOf(SER2, { sp: 0 }).map(x=> x.k), ['raw', 'corr']);
   assert.deepEqual([M.boxTop({ hi: 10, out: [] }), M.boxTop({ hi: 10, out: [2, 40] })], [10, 40]);
   const tr = [{ sp: 0, rawBox: { hi: 10, out: [] }, corrBox: { hi: 20, out: [25] } }, { sp: 0, rawBox: null, corrBox: { hi: 0, out: [] } }];
@@ -516,7 +518,7 @@ test('the fixture\'s samples and standard as the page analyses them: the CSVs, t
   const files = [0, 1, 2].map(k=> pattern(k, 's0' + k)), sf = pattern(11, 's11');
   const run = (f, std)=>{ const pr = { ...M.fileParams({}, M.modeDef(std), M.sharedDef(std)), ...degWidths(f.x, std) }; return { pr, proc: M.processingOf(f, M.smoothingOf(f.x, f.y, pr), pr, [], [], U) }; };
   const S = files.map(f=> run(f, false)), T = run(sf, true);
-  const none = [null, null, null], sto = files.map((f, k)=> M.sampleAssign(f, S[k].proc, S[k].pr.lambda, STO));
+  const none = [null, null, null], sto = files.map((f, k)=> M.refinedAssign(f, S[k].proc, S[k].pr.lambda, STO));
   const view = (m, asg = none)=> ({ files, procs: S.map(s=> s.proc), fps: S.map(s=> s.pr), asg, m, norm: 'global', std: false });
   // No standard, no CIF: v551's columns as they were, the species and hkl empty, no sizes by peak.
   const plain = M.csvTables('Scherrer - ', view(null), U), byName = Object.fromEntries(plain.map(e=> [e.name.replace('Scherrer - ', ''), e.text]));
@@ -613,7 +615,10 @@ test('the fixture\'s samples and standard as the page analyses them: the CSVs, t
   assert.deepEqual(cells(t3)[0], ['1', '22.770', '(100)', '15.3%', '0.275', '29.5', '36.1']);
   assert.ok(t3.includes('<th>2θ (°)</th><th>hkl</th><th>Relative Intensity</th>') && t3.includes('<td title="Calculated 2θ: 22.754°">(100)</td>'));
   assert.ok(t3.endsWith('<div class="size-summary">Mean crystallite size, SrTiO3: <b>26.7 ± 2.3 nm</b><br>Instr.-corrected: <b>42.4 ± 4.2 nm</b></div>'
-    + '<p class="txt-meta xrd-hkl-rule">hkl: the reflections of SrTiO3 at λ 1.540598 Å within 1.5 FWHM of a peak\'s 2θ, 0.1° at least.</p>'));
+    + '<p class="txt-meta xrd-hkl-rule">hkl: the reflections of SrTiO3 at λ 1.540598 Å within 1.5 FWHM of a peak\'s 2θ, 0.1° at least.</p>' + H.shiftHtml(sto[0].shift)));
+  // (v631: the cell's shift, the fixture's cells 0.035 % smaller a sample, its Kα2 taken in at
+  // Kα1: none beyond 3 sd at these widths, the CIF's cell kept)
+  assert.deepEqual(sto.map(a=> a.shift), [0, 1, 2].map(()=> ({ n: 7, why: 'none' })));
   // The size chart's chips (by sample, by peak), as the page wrote them, once a sample has a
   // CIF (v575; to v574 with two samples); none charted without one.
   const rows = M.sizeRows('sample', files, sto, S.map(s=> s.proc), S.map(s=> s.pr), m, U);
@@ -852,6 +857,110 @@ test('the span at the Kα mean widened by 1.5 times the FWHM at either end (v613
   assert.ok(q.tt - q.tt1 > 0.15, `the span ${q.tt1}–${q.tt}`);
 });
 
+/* v631: the sample's cell shift refined from its peaks (xrd-peaks-model.js refinedAssign). Made
+   patterns, 20° to 140°, of the cubic cell (Al) and the fixture's SrTiO₃, their lines where a cell
+   scaled by 1 + c and a zero z put them (or a sample displacement D, its shift D·cosθ), at the
+   card's default settings: a line alone at λ 1.54 Å (no tube's: a monochromatic beam), and Kα1
+   and Kα2 at Cu Kα1 and at the Kα mean (a tube's: its doublet taken in, a peak's top a quarter of
+   its split above its Kα1 line). */
+const KMEAN = 1.541838, MONO = 1.54;
+const shiftedLines = (q, { c = 0, z = 0, D = 0 }, lam = K1)=> phaseReflections(prepOf(q, 'x.cif'), lam, 15, 145)
+  .map(r=> ({ ...r, tt: M.shiftTt(r.tt, { c, z }) + D*Math.cos(r.tt*Math.PI/360) })).filter(r=> r.tt > 20 && r.tt < 140);
+const refineAt = (f, q, lam)=>{ const fp = { ...DEF, lambda: lam }, pr = M.processingOf(f, M.smoothingOf(f.x, f.y, fp), fp, [], [], U), cif = { file: 'x.cif', cif: q };
+  return { A: M.refinedAssign(f, pr, lam, cif), P: M.sampleAssign(f, pr, lam, cif) }; };
+const SHIFTED = [[{ c: 0.005 }, 'cell +0.5 %'], [{ c: -0.005 }, 'cell −0.5 %'], [{ c: 0.015 }, 'cell +1.5 %'], [{ c: -0.015 }, 'cell −1.5 %'], [{ z: 0.08 }, 'zero +0.08°'], [{ c: 0.003, z: -0.05 }, 'cell +0.3 %, zero −0.05°']];
+const BEAMS = [[false, MONO, 'a line alone'], [true, K1, 'Kα1 and Kα2 at Kα1'], [true, KMEAN, 'Kα1 and Kα2 at the Kα mean']];
+/* The shift recovered: with a line alone each parameter within 3 sd of its value, the other not
+   fitted (its value 0); with the doublet a cell factor alone within 3 sd and the doublet's quarter
+   split (0.062 % of the cell, Cu's), a zero there, alone or beside a cell factor, partly taken
+   into the cell (with the doublet's uncertainty the two are too alike at these angles). Every peak
+   on its line named by its reflection, the high-angle ones too, where the CIF's own cell left some
+   unassigned or named wrong. */
+test('the cell shift refined from the peaks: ±0.5 %, ±1.5 %, a zero, both; recovered within its sd, every peak on its line named (v631)', ()=>{
+  const r = (1.544426 - K1)/K1/4, named = {};
+  for (const [name, q] of [['cubic', PH.cubic], ['SrTiO3', STO.cif]]) for (const [sh, tag] of SHIFTED) for (const [k2, lam, beam] of BEAMS){
+    const L = shiftedLines(q, sh, k2 ? K1 : lam), { A, P } = refineAt(linePat(L.map(l=> l.tt), { lo: 20, hi: 140, w: 0.12, k2, seed: 3 }), q, lam), S = A.shift, what = `${name}, ${tag}, ${beam}`;
+    assert.equal(S.why, undefined, what + ': taken');
+    if (!k2 || !sh.z) for (const k of ['c', 'z']){
+      const want = sh[k] || 0, got = S.par.includes(k) ? S[k] : 0, sd = S.par.includes(k) ? S.sd[k] : 0;
+      assert.ok(Math.abs(got - want) <= 3*sd + (k2 && k === 'c' ? r : 1e-12), `${what}: ${k} ${got} ± ${sd} against ${want}`);
+    }
+    assert.deepEqual(missed(onTicks(A, L)), [], what + ': every peak on its line named by its reflection');
+    named[what] = [onTicks(P, L).filter(o=> o.on).length, onTicks(A, L).filter(o=> o.on).length];
+  }
+  // (the peaks on their line named, by the CIF's cell and by the shifted one: the large shifts
+  // left most unassigned)
+  assert.deepEqual(named['SrTiO3, cell +1.5 %, a line alone'], [2, 20]);
+  assert.deepEqual(named['cubic, cell −1.5 %, a line alone'], [3, 20]);
+  assert.deepEqual(named['SrTiO3, cell −0.5 %, a line alone'], [12, 20]);
+  // The ticks where the shift puts the reflections (anaTicks: A.refl's 2θ), each its CIF's beside it.
+  const L = shiftedLines(STO.cif, { c: 0.005 }, MONO), f = linePat(L.map(l=> l.tt), { lo: 20, hi: 140, w: 0.12, k2: false, seed: 3 }), { A } = refineAt(f, STO.cif, MONO);
+  assert.deepEqual(M.anaTicks(f, A, '').groups[0].tt, A.refl.map(q=> q.tt));
+  A.refl.forEach(q=> near(q.tt, M.shiftTt(q.cif.tt, A.shift), 1e-9, 'shifted'));
+  A.refl.forEach(q=> near(q.tt, L.find(l=> l.hkl.join() === q.hkl.join()).tt, 0.01, `(${q.hkl.join('')}) on its line`));
+});
+
+/* A sample displacement (its shift D·cosθ, D −0.15°) is taken as a zero and a little of the cell
+   (no displacement fitted: over a lab scan the two are too alike to tell apart): the fitted lines
+   within 0.02° of the true ones up to 140°, every peak named, a line alone. */
+test('a sample displacement taken as a zero and a little of the cell: the lines where it puts them, every peak named (v631)', ()=>{
+  for (const q of [PH.cubic, STO.cif]){
+    const L = shiftedLines(q, { D: -0.15 }, MONO), { A } = refineAt(linePat(L.map(l=> l.tt), { lo: 20, hi: 140, w: 0.12, k2: false, seed: 3 }), q, MONO);
+    assert.equal(A.shift.par, 'cz');
+    assert.ok(A.shift.z < -0.12 && A.shift.z > -0.17 && Math.abs(A.shift.c) < 0.0005, JSON.stringify(A.shift));
+    A.refl.forEach(r=> near(r.tt, L.find(l=> l.hkl.join() === r.hkl.join()).tt, 0.02, `(${r.hkl.join('')})`));
+    assert.deepEqual(missed(onTicks(A, L)), []);
+  }
+});
+
+/* No shift: nothing taken, the assignment the CIF's own, bit for bit (refinedAssign's but its
+   shift sampleAssign's): a line alone, the doublet at Kα1 and at the Kα mean, the cubic,
+   hexagonal and SrTiO₃ cells; the fixture's pattern at Kα1 (its Kα2 taken in); narrow lines whose
+   tops a resolved doublet leaves at their Kα1 line, a shift found within the doublet's reach. Too
+   few peaks named with confidence (two lines): none, said so. A shift beyond its bounds, within the doublet's reach (shiftOf), a peak left out
+   of the fit (fitShift); the words under the table and the hkl's titles. */
+test('no shift: nothing taken, the CIF\'s own assignment bit for bit; too few peaks; the bounds, the doublet\'s reach, a peak left out; the words (v631)', ()=>{
+  const why = {};
+  for (const [name, q] of [['cubic', PH.cubic], ['hexagonal', PH.hexagonal], ['SrTiO3', STO.cif]]) for (const [k2, lam, beam] of BEAMS){
+    const { A, P } = refineAt(linePat(shiftedLines(q, {}, k2 ? K1 : lam).map(l=> l.tt), { lo: 20, hi: 140, w: 0.12, k2, seed: 3 }), q, lam), { shift, ...own } = A;
+    assert.deepEqual(own, P, `${name}, ${beam}: the CIF's own`);
+    why[name + ', ' + beam] = shift.why;
+  }
+  assert.deepEqual(Object.values(why), ['none', 'none', 'none', 'none', 'none', 'none', 'none', 'none', 'none'], JSON.stringify(why));
+  const sc = readXrdmlScanText(new Uint8Array(xrdml(0))), fx = refineAt({ x: sc.x, y: sc.y }, STO.cif, K1), { shift: fs0, ...fxOwn } = fx.A;
+  assert.deepEqual([fs0, fxOwn], [{ n: 7, why: 'none' }, fx.P], 'the fixture, Kα2 under its peaks, at Kα1');
+  // A shift within the doublet's reach (narrow lines, their Kα1 peaks resolved at high angle).
+  const nar = refineAt(linePat(shiftedLines(STO.cif, {}).map(l=> l.tt), { lo: 20, hi: 140, w: 0.06, k2: true, seed: 3, step: 0.005 }), STO.cif, K1).A.shift;
+  assert.match(H.shiftHtml(nar), /^<p class="txt-meta xrd-shift">The CIF's cell kept: the shift found \(cell \+0\.0[0-6]\d % \(± 0\.0\d\d\)\) moves no peak beyond what a Kα doublet under it can\.<\/p>$/);
+  // Two lines: two peaks named with confidence, three needed.
+  const two = shiftedLines(STO.cif, { c: 0.01 }, MONO).filter(l=> l.tt < 36), T = refineAt(linePat(two.map(l=> l.tt), { lo: 20, hi: 40, w: 0.12, k2: false, seed: 3 }), STO.cif, MONO), { shift: tS, ...tOwn } = T.A;
+  assert.deepEqual([tS, tOwn], [{ n: 2, why: 'few' }, T.P]);
+  assert.equal(H.shiftHtml(tS), '<p class="txt-meta xrd-shift">The CIF\'s cell kept: 2 peaks named with confidence, 3 needed.</p>');
+  // shiftOf on points made here: c 2.5 % beyond its bound; 0.05 % within the doublet's reach (r),
+  // taken where there is none (r 0); none significant.
+  const R0 = phaseReflections(prepOf(STO.cif, 'x.cif'), K1, 20, 140), noise = rng(9), pts = (c, z = 0)=> R0.map(q=> ({ x: M.shiftTt(q.tt, { c, z }) + 0.002*noise.n(), t: q.tt, s: 0.004 }));
+  const big = M.shiftOf(pts(0.025), 0);
+  assert.deepEqual([big.why, big.par, Math.abs(big.c - 0.025) < 1e-4], ['large', 'c', true]);
+  assert.match(H.shiftHtml(big), /^<p class="txt-meta xrd-shift">The CIF's cell kept: the shift found \(cell \+2\.50\d % \(± 0\.00\d\)(, zero [+−]0\.00\d° \(± 0\.00\d\))?\) is beyond 2 % in the cell or 0\.5° in the zero\.<\/p>$/);
+  assert.equal(M.shiftOf(pts(0, 0.6), 0).why, 'large', 'a zero beyond 0.5°');
+  const small = pts(0.0005);
+  assert.deepEqual([M.shiftOf(small, (KMEAN - K1)/K1).why, M.shiftOf(small, 0).why, M.shiftOf(small, 0).par], ['doublet', undefined, 'c']);
+  assert.equal(M.shiftOf(pts(0), 0).why, 'none');
+  assert.equal(H.shiftHtml({ n: 9, why: 'none' }), '<p class="txt-meta xrd-shift">The CIF\'s cell kept: no shift beyond 3 sd from its 9 peaks named with confidence.</p>');
+  // A peak 0.3° off its line (a Kα2 peak named, its Kα1 one beyond its tolerance): left out of the fit.
+  const odd = pts(0.004); odd[odd.length - 1] = { ...odd[odd.length - 1], x: odd[odd.length - 1].x + 0.3 };
+  const F = M.fitShift(odd, ['c']);
+  assert.deepEqual([F.n, odd.length - 1, Math.abs(F.c - 0.004) < 3*F.sd.c], [odd.length - 1, F.n, true]);
+  assert.equal(M.fitShift(odd.slice(0, 2), ['c', 'z']), null, 'fewer than two points more than the parameters');
+  // Taken: the words, and the hkl's titles with the CIF's 2θ.
+  const L = shiftedLines(STO.cif, { c: 0.003, z: -0.05 }, MONO), { A } = refineAt(linePat(L.map(l=> l.tt), { lo: 20, hi: 140, w: 0.12, k2: false, seed: 3 }), STO.cif, MONO);
+  assert.equal(H.shiftHtml(A.shift), `<p class="txt-meta xrd-shift">The cell shifted from the CIF's: cell +${(A.shift.c*100).toFixed(3)} % (± ${(A.shift.sd.c*100).toFixed(3)}), zero −${(-A.shift.z).toFixed(3)}° (± ${A.shift.sd.z.toFixed(3)}), from ${A.shift.n} peaks named with confidence.</p>`);
+  const r1 = A.rows.find(r=> r.label === '(100)'), q1 = r1.refl[0];
+  const t = H.peakTableHtml([r1.pk], { std: false, m: null, fp: { K: 0.9, lambda: MONO }, picked: null, st: { rawMean: 1, rawStd: NaN, rawN: 1, below: 0, outside: 0 }, A: { ...A, rows: [r1] } }, U);
+  assert.ok(t.includes(`<td title="Calculated 2θ, the cell shifted: ${q1.tt.toFixed(3)} (CIF ${q1.cif.tt.toFixed(3)})°">(100)</td>`), t);
+  assert.ok(t.includes(H.shiftHtml(A.shift)), 'the shift under the rule');
+});
+
 /* v576: the samples' CIFs saved once each. A state holds each distinct text once (cifTexts) and
    each sample its file's name and its text's place there; read back whole, v575's states
    (each sample its text) too, a reference to no text none. A Rietveld card keeping the
@@ -901,7 +1010,7 @@ test('the size chart by peak: each reflection by its hkl alone, whole; its speci
   assert.deepEqual(rows.map(r=> [r.label, r.name, r.sp]), [['(110)', 'SrTiO3 (110)', 0], ['(200)', 'SrTiO3 (200)', 0], ['(101)/(110)', 'BaTiO3 (101)/(110)', 1], ['(002)/(200)', 'BaTiO3 (002)/(200)', 1]]);
   const mctx = { measureText: t => ({ width: t.length*5.5 }) }, fit = U.barNames(mctx, rows.map(r=> r.label), 445, 55);
   assert.deepEqual(fit.labels, rows.map(r=> r.label), 'none cut');
-  assert.deepEqual(M.sizeSeries(rows, M.speciesOf(A)).map(m=> [m.name, m.color]), [['SrTiO3', '#3aa0ff'], ['BaTiO3', '#ff7a59']], 'the species, a colour each, in the legend');
+  assert.deepEqual(M.sizeSeries(rows, M.speciesOf(A)).map(m=> [m.name, m.color]), [['SrTiO3', '#e05f8a'], ['BaTiO3', '#2bb5a8']], 'the species, a colour each, in the legend');
 });
 
 test('the words: the warnings under the table, the chips, the note under the chart, a sample\'s CIF, labels escaped', ()=>{
@@ -955,7 +1064,7 @@ test('the words: the warnings under the table, the chips, the note under the cha
   assert.deepEqual(radios(html), [['-1', false, false, true, 'This sample\'s CIF: None'], ['0', false, false, true, 'This sample\'s CIF: SrTiO3'], ['1', true, false, true, 'This sample\'s CIF: BaTiO3']]);
   assert.ok(!/is-sel| disabled/.test(html) && html.includes('<button class="peak-del is-danger idle-dim rv-del" data-del="0" title="Remove the CIF: the samples that have it are left with None" aria-label="Remove SrTiO3">'));
   // (v629: each its key, its ticks' colour, by its place in the list; to v628 none)
-  assert.deepEqual([...html.matchAll(/<span class="rv-key" style="background:([^"]+)"><\/span><span class="rv-cif-f">([^<]+)/g)].map(m=> [m[1], m[2]]), [['#d4a72c', 'SrTiO₃'], ['#c77dff', 'BaTiO₃']]);
+  assert.deepEqual([...html.matchAll(/<span class="rv-key" style="background:([^"]+)"><\/span><span class="rv-cif-f">([^<]+)/g)].map(m=> [m[1], m[2]]), [['#e05f8a', 'SrTiO₃'], ['#2bb5a8', 'BaTiO₃']]);
   const noneRow = html.slice(0, html.indexOf('</div>') + 6);
   assert.ok(noneRow.startsWith('<div class="rv-cif rv-cif-none" data-sel="-1" tabindex="-1" aria-haspopup="menu" title="None: the sample has no species; its peaks are listed, not named, and the Results do not chart it">')
     && noneRow.endsWith('<span class="rv-cif-f">None</span></div>') && !/data-dl|data-del/.test(noneRow), noneRow);
@@ -1096,12 +1205,17 @@ test('the plot\'s hkl ticks: a sample with a CIF, at its assignment\'s reflectio
   const assign = (q, lam)=>{ const fp = { ...DEF, lambda: lam }, pr = M.processingOf(f, M.smoothingOf(f.x, f.y, fp), fp, [], [], U); return M.sampleAssign(f, pr, lam, q); };
   // The card's list: SrTiO₃ first, the tetragonal one a sample's beside it; each its place's colour, its key's.
   const list = [STO], cifs = [STO, { ...TET }, null];
-  assert.deepEqual(M.cifPhases(list, cifs).map(q=> [q.id, q.prep.name, q.color]), [[0, 'SrTiO3', '#d4a72c'], [1, 'BaTiO3', '#c77dff']]);
-  assert.deepEqual([M.cifColor(list, cifs, STO), M.cifColor(list, cifs, { ...TET }), M.cifColor(list, cifs, null), M.cifColor([], [], STO)], ['#d4a72c', '#c77dff', '', '']);
+  assert.deepEqual(M.cifPhases(list, cifs).map(q=> [q.id, q.prep.name, q.color]), [[0, 'SrTiO3', '#e05f8a'], [1, 'BaTiO3', '#2bb5a8']]);
+  assert.deepEqual([M.cifColor(list, cifs, STO), M.cifColor(list, cifs, { ...TET }), M.cifColor(list, cifs, null), M.cifColor([], [], STO)], ['#e05f8a', '#2bb5a8', '', '']);
+  // (v631: the card's own palette, CIF_COLORS, by the species' place in the list; two CIFs of one
+  // phase one species, one colour; the Rietveld card's own, PHASE_COLORS, apart)
+  assert.deepEqual(M.cifPhases([STO, { file: 'other.cif', cif: STO.cif.replace('data_', 'data_x') }, { ...TET }], []).map(q=> q.color), ['#e05f8a', '#e05f8a', '#2bb5a8']);
+  assert.deepEqual([...M.cifColors(M.cifPhases([{ ...TET }, STO], []))], [['BaTiO3', '#e05f8a'], ['SrTiO3', '#2bb5a8']]);
+  assert.deepEqual(M.CIF_COLORS.filter(c=> PHASE_COLORS.includes(c)).length < M.CIF_COLORS.length, true);
   for (const lam of [K1, 1.541838]){
-    const A = assign(STO, lam), T = M.anaTicks(f, A, '#d4a72c'), want = phaseReflections(prepOf(STO.cif, STO.file), lam, lo, hi).map(r=> r.tt);
+    const A = assign(STO, lam), T = M.anaTicks(f, A, '#e05f8a'), want = phaseReflections(prepOf(STO.cif, STO.file), lam, lo, hi).map(r=> r.tt);
     assert.equal(T.groups.length, 1, `λ ${lam}: one row`);
-    assert.deepEqual(T.groups[0], { name: 'SrTiO3', color: '#d4a72c', tt: want }, `λ ${lam}: the CIF's reflections in the scan, at λ`);
+    assert.deepEqual(T.groups[0], { name: 'SrTiO3', color: '#e05f8a', tt: want }, `λ ${lam}: the CIF's reflections in the scan, at λ`);
     assert.deepEqual(T.groups[0].tt, A.refl.map(r=> r.tt).filter(t=> t <= hi), `λ ${lam}: where the assignment puts them`);
     const named = A.rows.filter(r=> r.refl.length);
     assert.ok(named.length >= 6 && named.every(r=> r.refl.every(q=> q.tt > hi || T.groups[0].tt.includes(q.tt))), `λ ${lam}: each named peak's reflections ticked`);
@@ -1115,13 +1229,14 @@ test('the plot\'s hkl ticks: a sample with a CIF, at its assignment\'s reflectio
   assert.deepEqual(M.anaTicks(f, null, ''), { groups: [], fr: tickFrame(0, 1, 0), range: [lo, hi, 0, 1.1] });
   // The CIF changed: the tetragonal one's reflections, its colour, its name.
   const At = assign({ ...TET }, K1), Tt = M.anaTicks(f, At, M.cifColor(list, cifs, { ...TET }));
-  assert.deepEqual(Tt.groups, [{ name: 'BaTiO3', color: '#c77dff', tt: phaseReflections(prepOf(TETRA_CIF, TET.file), K1, lo, hi).map(r=> r.tt) }]);
+  assert.deepEqual(Tt.groups, [{ name: 'BaTiO3', color: '#2bb5a8', tt: phaseReflections(prepOf(TETRA_CIF, TET.file), K1, lo, hi).map(r=> r.tt) }]);
   assert.ok(Tt.groups[0].tt.length > M.anaTicks(f, assign(STO, K1), '').groups[0].tt.length, 'more lines: the tetragonal cell splits the cubic ones');
   // Drawn as the Rietveld card draws its own: a segment a reflection, the row's foot to its top, in
   // its colour, 1.2 px, named by the phase.
   const segs = [], plot = { segments: (xs, ys, color, width, meta)=> segs.push({ xs, ys, color, width, meta }) };
-  drawTicks(plot, [{ name: 'BaTiO3', color: '#c77dff', tt: [30, 40] }], Tt.fr);
-  assert.deepEqual(segs.map(q=> ({ ...q, ys: q.ys.map(v=> +v.toFixed(9)) })), [{ xs: [30, 30, 40, 40], ys: [-0.065, -0.02, -0.065, -0.02], color: '#c77dff', width: 1.2, meta: { label: 'BaTiO3', key: 'ticks/BaTiO3' } }]);
+  // (v631: the Scherrer card's over its peaks' lines, front)
+  drawTicks(plot, [{ name: 'BaTiO3', color: '#2bb5a8', tt: [30, 40] }], Tt.fr, true);
+  assert.deepEqual(segs.map(q=> ({ ...q, ys: q.ys.map(v=> +v.toFixed(9)) })), [{ xs: [30, 30, 40, 40], ys: [-0.065, -0.02, -0.065, -0.02], color: '#2bb5a8', width: 1.2, meta: { label: 'BaTiO3', key: 'ticks/BaTiO3', front: true } }]);
   segs.length = 0; drawTicks(plot, [], tickFrame(0, 1, 0));
   assert.deepEqual(segs, [], 'no row, nothing drawn');
 });
@@ -1243,7 +1358,7 @@ test('the card\'s markup: the samples\' and the standard\'s, the Results\' secti
   const evil = `"'><i data-x=1></i>`;
   assert.equal(H.stackLegendHtml([{ color: evil, label: evil }, { color: 'red', label: 'b' }], [1, 0], U),
     '<span><i style="background:red"></i>b</span><span><i style="background:&quot;&#39;&gt;&lt;i data-x=1&gt;&lt;/i&gt;"></i>&quot;&#39;&gt;&lt;i data-x=1&gt;&lt;/i&gt;</span>');
-  assert.equal(H.sizeLegendHtml(M.sizeSeries([{ sp: 0, rawBox: {}, corrBox: {} }], [evil]), U), `<span><i class="mk-box" style="background:#3aa0ff"></i>${U.esc(evil)}</span><span><i class="mk-box" style="background:#93cbff"></i>${U.esc(evil)} corr.</span>`);
+  assert.equal(H.sizeLegendHtml(M.sizeSeries([{ sp: 0, rawBox: {}, corrBox: {} }], [evil]), U), `<span><i class="mk-box" style="background:#e05f8a"></i>${U.esc(evil)}</span><span><i class="mk-box" style="background:#eea7bf"></i>${U.esc(evil)} corr.</span>`);
   assert.ok(H.PEAKS_INFO.startsWith('Per-sample view.') && H.STD_INFO.startsWith('A measured standard'));
 });
 
@@ -1303,7 +1418,17 @@ test('the card\'s markup: the samples\' and the standard\'s, the Results\' secti
    field against v628's over their 540 steps: in the 52 whose sample on show has a CIF, the plot
    its ticks' range and row after what it held (anaTicks); in the 67 whose list holds a CIF, each
    row its colour key (cifPhases); nothing else (the states, the tables, charts, CSVs, fields)
-   changed. */
+   changed. v631 wrote the same 10 anew (each sample's cell shift refined from its peaks,
+   refinedAssign; the card's CIFs in colours of its own, CIF_COLORS, one a species across the
+   card), checked field by field against v629's over their 540 steps: in the 67 whose list holds
+   a CIF, its rows' keys in the card's colours, nothing else of them; in the 58 whose size chart
+   has a series, its colours alone; in the 52 whose sample on show has a CIF, the line of its cell
+   under the table's rule (in 24 one peak named with confidence, 5 none: too few; 19 no shift
+   beyond 3 sd; one beyond 2 % and 0.5°, not taken) and its ticks in the card's colour; in 3 of
+   them (case 44, steps 6 to 8: the fixture's s5, its cell 0.175 % smaller than the CIF's) a cell
+   of −0.15 % (± 0.03) taken, its hkl's titles and its ticks where it puts the reflections, every
+   hkl and size as before; nothing else (the states, the names, the sizes, the CSVs, the fields,
+   the plots' curves) changed. */
 // The patterns: the fixture's, shorter (one at another step, one labelled with markup), and a standard.
 const casePat = (k, n, label, color)=>{ const sc = readXrdmlScanText(new Uint8Array(xrdml(k, { n }))); return { name: 's' + k + '.xrdml', label, color, x: sc.x, y: sc.y, ...(sc.varMul ? { varMul: sc.varMul } : {}) }; };
 export const CASE_PATS = [casePat(0, 900, 's0', '#3aa0ff'), casePat(1, 900, 's1', '#ff7a59'), casePat(2, 700, 'S<2> & "b"', 'red<"'), casePat(5, 900, 's5', '#5fcf6a'), casePat(11, 900, 's11', '#d4a72c')];
@@ -1490,12 +1615,15 @@ export function outputs(E){
   return o;
 }
 // A sample's assignment (v575: xrd-peaks.js assignOf), and what the size chart shows (sizeView).
-const asgOf = (E, k)=> E.std || !E.S.processed[k] ? null : M.sampleAssign(E.fs[k], E.S.processed[k], fpOf(E, k).lambda, E.S.cifs[k]);
+// (v631: its cell's shift refined, refinedAssign)
+const asgOf = (E, k)=> E.std || !E.S.processed[k] ? null : M.refinedAssign(E.fs[k], E.S.processed[k], fpOf(E, k).lambda, E.S.cifs[k]);
 function sizeView(E, instr){
   const S = E.S, fs = E.fs, fps = fs.map((_, k)=> fpOf(E, k)), A = fs.map((_, k)=> asgOf(E, k));
   const byPeak = M.sizeRows('peak', fs, A, S.processed, fps, instr, U), ok = byPeak.length > 0, by = ok ? S.sizeBy : 'sample';
   const rows = by === 'peak' ? byPeak : M.sizeRows('sample', fs, A, S.processed, fps, instr, U);
-  return { A, ok, by, rows, SER: M.sizeSeries(rows, M.speciesOf(A)) };
+  // (v631: each species in its colour in the card's list)
+  const col = M.cifColors(M.cifPhases(S.list, S.cifs));
+  return { A, ok, by, rows, SER: M.sizeSeries(rows, M.speciesOf(A), name => col.get(name)) };
 }
 // A card's Results: the stack (its legend, range and traces), the size chart.
 function results(E, instr){

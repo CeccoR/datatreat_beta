@@ -644,7 +644,7 @@ test('what the views are drawn from: the keys, the pattern\'s frame and ticks, t
   // Drawn by one code (drawTicks), a row a phase, k-th under the (k−1)-th, in its colour, named.
   const segs = [];
   M.drawTicks({ segments: (xs, ys, color, width, meta)=> segs.push([xs, ys, color, width, meta]) }, [{ name: 'A', color: '#111', tt: [20] }, { name: 'B', color: '#222', tt: [25, 30] }], fr);
-  assert.deepEqual(segs, [[[20, 20], [3.5, 8], '#111', 1.2, { label: 'A', key: 'ticks/A' }], [[25, 25, 30, 30], [-3, 1.5, -3, 1.5], '#222', 1.2, { label: 'B', key: 'ticks/B' }]]);
+  assert.deepEqual(segs, [[[20, 20], [3.5, 8], '#111', 1.2, { label: 'A', key: 'ticks/A', front: false }], [[25, 25, 30, 30], [-3, 1.5, -3, 1.5], '#222', 1.2, { label: 'B', key: 'ticks/B', front: false }]], 'with the data (the Rietveld card\'s: v631, front only where asked)');
   // The stacked plot: global, local and none.
   const g = { name: 'g', color: '#111', x: [10, 20, 30] }, h = { name: 'h', color: '#222', x: [30, 15, 50] };
   const shown = [{ f: g, y: [1, 4, 2] }, { f: h, y: [0, 2, 1] }];

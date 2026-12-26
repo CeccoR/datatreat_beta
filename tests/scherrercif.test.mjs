@@ -137,7 +137,7 @@ test('a CIF a sample, chosen in the card\'s list (v606), None at its top (v617):
     assert.deepEqual([t.head.includes('hkl'), t.rows.length, t.rule, await shown(page)], [false, 7, null, 'None']);
     assert.deepEqual(await cifFiles(page), ['SrTiO3.cif', 'BaTiO3_tetra.cif', null]);
     let c = await chart(page);
-    assert.deepEqual([c.shown, c.legend, c.names, c.boxes, c.note, c.chips], [true, ['SrTiO3', 'BaTiO3'], ['s00', 's01'], ['#3aa0ff', '#ff7a59'], 'Not charted, no CIF: s02.', ['sample', 'peak']]);
+    assert.deepEqual([c.shown, c.legend, c.names, c.boxes, c.note, c.chips], [true, ['SrTiO3', 'BaTiO3'], ['s00', 's01'], ['#e05f8a', '#2bb5a8'], 'Not charted, no CIF: s02.', ['sample', 'peak']]);
     assert.ok(c.least >= 6.5, `a box of several sizes, at least the mean's cross tall: ${c.least}`);
     // By peak: a box per species' reflection, over its samples (one each here): each seen in
     // its colour, its name its hkl alone, whole (v576); its species its colour's, in the legend.
@@ -145,7 +145,7 @@ test('a CIF a sample, chosen in the card\'s list (v606), None at its top (v617):
     c = await chart(page);
     const TET_HKL = TET, byPeak = [...HKL.map(h=> 'SrTiO3 ' + h), ...TET_HKL.map(h=> 'BaTiO3 ' + h)];
     assert.deepEqual(c.names, [...HKL, ...TET_HKL]);
-    assert.deepEqual([c.legend, c.boxes, c.least >= 6.5], [['SrTiO3', 'BaTiO3'], [...HKL.map(()=> '#3aa0ff'), ...TET_HKL.map(()=> '#ff7a59')], true], `one sample a box, seen: ${c.least} px`);
+    assert.deepEqual([c.legend, c.boxes, c.least >= 6.5], [['SrTiO3', 'BaTiO3'], [...HKL.map(()=> '#e05f8a'), ...TET_HKL.map(()=> '#2bb5a8')], true], `one sample a box, seen: ${c.least} px`);
     // The CSVs: the species and hkl of each peak, the sizes by species and hkl.
     const z = filesOf(await download(page, ()=> page.click('.proj-csv')));
     const pk = z['peaks.csv'], colOf = h => pk.slice(1).map(r=> r[pk[0].indexOf(h)]).filter(v=> v !== '');
