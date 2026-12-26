@@ -3,10 +3,45 @@
    trace's download gives and the list's zip, where a row dragged lands, which file a file
    dragged by its grip would land on; the rows of several files, paired by their names and by
    a file's grip (v581: GC's and EPR's, out of v580's gc-pair.js); a row's actions and its
-   menu (v579). Plain functions
-   with no page: utils.js's fileOf (the name of the file a trace comes from) and isIncluded
-   handed in as U. The list itself: utils.js; its markup: filelist-html.js.
+   menu (v579); a file of several samples, a record each (v633). Plain functions with no page:
+   utils.js's isIncluded and fileOf (below: the name of the file a trace comes from) handed in as
+   U. The list itself: utils.js; its markup: filelist-html.js.
 ========================================================= */
+
+/* ---- A file of several samples (v633, the user's request: DRS's files of samples side by
+   side, Custom's reading shared, textdata.js readSeries) ----
+   A module's reader (modkit.js dropText's `read`) may give a file's samples as one reading,
+   { samples: [d, …], skipped? }: each d what the reading of a file of one sample gives, with its
+   place k among the file's series and, where the file names it, its `label`; `skipped`, the
+   words of the series it left out (the drop says them to check). Each sample is a record of its
+   own in the trace list (samplesOf): named "<file> · <k + 1>", a key of its own that keeps its
+   file's name; its file's name in `src` (the list's FILE; its download gives that whole file,
+   whose bytes its samples share, and the list's zip takes it once; a drop of that name again is
+   "already loaded"; the Import Options set it, its samples with it); its place in `k` (the
+   sample it is again, as its bytes are read once more: sampleOf); labelled with its own name,
+   else "<the file's name, its extension off> · <k + 1>". Each is removed, left out, renamed and
+   coloured on its own row, as any trace; its file is gone with its last sample. A reading of one
+   sample is one record, named after its file, as ever. */
+// The name of the file a trace comes from: its `src`, else its own name (to v632 utils.js's and modkit.js's each).
+export const fileOf = f => typeof f.src === 'string' && f.src ? f.src : f.name;
+// The records of a file's reading `data` (above), its name `name`: [{ name, label, src?, k?, ...d }].
+export function samplesOf(name, data){
+  const base = name.replace(/\.[^.]+$/, '');
+  if (!data.samples) return [{ name, label: base, ...data }];
+  return data.samples.map(d=> ({ name: `${name} · ${d.k + 1}`, src: name, label: `${base} · ${d.k + 1}`, ...d }));
+}
+// The sample of a file's reading (data) that a record f is (its place k; none, the first): what
+// it reads as, or { error } where the reading holds it no more (or holds none: its error).
+export function sampleOf(data, f){
+  const k = Number.isInteger(f.k) ? f.k : 0, d = data.error ? data : data.samples ? data.samples.find(s=> s.k === k) : k ? null : data;
+  return d || { error: `its sample ${k + 1} is not read in it` };
+}
+// The records of a list by their file (fileOf), in the order of each file's first: [[file, records]].
+export function bySource(all){
+  const by = new Map();
+  for (const f of all){ const k = fileOf(f); if (!by.has(k)) by.set(k, []); by.get(k).push(f); }
+  return [...by];
+}
 
 /* A trace's original files, byte for byte: its bytes in `rawBytes`, or a `rawFiles` list
    (e.g. EPR's .dsc + .dta pair); under its file's own name, `src`, where the trace has a name

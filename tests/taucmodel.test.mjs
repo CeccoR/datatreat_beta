@@ -18,7 +18,10 @@
    v555's tauc.js gave them, run from its source on a page of stubs: their digests in
    tests/golden/taucmodel.json (npm run test:update writes them anew after a change meant
    to alter them). utils.js's and modkit.js's helpers, which need a page to load, are taken
-   from their source as they stand there. Under two seconds. */
+   from their source as they stand there. v633: a file of several samples side by side (a
+   sample each, its name, quantity and unit, one left out, a y before any wavelength refused;
+   a record read again as its own sample, one its file holds no more said, its bytes taken
+   back by its sample, its file's row in the Import Options). Under two seconds. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -174,7 +177,11 @@ test('a file read: the standard format, the Cary\'s %R, a header naming its colu
   // (v630: another unit, converted to nm; one not read, said)
   assert.deepEqual(M.readDrs('Wavelength (eV),F(R)\n3.5,0.5\n').wl, [1239.842/3.5]);
   assert.deepEqual(M.readDrs('Wavelength (furlongs),F(R)\n3.5,0.5\n'), { error: 'its header names the x in a unit not read (Wavelength (furlongs))' });
-  assert.deepEqual(M.readDrs('Wavelength,F(R),%R\n350,0.5,40\n'), { error: 'which columns to read cannot be told: its header names both F(R) and %R' });
+  // (v633: F(R) and %R under one wavelength, two samples side by side; two wavelengths before one y, refused)
+  assert.deepEqual(M.readDrs('Wavelength,F(R),%R\n350,0.5,40\n'), { samples: [
+    { wl: [350], FR: [0.5], warn: true, how: 'its header names F(R) (“F(R)”), read as F(R); one of 2 samples side by side', k: 0 },
+    { wl: [350], FR: [(1 - 0.4)**2/(2*0.4)], warn: true, how: 'its header names the reflectance in % (“%R”), read as %R; one of 2 samples side by side', read: 'R%', k: 1 }] });
+  assert.deepEqual(M.readDrs('Wavelength,nm,F(R)\n350,350,0.5\n'), { error: 'which columns to read cannot be told: its header names 2 wavelength columns' });
   assert.deepEqual(M.readDrs('Wavelength,F(R)\n350,-1\n'), { error: 'no point with a physical value: 1 point left out: 1 with F(R) < 0' });
   // A file a project holds without its bytes: its points with a finite number and a wavelength
   // above 0, its notes as they were (a field of no kind left out).
@@ -184,6 +191,42 @@ test('a file read: the standard format, the Cary\'s %R, a header naming its colu
   assert.ok(Number.isNaN(M.reflOf(-0.1)));
   near(M.reflOf((1 - 0.4)**2/(2*0.4)), 40, 1e-12, 'R of F(R)');
   assert.equal(M.withHv({ wl: [1239.842] }).hv[0], 1);
+});
+
+/* v633: a file of several samples side by side (sideBySide, Custom's reader): each y column a
+   sample against the wavelength before it, its quantity and its x's unit its own columns', its
+   name over its pair, else DataTreat's own column's, else none; a sample with no point left out,
+   said (none left: refused); a y before any wavelength, refused. A record of one read again from
+   its bytes as its own sample (restoredFile, by k); one its file no longer holds, its spectrum
+   kept, said; its bytes taken back by its sample (backOf); the Import Options' row of its file. */
+test('several samples side by side: a sample each, its name, its quantity, one left out; a record read again as its sample (v633)', ()=>{
+  const dt = 'wavelength_nm_A,R_percent_A,energy_eV_B,FR_B,wavelength_nm_C,FR_C\n400,50,3,0.5,400,-1\n500,60,2.5,0.4,,\n';
+  const r = M.readDrs(dt);
+  assert.deepEqual(r.samples.map(s=> [s.k, s.label, s.read, s.wl.map(w=> +w.toFixed(3)), s.FR.map(v=> +v.toFixed(6))]),
+    [[0, 'A', 'R%', [400, 500], [0.25, (0.4*0.4/1.2).toFixed(6)*1]], [1, 'B', undefined, [413.281, 495.937], [0.5, 0.4]]]);
+  assert.equal(r.samples[1].how, 'its header names F(R) (“FR_B”), read as F(R); its x in eV (“energy_eV_B”), converted to nm; one of 3 samples side by side');
+  assert.deepEqual(r.skipped, ['its sample 3 (C) left out: no point with a physical value: 1 point left out: 1 with F(R) < 0']);
+  assert.deepEqual(M.readDrs('Wavelength,F(R),Wavelength,F(R)\n400,-1,400,-2\n'), { error: 'its sample 1 left out: no point with a physical value: 1 point left out: 1 with F(R) < 0; its sample 2 left out: no point with a physical value: 1 point left out: 1 with F(R) < 0' });
+  assert.deepEqual(M.readDrs('F(R),Wavelength,F(R)\n0.5,400,0.4\n'), { error: 'which columns to read cannot be told: its header names 2 F(R) columns' });
+  // The quantity set for the file: every sample's.
+  assert.deepEqual(M.readDrs(dt, { text: null, q: 'F', x: '' }).samples.map(s=> s.FR[0]), [50, 0.5]);
+  // A record of a sample, its bytes read again (as a project opens): its own sample.
+  const bytes = new TextEncoder().encode(dt), rec = k => ({ name: 'dt.csv · ' + (k + 1), src: 'dt.csv', k, label: 'mine', rawBytes: bytes, wl: [1], FR: [1] });
+  const g = M.restoredFile(U, rec(1));
+  assert.deepEqual([g.wl, g.FR, g.label, g.k, g.how], [r.samples[1].wl, r.samples[1].FR, 'mine', 1, r.samples[1].how]);
+  const gone = M.restoredFile(U, rec(2));
+  assert.deepEqual([gone.wl, gone.FR], [[1], [1]], 'its file holds it no more: its spectrum kept');
+  assert.equal(M.heldNote(rec(2)), 'its bytes no longer read: its sample 3 is not read in it: its data are those the project holds');
+  assert.equal(M.heldNote(rec(1)), '');
+  // Its bytes taken back: by its sample's spectrum.
+  const lost = { ...rec(1), rawBytes: null, wl: r.samples[1].wl, FR: r.samples[1].FR };
+  assert.equal(M.backOf({ name: 'dt.csv', data: r, bytes }, lost).rawBytes, bytes);
+  assert.equal(M.backOf({ name: 'dt.csv', data: r, bytes }, { ...lost, k: 0 }), null, 'another sample\'s spectrum');
+  assert.equal(M.backOf({ name: 'other.csv', data: r, bytes }, lost), null);
+  // The window's row: the file, its samples' names and how they were read.
+  const fs = r.samples.map(s=> ({ ...s, src: 'dt.csv', rawBytes: bytes }));
+  assert.deepEqual(M.importRow('dt.csv', fs), { name: 'dt.csv', read: `A: ${r.samples[0].how}; B: ${r.samples[1].how}` });
+  assert.deepEqual(M.importRow('dt.csv', fs, { text: { enc: '', sep: ';', dec: '', skip: 0 }, q: '', x: '' }).bad, true);
 });
 
 test('a card\'s parameters and lines: all and one, values that are no number, a file taken back in, the toggle, the fields, the suggestion', ()=>{

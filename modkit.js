@@ -1,7 +1,7 @@
 import { esc, fileAlertHtml, notesHtml, fileLine, NOT_READ, bytesOf, includedOf, setIncluded, removeFileAt, moveFileTo, renderUnifiedFileList, setTabLoaded, setupDropzone, registerHistory, registerTabRedraw, registerCsvExport, csvLine, nextColor, colorOf, takeBack } from './utils.js';
 import { createDeck } from './cards.js';
 import { markSeen, keepSeen, thrownWhy, withBytes, backFix } from './alerts.js';
-import { dropPart } from './filelist-model.js';
+import { dropPart, fileOf, samplesOf } from './filelist-model.js';
 import { optsIn, optsOut, optsFor, withField, readerOf } from './importopts-model.js';
 import { importOpts } from './importopts.js';
 
@@ -127,7 +127,7 @@ export function moduleKit(mod, o){
   const notes = ()=> o.notes ? o.notes() : [];
   const kit = { all, files };
   // Its Import Options (none: every file read as the module reads it by itself).
-  const io = o.importOpts, fileKey = f => typeof f.src === 'string' && f.src ? f.src : f.name;
+  const io = o.importOpts;
   kit.opts = io ? optsIn(io, null) : null;
   kit.optsFor = name => io ? optsFor(io, kit.opts, name) : null;
 
@@ -220,15 +220,17 @@ export function moduleKit(mod, o){
      why). A file whose bytes cannot be read (gone from the disk: utils.js NOT_READ) or
      whose reader throws is left out with why, not the rest of the drop (to v566 a file
      gone from the disk ended the drop with no word, the files read before it unseen). A
-     name already loaded is not loaded again, but where it is a file of the list without its
-     bytes, the same (o.back): those taken back (v604, BYTES BACK below). Each record is
-     { name, label, ...what it holds, color, rawBytes } (the file as it came, for its
-     download); then `done(had)`, `had` the files there were. `more`: { names() the names
-     loaded beside the records' own (GC's files paired inside a row, Iodometry's files of
-     its traces), collect(records) to place the records read instead of adding each (GC
-     pairs them, Iodometry makes a trace a pair of columns), giving the lines the drop
-     leaves to check (kit.said's `check`), none: why a file the reader gives null for is not
-     read }.
+     name already loaded (a record's, or the file of its samples: fileOf) is not loaded again,
+     but where it is a file of the list without its bytes, the same (o.back): those taken back
+     (v604, BYTES BACK below). Each record is { name, label, ...what it holds, color, rawBytes }
+     (the file as it came, for its download); a reading of several samples side by side
+     ({ samples }, v633: DRS's) a record each, its file in `src` and its place in `k`
+     (filelist-model.js samplesOf), the series it left out (`skipped`) said to check; then
+     `done(had)`, `had` the files there were. `more`: { names() the names loaded beside the
+     records' own and their files' (GC's files paired inside a row), collect(records) to
+     place the records read instead of adding each (GC pairs them, Iodometry makes a trace a
+     pair of columns), giving the lines the drop leaves to check (kit.said's `check`), none:
+     why a file the reader gives null for is not read }.
      The files the reader refused (v630) are kept with their bytes till the next drop, and
      tried again as the Import Options change (kit.retry): those read then are loaded, a
      step of their own, the others said again. */
@@ -239,17 +241,19 @@ export function moduleKit(mod, o){
   };
   // (the files read, [{ name, bytes, loaded }]: placed, and said with the files not read, `bad`, and those loaded already)
   function place(entries, bad, dup){
-    const had = all.length, got = [], back = [];
+    const had = all.length, got = [], back = [], skipped = [];
     refused = [];
     for (const { name, bytes, loaded } of entries){
       const data = readOne(name, bytes);
       if (loaded){ const put = data && !data.error && (x => o.back({ name, data, bytes }, x)); if (put && withBytes(all, put) !== all) back.push(put); else dup.push(name); continue; }
       if (!data || data.error){ refused.push({ name, bytes, why: data ? data.error : drop.more.none || 'not a file this module reads' }); continue; }
-      got.push({ name, label: name.replace(/\.[^.]+$/, ''), ...data, color: nextColor([...all, ...got]), rawBytes: bytes });
+      const { skipped: out = [], ...read } = data;
+      for (const r of samplesOf(name, read)) got.push({ ...r, color: nextColor([...all, ...got]), rawBytes: bytes });
+      skipped.push(...out.map(w=> fileLine(name, w)));
     }
     // (the bytes taken back first: what the tab was saved as, with them, is its state then; what
     // the module says of its list so, first to check: o.backList)
-    let check = back.length ? kit.takeBack(back) : [];
+    let check = [...(back.length ? kit.takeBack(back) : []), ...skipped];
     if (drop.more.collect) check = [...check, ...drop.more.collect(got)]; else got.forEach(kit.add);
     kit.said([...bad, ...refused.map(r=> fileLine(r.name, r.why))], dup, check);
     return { had, any: got.length > 0 || back.length > 0 };
@@ -257,7 +261,7 @@ export function moduleKit(mod, o){
   kit.dropText = (read, done, more = {})=>{
     drop = { read, done, more };
     setupDropzone($(mod + 'Dropzone'), $(mod + 'Files'), async list=>{
-      const names = new Set([...all.map(f=> f.name), ...(more.names ? more.names() : [])]), entries = [], dup = [];
+      const names = new Set([...all.map(f=> f.name), ...all.map(fileOf), ...(more.names ? more.names() : [])]), entries = [], dup = [];
       unread = [];
       for (const f of list){
         const loaded = names.has(f.name);
@@ -272,7 +276,7 @@ export function moduleKit(mod, o){
   // The last drop's files the reader refused, read again (the Import Options changed): those read loaded.
   kit.retry = ()=>{
     if (!drop || !refused.length) return;
-    const taken = new Set([...all.map(fileKey), ...(drop.more.names ? drop.more.names() : [])]), was = opened;
+    const taken = new Set([...all.map(fileOf), ...(drop.more.names ? drop.more.names() : [])]), was = opened;
     const r = place(refused.filter(e=> !taken.has(e.name)).map(e=> ({ ...e, loaded: false })), unread, []);
     opened = was;
     if (r.any) drop.done(r.had); else kit.drawAlerts();
@@ -293,7 +297,7 @@ export function moduleKit(mod, o){
      takes it (o.backList, v622), then in every state of the history and the project (utils.js
      takeBack, o.backState), none of it a change of the user's; what the module says of it,
      lines. Its done() draws the list again. ---- */
-  const lacking = name => !!o.back && all.some(r=> (o.pairs ? o.pairs.files(r) : [r]).some(x=> x.name === name && !(x.rawBytes instanceof Uint8Array)));
+  const lacking = name => !!o.back && all.some(r=> (o.pairs ? o.pairs.files(r) : [r]).some(x=> fileOf(x) === name && !(x.rawBytes instanceof Uint8Array)));
   kit.takeBack = puts =>{
     const fix = backFix(puts), state = o.backState || (s => s);
     all.splice(0, all.length, ...fix(all));
@@ -318,7 +322,7 @@ export function moduleKit(mod, o){
     else if (!isObj(g.held)) g.held = {};
     // (its marks of what was said of it seen: those that are one, alerts.js seenIn)
     keepSeen(g);
-    try { return o.file ? o.file(g, kit.optsFor(fileKey(g))) : g; } catch(e){ return null; }
+    try { return o.file ? o.file(g, kit.optsFor(fileOf(g))) : g; } catch(e){ return null; }
   };
   const snap = ()=>{ const io0 = io && optsOut(io, kit.opts); return { files: all.map(f=> ({ ...f })), ...o.snapshot(), ...(io0 && { importOpts: io0 }) }; };
   // (`keep`: an Import Options change, the drop's alerts kept)

@@ -28,6 +28,7 @@
    What a module's Import Options set (v630, importopts-model.js): the encoding, the separator,
    the decimal mark and the lines skipped at the top, each Automatic by default (all of the
    above); textReader gives the reader of a format, readXY, readTable and readColumns take it.
+   Several series side by side in one table (v633, Custom's reading shared): readSeries, below.
    No DOM here: the tests run it in Node.
 ========================================================= */
 
@@ -286,4 +287,90 @@ export function nameUnit(s){
   const m = /^(.*?)\s*(?:\(([^()]*)\)|\[([^[\]]*)\])$/.exec(s) || /^(.+?)\s+\/\s+(\S.*)$/.exec(s);
   if (!m || !m[1].trim()) return { name: s, unit: '' };
   return { name: m[1].trim(), unit: (m[2] ?? m[3] ?? '').trim() };
+}
+
+/* ---- SERIES SIDE BY SIDE (Custom's, v529; shared from v633) ----
+   A table readColumns reads holds one series or several side by side: Origin's and the
+   spreadsheets' tables, an instrument's export of several samples (the Cary's: each sample's
+   name over its pair of columns), DataTreat's own exports of several samples. Each series is a
+   y column read against an x column, by the columns' roles: 'x', 'y', 'ex' (an error of x), 'ey'
+   (an error of y) or '' (not read). Each y belongs to the x before it (none: the row number is
+   its x), each error of y to the y before it, each error of x to the x before it; one error at
+   most a column. Custom sets the roles by hand (fig-model.js: its Data table), DRS reads its
+   files of several samples so (tauc-model.js); any module may: readSeries does it all, from a
+   file's lines to its series' points. */
+// The roles by default: the first column the x, the others y.
+export const defRoles = n => Array.from({ length: n }, (_, i)=> i ? 'y' : 'x');
+/* Roles made to hold: an error with no column of its own before it, or one past the first
+   of its column, a y. */
+export function fixRoles(r){
+  const out = r.slice();
+  let hasX = false, hasY = false, exUsed = false, eyUsed = false;
+  out.forEach((v, i)=>{
+    if (v === 'x'){ hasX = true; exUsed = false; }
+    else if (v === 'y'){ hasY = true; eyUsed = false; }
+    else if (v === 'ey'){ if (!hasY || eyUsed){ out[i] = 'y'; hasY = true; eyUsed = false; } else eyUsed = true; }
+    else if (v === 'ex'){ if (!hasX || exUsed){ out[i] = 'y'; hasY = true; eyUsed = false; } else exUsed = true; }
+  });
+  return out;
+}
+/* The series of some roles, one a y: its column (col), its x's (x; -1: the row number) and its
+   errors' (ey, ex; -1: none). (an x's error is its own wherever it stands after it, before the
+   next x) */
+export function seriesCols(roles){
+  const out = [], exOf = new Map();
+  let x = -1, last = null;
+  roles.forEach((v, i)=>{
+    if (v === 'x') x = i;
+    else if (v === 'ex'){ if (x >= 0) exOf.set(x, i); }
+    else if (v === 'y') out.push(last = { col: i, x, ey: -1 });
+    else if (v === 'ey' && last) last.ey = i;
+  });
+  return out.map(s=> ({ ...s, ex: exOf.has(s.x) ? exOf.get(s.x) : -1 }));
+}
+/* A table's first roles (t: readColumns'): where `kind`, a module's reading of a column's name
+   ('x', 'y' or '': DRS's wavelength, and F(R) or a reflectance), names an x and a y in its
+   header, each column as it names it; else, with a line of series' titles over its header, each
+   title opening a group, its first column the x and the others, up to the next title, its y
+   ("series 1",,,"series 2": x y y x); else the defaults. */
+export function firstRoles(t, kind){
+  const k = kind && t.head ? t.head.map(s=> kind(s) || '') : [];
+  if (k.includes('x') && k.includes('y')) return k;
+  return t.titles ? fixRoles(t.titles.map(v=> v !== '' ? 'x' : 'y')) : defRoles(t.n);
+}
+/* A column's name from the titles: its group's title, with the column's own name (its
+   header's, nameUnit) when the group has several columns past its x ('' with no titles). */
+export function titleName(t, c){
+  if (!t.titles) return '';
+  let g = c;
+  while (g >= 0 && t.titles[g] === '') g--;
+  if (g < 0) return '';
+  let end = g + 1;
+  while (end < t.n && t.titles[end] === '') end++;
+  const h = t.head && t.head[c] ? nameUnit(t.head[c]).name : '';
+  return end - g > 2 ? `${t.titles[g]} – ${h || 'column ' + (c + 1)}` : t.titles[g];
+}
+// A table's columns as numbers, each cell as the reader R's parseNum reads it (NaN: none).
+export const columnNums = (t, R = AUTO)=> Array.from({ length: t.n }, (_, c)=> t.rows.map(r=> R.parseNum(r[c])));
+/* A file's series side by side, from its lines (textLines'): its table (readColumns, the reader
+   R of its format), its roles (firstRoles, `kind` the module's reading of a column's name; none:
+   the titles', else the defaults), and each series (seriesCols): its columns, its name (its
+   title, titleName; else its header's name; else '') and its points, the rows whose x and y both
+   read as numbers (`xs`, `ys`; the row number its x where it has none), with every row's two
+   cells as they stand (`rows`: a module that says what it left out reads them). Columns of
+   unequal lengths are read as such: a series ends where its cells do (a trailing empty cell, a
+   shorter column's, is none).
+   → { sep, n, head, titles, roles, series: [{ col, x, ey, ex, name, rows, xs, ys }] } or null
+   (no table). */
+export function readSeries(lines, R = AUTO, kind){
+  const t = readColumns(lines, R);
+  if (!t) return null;
+  const roles = firstRoles(t, kind), nums = columnNums(t, R);
+  const series = seriesCols(roles).map(s=>{
+    const xs = [], ys = [], X = s.x >= 0 ? nums[s.x] : null, Y = nums[s.col];
+    Y.forEach((y, i)=>{ const x = X ? X[i] : i + 1; if (Number.isFinite(x) && Number.isFinite(y)){ xs.push(x); ys.push(y); } });
+    return { ...s, name: titleName(t, s.col) || (t.head ? nameUnit(t.head[s.col]).name : ''),
+      rows: t.rows.map((r, i)=> [s.x >= 0 ? r[s.x] : String(i + 1), r[s.col]]), xs, ys };
+  });
+  return { sep: t.sep, n: t.n, head: t.head, titles: t.titles, roles, series };
 }

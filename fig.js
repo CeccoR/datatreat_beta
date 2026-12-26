@@ -6,7 +6,7 @@ import { plotWrap, viewOf, setView, valueBars } from './modcharts.js';
 import { snavHtml, snav } from './snav.js';
 import * as M from './fig-model.js';
 import * as H from './fig-html.js';
-import { numText } from './textdata.js';
+import { numText, firstRoles } from './textdata.js';
 
 /* =========================================================
    CUSTOM MODULE (v527; named Figure to v530: its key, 'fig', and its projects' kept)
@@ -168,7 +168,7 @@ function redrawTab(S){
 function wireDrop(S){
   S.kit.dropText((text, bytes, x)=>{
     const t = M.tableAs(bytes, x, text);
-    return t ? M.withFmt({ roles: M.firstRoles(t), names: {} }, x) : { error: 'no column of numbers found' };
+    return t ? M.withFmt({ roles: firstRoles(t), names: {} }, x) : { error: 'no column of numbers found' };
   }, had =>{
     const src = shownFile(S);
     if (S.same && src) M.giveRoles(S.allFiles.slice(had), src);

@@ -19,7 +19,7 @@
    boxStats, meanArr, stdArr, barNames } (fig.js U; dataKept: utils.js keeper's for
    the series, 'fig-series').
 ========================================================= */
-import { textLines, readColumns, nameUnit, textReader } from './textdata.js';
+import { textLines, readColumns, nameUnit, textReader, defRoles, fixRoles, seriesCols, firstRoles, titleName, columnNums } from './textdata.js';
 import { readingsBy, isAuto } from './importopts-model.js';
 import { fixed } from './db.js';
 
@@ -36,8 +36,7 @@ const AUTO_X = { text: null };
 export function readTableText(text, x = AUTO_X){
   const R = textReader(x.text), t = readColumns(textLines(text), R);
   if (!t) return null;
-  return { ...t, heads: t.head ? t.head.map(nameUnit) : null, isNum: R.isNum,
-    nums: Array.from({ length: t.n }, (_, c)=> fixed(t.rows.map(r=> R.parseNum(r[c])))) };
+  return { ...t, heads: t.head ? t.head.map(nameUnit) : null, isNum: R.isNum, nums: columnNums(t, R).map(fixed) };
 }
 const tables = readingsBy();
 // A file's bytes read with the options x (text: the bytes decoded so already): its table, or null.
@@ -59,25 +58,10 @@ export function importRow(f, x){
 }
 
 /* ---- The columns' roles (Origin-like) ----
-   x, y, an error of x, an error of y, or none (''). Several x may be: each y belongs to the
-   x before it (none: the row number is its x), each error of y to the y before it, each
-   error of x to the x before it; one error at most a column. By default the first column
-   is x and the others y. */
+   x, y, an error of x, an error of y, or none (''): textdata.js's (v633: shared, Custom's to
+   v632), each y the x before it's (none: the row number), each error its column's. By default
+   the first column is x and the others y (defRoles); fixRoles makes them hold. */
 export const ROLES = { x: 'x', y: 'y', ex: 'err x', ey: 'err y', '': '—' };
-export const defRoles = n => Array.from({ length: n }, (_, i)=> i ? 'y' : 'x');
-/* Roles made to hold: an error with no column of its own before it, or one past the first
-   of its column, a y. */
-export function fixRoles(r){
-  const out = r.slice();
-  let hasX = false, hasY = false, exUsed = false, eyUsed = false;
-  out.forEach((v, i)=>{
-    if (v === 'x'){ hasX = true; exUsed = false; }
-    else if (v === 'y'){ hasY = true; eyUsed = false; }
-    else if (v === 'ey'){ if (!hasY || eyUsed){ out[i] = 'y'; hasY = true; eyUsed = false; } else eyUsed = true; }
-    else if (v === 'ex'){ if (!hasX || exUsed){ out[i] = 'y'; hasY = true; eyUsed = false; } else exUsed = true; }
-  });
-  return out;
-}
 /* Column i given role v: an error set where its column already had one turns that one,
    the error it had, into a y (and the roles made to hold: fixRoles). */
 export function setRole(roles, i, v){
@@ -91,37 +75,8 @@ export function setRole(roles, i, v){
   }
   return fixRoles(r);
 }
-// The series of some roles, one a y: its column, its x (-1: the row number) and errors (-1: none).
-// (an x's error is its own wherever it stands after it, before the next x)
-export function seriesCols(roles){
-  const out = [], exOf = new Map();
-  let x = -1, last = null;
-  roles.forEach((v, i)=>{
-    if (v === 'x') x = i;
-    else if (v === 'ex'){ if (x >= 0) exOf.set(x, i); }
-    else if (v === 'y') out.push(last = { col: i, x, ey: -1 });
-    else if (v === 'ey' && last) last.ey = i;
-  });
-  return out.map(s=> ({ ...s, ex: exOf.has(s.x) ? exOf.get(s.x) : -1 }));
-}
 // The roles of `src` given to a file of n columns, by position; those beyond it as by default.
 export const rolesLike = (src, n)=> fixRoles(defRoles(n).map((d, c)=> c < src.length ? src[c] : d));
-/* A file's first roles: with a line of series' titles over its header (textdata.js
-   readColumns), each title opens a group, its first column the x and the others, up to the
-   next title, its y ("series 1",,,"series 2": x y y x); else the defaults. */
-export const firstRoles = t => t.titles ? fixRoles(t.titles.map(v=> v !== '' ? 'x' : 'y')) : defRoles(t.n);
-/* A column's name from the titles: its group's title, with the column's own name when the
-   group has several columns past its x ('' with no titles). */
-export function titleName(t, c){
-  if (!t.titles) return '';
-  let g = c;
-  while (g >= 0 && t.titles[g] === '') g--;
-  if (g < 0) return '';
-  let end = g + 1;
-  while (end < t.n && t.titles[end] === '') end++;
-  const h = t.heads && t.heads[c] && t.heads[c].name;
-  return end - g > 2 ? `${t.titles[g]} – ${h || 'column ' + (c + 1)}` : t.titles[g];
-}
 // The roles of the file on show (src) given to each of `files` but itself, by position.
 export const giveRoles = (files, src)=> files.forEach(g=>{ if (g !== src) g.roles = rolesLike(src.roles, tableOf(g).n); });
 

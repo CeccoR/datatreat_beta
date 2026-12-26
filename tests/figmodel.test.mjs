@@ -38,7 +38,7 @@ import { createHash } from 'node:crypto';
 import * as M from '../fig-model.js';
 import * as H from '../fig-html.js';
 import { settleNames, saved } from '../cards-model.js';
-import { fieldNum } from '../textdata.js';
+import { fieldNum, defRoles, fixRoles, seriesCols, firstRoles, titleName } from '../textdata.js';
 
 const UPDATE = !!process.env.UPDATE_GOLDEN || process.env.npm_lifecycle_event === 'test:update';
 const GOLDEN = new URL('./golden/figmodel.json', import.meta.url);
@@ -86,7 +86,7 @@ const bytes = t => new TextEncoder().encode(t);
 // A file's record as a drop makes it, its table read from its bytes (kept by them: fig-model.js tableAs).
 function dropped(name, text){
   const rawBytes = bytes(text), t = M.tableAs(rawBytes, undefined, text);
-  return { name, label: name.replace(/\.[^.]+$/, ''), roles: M.firstRoles(t), names: {}, color: '#3aa0ff', rawBytes };
+  return { name, label: name.replace(/\.[^.]+$/, ''), roles: firstRoles(t), names: {}, color: '#3aa0ff', rawBytes };
 }
 // A measure as the page's stub gives it: 6 px a character, half a pixel more with a narrow letter.
 export const MCTX = { font: '', measureText: t => ({ width: String(t).length*6 + (/[iIl1]/.test(t) ? 0.5 : 0) }) };
@@ -96,18 +96,18 @@ const T_CSV = 'series 1,,,series 2,\nTime (s),A,B,Time (s),C\n1,2,3,1,5\n2,3,4,2
 const C_CSV = 'Sample;Rate / umol h-1;sd\nCat A;12,5;1,2\nCat B;7,25;0,8\n1,0;3;0,1\nCat A;9;\n';
 
 test('the roles: the defaults, made to hold, an error set where its column has one; the series they make; the titles', ()=>{
-  assert.deepEqual(M.defRoles(4), ['x', 'y', 'y', 'y']);
-  assert.deepEqual(M.fixRoles(['ey', 'x', 'ex', 'ex', 'y', 'ey', 'ey']), ['y', 'x', 'ex', 'y', 'y', 'ey', 'y'], 'an error with no column before it, a second one: y');
+  assert.deepEqual(defRoles(4), ['x', 'y', 'y', 'y']);
+  assert.deepEqual(fixRoles(['ey', 'x', 'ex', 'ex', 'y', 'ey', 'ey']), ['y', 'x', 'ex', 'y', 'y', 'ey', 'y'], 'an error with no column before it, a second one: y');
   assert.deepEqual(M.setRole(['x', 'y', 'ey', 'y'], 3, 'ey'), ['x', 'y', 'y', 'ey'], 'the error the y had turned into a y');
   assert.deepEqual(M.setRole(['x', 'ex', 'y', 'x', 'y'], 2, 'ex'), ['x', 'y', 'ex', 'x', 'y']);
-  assert.deepEqual(M.seriesCols(['x', 'y', 'ey', 'ex', 'x', 'y', '', 'y']), [{ col: 1, x: 0, ey: 2, ex: 3 }, { col: 5, x: 4, ey: -1, ex: -1 }, { col: 7, x: 4, ey: -1, ex: -1 }]);
-  assert.deepEqual(M.seriesCols(['y', 'ey', 'y']), [{ col: 0, x: -1, ey: 1, ex: -1 }, { col: 2, x: -1, ey: -1, ex: -1 }], 'no x: the row number');
+  assert.deepEqual(seriesCols(['x', 'y', 'ey', 'ex', 'x', 'y', '', 'y']), [{ col: 1, x: 0, ey: 2, ex: 3 }, { col: 5, x: 4, ey: -1, ex: -1 }, { col: 7, x: 4, ey: -1, ex: -1 }]);
+  assert.deepEqual(seriesCols(['y', 'ey', 'y']), [{ col: 0, x: -1, ey: 1, ex: -1 }, { col: 2, x: -1, ey: -1, ex: -1 }], 'no x: the row number');
   assert.deepEqual(M.rolesLike(['x', 'ey', 'y'], 5), ['x', 'y', 'y', 'y', 'y'], 'by position, made to hold');
   assert.deepEqual(M.rolesLike(['x', 'y', 'ey', 'ex', 'y'], 3), ['x', 'y', 'ey']);
   const t = M.readTableText(T_CSV);
-  assert.deepEqual(M.firstRoles(t), ['x', 'y', 'y', 'x', 'y']);
-  assert.deepEqual([0, 1, 2, 3, 4].map(c=> M.titleName(t, c)), ['series 1 – Time', 'series 1 – A', 'series 1 – B', 'series 2', 'series 2']);
-  assert.equal(M.titleName(M.readTableText(A_CSV), 1), '', 'no titles');
+  assert.deepEqual(firstRoles(t), ['x', 'y', 'y', 'x', 'y']);
+  assert.deepEqual([0, 1, 2, 3, 4].map(c=> titleName(t, c)), ['series 1 – Time', 'series 1 – A', 'series 1 – B', 'series 2', 'series 2']);
+  assert.equal(titleName(M.readTableText(A_CSV), 1), '', 'no titles');
   const fs2 = [dropped('p.csv', A_CSV), dropped('q.csv', T_CSV), dropped('r.csv', 'a,b\n1,2\n')];
   fs2[0].roles = ['x', 'y', 'ey', 'ex'];
   M.giveRoles(fs2, fs2[0]);
@@ -357,10 +357,10 @@ export function caseOf(seed){
   for (let i = 0; i < nf; i++){
     const name = `f${i + 1}.csv`, text = csvOf(r), t = M.readTableText(text);
     if (!t) continue;
-    const roles = chance(0.5) ? M.fixRoles(Array.from({ length: t.n }, (_, c)=> c ? pick(['y', 'y', 'ey', 'ex', 'x', '']) : 'x')) : undefined;
+    const roles = chance(0.5) ? fixRoles(Array.from({ length: t.n }, (_, c)=> c ? pick(['y', 'y', 'ey', 'ex', 'x', '']) : 'x')) : undefined;
     files.push({ name, text, ...(roles ? { roles } : {}), ...(chance(0.3) ? { names: { 1: pick(['Typed', 'a<b>', 'Name']) } } : {}), ...(chance(0.2) ? { colors: { 1: '#123456' } } : {}), ...(chance(0.2) ? { out: [1] } : {}) });
   }
-  const keysOf = ()=> files.flatMap(f=> M.seriesCols(f.roles || M.firstRoles(M.readTableText(f.text))).map(s=> [f.name, s.col]));
+  const keysOf = ()=> files.flatMap(f=> seriesCols(f.roles || firstRoles(M.readTableText(f.text))).map(s=> [f.name, s.col]));
   const ks = keysOf();
   const cards = Array.from({ length: Math.floor(r()*3) }, (_, i)=> ({ id: i + 1, type: pick(['xy', 'bar', 'box']), base: chance(0.2) ? 'Named: <x>' : '', nameAuto: true, collapsed: false,
     series: ks.filter(()=> chance(0.5)).map(([file, col])=> ({ file, col, scale: chance(0.2) ? -2 : 1, offset: chance(0.2) ? 0.5 : 0 })), norm: pick(['none', 'local', 'global']), fig: chance(0.2) ? { scalars: { w: 3 }, series: [] } : null }));

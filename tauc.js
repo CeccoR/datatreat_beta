@@ -4,6 +4,7 @@ import { cardInfo, fileSafe, nameDownloads } from './cards.js';
 import { moduleKit, wideCsv, isObj, num, ownKey, without, cardList, finitePairs } from './modkit.js';
 import { plotWrap, swatchLegend, viewOf, setView, chipRow, toggleChip, valueBars } from './modcharts.js';
 import { snavHtml, snav } from './snav.js';
+import { bySource, fileOf } from './filelist-model.js';
 import * as M from './tauc-model.js';
 import * as H from './tauc-html.js';
 import { fieldNum, numText } from './textdata.js';
@@ -131,8 +132,9 @@ function kitHooks(S, key, layer){
     note: f => H.readNote(f, HU),
     notes: ()=> fileNotes(S),
     // Its Import Options (v630): the text format, the quantity and the x axis, a file's own
-    // quantity (its note opens the window on it), and how each file was read.
-    importOpts: { what: 'DRS', ...M.IMPORT, rows: ()=> S.allFiles.map(f=> M.importRow(f, S.kit.optsFor(f.name))) },
+    // quantity (its note opens the window on it), and how each file was read (v633: a file of
+    // several samples one row, its own quantity theirs).
+    importOpts: { what: 'DRS', ...M.IMPORT, rows: ()=> bySource(S.allFiles).map(([src, fs])=> M.importRow(src, fs, S.kit.optsFor(src))) },
     slots: ()=> slots(S),
     /* The cards stay on the sample they showed when another is removed, moved, left out or
        taken in (`files` holds the ones included before); the one on show removed or left
@@ -161,10 +163,16 @@ function kitHooks(S, key, layer){
    file, worked out from the files there are (tauc-model.js fileNotes; to v566 one warning,
    "Verify how these files were read:"); the files a project opened plotted from the spectrum
    it holds, not from their bytes (a warning, U8: heldNote). Each file's until its box's ×
-   (v572: to v571 the box's until the next drop, undo or restore). */
-const fileNotes = S => [...['check', 'read'].flatMap(what=> S.allFiles.map(f=> [f, M.fileNotes(f)[what]]).filter(([, n])=> n.length)
-  .map(([f, n])=> ({ what, line: esc(fileLine(f.name, n.join('; '))), files: [f] }))),
-  ...S.allFiles.map(f=> [f, M.heldNote(f, S.kit.optsFor(f.name))]).filter(([, n])=> n).map(([f, n])=> ({ what: 'opened', line: esc(fileLine(f.name, n)), files: [f] }))];
+   (v572: to v571 the box's until the next drop, undo or restore). The samples of a file of
+   several (v633) said alike are one line, the file's, its × theirs; else a line each, its own. */
+function fileNotes(S){
+  const said = (what, note)=> bySource(S.allFiles).flatMap(([src, fs])=>{
+    const ns = fs.map(f=> [f, note(f)]).filter(([, n])=> n);
+    if (ns.length > 1 && ns.length === fs.length && ns.every(([, n])=> n === ns[0][1])) return [{ what, line: esc(fileLine(src, ns[0][1])), files: fs }];
+    return ns.map(([f, n])=> ({ what, line: esc(fileLine(f.name, n)), files: [f] }));
+  });
+  return [...['check', 'read'].flatMap(what=> said(what, f=> M.fileNotes(f)[what].join('; '))), ...said('opened', f=> M.heldNote(f, S.kit.optsFor(fileOf(f))))];
+}
 /* ---- Undo/redo (kit.snapshot): every analysis card, its kind, name, fold, reference,
    and the line positions and parameters of both its kinds, beside the files' records
    (their spectra shared by reference). ---- */

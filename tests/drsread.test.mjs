@@ -13,8 +13,9 @@
    - no such columns, or not one way only: refused ("Not loaded:"), the reason said,
      escaped: no header (two bare columns of numbers, to v509 read as F(R); DataTreat's own
      reflectance_FR.csv of v628, its columns named by the sample), no F(R) or %R column, the
-     x in a unit not read, two columns of either kind, two samples side by side, a header
-     split by one separator over data split by another. v630: the wavelength in eV ("(eV)",
+     x in a unit not read, two wavelength columns before one y (v633: two samples side by
+     side, F(R) and %R, read, a sample each: tests/importmodal.test.mjs), a header split by
+     one separator over data split by another. v630: the wavelength in eV ("(eV)",
      "in eV", its words under spaces too) read, converted to nm; a JASCO export read by its
      YUNITS line; how each was read said in the note's title, the column's name in it.
    A project saved before opens with its files read again from their bytes (v583: to v582 as
@@ -129,7 +130,6 @@ test('any other format: said, and read from the columns its header names', async
 });
 
 test('no columns found, or not one way only: refused, and why said, escaped', async ()=>{
-  const cary = caryCsv(), two = caryCsv({ name: 'S2', seed: 5 }).buffer.toString('utf8').split('\r\n');
   const F = (w, f)=> [w, f], SET = ': set the quantity in Import Options', NONE = 'no header naming its columns (the wavelength, and F(R) or %R), and no Y Mode or YUNITS line naming its quantity' + SET;
   // (v630: read, the wavelength in eV converted to nm, a JASCO export by its YUNITS line)
   const read = [
@@ -141,12 +141,9 @@ test('no columns found, or not one way only: refused, and why said, escaped', as
   const files = [
     ['headerless.csv', body(F), NONE],
     ['abs.csv', 'Wavelength,Abs\n' + body(F), 'its header names no F(R) or %R column' + SET],
-    ['both.csv', 'Wavelength (nm),F(R),%R\n' + body((w, f)=> [w, f, Rp(+f)]), 'which columns to read cannot be told: its header names both F(R) and %R'],
-    ['two-r.csv', 'Wavelength (nm),%R,R (%)\n' + body((w, f)=> [w, Rp(+f), Rp(+f)]), 'which columns to read cannot be told: its header names 2 reflectance columns'],
+    // (two samples side by side, or F(R) and %R, read from v633: tests/importmodal.test.mjs; a
+    // wavelength with no y after it, which goes with which cannot be told)
     ['two-wl.csv', 'nm,Wavelength,%R\n' + body((w, f)=> [w, w, Rp(+f)]), 'which columns to read cannot be told: its header names 2 wavelength columns'],
-    // the Cary's export of two samples side by side (to v509 refused too, with no reason)
-    ['side.csv', cary.buffer.toString('utf8').split('\r\n').map((l, i)=> i < 1203 ? l + two[i] : l).join('\r\n'),
-      'which columns to read cannot be told: its header names 2 wavelength columns and 2 reflectance columns'],
     ['comma.csv', 'Wavelength,%R\n' + body((w, f)=> [dec(w + '.5'), dec(Rp(+f))]), 'no line of data read under its header'],
     // the header split by ',', the data by ';' (to v509 read as F(R), with no header naming it)
     ['seps.csv', 'Wavelength (nm),F(R)\n' + body((w, f)=> [w, dec(f)], ';'), 'no line of data read under its header'],

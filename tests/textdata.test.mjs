@@ -5,10 +5,12 @@
    read back to the same numbers as the files the tests load; a GC export with ',' as both
    separator and decimal mark is not read. The Figure module's tables (readColumns, v527): any
    columns, a header or none, text columns, a title over them; a header's names and units; a
-   last cell empty in some rows an empty cell, not a column missing (v582). */
+   last cell empty in some rows an empty cell, not a column missing (v582). Several series side
+   by side (readSeries, v633: Custom's reading shared): the roles by a module's reading of the
+   names, by the titles, by default; the series' names and points, columns of unequal lengths. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { textEncoding, decodeText, textLines, splitFields, parseNum, isNum, fieldNum, numText, readXY, readTable, readColumns, nameUnit } from '../textdata.js';
+import { textEncoding, decodeText, textLines, splitFields, parseNum, isNum, fieldNum, numText, readXY, readTable, readColumns, nameUnit, textReader, readSeries, firstRoles, columnNums } from '../textdata.js';
 import { drsCsv, gcCsv } from './fixtures.mjs';
 
 const utf16 = (s, be, bom)=>{
@@ -239,4 +241,30 @@ test('Figure: a last cell empty in the final rows is an empty cell, not a column
   assert.deepEqual(read('t\ty\tz\n1\t2\t\n2\t3\t\n3\t4\t\n4\t5\t9\n'), { sep: '\t', n: 3, head: ['t', 'y', 'z'], titles: null, rows: [['1', '2', ''], ['2', '3', ''], ['3', '4', ''], ['4', '5', '9']] });
   assert.deepEqual(read('x;y;\n1;2;\n3;4;\n'), { sep: ';', n: 2, head: ['x', 'y'], titles: null, rows: [['1', '2'], ['3', '4']] }, 'a separator ending every line: no column');
   assert.deepEqual(read('x,y\n1,2\n3,4,\n5,6\n'), { sep: ',', n: 2, head: ['x', 'y'], titles: null, rows: [['1', '2'], ['3', '4'], ['5', '6']] }, 'one line ending with it: none either');
+});
+
+test('series side by side: the roles by the names, the titles or by default; names, points, unequal lengths (v633)', ()=>{
+  // The Cary's export of two: a name over each pair, the second shorter, its cells empty; the
+  // parameters after the data no points. Its roles by a reading of the names (x the wavelength).
+  const cary = 'S1,,S2,,\nWavelength (nm),%R,Wavelength (nm),%R,\n800,90,800,80,\n799,91,799,81,\n798,92,,,\n\nS1\nStart (nm),800.00\nY Mode,%R\n';
+  const kind = s => /^wavelength/i.test(s) ? 'x' : /%r/i.test(s) ? 'y' : '';
+  const T = readSeries(textLines(cary), undefined, kind);
+  assert.deepEqual([T.sep, T.n, T.roles, T.titles], [',', 4, ['x', 'y', 'x', 'y'], ['S1', '', 'S2', '']]);
+  assert.deepEqual(T.series.map(s=> [s.col, s.x, s.name, s.xs, s.ys]), [[1, 0, 'S1', [800, 799, 798], [90, 91, 92]], [3, 2, 'S2', [800, 799], [80, 81]]]);
+  assert.deepEqual([T.series[0].rows[3], T.series[1].rows.slice(0, 4)], [['Start (nm)', '800.00'], [['800', '80'], ['799', '81'], ['', ''], ['', '']]], 'every row\'s two cells as they stand');
+  // No reading of the names: by the titles (Custom's), the same here; none of them: by default.
+  assert.deepEqual(readSeries(textLines(cary)).roles, ['x', 'y', 'x', 'y']);
+  const plain = readSeries(textLines('t;a;b\n1;2,5;3\n2;3,5;4\n'));
+  assert.deepEqual(plain.series.map(s=> [s.x, s.col, s.name, s.ys]), [[0, 1, 'a', [2.5, 3.5]], [0, 2, 'b', [3, 4]]]);
+  // A reading that names no x, or no y: the titles' or the defaults' roles.
+  assert.deepEqual(firstRoles(readColumns(textLines(cary)), ()=> 'y'), ['x', 'y', 'x', 'y']);
+  assert.deepEqual(firstRoles(readColumns(textLines('a,b,c\n1,2,3\n')), s=> s === 'b' ? 'x' : ''), ['x', 'y', 'y']);
+  // No x: the row number; a titled group of three: its title with the column's name.
+  const rowx = readSeries(textLines('A,B\n5,6\n7,8\n'), undefined, s=> s === 'A' ? 'y' : s === 'B' ? 'x' : '');
+  assert.deepEqual(rowx.series.map(s=> [s.x, s.col, s.xs, s.ys, s.rows]), [[-1, 0, [1, 2], [5, 7], [['1', '5'], ['2', '7']]]]);
+  const g = readSeries(textLines('run 1,,,run 2,\nt,a,b,t,c\n1,2,3,1,5\n2,3,4,2,6\n'));
+  assert.deepEqual(g.series.map(s=> [s.x, s.col, s.name]), [[0, 1, 'run 1 – a'], [0, 2, 'run 1 – b'], [3, 4, 'run 2']]);
+  // The columns as numbers, by the format's reader; none: null.
+  assert.deepEqual(columnNums(readColumns(textLines('x;y\n1;2,5\n'), textReader({ dec: '.' })), textReader({ dec: '.' })).map(c=> c.map(String)), [['1'], ['NaN']]);
+  assert.equal(readSeries(textLines('no numbers\nhere\n')), null);
 });

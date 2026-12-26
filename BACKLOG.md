@@ -15,11 +15,14 @@ was proposed; nothing here is in the code yet.
   back (`FR_<sample>`). The file list's per-file switch: Import Options…, every module's (the
   user's request), sets the quantity and the x axis for all files and each file's own quantity,
   opened on a file by its `%R` / `R` / `F(R)` note; a file with no header then loads, and the last
-  drop's refused files are tried again. Left: a file of several samples side by side (DataTreat's
-  export of several, the Cary's of several) is still refused ("which columns to read cannot be
-  told"): proposed, a trace per pair of columns, as Iodometry reads its pairs; a `Y Mode` or
-  `YUNITS` of a quantity not a reflectance (Abs, %T, Log(1/R)) is refused, said; a multi-word name
-  in another language under single spaces is split into words, not read.
+  drop's refused files are tried again. A file of several samples side by side (DataTreat's
+  export of several, the Cary's of several), refused to v632, is read from v633 (the user's
+  request) by Custom's reader of several series, shared (textdata.js readSeries): a sample each y
+  column, a row each in the list, its file one row in Import Options (filelist-model.js
+  samplesOf, sampleOf, bySource). Left: a `Y Mode` or `YUNITS` of a quantity not a reflectance
+  (Abs, %T, Log(1/R)) is refused, said; a multi-word name in another language under single spaces
+  is split into words, not read; samples side by side under single spaces (their header's names
+  split into words) are not read.
 
 ## XRPD
 
