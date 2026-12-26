@@ -1,5 +1,6 @@
-/* Text files read by XRPD (v635, the user's request: "an import of text files for every module
-   but SEM, above all XRPD, which reads only XML"), in Node: no browser. The shared part (textdata.js: a block of numbers under its header and the
+/* Text files read by XRPD (v635) and EPR (v636) (the user's request: "an import of text files for
+   every module but SEM, above all XRPD, which reads only XML, and EPR, which reads particular
+   files"), in Node: no browser. The shared part (textdata.js: a block of numbers under its header and the
    lines above it, readBlock; the settings a header writes, keyValues); XRPD's reading
    (xrd-text.js): two bare columns, a commented header, a .xye's esd, a PANalytical CSV's header
    (its wavelengths, ratio, radius and sample), Bruker's UXD (its wavelengths, ratio, step time and
@@ -9,7 +10,10 @@
    a monochromator, the radius, the Sollers, each assumption said); xrd-model.js reading a text
    file with its options (read once a bytes and options, an XRDML file whatever they are), the
    patterns whose reading other options change and their Rietveld results cleared, what the
-   Import Options window says. Every file here is made up. The pages: tests/textimportui.test.mjs. */
+   Import Options window says; EPR's reading (epr-model.js readText): a Bruker-like export, the
+   field in G, mT or T, the frequency from the header or typed, no unit refused and read as the
+   unit set, a Bruker-style header, the columns, a row of its own, what is said of it, a
+   project's. Every file here is made up. The pages: tests/textimportui.test.mjs. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readBlock, keyValues, textLines, textReader } from '../textdata.js';
@@ -18,7 +22,8 @@ import { secsHtml, filesHtml } from '../importopts-html.js';
 import * as XT from '../xrd-text.js';
 import * as M from '../xrd-model.js';
 import { readXrdmlScanText } from '../xrd-instr.js';
-import { xrdml, xyText } from './fixtures.mjs';
+import * as EPR from '../epr-model.js';
+import { xrdml, xyText, eprText } from './fixtures.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c=> ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const enc = t => new TextEncoder().encode(t);
@@ -218,4 +223,74 @@ test('XRPD: the text reader takes what the text format sets (UTF-16, Windows-125
   assert.equal(textReader(xWith({ text: { sep: ';' } }).text).seps[0], ';');
   // an XML file, whatever its name, to the XML reader
   assert.equal(XT.scansOf(enc('\ufeff  <?xml version="1.0"?><x/>'), X0, 'f.txt', ()=> 'xml'), 'xml');
+});
+
+test('EPR: a spectrum in a text file, its field\'s unit and frequency from its header, else Import Options; a row of its own', ()=>{
+  const X = o => ({ ...optsFor(EPR.IMPORT, optsIn(EPR.IMPORT, null), 'f'), ...o });
+  const read = (t, o = {})=> EPR.readingOf(enc(t), X(o));
+  // the Bruker-like export: its title, frequency and index column; the field in G rescaled from 9.8 GHz
+  let r = read(eprText({ form: 'xepr', ghz: 9.8 }).toString());
+  assert.deepEqual([r.title, r.rescaled, r.hasHz, r.hasUnit, r.b.length], ['text one', true, true, true, 512]);
+  assert.ok(Math.abs(r.b[0] - 3300*0.1*9.5/9.8) < 1e-9, 'G to mT at 9.5 GHz, as a pair\'s');
+  assert.equal(r.how, 'the field column 2 (BField [G]) in G, the intensity column 3 (Intensity []); 9.8 GHz in the file: rescaled to 9.5 GHz');
+  // its baseline taken off as a pair's: the line through its ends
+  assert.ok(Math.abs(r.a[0]) < 1e-9 && Math.abs(r.a[511]) < 1e-9);
+  // in mT under a header, no frequency: the field measured, said; the frequency typed: rescaled, kept
+  r = read(eprText({ unit: 'mT' }).toString());
+  assert.deepEqual([r.rescaled, r.b[0], r.hasHz], [false, 330, false]);
+  assert.match(r.how, /in mT, the intensity column 2 \(Intensity\); no frequency in the file: plotted on the field measured, with no g axis$/);
+  r = read(eprText({ unit: 'mT' }).toString(), { ghz: 9.5 });
+  assert.deepEqual([r.rescaled, r.ghz, r.b[0]], [true, 9.5, 330]);
+  assert.match(r.how, /no frequency in the file: rescaled to 9\.5 GHz from 9\.5 GHz, as set$/);
+  // in T; two bare columns: no unit, refused, said; read as the unit set; the header's over the one set
+  assert.ok(Math.abs(read(eprText({ unit: 'T' }).toString()).b[0] - 330) < 1e-9);
+  const bare = eprText({ form: 'bare' }).toString();
+  assert.equal(read(bare).error, "the field's unit is not given (no G, mT or T in its header): Import Options… sets it");
+  assert.deepEqual([read(bare, { unit: 'G' }).b[0], read(bare, { unit: 'G' }).hasUnit], [330, false]);
+  assert.equal(read(eprText({ unit: 'mT' }).toString(), { unit: 'T' }).b[0], 330, 'the header\'s unit over the one set');
+  // a Bruker-style header (MWFQ in Hz, XUNI, TITL); a field running down turned round
+  r = read("MWFQ 9.4e9\nXUNI 'G'\nTITL 'cu'\n\n" + bare.split('\n').reverse().join('\n'));
+  assert.deepEqual([r.hasHz, r.title, r.b[0] < r.b[1]], [true, 'cu', true]);
+  // a second channel side by side, a second spectrum (v636, textdata.js readSeries: a reading of samples, each its column's name);
+  // one column set, that one alone; refused where they cannot be
+  const ch2 = 'B (G)\tre\tim\n' + bare.trim().split('\n').map(l=> l + '\t0.5').join('\n');
+  r = read(ch2);
+  assert.deepEqual([r.samples.map(q=> [q.k, q.label, q.b.length]), r.skipped], [[[0, 're', 512], [1, 'im', 512]], []]);
+  r = read(ch2, { icol: '3' });
+  assert.ok(r.a.every(v=> Math.abs(v) < 1e-9), 'the third column read: flat');
+  assert.match(r.how, /the intensity column 3 \(im\); .*; column 2 not read$/);
+  r = read('B (G)\tre\tim\n3300\t2\tx\n3301\t3\tx\n3302\t1\tx\n');
+  assert.deepEqual([r.samples.length, r.samples[0].b.length, r.skipped], [1, 3, ['spectrum 2 (im) not read: fewer than two points with a number for the field and the intensity']], 'a field of 1 G steps no index; a channel of no number skipped, said');
+  assert.match(read(bare, { unit: 'G', icol: '1' }).error, /the field and the intensity in one column/);
+  assert.match(read(bare, { unit: 'G', icol: '5' }).error, /no column 5 for the intensity: the file has 2/);
+  assert.match(read('hello\n').error, /^neither a \.DTA\/\.DSC pair nor columns of numbers/);
+  // read once a bytes and options
+  const b = enc(bare);
+  assert.equal(EPR.readingOf(b, X({ unit: 'G' })), EPR.readingOf(b, X({ unit: 'G' })));
+  // a row of its own: read as a pair's are; with another file, not plotted, why; what the window says
+  const t = { name: 'x.txt', bytes: enc(eprText().toString()) };
+  assert.equal(EPR.readRow([t], X()).title, '', 'a header of names: no title');
+  assert.ok(EPR.readRow([t]).b, 'read by default');
+  assert.match(EPR.readRow([t, { name: 'x.DSC', bytes: enc('XPTS 2') }]).why, /^x\.txt is a spectrum of its own: drag the other file off it$/);
+  const rec = { name: 'x.txt', rawFiles: [t] }, row = EPR.importRow(rec, X());
+  assert.deepEqual([row.own, row.bad], [['ghz'], undefined]);
+  assert.match(row.read, /^Read as text: the field column 1 \(Field \[G\]\) in G/);
+  assert.deepEqual(EPR.importRow({ name: 'b.txt', rawFiles: [{ name: 'b.txt', bytes: enc(bare) }] }, X()).own, ['ghz', 'unit'], 'not read: its own fields');
+  assert.match(EPR.readNote(rec, X()), /^x\.txt: read as text: the field column 1/);
+  assert.deepEqual(EPR.rowNote({ name: 'b.txt', rawFiles: [{ name: 'b.txt', bytes: enc(bare) }] }, X()), { key: 'text', line: "b.txt: the field's unit is not given (no G, mT or T in its header): Import Options… sets it: not plotted." });
+  // a project's: read again with its options; held where they no longer read (said so); none without bytes or data
+  const held = EPR.fileIn({ finitePairs: (x, y)=> [x, y] }, { name: 'b.txt', rawFiles: [{ name: 'b.txt', bytes: enc(bare) }], b: [1, 2], a: [3, 4] }, X());
+  assert.deepEqual([held.b, EPR.heldNote(held, X({ fcol: '1' }))], [[1, 2], "b.txt: not read with these import options: the field's unit is not given (no G, mT or T in its header): Import Options… sets it: its data are as read before."]);
+  assert.equal(EPR.fileIn({ finitePairs: ()=> null }, { name: 'n', rawFiles: [{ name: 'n.txt' }] }), null);
+  // a file of two spectra side by side (v636): a row each, its entry the file and its place, named
+  // "<file> · k" as the shared samples are, labelled by its column, its options the file's
+  const all = [], xOf = name => X(name === 'two.txt' ? { unit: 'G' } : {}), two = { name: 'two.txt', bytes: enc('B\tre\tim\n' + bare.trim().split('\n').map(l=> l + '\t0.5').join('\n')) };
+  EPR.regroup(all, [[{ ...two, k: 0 }], [{ ...two, k: 1 }]], cs => '#' + cs.length, xOf);
+  assert.deepEqual(all.map(r=> [r.name, r.label, r.src, r.rawFiles.map(f=> [f.name, f.k]), EPR.isSpectrum(r)]), [['two.txt · 1', 're', 'two.txt', [['two.txt', 0]], true], ['two.txt · 2', 'im', 'two.txt', [['two.txt', 1]], true]]);
+  const again = all.slice();
+  EPR.regroup(all, all.map(EPR.rowFiles), cs => '#' + cs.length, xOf);
+  assert.ok(all.every((r, i)=> r === again[i]), 'the same rows: the same records');
+  assert.deepEqual([EPR.importRow(all[0], xOf('two.txt'), 1).name, EPR.importRow(all[0], xOf('two.txt'), 1).read.slice(0, 55)], ['two.txt', 'Read as text (its first spectrum; 1 more side by side):']);
+  assert.match(EPR.readNote(all[1], xOf('two.txt')), /^two\.txt · 2: read as text: the field column 1 \(B\) in G, as set, the intensity column 3 \(im\)/);
+  assert.equal(EPR.sideOf({ name: 'two.txt', k: 1 }).stem, '\0two.txt · 2');
 });

@@ -405,6 +405,20 @@ was proposed; nothing here is in the code yet.
 
 ## EPR
 
+- **Text files (v636, done).** The user's request: an import of text files for EPR, which read
+  Bruker's `.DTA`/`.DSC` pairs alone. Any other file is a spectrum in a text file
+  (`epr-model.js` readText), a row of its own that pairs with none: its field and intensity in
+  columns under any header (an index column skipped; several intensity columns several spectra,
+  a row each, by the series reader the modules share), the field's unit from its column's header
+  or an `XUNI` line, the frequency from `MWFQ` or a `Frequency` line, its title from `TITL` or
+  `Title`. What its header does not say, **Import Options…** sets, for all and a file's own: the
+  field's unit (never guessed: a file of none is refused, said, and tried again as it is set) and
+  the frequency (v630's, where a `.DSC` has none); its columns, and the text format, for all. To
+  v635 any file but a `.DTA` or `.DSC` was refused. Left: a second channel (an imaginary part) is
+  a spectrum of its own, not the first's quadrature; the Bruker Xepr/WinEPR ASCII exports were
+  written from their usual layout (an index, a field with its unit, the intensity), not checked
+  against real files from the instrument.
+
 What the module does not do yet, found in the review of v471 (until v628 in EPR-TODO.md). Each says
 what happens now and what is proposed. What they name is in `epr-model.js` from v563: the reading
 (`parseDsc`, `buildBAxis`, `dscError`; `dtaValues` and `spectrumOf`, which `processPair` in `epr.js`
@@ -443,7 +457,8 @@ hands a pair's bytes), the smoothed columns (`smoothedOut`), the plot's stacking
   divides each spectrum by gain × scans × √power × modulation amplitude (× conversion time where
   needed), shows each factor used, and leaves a missing one at 1 with a note. Then, for spin
   counting, the double integral of each spectrum relative to a reference sample measured the same
-  way. To check against real `.DSC` files from the instrument before it is written (which keys it
+  way. A spectrum in a text file (v636) has none of these unless its header writes them: its own
+  fields in Import Options, as its frequency's, would give them. To check against real `.DSC` files from the instrument before it is written (which keys it
   writes, in which units, and which normalisations the acquisition software has already applied).
 - **The CSV's columns.** Its "Raw_" column is the intensity after the baseline, not the file's raw
   values; its "Smoothed_" column takes the first point as the background (`smoothedOut`).

@@ -191,6 +191,20 @@ TITL '${title}'
   return { dsc: Buffer.from(dsc, 'latin1'), dta };
 }
 
+/* EPR: the same line (eprPair's) in a text file (v636, epr-model.js readText), 512 points over
+   3300–3500 G, written in `unit` (G, mT or T): 'bare', two columns and no header; 'named', under
+   'Field [unit]<tab>Intensity'; 'xepr', as an ASCII export with its header lines (its title, the
+   frequency in GHz) and an index column, under 'Index<tab>BField [unit]<tab>Intensity []'. */
+export function eprText({ form = 'named', unit = 'G', ghz = 9.5, title = 'text one', B0 = 3400, w = 4, amp = 650, seed = 13 } = {}){
+  const N = 512, r = rng(seed), k = { G: 1, mT: 0.1, T: 1e-4 }[unit], rows = [];
+  for (let i = 0; i < N; i++){
+    const b = 3300 + 200*i/(N - 1), u = (b - B0)/w, v = -amp*2.6*u/((1 + u*u)*(1 + u*u)) + r.n();
+    rows.push([...(form === 'xepr' ? [i + 1] : []), +(b*k).toPrecision(8), v.toFixed(4)].join('\t'));
+  }
+  const head = form === 'xepr' ? [`# Title: ${title}`, `# Frequency: ${ghz} GHz`, `Index\tBField [${unit}]\tIntensity []`] : form === 'named' ? [`Field [${unit}]\tIntensity`] : [];
+  return Buffer.from([...head, ...rows].join('\n') + '\n', 'utf8');
+}
+
 /* SEM: a Tescan-like TIFF (little endian, one IFD, strips, the Tescan metadata in tag
    50431), a gradient with noise and the instrument's data bar at the foot. */
 export function makeTiff({ W = 256, H = 266, bits = 8, strip = 10, sign = 'SampleA', pixelNm = 25, mag = 5000,

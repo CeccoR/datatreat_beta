@@ -1,6 +1,6 @@
 import { fmtNum, fmtData, setupDropzone, maxArr, minArr, NORM_OPTIONS, normOf, fileLine, NOT_READ, bytesOf, nextColor, numField, esc, registerModule, keeper, objId, exactKey, takeBack } from './utils.js';
 import { backFix } from './alerts.js';
-import { autoPair } from './filelist-model.js';
+import { autoPair, bySource, fileOf } from './filelist-model.js';
 import { boxSmooth } from './smooth.js';
 import { fieldNum, numText } from './textdata.js';
 import { Plot } from './plot.js';
@@ -66,6 +66,8 @@ function createEpr(ctx){
   const S = makeState(ctx);
   S.kit = moduleKit('epr', kitHooks(S));
   S.allFiles = S.kit.all; S.files = S.kit.files;
+  // (a drop's text spectra read through the kit, those refused tried again as the options change)
+  S.placeText = S.kit.textDrop((text, bytes, x)=> M.readingOf(bytes, x, text), ()=> afterFilesChange(S), { collect: recs => placed(S, recs) });
   setupDropzone(S.$('eprDropzone'), S.$('eprFiles'), fileList => onDrop(S, fileList));
   S.deck = S.kit.deck(deckHooks(S));
   // A new project starts with one card.
@@ -74,7 +76,7 @@ function createEpr(ctx){
 }
 function makeState({ key, root, layer, shown }){
   const $ = id => root.querySelector('#' + id);
-  return { key, root, layer, shown, $, stale: false, drawnAt: '', kit: null, allFiles: null, files: null, deck: null };
+  return { key, root, layer, shown, $, stale: false, drawnAt: '', kit: null, allFiles: null, files: null, deck: null, placeText: null };
 }
 // Hidden, nothing is drawn (utils.js registerModule): whether to draw, and when not the
 // instance marked to be drawn whole as it is shown.
@@ -87,13 +89,14 @@ function kitHooks(S){
     // were read, readNote: worked out from those there are, each file's until its box's ×, v572;
     // to v571 the box's until a drop, a restore or Remove all)
     notes: ()=> notesOf(S),
-    // Its Import Options (v630): the frequency of the spectra whose .DSC has none, for all and a
-    // spectrum's own, and how each row was read.
-    importOpts: { what: 'EPR', ...M.IMPORT, rows: ()=> S.allFiles.map(r=> M.importRow(r, S.kit.optsFor(r.name))) },
+    // Its Import Options (v630): the frequency of the spectra whose file has none, for all and a
+    // spectrum's own, and how each row was read; a text file's (v636) text format, field unit and columns.
+    importOpts: { what: 'EPR', ...M.IMPORT, rows: ()=> ioRows(S) },
     // Only a row whose files read as a spectrum is plotted (v581: a half waits in the list).
     sample: M.isSpectrum,
-    // A row is a .DTA and its .DSC, both in FILE, each with a grip of its own (v581, as GC's).
-    pairs: { files: M.rowFiles, parts: M.partsOf, regroup: rows => regroup(S, rows) },
+    // A row is a .DTA and its .DSC, both in FILE, each with a grip of its own (v581, as GC's); a
+    // text file alone (v636).
+    pairs: { files: M.rowFiles, parts: r => M.partsOf(r, S.kit.optsFor(fileOf(r))), regroup: rows => regroup(S, rows) },
     refresh: ()=> afterFilesChange(S),
     // A label or a colour changed: the zoom kept, the data being the same.
     redraw: ()=> updateEpr(S, true),
@@ -149,24 +152,37 @@ function redrawTab(S){
    stems: a file named after an object's own property, constructor or __proto__, pairs as any
    other, bug 23); a row that reads as a spectrum plotted, any other waiting in the list, said
    (epr-model.js rowNote; to v580 a lone half and a pair that could not be read were refused).
-   Not loaded, each with why (utils.js FILE ALERTS): a file of another kind, one whose bytes
-   cannot be read (gone from the disk); one of a name loaded (any case) is said as loaded
-   already, but one a row holds without its bytes, the same file, takes them back (v604,
-   alerts.js BYTES BACK: its row's files, with it, read as the spectrum the row holds). ---- */
+   Any other file a spectrum in a text file (v636: epr-model.js readText; to v635 refused), a row
+   of its own, read through the kit (modkit.js textDrop): one the reader refuses not loaded, with
+   why, and tried again as the Import Options change (its field's unit set, say). Not loaded,
+   each with why (utils.js FILE ALERTS): one whose bytes cannot be read (gone from the disk); one
+   of a name loaded (any case) is said as loaded already, but one a row holds without its bytes,
+   the same file, takes them back (v604, alerts.js BYTES BACK: its row's files, with it, read as
+   the spectrum the row holds). ---- */
 async function onDrop(S, fileList){
-  const names = new Set(S.allFiles.flatMap(r=> M.rowFiles(r).map(f=> f.name.toLowerCase()))), bad = [], dup = [], got = [], held = [];
+  const names = new Set(S.allFiles.flatMap(r=> M.rowFiles(r).map(f=> f.name.toLowerCase()))), bad = [], dup = [], got = [], held = [], texts = [];
   for (const f of fileList){
-    if (!M.kindOf(f.name)){ bad.push(fileLine(f.name, 'not a .DTA or .DSC file')); continue; }
     const loaded = names.has(f.name.toLowerCase());
     if (loaded && !M.lacks(S.allFiles, f.name)){ dup.push(f.name); continue; }
     names.add(f.name.toLowerCase());
     const bytes = await bytesOf(f);
-    if (bytes) (loaded ? held : got).push({ name: f.name, bytes }); else bad.push(fileLine(f.name, NOT_READ));
+    if (bytes) (loaded ? held : M.kindOf(f.name) === 'txt' ? texts : got).push({ name: f.name, bytes }); else bad.push(fileLine(f.name, NOT_READ));
   }
   if (held.length) takeHeld(S, held, dup);
   if (got.length) regroup(S, autoPair(S.allFiles.map(M.rowFiles), got, M.sideOf));
-  S.kit.said(bad, dup);
+  S.placeText(texts, bad, dup);
   afterFilesChange(S);
+}
+// A drop's text spectra read (modkit.js textDrop's collect): each a row of its own, after the list's
+// (one of a file's side by side its file's entry with its place: filelist-model.js samplesOf's src and k).
+function placed(S, recs){
+  regroup(S, autoPair(S.allFiles.map(M.rowFiles), recs.map(r=> ({ name: fileOf(r), bytes: r.rawBytes, ...(Number.isInteger(r.k) ? { k: r.k } : {}) })), M.sideOf));
+  return [];
+}
+// What the Import Options window lists (importopts.js rows): each row as it was read (epr-model.js
+// importRow), a text file of several spectra side by side once, its first's (v636).
+function ioRows(S){
+  return bySource(S.allFiles).map(([file, rs])=> M.importRow(rs[0], S.kit.optsFor(file), rs.length - 1));
 }
 // The files dropped that rows hold without their bytes: taken back where they are the same, in the
 // list, then in every state and the project (utils.js takeBack); the others said as loaded already.
@@ -182,10 +198,10 @@ const regroup = (S, rows)=> M.regroup(S.allFiles, rows, nextColor, S.kit.optsFor
 // What the reading of the rows said: those not plotted, to check; those a project opened plotted
 // from the spectrum it holds, not from their files' bytes (U8); the spectra read on the field measured.
 function notesOf(S){
-  const out = [];
-  S.allFiles.forEach(r=>{ const n = M.rowNote(r); if (n) out.push({ what: 'check', key: n.key, line: esc(n.line), files: [r] }); });
-  S.allFiles.forEach(r=>{ const t = M.heldNote(r); if (t) out.push({ what: 'opened', line: esc(t), files: [r] }); });
-  S.allFiles.forEach(r=>{ const t = M.readNote(r); if (t) out.push({ what: 'read', line: esc(t), files: [r] }); });
+  const out = [], xo = r => S.kit.optsFor(fileOf(r));
+  S.allFiles.forEach(r=>{ const n = M.rowNote(r, xo(r)); if (n) out.push({ what: 'check', key: n.key, line: esc(n.line), files: [r] }); });
+  S.allFiles.forEach(r=>{ const t = M.heldNote(r, xo(r)); if (t) out.push({ what: 'opened', line: esc(t), files: [r] }); });
+  S.allFiles.forEach(r=>{ const t = M.readNote(r, xo(r)); if (t) out.push({ what: 'read', line: esc(t), files: [r] }); });
   return out;
 }
 function afterFilesChange(S){

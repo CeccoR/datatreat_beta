@@ -113,7 +113,9 @@ test('a pair read: the .DSC, the field axis, the .DTA in every format, the basel
   assert.equal(M.spectrumOf({ ...p, MWFQ: undefined }, buf).rescaled, false);
   assert.deepEqual(M.spectrumOf({ ...p, IRFMT: 'X' }, buf), { error: 'IRFMT X: a data format not read' });
   // the kinds, and how a drop's files pair by their names (filelist-model.js autoPair): the same stem, a .DTA first
-  assert.deepEqual(['a.DTA', 'b.dsc', 'c.txt', 'noext', 'x.DTA.bak'].map(M.kindOf), ['dta', 'dsc', '', '', '']);
+  // (v636: any other a text file's, a row alone, pairing by its name with none; to v635 '')
+  assert.deepEqual(['a.DTA', 'b.dsc', 'c.txt', 'noext', 'x.DTA.bak', ''].map(M.kindOf), ['dta', 'dsc', 'txt', 'txt', 'txt', '']);
+  assert.deepEqual(autoPair([[{ name: 'c.DSC' }]], [{ name: 'c.txt' }, { name: 'c.DTA' }], M.sideOf).map(r=> r.map(x=> x.name)), [['c.DTA', 'c.DSC'], ['c.txt']]);
   const f = n => ({ name: n });
   const rows = autoPair([[f('w.DTA')]], [f('a.DSC'), f('a.dta'), f('b.DTA'), f('w.DSC'), f('b.dta')], M.sideOf);
   assert.deepEqual(rows.map(r=> r.map(x=> x.name)), [['w.DTA', 'w.DSC'], ['a.dta', 'a.DSC'], ['b.DTA'], ['b.dta']], 'a half waiting takes its partner; two of one kind each alone');

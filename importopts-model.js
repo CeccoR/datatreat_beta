@@ -6,8 +6,10 @@
    How a module's files are read, beside the files: a generic part, the text format
    (textdata.js textReader: the encoding, the delimiter, the decimal mark, the lines skipped at
    the top), for the modules that read text; the module's own fields (DRS's quantity and x
-   axis, GC's date order, EPR's frequency, Iodometry's time unit); and the module's fields of a
-   file of its own (DRS's quantity, EPR's frequency), which override those for that file. Each
+   axis, GC's date order, EPR's frequency, Iodometry's time unit; from v635 XRPD's text files'
+   columns and instrument, from v636 EPR's text files' unit and columns); and the module's fields
+   of a file of its own (DRS's quantity, EPR's frequency and unit, XRPD's intensities, time, anode
+   and Kα₁), which override those for that file. Each
    is Automatic (an empty choice, 0 lines, no number) by default: the reading the module does by
    itself, as to v628.
 

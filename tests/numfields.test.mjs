@@ -24,6 +24,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { start, openModule, loadFiles, settle, moduleState } from './helpers.mjs';
 import { fieldNum, numText } from '../textdata.js';
+import { eprText } from './fixtures.mjs';
 
 let env, dir;
 before(async ()=>{
@@ -161,6 +162,13 @@ test('Settings, DRS, EPR, Iodometry, Custom and the colour picker: every numeric
     assert.equal(await typed(page, '#epr1Smooth', '.2'), '0.2');
     assert.equal(await typed(page, '#epr1Smooth', '1,5'), '1.5');
     assert.equal((await moduleState(page, 'epr')).cards[0].smoothW, 1.5);
+    // its Import Options (v636): the lines skipped, the frequency for all, a text file's own (its header has none)
+    await loadFiles(page, 'epr', [{ name: 't.csv', mimeType: 'text/csv', buffer: eprText({ unit: 'mT' }) }], 1);
+    await page.click('#eprImportOpts'); await page.waitForSelector(IO);
+    count(await sweep(page, IO, seen, true), 3, 'EPR\'s Import Options: lines skipped, the frequency for all, a text file\'s own');
+    assert.equal(await typed(page, `${IO} [data-part="t.csv"][data-key="ghz"]`, '9,5'), '9.5');
+    assert.equal((await moduleState(page, 'epr')).importOpts.per[0].ghz, 9.5);
+    await escape(page);
     // Iodometry: the reading's time and the prominence; the calibration's line and standards.
     await openModule(page, 'iodo');
     await loadFiles(page, 'iodo', [path.join(dir, 'kin.csv')], 1);

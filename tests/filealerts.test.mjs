@@ -88,7 +88,7 @@ const MODS = {
     why: 'no columns of time and absorbance found', names: st => [...new Set(st.files.map(f=> f.src || f.name))] },
   xrd: { name: 'XRPD', files: k => [{ name: `s${k}.xrdml`, buffer: xrdml(k, { n: 400 }) }], junk: csv('junk.xrdml', 'hello'),
     why: 'neither XRDML nor columns of numbers (2θ and intensity) as text', names: st => st.files.map(f=> f.name) },
-  epr: { name: 'EPR', files: pairs, junk: csv('junk.txt', 'hello'), why: 'not a .DTA or .DSC file', names: st => st.files.map(f=> f.name) },
+  epr: { name: 'EPR', files: pairs, junk: csv('junk.txt', 'hello'), why: 'neither a .DTA/.DSC pair nor columns of numbers (field and intensity) as text', names: st => st.files.map(f=> f.name) },
 };
 // The unreadable file of a module's drop, and the lines it gives (EPR: its partner, loaded,
 // waits in the list, said to check: v581; to v580 refused, its .DSC not read).
@@ -249,7 +249,7 @@ test('EPR: a half pair waiting, saying which half is missing; a pair that cannot
       { name: 'nf.DSC', buffer: Buffer.from(dsc.replace(/MWFQ .*\n/, ''), 'latin1') }, { name: 'nf.DTA', buffer: a.dta }]);
     assert.deepEqual((await moduleState(page, 'epr')).files.map(f=> [f.name, Array.isArray(f.b)]), [['a', true], ['lone.DTA', false], ['solo.DSC', false], ['bad', false], ['nf', true]]);
     assert.deepEqual(await boxes(page, '#eprAlerts'), [
-      ['bad', '✕ Not loaded:', 'x.txt: not a .DTA or .DSC file.'],
+      ['bad', '✕ Not loaded:', 'x.txt: neither a .DTA/.DSC pair nor columns of numbers (field and intensity) as text.'],
       ['warn', '⚠ Loaded, to check:', EPR_ALONE('lone.DTA'), 'solo.DSC: its .DTA is missing: not plotted until it is paired; drop it, or drag one onto it by its own grip.',
         'bad.DTA + bad.DSC: its .DSC gives no XPTS, the number of points: not plotted.'],
       ['info', 'How these files were read:', 'nf.DSC: no microwave frequency (MWFQ): plotted on the field measured, not at 9.5 GHz; no g axis.']]);

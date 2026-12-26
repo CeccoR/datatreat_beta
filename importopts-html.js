@@ -9,8 +9,8 @@ import { winHtml } from './modal.js';
 
 /* The window (modal.js winHtml: its head, what it is for, Done): the sections (the text format,
    the module's fields), the module's own part (Custom's columns), the files as each was read with
-   their own fields. Its title is the module's (`what`); `info`, a module with nothing to set (XRPD,
-   SEM: importopts.js importInfo). */
+   their own fields. Its title is the module's (`what`); `info`, a module with nothing to set (SEM:
+   importopts.js importInfo). */
 const INTRO = "How this tab's files are read. Automatic is the reading the module does by itself. A change reads every file of the list again from its original bytes, and recomputes; Ctrl+Z undoes it.";
 const INFO = 'How each file was read: its format says all the module needs, and there is nothing to set.';
 export const boxHtml = (what, u, info)=> winHtml({ cls: 'io-box', title: 'Import Options', sub: what, intro: info ? INFO : INTRO, body: `

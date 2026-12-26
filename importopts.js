@@ -5,8 +5,9 @@ import * as H from './importopts-html.js';
 
 /* =========================================================
    IMPORT OPTIONS (v630) — the window, every module's (its markup importopts-html.js's, what it
-   sets importopts-model.js's; a module of the module kit gets it from modkit.js, XRPD and SEM,
-   which have nothing to set, from importInfo below). It opens from the file list's Import
+   sets importopts-model.js's; a module of the module kit gets it from modkit.js, XRPD its own
+   (xrd.js, v635: a text file's columns and instrument), SEM, which has nothing to set, from
+   importInfo below). It opens from the file list's Import
    Options… button (and from a file's note, on that file: DRS's %R / F(R)), over the page, a
    window of modal.js (v631: its own code to v630): Done, ×, Escape and a click beside it close
    it; the focus goes into it as it opens, stays in it (Tab and Shift+Tab go round its controls)
@@ -81,6 +82,6 @@ export function importOpts(o){
   return { el: W.el, open, close: W.close, paint, isOpen };
 }
 
-/* The window of a module that has nothing to set (XRPD, SEM: their files say how they are read):
+/* The window of a module that has nothing to set (SEM: its files say how they are read; XRPD's to v634):
    what each file was read as, alone. o: { layer, button, what, rows } */
 export const importInfo = o => importOpts({ ...o, spec: null, get: null, set: ()=>{} });

@@ -1,5 +1,5 @@
-/* Text files in XRPD (v635, the user's request: "an import of text files for every module but
-   SEM, above all XRPD, which reads only XML"), in the page: a two-column .xy, a
+/* Text files in XRPD (v635) and EPR (v636) (the user's request: "an import of text files for every
+   module but SEM, above all XRPD, which reads only XML, and EPR"), in the page. XRPD: a two-column .xy, a
    PANalytical CSV (its sample's name the trace's, its header's wavelengths), intensities per
    second under ';' with a decimal comma (the time estimated from the noise), each said under the
    drop zone; the Rietveld card's instrument under the pattern, its assumptions in their boxes, and
@@ -8,11 +8,14 @@
    said, brought back by an undo; the window locked while a refinement runs; a text file refused
    (per second, nothing to estimate the time from) loaded as its own time is typed; the standard a
    text file; the project opened again with its options; at a phone's width, no sideways
-   scroll. Every file here is made up. The readers in Node: tests/textimport.test.mjs. */
+   scroll. EPR: text spectra beside a pair, their unit and frequency from their header or Import
+   Options (a file's own frequency bringing the g axis back), one of no unit loaded as the unit is
+   set, the project opened again. Every file here is made up. The readers in Node:
+   tests/textimport.test.mjs. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { start, openModule, settle, moduleState, undo } from './helpers.mjs';
-import { xyText } from './fixtures.mjs';
+import { xyText, eprText, eprPair } from './fixtures.mjs';
 
 let env;
 before(async ()=>{ env = await start(); });
@@ -176,4 +179,73 @@ test('XRPD: a text file refused, loaded as its own time is set; the standard a t
     assert.ok(m.l >= 0 && m.r <= m.w && m.sw <= m.w && m.inner === 0, JSON.stringify(m));
     assert.deepEqual(ph.errors, []);
   } finally { await ph.close(); }
+});
+
+test('EPR: text spectra beside a pair, their unit and frequency from their header or Import Options; one refused loaded as the unit is set; kept with the project', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    await openModule(page, 'epr');
+    const e = eprPair({ title: 'pair' });
+    await drop(page, 'epr', [{ name: 'e.DSC', mimeType: 'text/plain', buffer: e.dsc }, { name: 'e.DTA', mimeType: 'application/octet-stream', buffer: e.dta },
+      file('bare.txt', eprText({ form: 'bare' })), file('named.csv', eprText({ unit: 'mT', B0: 3395 })), file('xepr.txt', eprText({ form: 'xepr', ghz: 9.8, B0: 3500 }))], 3);
+    let st = await moduleState(page, 'epr');
+    assert.deepEqual(st.files.map(f=> [f.name, f.label, f.rescaled]), [['e', 'pair', true], ['named.csv', 'named', false], ['xepr.txt', 'text one', true]]);
+    let said = await page.locator('#eprAlerts').innerText();
+    assert.match(said, /bare\.txt: the field's unit is not given \(no G, mT or T in its header\): Import Options… sets it\./);
+    assert.match(said, /named\.csv: read as text: the field column 1 \(Field \[mT\]\) in mT, the intensity column 2 \(Intensity\); no frequency in the file: plotted on the field measured, with no g axis\./);
+    assert.match(said, /xepr\.txt: read as text: the field column 2 \(BField \[G\]\) in G, the intensity column 3 \(Intensity \[\]\); 9\.8 GHz in the file: rescaled to 9\.5 GHz\./);
+    const xlabel = ()=> page.evaluate(()=> [...document.querySelectorAll('#epr1Svg text')].map(t=> t.textContent).find(t=> /Magnetic Field/.test(t)));
+    assert.equal(await xlabel(), 'Magnetic Field (mT)', 'one spectrum on the field measured: no g axis');
+    // named.csv's own frequency: every spectrum at 9.5 GHz, the g axis back
+    await page.click('#eprImportOpts'); await page.waitForSelector(IO);
+    assert.deepEqual(await page.$$eval(`${IO} .io-file`, rs=> rs.map(r=> [r.dataset.file, [...r.querySelectorAll('[data-key]')].map(e=> e.dataset.key).join()])),
+      [['e', ''], ['named.csv', 'ghz'], ['xepr.txt', ''], ['bare.txt', 'ghz,unit']]);
+    await setField(page, 'named.csv', 'ghz', '9,5');
+    assert.equal(await xlabel(), 'Magnetic Field at 9.5 GHz (mT)');
+    // the unit for all: bare.txt loaded, no longer said
+    await setField(page, 'mod', 'unit', 'G');
+    await page.waitForFunction(()=> document.querySelectorAll('#eprFileTableWrap tr.file-row').length === 4);
+    st = await moduleState(page, 'epr');
+    assert.deepEqual(st.importOpts, { mod: { unit: 'G' }, per: [{ name: 'named.csv', ghz: 9.5 }] });
+    assert.deepEqual(st.files.map(f=> [f.name, f.rescaled]), [['e', true], ['named.csv', true], ['xepr.txt', true], ['bare.txt', false]]);
+    said = await page.locator('#eprAlerts').innerText();
+    assert.doesNotMatch(said, /field's unit is not given/);
+    assert.match(said, /bare\.txt: read as text: the field column 1 in G, as set, the intensity column 2; no frequency in the file/);
+    await page.keyboard.press('Escape'); await settle(page);
+    // kept with the project: opened again after an undo, as it was
+    const saved = await page.evaluate(async ()=>{ const u = await import('./utils.js'), db = await import('./db.js'); return db.encode(u.getModuleState('epr')); });
+    await undo(page);
+    assert.equal(await page.locator('#eprFileTableWrap tr.file-row').count(), 3, 'undone: bare.txt out');
+    await page.evaluate(async s=>{ const u = await import('./utils.js'), db = await import('./db.js'); await u.restoreModuleState('epr', db.decode(s)); }, saved);
+    await settle(page);
+    st = await moduleState(page, 'epr');
+    assert.deepEqual([st.files.map(f=> f.name), st.importOpts], [['e', 'named.csv', 'xepr.txt', 'bare.txt'], { mod: { unit: 'G' }, per: [{ name: 'named.csv', ghz: 9.5 }] }]);
+    assert.equal(await xlabel(), 'Magnetic Field (mT)', 'bare.txt on the field measured');
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+test('EPR: a text file of two spectra side by side, a row each (v636, the shared series reader), one row in Import Options', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    await openModule(page, 'epr');
+    const a = eprText({ form: 'bare' }).toString().trim().split('\n'), b = eprText({ form: 'bare', B0: 3420, seed: 31 }).toString().trim().split('\n');
+    await drop(page, 'epr', [file('two.txt', Buffer.from('# Frequency: 9.5 GHz\nField [G]\tS1\tS2\n' + a.map((l, i)=> `${l}\t${b[i].split('\t')[1]}`).join('\n') + '\n'))], 2);
+    const st = await moduleState(page, 'epr');
+    assert.deepEqual(st.files.map(f=> [f.name, f.label, f.src, f.rescaled]), [['two.txt · 1', 'S1', 'two.txt', true], ['two.txt · 2', 'S2', 'two.txt', true]]);
+    let said = await page.locator('#eprAlerts').innerText();
+    assert.match(said, /two\.txt · 1: read as text: the field column 1 \(Field \[G\]\) in G, the intensity column 2 \(S1\); 9\.5 GHz in the file: rescaled to 9\.5 GHz\./);
+    assert.match(said, /two\.txt · 2: read as text: .* the intensity column 3 \(S2\);/);
+    await page.click('#eprImportOpts'); await page.waitForSelector(IO);
+    assert.deepEqual(await page.$$eval(`${IO} .io-file`, rs=> rs.map(r=> r.dataset.file)), ['two.txt'], 'one row, its file\'s');
+    // its intensity column set for all: one spectrum (the file's first, its third column), the second kept as read before, said
+    await setField(page, 'mod', 'icol', '3');
+    said = await page.locator('#eprAlerts').innerText();
+    assert.match(said, /two\.txt · 2: not read with these import options: its sample 2 is not read in it: its data are as read before\./);
+    assert.match(said, /two\.txt · 1: read as text: the field column 1 \(Field \[G\]\) in G, the intensity column 3 \(S2\); .*; column 2 not read\./);
+    await page.keyboard.press('Escape'); await settle(page);
+    await undo(page);
+    assert.doesNotMatch(await page.locator('#eprAlerts').innerText(), /not read with these import options/);
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
 });

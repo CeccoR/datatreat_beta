@@ -233,7 +233,13 @@ export function moduleKit(mod, o){
      why a file the reader gives null for is not read }.
      The files the reader refused (v630) are kept with their bytes till the next drop, and
      tried again as the Import Options change (kit.retry): those read then are loaded, a
-     step of their own, the others said again. */
+     step of their own, the others said again.
+     kit.textDrop(read, done, more), the same for a module that takes its drops itself (v636:
+     EPR, whose pairs of files are its own, its text spectra read so): what dropText does with
+     a drop's files, but the drop zone, → place(entries, bad, dup), entries [{ name, bytes }]
+     its files to read (none loaded), bad and dup the lines and names it has refused itself:
+     those read collected (more.collect), every one said (kit.said), the refused kept and tried
+     again as the options change. → { had, any } (place's). */
   let drop = null, unread = [];
   const readOne = (name, bytes)=>{
     const x = kit.optsFor(name);
@@ -258,19 +264,22 @@ export function moduleKit(mod, o){
     kit.said([...bad, ...refused.map(r=> fileLine(r.name, r.why))], dup, check);
     return { had, any: got.length > 0 || back.length > 0 };
   }
-  kit.dropText = (read, done, more = {})=>{
+  kit.textDrop = (read, done, more = {})=>{
     drop = { read, done, more };
+    return (entries, bad, dup)=>{ unread = bad; return place(entries, bad, dup); };
+  };
+  kit.dropText = (read, done, more = {})=>{
+    const put = kit.textDrop(read, done, more);
     setupDropzone($(mod + 'Dropzone'), $(mod + 'Files'), async list=>{
-      const names = new Set([...all.map(f=> f.name), ...all.map(fileOf), ...(more.names ? more.names() : [])]), entries = [], dup = [];
-      unread = [];
+      const names = new Set([...all.map(f=> f.name), ...all.map(fileOf), ...(more.names ? more.names() : [])]), entries = [], dup = [], bad = [];
       for (const f of list){
         const loaded = names.has(f.name);
         if (loaded && !lacking(f.name)){ dup.push(f.name); continue; }
         names.add(f.name);
         const bytes = await bytesOf(f);
-        if (bytes) entries.push({ name: f.name, bytes, loaded }); else unread.push(fileLine(f.name, NOT_READ));
+        if (bytes) entries.push({ name: f.name, bytes, loaded }); else bad.push(fileLine(f.name, NOT_READ));
       }
-      done(place(entries, unread, dup).had);
+      done(put(entries, bad, dup).had);
     });
   };
   // The last drop's files the reader refused, read again (the Import Options changed): those read loaded.
