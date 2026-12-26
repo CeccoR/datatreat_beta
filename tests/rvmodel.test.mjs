@@ -638,6 +638,13 @@ test('what the views are drawn from: the keys, the pattern\'s frame and ticks, t
   assert.deepEqual([fd.off, fd.range], [-6.5, [10, 80, -13.5, 115]]);
   assert.deepEqual(M.patternFrame([5, 5], 0, null, [1, 2]).range.map(v=> +v.toFixed(9)), [1, 2, 4.96, 5.05], 'a flat pattern: a span of 1');
   assert.deepEqual(M.tickSegs({ tt: [20, 30] }, 1, fr), { xs: [20, 20, 30, 30], yv: [-3, 1.5, -3, 1.5] });
+  // (v629) Its rows' frame alone, the Scherrer card's too (xrd-peaks-model.js anaTicks): the same.
+  assert.deepEqual(M.tickFrame(10, 110, 2), { A: 100, rowH: 4.5, rowGap: 2, tickTop: 8, bottom: -7 });
+  assert.deepEqual(M.tickFrame(5, 5, 0).A, 1, 'flat: a span of 1');
+  // Drawn by one code (drawTicks), a row a phase, k-th under the (k−1)-th, in its colour, named.
+  const segs = [];
+  M.drawTicks({ segments: (xs, ys, color, width, meta)=> segs.push([xs, ys, color, width, meta]) }, [{ name: 'A', color: '#111', tt: [20] }, { name: 'B', color: '#222', tt: [25, 30] }], fr);
+  assert.deepEqual(segs, [[[20, 20], [3.5, 8], '#111', 1.2, { label: 'A', key: 'ticks/A' }], [[25, 25, 30, 30], [-3, 1.5, -3, 1.5], '#222', 1.2, { label: 'B', key: 'ticks/B' }]]);
   // The stacked plot: global, local and none.
   const g = { name: 'g', color: '#111', x: [10, 20, 30] }, h = { name: 'h', color: '#222', x: [30, 15, 50] };
   const shown = [{ f: g, y: [1, 4, 2] }, { f: h, y: [0, 2, 1] }];

@@ -16,7 +16,7 @@
    interpLinear), which need a page to load, are handed in (u: xrd-peaks.js U).
 ========================================================= */
 import { boxSmooth, boxWeights, meanStep, widthText } from './smooth.js';
-import { prepOf, phaseReflections } from './xrd-rv-model.js';
+import { prepOf, phaseReflections, phaseColor, scanRange, tickFrame } from './xrd-rv-model.js';
 import { hklText } from './xrd-math.js';
 import { ANODE_LINES } from './xrd-instr.js';
 import { WHOLE, winOf, winAt, winIdx, winKey, winText } from './xrd-win.js';
@@ -570,8 +570,14 @@ function cifList(list, cifs){
 // The list a state holds (cifList, its texts in cifTexts: cifIn), none where it has none.
 const listIn = s => (Array.isArray(s.cifList) ? s.cifList : []).map(v=> cifIn(v, s.cifTexts));
 // The list's CIFs as its rows take them (xrd-phases.js): those that read as one (phaseOfCif),
-// each its place in the list as its id.
-const cifPhases = (list, cifs)=> cifList(list, cifs).map((q, i)=> ({ id: i, ...q, prep: phaseOfCif(q) })).filter(q=> q.prep);
+// each its place in the list as its id, and its colour by it (v629: its key, as its ticks on the
+// plot are drawn, anaTicks; to v628 no key, the plot drew no phase).
+const cifPhases = (list, cifs)=> cifList(list, cifs).map((q, i)=> ({ id: i, ...q, color: phaseColor(i), prep: phaseOfCif(q) })).filter(q=> q.prep);
+// A sample's CIF's colour (q), its row's in the list (cifPhases); none, ''.
+function cifColor(list, cifs, q){
+  const i = q ? cifList(list, cifs).findIndex(o=> sameCif(o, q)) : -1;
+  return i < 0 ? '' : phaseColor(i);
+}
 /* The CIFs of the tab's cards (list, { file, cif }: every Rietveld card's phases' and every
    Scherrer card's list's, in the cards' order: xrd.js cifPool), each once (by its file's name
    and text), those that read as a CIF, each with its phase's name and the text it is offered
@@ -891,6 +897,17 @@ function anaOf(f, pr, blOn, { maxArr, linspace, interpLinear }){
   }
   return { mx, blOn, raw: f.y.map(v=>v/mx), smoothed: pr.smoothed.map(v=>v/mx), dense, base: blOn ? baseD.map(v=>v/mx) : null, peakMarks, fwhmMarks };
 }
+/* The plot's ticks (v629), as the Rietveld card draws them before a refinement: the reflections
+   of a sample's phase where its assignment puts them (A: sampleAssign's, at λ, as they name its
+   peaks), those within the scan, a row in its CIF's colour (cifColor) named by the phase; none with
+   no CIF (A null). Their frame (fr: xrd-rv-model.js tickFrame) under the pattern, which the plot
+   draws from 0 to its normalisation's 1 (anaOf); the plot's range, [x0, x1, 0, 1.1] as without
+   ticks, down to the frame's foot. */
+function anaTicks(f, A, color){
+  const [x0, x1] = scanRange(f), groups = A ? [{ name: A.sp, color, tt: A.refl.map(r=> r.tt).filter(t=> t >= x0 && t <= x1) }] : [];
+  const fr = tickFrame(0, 1, groups.length);
+  return { groups, fr, range: [x0, x1, groups.length ? fr.bottom : 0, 1.1] };
+}
 // The index of the value nearest pos within 0.6° (-1: none, or no pos).
 function nearestOf(vals, pos){
   let best = -1, bd = Infinity;
@@ -1064,10 +1081,10 @@ function showNext(panel, v){ if (v && Number.isFinite(v.sel)) panel.sel = v.sel;
 export { nearestIdx, computeBaseline, findPeaks, computeFWHM, fwhmSigma, fwhmGeom, smoothingOf, processingOf,
   cagAt, fitCaglioti, instrModelOf, instrBetaOf, stdSpanOf, scherrerD, sizeCorr, belowInstr, sizeSummary, sampleSizes,
   lighter, sizeSeries, seriesOf, boxTop, sizeTops, topOf,
-  cifRef, cifIn, phaseOfCif, ASSIGN, assignTol, peakRefl, reflLabel, MEAN_TOL, kAlpha1Of, sampleAssign, speciesOf, sizeRows, sameCif, cifList, listIn, cifPhases, cifPool,
+  cifRef, cifIn, phaseOfCif, ASSIGN, assignTol, peakRefl, reflLabel, MEAN_TOL, kAlpha1Of, sampleAssign, speciesOf, sizeRows, sameCif, cifList, listIn, cifPhases, cifColor, cifPool,
   modeDef, FIELD_DEF, sharedDef, FIELD_MIN, WIDTHS, modeOf, objOf, entryOf, newEntry, fileParams, stateOf, readState,
   csvTables,
   fieldInputs, TOGGLES, SIZE_ONLY, PEAK_SEARCH, fieldIn, takeInputs, setWin, widthHint, presetOf, procKeys,
-  PEAK_BASE, PEAK_HOVER, PEAK_SEL, FWHM_BASE, FWHM_HOVER, FWHM_SEL, anaOf, nearestOf, markStyles, toggled, nudge,
+  PEAK_BASE, PEAK_HOVER, PEAK_SEL, FWHM_BASE, FWHM_HOVER, FWHM_SEL, anaOf, anaTicks, nearestOf, markStyles, toggled, nudge,
   stackShown, stackOf, sizeLab, barLayout, barYmax, sizeDlNames,
   switchMode, clearRemoved, dropPeak, slotsOf, addEntry, freshEntries, clearEntries, setCif, listCifs, takeCifs, dropCif, takeState, showsOf, showNext };

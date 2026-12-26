@@ -27,10 +27,11 @@ was proposed; nothing here is in the code yet.
   nothing is done.
 - **Scherrer: a sample's CIF (v575, done: the matching across samples gone).** Each sample
   takes one CIF or none and its peaks are named by its phase's reflections (within 1.5 times the
-  FWHM, 0.1° at least; v613, to v612 half the FWHM). Left for later: (1) the hkl ticks drawn on the sample's plot, as the
-  Rietveld card draws them before a refinement; (2) a sample's cell shifted from its CIF's (a
-  solid solution, strain, a displacement): a zero or a cell refined from the assigned peaks
-  before they are named again, as the tolerance is fixed. The reflections at Kα2 (v576–v602: a
+  FWHM, 0.1° at least; v613, to v612 half the FWHM); since v629 its plot has the CIF's hkl ticks
+  under the pattern, drawn by the Rietveld card's code where the assignment puts the reflections.
+  Left for later: a sample's cell shifted from its CIF's (a solid solution, strain, a
+  displacement): a zero or a cell refined from the assigned peaks before they are named again,
+  as the tolerance is fixed. The reflections at Kα2 (v576–v602: a
   peak whose nearest line was a reflection's Kα2, with a taller peak below assigned to it,
   named "(hkl) Kα2" and left out of the sizes) are gone (v603, the user's decision: the peaks
   are the user's to choose, a Kα2 one too, removed by its ×): among dense reflections the rule

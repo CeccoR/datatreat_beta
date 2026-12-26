@@ -2028,6 +2028,10 @@ button.btn.plot-dl-btn.is-on:active:not(:disabled) {
 .win-lims > input:disabled { opacity: 0.45; cursor: not-allowed; }
 .win-dash { flex: none; color: var(--muted); }
 .legend .lg-win[hidden] { display: none; }
+/* A Scherrer card's sample's phase's ticks in its legend (v629): the entry the Rietveld card
+   writes for its own, in a box of no layout of its own; none while the sample has no CIF. */
+.legend .lg-ticks { display: contents; }
+.legend .lg-ticks[hidden] { display: none; }
 /* (in the Rietveld card's settings window, its first section, v608: to v607 over its buttons;
    the sections under it each with its line) */
 .rvs-win + .rvs-body > .rvs-sec:first-child { border-top: 1px solid var(--line); }

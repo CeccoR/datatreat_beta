@@ -19,14 +19,14 @@
    all / one as the other settings. (v606) The card's CIFs in the Rietveld card's phases' list
    (xrd-phases.js), each sample's one of them or none.
 ========================================================= */
-import { esc, fmtNum, csvLine, linspace, interpLinear, meanArr, stdArr, boxStats, maxArr, minArr, X_SVG, numField, flashFieldInvalid, fitCsvIcons, barNames, barChipYmax, NORM_OPTIONS, normOf, keeper, boxHtml, wireRowMenu, ctlMenu } from './utils.js';
+import { esc, fmtNum, csvLine, linspace, interpLinear, meanArr, stdArr, boxStats, maxArr, X_SVG, numField, flashFieldInvalid, fitCsvIcons, barNames, barChipYmax, NORM_OPTIONS, normOf, keeper, boxHtml, wireRowMenu, ctlMenu } from './utils.js';
 import { svgEl, Plot, axisReadout } from './plot.js';
 import { meanStep } from './smooth.js';
 import { PLOT_DL_ICON, CSV_ICON } from './modcharts.js';
 import { snavHtml, snav } from './snav.js';
-import { readCifs, notAddedLines, phaseReflections } from './xrd-rv-model.js';
+import { readCifs, notAddedLines, phaseReflections, drawTicks } from './xrd-rv-model.js';
 import { phaseList } from './xrd-phases.js';
-import { NONE_ID } from './xrd-rv-html.js';
+import { NONE_ID, legendHtml } from './xrd-rv-html.js';
 import { winControls, winDraw, winAt, winIdx } from './xrd-win.js';
 import { setModal } from './xrd-setmodal.js';
 import * as M from './xrd-peaks-model.js';
@@ -260,8 +260,9 @@ function onMode(S, tid, key){
   if (files(S).length){
     if (!M.SIZE_ONLY.has(key)){
       if (mode==='shared') reprocessAll(S); else reprocessOne(S, curIdx(S));
-      updateView(S, true);
     }
+    // (λ's chip too: the sample on show's λ may change, and its ticks with it)
+    updateView(S, true);
     renderTable(S); renderResults(S);
   }
   S.host.commit();
@@ -287,7 +288,8 @@ function onField(S, key){
   readInputsToStore(S);
   writeStoreToInputs(S);
   if (!files(S).length){ S.host.commit(); return; }
-  if (M.SIZE_ONLY.has(key)){ renderTable(S); renderResults(S); S.host.commit(); return; } // only the Scherrer size changes
+  // (only the Scherrer size changes; λ, the ticks too: drawn again where they moved)
+  if (M.SIZE_ONLY.has(key)){ updateView(S, true); renderTable(S); renderResults(S); S.host.commit(); return; }
   // Peak deletions reset only when this peak-search field changes
   if (M.PEAK_SEARCH.has(key)) M.clearRemoved(S, key, curIdx(S));
   rerun(S, M.modeOf(key));
@@ -464,24 +466,28 @@ function refresh(S, preserveView){
 }
 
 /* ---- The plot: raw, smoothed, SNIP baseline, peaks (no fit). Each pattern is
-   normalised to its own smoothed max (= 1). ---- */
-// The plot drawn from the pattern and its processing, as last drawn: the same again, it
-// stays as it is (kept in view, as preserveView keeps it; else only where not zoomed).
+   normalised to its own smoothed max (= 1). (v629) Under it, a sample with a CIF has its
+   phase's ticks, as the Rietveld card's before a refinement (xrd-rv-model.js drawTicks), where
+   its assignment puts its reflections (xrd-peaks-model.js anaTicks). ---- */
+// The plot drawn from the pattern, its processing and its ticks (its assignment and its CIF's
+// colour), as last drawn: the same again, it stays as it is (kept in view, as preserveView keeps
+// it; else only where not zoomed). Kept in view, its height follows what is drawn where the ticks
+// change it (a CIF given or taken away), as the Rietveld card's does; else its zoom too.
 function drawAnalysisInto(S, idx, preserveView){
   const f  = files(S)[idx];
   const pr = S.processed[idx];
   if (!f || !pr) return;
-  const svgNode = S.$('Svg');
-  const key = [idx, idOf(f.x), idOf(f.y), idOf(pr), sizeOf(svgNode)].join('|');
+  const svgNode = S.$('Svg'), A = assignOf(S, idx), color = M.cifColor(S.list, S.cifs, S.cifs[idx]);
+  const key = [idx, idOf(f.x), idOf(f.y), idOf(pr), idOf(A), color, sizeOf(svgNode)].join('|');
   if (S.ana && key === S.K.ana && (preserveView || atOrigin(S.ana))){ highlightPanel(S); return; }
   S.K.ana = '';
-  const prevPlot = S.ana;
-  const prev = (preserveView && prevPlot) ? {xmin:prevPlot.xmin, xmax:prevPlot.xmax, ymin:prevPlot.ymin, ymax:prevPlot.ymax} : null;
+  const prevPlot = S.ana, T = M.anaTicks(f, A, color);
+  const prev = (preserveView && prevPlot) ? {xmin:prevPlot.xmin, xmax:prevPlot.xmax, ymin:prevPlot.ymin, ymax:prevPlot.ymax, y0:prevPlot._origYmin} : null;
   const D = M.anaOf(f, pr, paramsOf(S, idx).blOn, U);
   const plot  = new Plot(svgNode, {xlabel:'2θ (°)', ylabel:'Intensity (a. u.)', noYTickLabels:true});
   plot.attachTools(svgNode.closest('.plot-wrap'));
-  plot.setRange(minArr(f.x), maxArr(f.x), 0, 1.1);
-  if (prev){ plot.xmin=prev.xmin; plot.xmax=prev.xmax; plot.ymin=prev.ymin; plot.ymax=prev.ymax; }
+  plot.setRange(...T.range);
+  if (prev){ plot.xmin=prev.xmin; plot.xmax=prev.xmax; if (prev.y0 === T.range[2]){ plot.ymin=prev.ymin; plot.ymax=prev.ymax; } }
   plot.drawAxes();
   // (its window, Partial: the pattern shaded outside it, its lines dragged, v600)
   const w = paramsOf(S, idx).win;
@@ -492,6 +498,10 @@ function drawAnalysisInto(S, idx, preserveView){
   if (D.base) plot.line(D.dense, D.base, '#ff9933', 1.2);
   // (the legend's entry stays, struck through: no baseline on this pattern)
   S.root.querySelectorAll('.lg-bl').forEach(e=> e.classList.toggle('is-off', !D.blOn));
+  drawTicks(plot, T.groups, T.fr);
+  const lg = S.root.querySelector('.lg-ticks'), lh = legendHtml(T.groups.map(g=> [g.color, g.name]));
+  if (lg.innerHTML !== lh) lg.innerHTML = lh;
+  lg.hidden = !T.groups.length;
   D.peakMarks.forEach(mk=> plot.vline(mk.pos, M.PEAK_BASE, false));
   S.ana = plot;
   plot._peakMarks = D.peakMarks;
@@ -841,8 +851,9 @@ async function addCifs(S, fl){
 // CIFs added: into the list, into an empty one the first given to every sample
 // (xrd-peaks-model.js takeCifs), a step of the history.
 function takeCifs(S, qs){ M.takeCifs(S, qs); cifChanged(S); }
-// A sample's CIF changed, or the list: the views that show it, a step of the history.
-function cifChanged(S){ renderCifs(S); renderTable(S); renderResults(S); S.host.commit(); }
+// A sample's CIF changed, or the list: the views that show it (the plot's ticks, v629), a step of
+// the history.
+function cifChanged(S){ renderCifs(S); updateView(S, true); renderTable(S); renderResults(S); S.host.commit(); }
 
 /* ---- The peaks by hand: reset, the add-peak mode, the plot's and the table's clicks ---- */
 function wirePeaks(S){

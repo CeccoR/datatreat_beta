@@ -631,7 +631,7 @@ function drawPattern(S, f, r, svg, preserve){
     plot.line(f.x, c.yc, '#ff5050', 1.2, undefined, { label: 'calculated', key: 'calculated' });
     plot.line(f.x, diff.map(v=> v + fr.off), '#3aa0ff', 1, undefined, { label: 'difference', key: 'difference' });
   }
-  groups.forEach((g, k)=>{ const { xs, yv } = M.tickSegs(g, k, fr); plot.segments(xs, yv, g.color, 1.2, { label: g.name, key: 'ticks/' + g.name }); });
+  M.drawTicks(plot, groups, fr);
   S.$('Legend').innerHTML = H.patternLegendHtml(!!c, groups, S.win.on);
 }
 // The curves of a pattern's result, with the phases it was refined with, or none (not
