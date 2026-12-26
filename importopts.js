@@ -61,9 +61,10 @@ export function importOpts(o){
   });
   box.addEventListener('keydown', e=>{ if (e.key === 'Enter' && e.target.matches('input[type="text"][data-key]')){ e.preventDefault(); e.target.blur(); } });
   /* Escape closes it (heard first and stopped: a window under it stays), but in a text field of
-     the module's part, which takes it back (Custom's series' names); Tab goes round its controls. */
+     the module's part, which takes it back (Custom's series' names), or in a menu over it (a
+     selector's list); Tab goes round its controls. */
   const onKey = e =>{
-    if (e.key === 'Escape' && e.target.closest && e.target.closest('.io-extra input[type="text"]')) return;
+    if (e.key === 'Escape' && e.target.closest && e.target.closest('.io-extra input[type="text"], .an-menu')) return;
     if (e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); close(); return; }
     if (e.key !== 'Tab') return;
     const fs = [...box.querySelectorAll(FOCUSABLE)].filter(x=> !x.disabled && x.offsetParent !== null);
