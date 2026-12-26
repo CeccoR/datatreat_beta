@@ -9,6 +9,7 @@
    own instructions (cards.js cardInfo) where they end with them.
 ========================================================= */
 import { EXPONENTS, URB_SUB_COLORS } from './tauc-model.js';
+import { fileOf } from './filelist-model.js';
 
 // A raised run in an svg label (the plot's axis titles).
 export const sup = v => `<tspan baseline-shift="super" font-size="8">${v}</tspan>`;
@@ -157,11 +158,12 @@ export function resHtml(a, u){
    the file was read, %R (the reflectance in percent), R (from 0 to 1, v630) or F(R), its
    title saying it in full (its record's `how`; a project's record of before v630 holds none:
    the quantity alone), and a format not standard. A button (v630): it opens the Import
-   Options on the file (modkit.js, [data-io]), where its own quantity is switched. */
+   Options on the file (modkit.js, [data-io]; v633: a sample's of several, on its file), where
+   its own quantity is switched. */
 const SHORT = { 'R%': '%R', R: 'R' };
 export function readNote(f, u){
   const t = SHORT[f.read] || 'F(R)', title = `${f.how || `read as ${t}`}${f.warn ? '; not a standard format' : ''}. Import Options… to change it.`;
-  return `<button type="button" class="io-note" data-io="${u.esc(f.name)}" title="${u.esc(title)}">${u.esc(t)}</button>`;
+  return `<button type="button" class="io-note" data-io="${u.esc(fileOf(f))}" title="${u.esc(title)}">${u.esc(t)}</button>`;
 }
 
 /* ---- Alerts ---- */

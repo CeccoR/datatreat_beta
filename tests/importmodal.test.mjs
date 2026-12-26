@@ -8,7 +8,7 @@
    load are tried again. In each module: DRS (a file with no header refused, then read as the
    quantity set and loaded; a JASCO export, the Cary's Y Mode, headers in Italian and in German
    in Windows-1252, a wavelength in eV; a file's own quantity from its note; its export read
-   back), GC (the dates' order), EPR (the frequency typed for a spectrum with none, a value
+   back; v633: files of several samples side by side, a sample each, their file's row), GC (the dates' order), EPR (the frequency typed for a spectrum with none, a value
    refused), Iodometry (the time's unit; a delimiter under which a file does not read, kept as
    read before), Custom (its Data card gone, its columns in the window; a project of v628 with
    its roles, names and the roles alike opened as it was; lines skipped), XRPD and SEM (what each
@@ -148,6 +148,76 @@ test('DRS: a file with no header read as the quantity set, its drop tried again;
     const back = (await moduleState(page, 'tauc', true)).files.find(f=> f.name === 'back.csv');
     assert.ok(back, 'loaded: ' + await page.locator('#taucAlerts').innerText());
     back.FR.forEach((v, i)=> assert.ok(Math.abs(v - st.files[0].FR[i]) <= 1e-5*Math.max(1, v), `back: F(R) ${v} for ${st.files[0].FR[i]}`));
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+/* v633 (the user's request): a file of several samples side by side, a sample each in the list,
+   read by Custom's reader (textdata.js readSeries): the Cary's export of two (their names over
+   their pairs, the second 100 rows shorter, its cells empty, the parameters after the data),
+   DataTreat's own export of two (reflectance_R.csv, ';', its columns named by the samples, the
+   second shorter), a header naming F(R) and %R under one wavelength (no names: the file's and its
+   place). Each sample a row, labelled, its FILE the file, read as that file of one sample is; one
+   line of how a file's samples were read where they were read alike; the file dropped again,
+   loaded already; a sample's download the whole file, byte for byte; the Import Options window a
+   row for the file, opened on it from a sample's note, its own quantity its samples'; a sample
+   removed, the other kept; kept with the project. */
+test('DRS: files of several samples side by side, a sample each: its row, its file, its download, its Import Options, its removal, kept (v633)', async ()=>{
+  const one = caryCsv(), a = one.buffer.toString('utf8').split('\r\n'), b = caryCsv({ name: 'S2', seed: 5 }).buffer.toString('utf8').split('\r\n');
+  const side = a.map((l, i)=> i < 1103 ? l + b[i] : i < 1203 ? l + ',,' : l).join('\r\n');
+  const dt = ['wavelength_nm_A;R_percent_A;wavelength_nm_B;R_percent_B', ...D.map(([w, f], i)=> [w, Rp(f), ...(i < 300 ? [w, Rp(f)] : ['', ''])].join(';'))].join('\n') + '\n';
+  const files = [file('cary.csv', one.buffer), file('side.csv', side), file('dt.csv', dt), file('both.csv', 'Wavelength (nm),F(R),%R\n' + body((w, f)=> [w, f, Rp(f)]))];
+  const near = (xs, ys, tol, what)=>{ assert.equal(xs.length, ys.length, what); xs.forEach((v, i)=> assert.ok(Math.abs(v - ys[i]) <= tol*Math.max(1, Math.abs(ys[i])), `${what}: ${v} for ${ys[i]}`)); };
+  const { page, errors, close } = await env.page();
+  try {
+    await openModule(page, 'tauc');
+    await loadFiles(page, 'tauc', files, 7);
+    let st = await moduleState(page, 'tauc', true);
+    assert.deepEqual(st.files.map(f=> [f.name, f.label, f.src, f.k]), [['cary.csv', 'S1', undefined, undefined], ['side.csv · 1', 'S1', 'side.csv', 0], ['side.csv · 2', 'S2', 'side.csv', 1],
+      ['dt.csv · 1', 'A', 'dt.csv', 0], ['dt.csv · 2', 'B', 'dt.csv', 1], ['both.csv · 1', 'both · 1', 'both.csv', 0], ['both.csv · 2', 'both · 2', 'both.csv', 1]]);
+    const by = Object.fromEntries(st.files.map(f=> [f.name, f])), Fs = D.map(r=> r[1]);
+    assert.deepEqual([by['side.csv · 1'].wl, by['side.csv · 1'].FR, by['side.csv · 1'].read], [by['cary.csv'].wl, by['cary.csv'].FR, 'R%'], 'as the file of one');
+    assert.deepEqual([by['side.csv · 2'].wl.length, by['side.csv · 2'].read, by['dt.csv · 2'].wl.length], [1101, 'R%', 300]);
+    near(by['dt.csv · 1'].FR, Fs, 1e-4, 'dt.csv · 1'); near(by['both.csv · 1'].FR, Fs, 0, 'both.csv · 1'); near(by['both.csv · 2'].FR, Fs, 1e-4, 'both.csv · 2');
+    assert.deepEqual(await page.$$eval('#taucFileTableWrap td.fname', s=> s.map(e=> e.textContent)), ['cary.csv', 'side.csv', 'side.csv', 'dt.csv', 'dt.csv', 'both.csv', 'both.csv']);
+    const said = await page.locator('#taucAlerts').innerText();
+    assert.match(said, /How these files were read:\nside\.csv: not a standard format: its header names the reflectance in % \(“%R”\), read as %R; one of 2 samples side by side\.\ndt\.csv · 1: not a standard format: its header names the reflectance in % \(“R_percent_A”\), read as %R; one of 2 samples side by side\.\n/);
+    assert.match(said, /\nboth\.csv · 2: not a standard format: its header names the reflectance in % \(“%R”\), read as %R; one of 2 samples side by side\./);
+    // The file again: loaded already.
+    await page.setInputFiles('#taucFiles', [file('side.csv', side)]); await settle(page);
+    assert.match(await page.locator('#taucAlerts').innerText(), /Already loaded, not loaded again:\s*side\.csv\./);
+    assert.equal((await moduleState(page, 'tauc')).files.length, 7);
+    // A sample's download: its whole file.
+    const d = await download(page, ()=> page.locator('#taucFileTableWrap .dl-file[data-i="2"]').click());
+    assert.deepEqual([d.name, d.buf.equals(Buffer.from(side))], ['side.csv', true]);
+    // The window, from S2's note: on its file's row, a row a file.
+    await page.click('#taucFileTableWrap tr.file-row:nth-child(3) td.note-cell .io-note');
+    await page.waitForSelector(IO); await settle(page);
+    assert.deepEqual(await page.evaluate(()=> [document.activeElement.dataset.part, document.activeElement.dataset.key]), ['side.csv', 'q'], 'the focus on its file\'s own field');
+    const r0 = await rows(page);
+    assert.deepEqual(r0.map(r=> r[0]), ['cary.csv', 'side.csv', 'dt.csv', 'both.csv']);
+    assert.equal(r0[1][1], 'S1, S2: its header names the reflectance in % (“%R”), read as %R; one of 2 samples side by side');
+    assert.equal(r0[3][1], 'both · 1: its header names F(R) (“F(R)”), read as F(R); one of 2 samples side by side; both · 2: its header names the reflectance in % (“%R”), read as %R; one of 2 samples side by side');
+    // Its own quantity: its samples', the other files as they were.
+    await set(page, 'side.csv', 'q', 'F');
+    st = await moduleState(page, 'tauc', true);
+    assert.deepEqual(st.importOpts, { per: [{ name: 'side.csv', q: 'F' }] });
+    assert.deepEqual(st.files.map(f=> f.read || 'F'), ['R%', 'F', 'F', 'R%', 'R%', 'F', 'R%']);
+    assert.deepEqual([st.files[1].FR, st.files[1].label], [one.R, 'S1'], 'the %R values read as F(R), its label kept');
+    await page.keyboard.press('Escape'); await settle(page);
+    // S1 removed: S2 stays, its file with it.
+    await page.locator('#taucFileTableWrap .row-del[data-i="1"]').click(); await settle(page);
+    st = await moduleState(page, 'tauc', true);
+    assert.deepEqual(st.files.map(f=> f.name), ['cary.csv', 'side.csv · 2', 'dt.csv · 1', 'dt.csv · 2', 'both.csv · 1', 'both.csv · 2']);
+    await openIO(page, 'tauc');
+    assert.equal((await rows(page))[1][1], 'S2: Import Options set its quantity, read as F(R); one of 2 samples side by side');
+    await page.keyboard.press('Escape'); await settle(page);
+    // Kept with the project: opened again as it was.
+    const saved = await page.evaluate(async ()=>{ const u = await import('./utils.js'), db = await import('./db.js'); return db.encode(u.getModuleState('tauc')); });
+    await page.evaluate(async s=>{ const u = await import('./utils.js'), db = await import('./db.js'); u.restoreModuleState('tauc', db.decode(s)); }, saved);
+    await settle(page);
+    assert.deepEqual(await moduleState(page, 'tauc', true), st);
+    assert.deepEqual(await injected(page), []);
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });

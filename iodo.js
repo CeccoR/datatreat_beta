@@ -1,6 +1,7 @@
 import { esc, registerModule, keeper, objId, exactKey, csvNum, flashFieldInvalid, numField, barNames, X_SVG, nextColor, fitLinear, csvLine, fileLine, wireRowMenu, ctlMenu } from './utils.js';
 import { Plot, svgEl, axisReadout } from './plot.js';
 import { moduleKit, wideCsv, isObj, num } from './modkit.js';
+import { bySource } from './filelist-model.js';
 import { viewOf, setView, viewKey, swatchLegend } from './modcharts.js';
 import { snavHtml, snav } from './snav.js';
 import * as M from './iodo-model.js';
@@ -116,7 +117,7 @@ function kitHooks(S){
     file: (f, x)=> M.fileIn(f, x),
     // Its Import Options (v630): the text format and the time's unit, and how each file was
     // read; a change reads the list again, a trace a pair of columns (iodo-model.js reread).
-    importOpts: { what: 'Iodometry', ...M.IMPORT, rows: ()=> filesOf(S).map(([src, fs])=> M.importRow(src, fs[0], S.kit.optsFor(src))) },
+    importOpts: { what: 'Iodometry', ...M.IMPORT, rows: ()=> bySource(S.allFiles).map(([src, fs])=> M.importRow(src, fs[0], S.kit.optsFor(src))) },
     reread: ()=>{ S.allFiles.splice(0, S.allFiles.length, ...M.reread(S.allFiles, S.kit.optsFor, nextColor, S.minProm)); },
     restore: s => restore(S, s),
     redrawTab: ()=> redrawTab(S),
@@ -152,21 +153,18 @@ function redrawTab(S){
    drop with no word). ---- */
 function wireDrop(S){
   S.kit.dropText((text, bytes, x)=>{ const t = M.tableAs(bytes, x, text); return t.error ? t : { table: t, x }; }, ()=> afterFilesChange(S), {
-    names: ()=> S.allFiles.map(f=> f.src || f.name),
     collect: recs =>{
       recs.forEach(r=> r.table.traces.forEach((tr, k)=>{ if (tr) S.kit.add(M.traceRec(r.name, r.table, k, tr, r.rawBytes, nextColor(S.allFiles), S.minProm, r.x)); }));
       return [];
     },
   });
 }
-// The files of the list, each with its traces: [src, records], in the list's order.
-const filesOf = S =>{ const by = new Map(); S.allFiles.forEach(f=>{ const k = f.src || f.name; by.set(k, [...(by.get(k) || []), f]); }); return [...by]; };
 /* What the reading of the files said (modkit.js notes): the pairs of columns a file left out
    (fewer than three points: iodo-model.js pairsOut), to check, one line a file, about its
    traces in the list (to v566 with no word; to v571 said by its drop alone, gone at the next
    undo or restore). */
 function fileNotes(S){
-  return filesOf(S).map(([src, fs])=> [src, fs, M.pairsOut(fs[0])]).filter(([, , n])=> n)
+  return bySource(S.allFiles).map(([src, fs])=> [src, fs, M.pairsOut(fs[0])]).filter(([, , n])=> n)
     .map(([src, fs, n])=> ({ what: 'check', line: esc(fileLine(src, `${n} pair${n > 1 ? 's' : ''} of columns left out: fewer than 3 points`)), files: fs }));
 }
 function afterFilesChange(S){

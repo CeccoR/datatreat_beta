@@ -155,7 +155,7 @@ test('DRS: the Cary\'s Y Mode, a JASCO export, no header, other languages and un
   const kept = DRS.restoredFile({ finitePairs: (a, b)=> [a, b], isObj: v => !!v && typeof v === 'object', num: (v, d)=> Number.isFinite(v) ? v : d }, rec, semi);
   assert.deepEqual(kept.wl, rec.wl);
   assert.match(DRS.heldNote(rec, semi), /^not read with these import options: .*: its data are as read before$/);
-  assert.deepEqual(DRS.importRow(rec, semi).bad, true);
+  assert.deepEqual(DRS.importRow(rec.name, [rec], semi).bad, true);
 });
 
 test('GC: the dates\' order set; Iodometry: the time\'s unit set; Custom: the delimiter set', ()=>{

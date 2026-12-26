@@ -17,7 +17,9 @@
    to alter them; v579's rows take the focus and have a menu, tabindex and aria-haspopup, the
    rest as it was). utils.js's esc and its icons, which need a page to load, are taken from
    its source as they stand there. v579: a row's actions, the one list its controls and its
-   menu are made from, the menu's items, keys and markup. Under a second. */
+   menu are made from, the menu's items, keys and markup. v633: a file of several samples, a
+   record each (samplesOf), the sample a record is (sampleOf), the list by file (bySource), the
+   name of a trace's file (fileOf, from utils.js). Under a second. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -36,7 +38,7 @@ function constDecl(name){
   return src.slice(i, src.indexOf('\n', i));
 }
 const PAGE = new Function(['esc', 'X_SVG', 'DL_SVG'].map(constDecl).join('\n') + '\nreturn { esc, X_SVG, DL_SVG };')();
-export const U = { ...PAGE, isIncluded: f => f.included !== false, fileOf: f => typeof f.src === 'string' && f.src ? f.src : f.name };
+export const U = { ...PAGE, isIncluded: f => f.included !== false, fileOf: M.fileOf };
 export const canon = v => JSON.stringify(v, function(k, x){ const o = this[k];
   if (o instanceof Uint8Array){ let h = 0; for (const b of o) h = (Math.imul(h, 31) + b) >>> 0; return 'U8:' + o.length + ':' + h; }
   if (typeof o === 'number') return Object.is(o, -0) ? '#-0' : '#' + o;
@@ -66,6 +68,30 @@ test('a trace\'s files, its download, the list\'s zip', ()=>{
   assert.deepEqual(M.zipEntries(U, [{ name: 'a', rawBytes: bytes }, { name: 'b', src: 'a', rawBytes: bytes }, { name: 'c', rawBytes: other }, pair, { name: 't', raw: 'x' }]),
     [{ name: 'a', bytes }, { name: 'c', bytes: other }]);
   assert.deepEqual(M.zipEntries(U, [{ name: 'n' }, pair]), []);
+});
+
+/* v633: a file of several samples side by side (a reader's { samples }), a record each: named after
+   the file and its place, its file in src, its place in k, labelled with its name else the file's
+   and its place; a reading of one, one record named after its file; the sample a record is in a
+   reading again (by k; one gone, or the reading's error, why); the list by file; the file's name. */
+test('a file of several samples: a record each, the sample a record is, the list by file (v633)', ()=>{
+  assert.deepEqual(M.samplesOf('run.csv', { wl: [1], label: 'S1' }), [{ name: 'run.csv', label: 'S1', wl: [1] }]);
+  assert.deepEqual(M.samplesOf('run.csv', { wl: [1] }), [{ name: 'run.csv', label: 'run', wl: [1] }]);
+  const data = { samples: [{ k: 0, wl: [1], label: 'S1' }, { k: 2, wl: [2] }] }, recs = M.samplesOf('run.csv', data);
+  assert.deepEqual(recs, [{ name: 'run.csv · 1', src: 'run.csv', label: 'S1', k: 0, wl: [1] }, { name: 'run.csv · 3', src: 'run.csv', label: 'run · 3', k: 2, wl: [2] }]);
+  assert.deepEqual(recs.map(r=> M.fileOf(r)), ['run.csv', 'run.csv']);
+  assert.deepEqual([M.fileOf({ name: 'a' }), M.fileOf({ name: 'a', src: '' })], ['a', 'a']);
+  assert.equal(M.sampleOf(data, recs[1]), data.samples[1]);
+  assert.deepEqual(M.sampleOf(data, { k: 1 }), { error: 'its sample 2 is not read in it' });
+  assert.deepEqual(M.sampleOf({ error: 'no' }, recs[0]), { error: 'no' });
+  const single = { wl: [3] };
+  assert.deepEqual([M.sampleOf(single, { name: 'x' }), M.sampleOf(single, { k: 0 }), M.sampleOf(single, { k: 1 })], [single, single, { error: 'its sample 2 is not read in it' }]);
+  assert.deepEqual(M.sampleOf(data, { name: 'x' }), data.samples[0], 'a record of none: the first');
+  const all = [recs[0], { name: 'b.csv' }, recs[1]];
+  assert.deepEqual(M.bySource(all), [['run.csv', [recs[0], recs[1]]], ['b.csv', [all[1]]]]);
+  // (the download, under its file's name; the list's zip, the bytes once)
+  const bytes = B(1), got = recs.map(r=> ({ ...r, rawBytes: bytes }));
+  assert.deepEqual([M.downloadOf(U, got[1]), M.zipEntries(U, got)], [{ one: { name: 'run.csv', bytes } }, [{ name: 'run.csv', bytes }]]);
 });
 
 test('a row dragged, a file dragged by its grip', ()=>{

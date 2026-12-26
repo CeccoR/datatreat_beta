@@ -21,8 +21,9 @@
    default and the combined lines); the page adds the rest (its elements, the suggestion and
    the results an Urbach card reads off its reference).
 ========================================================= */
-import { textLines, readXY, readTable, splitFields, textReader } from './textdata.js';
+import { textLines, readXY, readTable, readSeries, titleName, splitFields, textReader } from './textdata.js';
 import { readingsBy, isAuto } from './importopts-model.js';
+import { sampleOf, fileOf } from './filelist-model.js';
 import { heldLine, thrownWhy, sameKeys } from './alerts.js';
 
 /* Energies are hν = hc/λ, hc in eV·nm to the digits a third decimal of E_g needs: 1240 put
@@ -403,6 +404,9 @@ const AUTO_X = { text: null, q: '', x: '' };
    - a file with no header naming them (two bare columns: readXY) whose quantity is told
      otherwise: by the Import Options, or by a line naming it (v630: the Cary's "Y Mode  %R",
      a JASCO export's "YUNITS,%R"; metaOf);
+   - a file of several samples side by side (v633, the user's request: DataTreat's own export of
+     several, the Cary's of several), its header naming several wavelength or y columns: a
+     sample each y column (sideBySide), each read as a file of one sample is (spectrumOf);
    - else the file is not loaded, and the alert says why (the error).
    The quantity read (v630): the file's own Import Options, else the tab's, else the header's
    name (the standard's, then the column's), else a Y Mode or YUNITS line; a reflectance named
@@ -418,20 +422,41 @@ const AUTO_X = { text: null, q: '', x: '' };
    its first two columns, the second as a header above it said: F(R) with no header (two
    bare columns of numbers), %R under a line naming it (a JASCO export's YUNITS,%R), and
    a row with an empty cell between its numbers (350,,0.5) left out, without a word.
-   → { wl, FR, warn, how, label?, read? ('R%' or 'R'; none: F(R)), left? } or { error } */
+   → { wl, FR, warn, how, label?, read? ('R%' or 'R'; none: F(R)), left? } or { error }; a file
+   of several samples { samples: [{ k (its place among the file's series), ...as one's }],
+   skipped? (the words of those left out: no point) } (filelist-model.js samplesOf makes a
+   record of each). */
 const QS = ['R%', 'R', 'F', 'R?'];
 export function readDrs(text, x = AUTO_X){
   const R = textReader(x.text), lines = textLines(text), meta = metaOf(lines);
   const t = readXY(lines, R), std = t && drsStandard(lines, t, R), told = !!x.q || QS.includes(meta.q);
   const c = std || drsColumns(lines, R, told) || bareColumns(t, told, meta, x);
   if (c.error) return { error: c.error };
+  const as = { meta, x, R };
+  if (c.sides) return sidesRead(c.sides, as);
+  const r = spectrumOf(c, { ...as, std }), label = std ? sampleName(lines[0], t.sep) : '';
+  return label && !r.error ? { ...r, label } : r;
+}
+/* A spectrum from the columns found (c: drsStandard's, drsColumns', bareColumns' or a side's):
+   its x's unit and its quantity (as readDrs says), its points (drsPoints), how it was read. */
+function spectrumOf(c, { meta, x, R, std }){
   const unit = x.x || c.unit || meta.x || 'nm', mq = meta.q === 'R?' ? byValues(c.t.y) : meta.q;
   const q = x.q || c.q || (c.q0 ? byValues(c.t.y) : mq);
   const { wl, FR, left } = drsPoints(c.t, q, unit, R);
   if (!wl.length) return { error: Object.keys(left).length ? `no point with a physical value: ${leftText(left)}` : NO_DATA };
-  const label = std ? sampleName(lines[0], t.sep) : '';
   const how = howOf({ q, unit, c, meta, x, std, t: c.t });
-  return { wl, FR, warn: !std || !!x.q || !!x.x, how, ...(label ? { label } : {}), ...(q !== 'F' ? { read: q } : {}), ...(Object.keys(left).length ? { left } : {}) };
+  return { wl, FR, warn: !std || !!x.q || !!x.x, how, ...(q !== 'F' ? { read: q } : {}), ...(Object.keys(left).length ? { left } : {}) };
+}
+/* The samples side by side (sideBySide's), each a spectrum (spectrumOf) labelled with its name
+   where it has one, how it was read saying it is one of several; one with no point left out,
+   said (none left: the file is refused, why). */
+function sidesRead(sides, as){
+  const n = sides.length, rs = sides.map(c=> ({ c, r: spectrumOf(c, as) })), samples = [], skipped = [];
+  for (const { c, r } of rs){
+    if (r.error){ skipped.push(`its sample ${c.k + 1}${c.name ? ` (${c.name})` : ''} left out: ${r.error}`); continue; }
+    samples.push({ ...r, k: c.k, how: `${r.how}; one of ${n} samples side by side`, ...(c.name ? { label: c.name } : {}) });
+  }
+  return samples.length ? { samples, ...(skipped.length ? { skipped } : {}) } : { error: skipped.join('; ') };
 }
 /* The sample's name the standard format writes on its first line (the Cary's "S1,,"),
    the trace's name as it is loaded (v532; to v531 the file's, which a line with no name,
@@ -549,12 +574,13 @@ const twoNums = (l, sep, R)=>{ const v = splitFields(l, sep).filter(c=> c !== ''
    such a line whole to v509); under runs of two or more, its fields, else its words so.
    Columns named one way only, an x and one y: read, the y as it is named (or as told). Two x
    columns, two y ones (F(R) and %R, two of either: a Cary export of several samples side by
-   side): not read, and the error says why. No such header: null (bareColumns); a header that
+   side): read as several samples (v633: sideBySide), else not read, and the error says why
+   (to v632 never read). No such header: null (bareColumns); a header that
    names some of them, the error says what it lacks (noColumns). R: the file's reader; told:
    whether the quantity is told otherwise (columnsOf).
    → { q (the y's quantity by its name: 'R%', 'F', or none; q0 a reflectance with no unit),
    unit (the x's: a key of TO_NM, '' none named), xName, yName, t: { rows: each line's two
-   cells, x, y } }, { error } or null */
+   cells, x, y } }, { sides: [those, each with its place k and name] }, { error } or null */
 export function drsColumns(lines, R, told){
   const isRow = (r, c)=> R.isNum(r[c.x]) && R.isNum(r[c.y]), d = lines.findIndex(l=> R.seps.some(s=> twoNums(l, s, R))), head = drsHead(told);
   let tb = readTable(lines, head, isRow, R), h = d;
@@ -564,12 +590,32 @@ export function drsColumns(lines, R, told){
   if (!tb){ const why = noColumns(lines, d, R); return why ? { error: why } : null; }
   const c = tb.cols, ys = c.F.length + c.R.length + c.Rq.length, many = [c.wl.length > 1 && `${c.wl.length} wavelength columns`,
     c.F.length && (c.R.length || c.Rq.length) ? `both F(R) and ${c.R.length ? '%R' : 'R'}` : c.F.length > 1 ? `${c.F.length} F(R) columns` : ys > 1 && `${ys} reflectance columns`].filter(Boolean);
-  if (many.length) return { error: `which columns to read cannot be told: its header names ${many.join(' and ')}` };
+  if (many.length) return sideBySide(lines, R) || { error: `which columns to read cannot be told: its header names ${many.join(' and ')}` };
   const rows = tb.rows.map(r=> [r[c.x], r[c.y]]), x = [], y = [];
   for (const r of rows){ const a = R.parseNum(r[0]), b = R.parseNum(r[1]); if (isFinite(a) && isFinite(b)){ x.push(a); y.push(b); } }
   const xn = c.names[c.x], yn = c.names[c.y];
   return { q: c.F.length ? 'F' : c.R.length ? 'R%' : '', q0: c.Rq.length > 0, unit: xName(xn).unit, xName: String(xn).trim(), yName: String(yn).trim(), t: { rows, x, y } };
 }
+/* Several samples side by side (v633, the user's request), read by Custom's reader (textdata.js
+   readSeries): the columns by their header's names, each y column (F(R) or a reflectance) a
+   sample read against the wavelength column before it, rows of unequal lengths ending in empty
+   cells as they stand, the lines after the data (the Cary's parameters) no point; its name the
+   one over its columns (the Cary's line of the samples' names, titleName), else DataTreat's own
+   (sideName: "FR_<sample>"), else none (filelist-model.js samplesOf: the file's and its place).
+   A wavelength column with no y after it before the next, or a y before any, is not read: which
+   goes with which cannot be told (null: drsColumns says so). → { sides: [{ k, name, q, q0,
+   unit, xName, yName, t }] } or null */
+const Q_KIND = { F: 'F', R: 'R%', Rq: '' };
+function sideBySide(lines, R){
+  const kind = s =>{ const k = kindOf(s); return k === 'wl' ? 'x' : k in Q_KIND ? 'y' : ''; }, T = readSeries(lines, R, kind);
+  if (!T || !T.head || T.roles.some((r, i)=> r === 'x' && !T.series.some(s=> s.x === i)) || T.series.some(s=> s.x < 0)) return null;
+  return { sides: T.series.map((s, k)=>{
+    const xn = String(T.head[s.x]).trim(), yn = String(T.head[s.col]).trim(), yk = kindOf(yn);
+    return { k, name: titleName(T, s.col) || sideName(yn), q: Q_KIND[yk], q0: yk === 'Rq', unit: xName(xn).unit, xName: xn, yName: yn, t: { rows: s.rows, x: s.xs, y: s.ys } };
+  }) };
+}
+// The sample a column of DataTreat's own exports is of ("FR_<sample>", "R_percent_<sample>"), or ''.
+const sideName = s =>{ const m = /^(fr|r_percent)_(.+)$/i.exec(s); return m ? m[2] : ''; };
 /* Two bare columns of numbers (readXY's t), no header naming them: read where the quantity is
    told (by the Import Options or a Y Mode line), the x in the unit they or an XUNITS line say
    (else nm); else why not (v630: to v628 refused, "no header naming its columns"). */
@@ -683,6 +729,9 @@ const readings = readingsBy();
 export const readingOf = (bytes, x = AUTO_X, text)=> readings(bytes, x, ()=>{
   try { return readDrs(text === undefined ? textReader(x.text).text(bytes) : text, x); } catch(e){ return { error: thrownWhy(e) }; }
 });
+// A record's spectrum as its bytes read with the options x: its sample of its file's (v633,
+// filelist-model.js sampleOf: its place k), or why none.
+const ownReading = (f, x)=> sampleOf(readingOf(f.rawBytes, x), f);
 /* A file as a restore takes it (modkit RESTORED): its bytes a Uint8Array, or none (null);
    read again from them with the options x (readingOf), what they read as its spectrum and
    how it was read (READ), the rest of the record as it is. Where they read as none (bytes not
@@ -693,7 +742,7 @@ export const readingOf = (bytes, x = AUTO_X, text)=> readings(bytes, x, ()=>{
    wavelengths (withHv). */
 const READ = ['wl', 'FR', 'warn', 'how', 'read', 'left'];
 export function restoredFile(U, f0, x = AUTO_X){
-  const f = f0.rawBytes != null && !(f0.rawBytes instanceof Uint8Array) ? { ...f0, rawBytes: null } : f0, r = f.rawBytes ? readingOf(f.rawBytes, x) : null;
+  const f = f0.rawBytes != null && !(f0.rawBytes instanceof Uint8Array) ? { ...f0, rawBytes: null } : f0, r = f.rawBytes ? ownReading(f, x) : null;
   if (r && !r.error){ const g = { ...f }; for (const k of READ) if (k in r) g[k] = r[k]; else delete g[k]; return g; }
   const p = U.finitePairs(f.wl, f.FR, v=> v > 0);
   if (!p || !p[0].length) return null;
@@ -702,23 +751,29 @@ export function restoredFile(U, f0, x = AUTO_X){
   return { ...g, wl: p[0], FR: p[1], warn: f.warn === true && (said || q), ...(q ? { read } : {}), ...(said ? { how } : {}),
     ...(n.length ? { left: Object.fromEntries(n.map(k=> [k, left[k]])) } : {}) };
 }
-/* A file loaded again (v604, alerts.js BYTES BACK; modkit.js back): x, the record of that file
-   without its bytes whose spectrum is the one its bytes read as (`data`, readDrs's), given back
-   with them, its energies made (withHv); else null. */
-export const backOf = (file, x)=> x.name === file.name && !(x.rawBytes instanceof Uint8Array) && sameKeys(x, file.data, ['wl', 'FR'])
+/* A file loaded again (v604, alerts.js BYTES BACK; modkit.js back): x, a record of that file
+   (its own, or one of its samples', v633) without its bytes whose spectrum is the one its bytes
+   read as (`data`, readDrs's; its sample's), given back with them, its energies made (withHv);
+   else null. */
+export const backOf = (file, x)=> fileOf(x) === file.name && !(x.rawBytes instanceof Uint8Array) && sameKeys(x, sampleOf(file.data, x), ['wl', 'FR'])
   ? withHv({ ...x, rawBytes: file.bytes }) : null;
 /* What a project opened, or the options changed, say of a file plotted from the spectrum it
    holds, not read again from its bytes (restoredFile: none stored, or what the reader says of
    them with the options x), or ''. */
 export function heldNote(f, x = AUTO_X){
-  const b = f.rawBytes instanceof Uint8Array ? f.rawBytes : null, r = b && readingOf(b, x);
+  const b = f.rawBytes instanceof Uint8Array ? f.rawBytes : null, r = b && ownReading(f, x);
   return r && !r.error ? '' : heldLine(b && r.error, b && !isAuto(x));
 }
-/* What the Import Options window says of a file (importopts.js rows): how it was read, or why
-   its bytes do not read with the options x (its spectrum kept as read before). */
-export function importRow(f, x){
-  const b = f.rawBytes instanceof Uint8Array ? f.rawBytes : null, r = b && readingOf(b, x);
-  return { name: f.name, read: r && r.error ? `Not read with these options: ${r.error}; the spectrum read before is kept.` : f.how || Q_READ[f.read || 'F'], bad: !!(r && r.error) };
+/* What the Import Options window says of a file (importopts.js rows; src its name, fs its
+   records: its samples', v633, filelist-model.js bySource): how it was read, or why its bytes do
+   not read with the options x (its spectra kept as read before); a file of several samples,
+   each's name and how it was read (once where they are all read alike). */
+export function importRow(src, fs, x){
+  const b = fs[0].rawBytes instanceof Uint8Array ? fs[0].rawBytes : null, r = b && readingOf(b, x);
+  if (r && r.error) return { name: src, read: `Not read with these options: ${r.error}; the ${fs.length > 1 ? 'spectra' : 'spectrum'} read before ${fs.length > 1 ? 'are' : 'is'} kept.`, bad: true };
+  const how = f => f.how || Q_READ[f.read || 'F'], hows = new Set(fs.map(how));
+  if (!r || !r.samples) return { name: src, read: how(fs[0]) };
+  return { name: src, read: hows.size === 1 ? `${fs.map(f=> f.label).join(', ')}: ${how(fs[0])}` : fs.map(f=> `${f.label}: ${how(f)}`).join('; ') };
 }
 
 /* The reflectance in percent from F(R), whatever the file's second column was read as:

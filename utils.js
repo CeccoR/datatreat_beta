@@ -4,7 +4,7 @@
 import { fixed, isFixed } from './db.js';
 import { ALERT_ICON, boxHtml, notesFor } from './alerts.js';
 import { listHtml, menuHtml } from './filelist-html.js';
-import { downloadOf, zipEntries, gapFor, landing, outside, halfAt, movedFrom, rowMenu, menuOrder, menuKey, LONG_PRESS_MS } from './filelist-model.js';
+import { fileOf, downloadOf, zipEntries, gapFor, landing, outside, halfAt, movedFrom, rowMenu, menuOrder, menuKey, LONG_PRESS_MS } from './filelist-model.js';
 import { menuAt } from './cards-model.js';
 import { fieldNum, numText } from './textdata.js';
 const COLORS = [
@@ -801,8 +801,6 @@ function setupDropzone(dropzone, inputEl, onFiles){
 ========================================================= */
 const isIncluded = f => f.included !== false;
 const anySample = ()=> true;
-// The name of the file a trace comes from (the trace list's FILE).
-const fileOf = f => typeof f.src === 'string' && f.src ? f.src : f.name;
 const includedOf = (all, isSample = anySample)=> all.filter(f=> isIncluded(f) && isSample(f));
 // Where all[j] stands, or would stand, among the included files.
 function includedIndex(all, j, isSample = anySample){ let n = 0; for (let k = 0; k < j; k++) if (isIncluded(all[k]) && isSample(all[k])) n++; return n; }

@@ -65,7 +65,7 @@ test('DRS: every encoding and dialect loads to the numbers of the fixture', asyn
     const names = Object.keys(vs);
     await drop(page, 'tauc', [file('ref.csv', Buffer.from(ref)), ...names.map(n=> file(n, vs[n])),
       file('three.csv', Buffer.from('Sample,\nWavelength (nm),R%,F(R)\n250,10,0.5\n251,11,0.6\n')),
-      file('noheader.txt', Buffer.from(vs['spaces-comma.txt'].toString('utf8').split('\n').slice(1).join('\n')))], 1 + names.length);
+      file('noheader.txt', Buffer.from(vs['spaces-comma.txt'].toString('utf8').split('\n').slice(1).join('\n')))], 3 + names.length);
     const st = await moduleState(page, 'tauc', true), by = Object.fromEntries(st.files.map(f=> [f.name, f]));
     assert.equal(by['ref.csv'].wl.length, 551);
     for (const n of names){
@@ -77,11 +77,12 @@ test('DRS: every encoding and dialect loads to the numbers of the fixture', asyn
       assert.equal(by[n].warn, n === 'spaces-comma.txt' || n === 'units.csv', n + ': the non-standard-format warning');
     }
     const alerts = await page.locator('#taucAlerts').textContent();
-    // Three columns named two ways, and two columns with no header (to v509 read as F(R),
-    // with a warning): refused, and why said.
-    assert.match(alerts, /Not loaded:\s*three\.csv: which columns to read cannot be told: its header names both F\(R\) and %R\.\s*noheader\.txt: no header naming its columns \(the wavelength, and F\(R\) or %R\), and no Y Mode or YUNITS line naming its quantity: set the quantity in Import Options\./);
+    // Two columns with no header (to v509 read as F(R), with a warning): refused, and why said.
+    // Three columns named two ways (to v632 refused): two samples side by side, a y column each.
+    assert.match(alerts, /Not loaded:\s*noheader\.txt: no header naming its columns \(the wavelength, and F\(R\) or %R\), and no Y Mode or YUNITS line naming its quantity: set the quantity in Import Options\.\s*How/);
+    assert.deepEqual([by['three.csv · 1'].read, by['three.csv · 1'].wl, by['three.csv · 2'].FR, by['three.csv · 2'].src], ['R%', [250, 251], [0.5, 0.6], 'three.csv']);
     // (how it was read said: the F(R) its header names; the standard ones need no word)
-    assert.match(alerts, /How these files were read:\s*spaces-comma\.txt: not a standard format: its header names F\(R\) \(“F\(R\)”\), read as F\(R\)\.\s*units\.csv: not a standard format: its header names F\(R\) \(“F\(R\) \(a\.u\.\)”\), read as F\(R\)\.\s*$/);
+    assert.match(alerts, /How these files were read:\s*spaces-comma\.txt: not a standard format: its header names F\(R\) \(“F\(R\)”\), read as F\(R\)\.\s*units\.csv: not a standard format: its header names F\(R\) \(“F\(R\) \(a\.u\.\)”\), read as F\(R\)\.\s*three\.csv · 1: not a standard format: its header names the reflectance in % \(“R%”\), read as %R; one of 2 samples side by side\.\s*three\.csv · 2: not a standard format: its header names F\(R\) \(“F\(R\)”\), read as F\(R\); one of 2 samples side by side\.\s*$/);
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });
