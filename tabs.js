@@ -684,15 +684,16 @@ setTimeout(revealApp, 2500);
 
 /* ---- Open / activate / close --------------------------------------------- */
 // Open a project (or a blank technique) in a NEW tab and focus it. Opening a
-// project that is already open is a no-op: it never steals focus.
+// project that is already open never steals focus: nothing happens, or its tab blinks
+// where it is asked from the Projects list (`blink`, blinkTabs).
 // Any number may be open: only the tabs awake are limited (keepLimits), and one opened in
 // the background is asleep. A tab left is left as it is: its job goes on, hidden (to v517
 // leaving a tab asked to stop its job). (async: its callers await it)
-async function openTab({ module, title, projectId, pbase, state, dirty, focus = true }){
+async function openTab({ module, title, projectId, pbase, state, dirty, focus = true, blink = false }){
   if (!MODULES.includes(module)) return null;
   if (projectId){
     const existing = tabByProject(projectId);
-    if (existing) return existing;   // already open → nothing happens
+    if (existing){ if (blink) blinkTabs([existing]); return existing; }
   }
   // (owed till its record is written: rec null)
   const t = { id: uid(), module, title: title || untitledName(module), projectId: projectId || null, dirty: !!dirty,
@@ -906,6 +907,7 @@ function renderTabs(){
     x.setAttribute('aria-label', 'Close ' + t.title);
     x.innerHTML = X_SVG(14);   // the same X the file list and the banners use
     el.append(label, x);
+    blinkOn(el, t, on);
     bar.appendChild(el);
   });
   // A "+" at the tail (or on its own when no tabs are open) is a shortcut to the
@@ -916,15 +918,51 @@ function renderTabs(){
   add.textContent = '+';
   bar.appendChild(add);
   keepHint();
-  // The tab on show is scrolled into the strip where the strip is narrower than the tabs (a
-  // phone): up to v505 the strip stayed where it was, on the first tab whatever was on.
+  // The tab on show is scrolled into the strip (up to v505 the strip stayed where it was, on
+  // the first tab whatever was on).
   const cur = bar.querySelector('.ptab.is-on');
-  if (cur && bar.scrollWidth > bar.clientWidth){
-    const b = bar.getBoundingClientRect(), r = cur.getBoundingClientRect();
-    // (its start shown first: a tab wider than the strip shows its technique)
-    if (r.left < b.left || r.width > b.width) bar.scrollLeft += r.left - b.left;
-    else if (r.right > b.right) bar.scrollLeft += r.right - b.right;
-  }
+  if (cur) intoStrip(bar, cur);
+}
+// A tab scrolled into the strip where the strip is narrower than the tabs (a phone), the page
+// not moved: its start shown first, a tab wider than the strip showing its technique.
+function intoStrip(bar, el){
+  if (bar.scrollWidth <= bar.clientWidth) return;
+  const b = bar.getBoundingClientRect(), r = el.getBoundingClientRect();
+  if (r.left < b.left || r.width > b.width) bar.scrollLeft += r.left - b.left;
+  else if (r.right > b.right) bar.scrollLeft += r.right - b.right;
+}
+
+/* ---- A tab blinking ------------------------------------------------------------
+   A project asked from the Projects list, open already, is not opened again: its tab blinks in
+   the bar, so that it is seen where it is (v638: to v637 nothing happened). Three pulses of the
+   accent over 1.2 s, or one glow fading out where the system asks for less motion (style.css
+   .ptab-blink); nothing moves, no tab is put on show, the focus stays where it is. Several asked
+   at once blink together; one out of the strip's view is scrolled into it. Asked again while it
+   blinks, it starts again; the bar drawn anew meanwhile carries it on where it was (blinkOn),
+   the tab put on show stops it. */
+const BLINK_MS = 1200;   // (style.css .ptab-blink's length)
+const _blinks = new Map();   // (tab id → when its blink began)
+function blinkTabs(list){
+  const bar = document.getElementById('tabBar');
+  if (!bar || !list.length) return;
+  const at = performance.now(), ids = new Set(list.map(t=> t.id));
+  ids.forEach(id=> _blinks.set(id, at));
+  const els = [...bar.querySelectorAll('.ptab:not(.is-on)')].filter(el=> ids.has(el.dataset.id));
+  els.forEach(unblink);
+  void bar.offsetWidth;   // (restarted: one blinking still begins again from its first pulse)
+  els.forEach(el=> el.classList.add('ptab-blink'));
+  // (the first of them in the strip, and the last too where both fit)
+  if (els.length){ intoStrip(bar, els[els.length - 1]); intoStrip(bar, els[0]); }
+}
+function unblink(el){ el.classList.remove('ptab-blink'); el.style.animationDelay = ''; }
+// A tab drawn anew while it blinks: on from where it was.
+function blinkOn(el, t, on){
+  const at = _blinks.get(t.id);
+  if (at === undefined) return;
+  const since = performance.now() - at;
+  if (on || since >= BLINK_MS){ _blinks.delete(t.id); return; }
+  el.classList.add('ptab-blink');
+  el.style.animationDelay = -since + 'ms';
 }
 
 // One delegated handler for the whole bar: the close button first, then the tab.
@@ -944,6 +982,13 @@ function initBar(){
     // the bar they were found in, not on the one the first drew anew)
     const id = el.dataset.id;
     if (id === _activeId) activateTab(id); else queueMicrotask(()=> activateTab(id));
+  });
+  // (a blink over: the tab as it was, so that nothing plays it again, a change of the system's
+  // motion setting included)
+  bar.addEventListener('animationend', e=>{
+    if (!e.target.classList.contains('ptab-blink')) return;
+    _blinks.delete(e.target.dataset.id);
+    unblink(e.target);
   });
   // Tabs past the strip's width scroll in it, its scrollbar hidden: the wheel scrolls it
   // sideways too (a mouse had no way along it; a trackpad's sideways swipe is the
@@ -1248,7 +1293,7 @@ async function discardTab(t){
   min.value = numText(settings.sleepMin); max.value = numText(settings.awakeMax);
 })();
 
-export { TABS, UNTITLED, activeTab, tabById, tabByProject, openTab, activateTab,
+export { TABS, UNTITLED, activeTab, tabById, tabByProject, openTab, activateTab, blinkTabs,
          closeTab, closeKept, reopenTab, setTabTitle, setTabDirty, setTabProject, renderTabs,
          onTabActivated, onTabLoaded, onTabTaken, onCloseSave, onCloseConflict, initTabs, persistTab, persistMoved, owed, isRestoring,
          isLive, ensureLive, notice, notStored, tabOf, stateOf, isEmpty, tabsGoing, conflictOn, discardTab, ask,

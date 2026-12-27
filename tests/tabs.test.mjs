@@ -2,7 +2,8 @@
    follows the state across a switch, an undo and a reload; a running job (a busy guard
    registered by hand), holding no mark of the history, leaves undo doing nothing,
    silently, goes on in its tab left (v518: GC made per tab), which never sleeps while it
-   runs, and is asked about before its tab is closed. */
+   runs, and is asked about before its tab is closed. A project asked again from the
+   Projects list, open already, blinks its tab where it is (v638). */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { start, openModule, loadFiles, saveAs, switchTab, tabLabels, activeLabel, undo, banner, answer, idb, settle, ready, moduleState } from './helpers.mjs';
@@ -239,6 +240,107 @@ test('a restore that fails: under the loader, then Home, said; one that never en
     // Back to a database that answers: the tab, its record kept.
     await reloadWith(page, {});
     assert.equal(await activeLabel(page), 'GC · Untitled project*');
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+/* ---- A project asked again from the Projects list, open already (v638) ---- */
+// A row of the list pressed by its project's name (its date: not a control).
+const row = (page, name)=> page.locator('#sessListWrap tr.sess-row').filter({ has: page.locator(`input.proj-rename[value="${name}"]`) });
+const pressRow = (page, name)=> row(page, name).locator('td').nth(3).click();
+// Each tab: its label, its blink's name ('' for none) and how far it is in it (ms).
+const blinks = page => page.evaluate(()=> [...document.querySelectorAll('#tabBar .ptab')].map(el=>{
+  const a = el.classList.contains('ptab-blink') && el.getAnimations().find(x=> x.animationName);
+  return [el.querySelector('.ptab-label').textContent, a ? a.animationName : '', a ? Math.round(a.effect.getComputedTiming().progress * 1200) : null];
+}));
+// What is on show: the section, the tabs marked, the tab behind the list, the focus in the bar.
+const where = page => page.evaluate(async ()=> ({ section: document.querySelector('main > .tab.active').id, marked: document.querySelectorAll('#tabBar .ptab.is-on').length,
+  shown: (await import('./tabs.js')).tabsNow().find(t=> t.shown).title, focus: !!document.activeElement.closest('#tabBar') }));
+const blinkOver = page => page.waitForFunction(()=> !document.querySelector('#tabBar .ptab-blink'), null, { timeout: 3000 });
+async function toList(page){ await page.click('#nav button[data-tab="projects"]'); await page.waitForSelector('#tab-projects.active'); await settle(page); }
+
+test('a project opened again from Projects, open already: its tab blinks where it is, nothing put on show; again, from the start; several together; less motion, one glow; a restore or a new tab blinks none (v638)', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    await twoGc(page);
+    // Gamma saved and closed.
+    await openModule(page, 'gc'); await loadFiles(page, 'gc', [env.fx.files.gc[0]]); await saveAs(page, 'Gamma');
+    await page.locator('#tabBar .ptab').nth(2).locator('.ptab-x').click();
+    await page.waitForFunction(()=> document.querySelectorAll('#tabBar .ptab').length === 2);
+    await toList(page);
+    const still = { section: 'tab-projects', marked: 0, shown: 'Beta', focus: false };
+    // 1) Alpha's row: Alpha's tab blinks, Beta's does not; no tab opened, none on show, the list kept.
+    await pressRow(page, 'Alpha');
+    let b = await blinks(page);
+    assert.deepEqual(b.map(x=> x.slice(0, 2)), [['GC · Alpha', 'ptab-blink'], ['GC · Beta', '']]);
+    assert.deepEqual(await where(page), still);
+    // 2) Asked again half-way: it starts again from its first pulse.
+    await page.waitForTimeout(500);
+    const half = (await blinks(page))[0][2];
+    await pressRow(page, 'Alpha');
+    b = await blinks(page);
+    assert.ok(half >= 400 && b[0][1] === 'ptab-blink' && b[0][2] < 150, 'started again: ' + half + ' → ' + b[0][2] + ' ms');
+    // 3) The bar drawn anew meanwhile: on from where it was.
+    await page.waitForTimeout(300);
+    const [was, now] = await page.evaluate(async ()=>{
+      const m = await import('./tabs.js'), far = ()=> document.querySelector('#tabBar .ptab').getAnimations().find(x=> x.animationName).effect.getComputedTiming().progress * 1200;
+      const t0 = far(); m.renderTabs(); return [t0, far()];
+    });
+    assert.ok(was > 200 && Math.abs(now - was) < 40, 'carried on: ' + was + ' → ' + now + ' ms');
+    await blinkOver(page);
+    // 4) Alpha, Beta and Gamma ticked, Open selected: Alpha and Beta blink together; Gamma opens behind
+    // the list and does not blink, theirs carried on as it comes.
+    for (const n of ['Alpha', 'Beta', 'Gamma']) await row(page, n).locator('.sess-check').check();
+    await page.click('#sessOpenSelected');
+    b = await blinks(page);
+    assert.deepEqual(b.slice(0, 2).map(x=> x.slice(0, 2)), [['GC · Alpha', 'ptab-blink'], ['GC · Beta', 'ptab-blink']]);
+    assert.ok(Math.abs(b[0][2] - b[1][2]) < 20, 'together: ' + b[0][2] + ', ' + b[1][2]);
+    await page.waitForFunction(()=> document.querySelectorAll('#tabBar .ptab').length === 3);
+    b = await blinks(page);
+    assert.deepEqual(b.map(x=> x[0]), ['GC · Alpha', 'GC · Beta', 'GC · Gamma']);
+    assert.equal(b[2][1], '', 'Gamma, opened now, does not blink');
+    assert.deepEqual(await where(page), still);
+    await blinkOver(page);
+    // 5) Less motion asked: one glow.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await pressRow(page, 'Beta');
+    assert.deepEqual((await blinks(page)).map(x=> x[1]), ['', 'ptab-glow', '']);
+    await blinkOver(page);
+    // 6) The tabs restored by a reload, and a new project's tab: none blinks.
+    await page.reload(); await ready(page); await settle(page);
+    assert.equal(await page.locator('#tabBar .ptab').count(), 3);
+    assert.equal(await page.locator('#tabBar .ptab-blink').count(), 0, 'restored');
+    await openModule(page, 'gc');
+    assert.equal(await page.locator('#tabBar .ptab-blink').count(), 0, 'a new project');
+    // 7) An open of a project open already (one opened meanwhile by another press): its tab blinks
+    // only where the list asks (openTab's `blink`).
+    const ask = blink => page.evaluate(async blink=>{
+      const m = await import('./tabs.js'), t = m.TABS[0];
+      await m.openTab({ module: t.module, projectId: t.projectId, focus: false, blink });
+      return document.querySelector('#tabBar .ptab').classList.contains('ptab-blink');
+    }, blink);
+    assert.deepEqual([await ask(false), await ask(true)], [false, true]);
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+test('a tab past the strip\'s view, its project asked again: scrolled into the strip as it blinks, the page not moved (v638)', async ()=>{
+  const { page, errors, close } = await env.page({ viewport: { width: 640, height: 500 } });
+  try {
+    await twoGc(page);
+    for (let i = 0; i < 3; i++) await openModule(page, 'tauc');
+    await toList(page);
+    const view = ()=> page.evaluate(()=>{
+      const bar = document.getElementById('tabBar'), b = bar.getBoundingClientRect(), r = bar.querySelector('.ptab').getBoundingClientRect();
+      return { over: bar.scrollWidth > bar.clientWidth, left: bar.scrollLeft, seen: r.left >= b.left - 0.5 && r.right <= b.right + 0.5, page: [scrollX, scrollY] };
+    });
+    await page.evaluate(()=>{ const bar = document.getElementById('tabBar'); bar.scrollLeft = bar.scrollWidth; scrollTo(0, 0); });
+    const before = await view();
+    assert.deepEqual([before.over, before.seen], [true, false], 'Alpha out of the strip\'s view: ' + JSON.stringify(before));
+    await pressRow(page, 'Alpha');
+    const after = await view();
+    assert.deepEqual([after.seen, after.left, after.page], [true, 0, [0, 0]], JSON.stringify(after));
+    assert.equal((await blinks(page))[0][1], 'ptab-blink');
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });
