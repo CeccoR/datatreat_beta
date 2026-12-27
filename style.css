@@ -42,6 +42,8 @@
   --cardbtn-hover: var(--panel);
   --cardbtn-press: var(--line);
   --sel-inset: var(--white); /* selected peak-row highlight border */
+  /* A row under the pointer (the trace list's, Projects'): a light accent, in either theme. */
+  --row-hover: color-mix(in srgb, var(--accent) 12%, transparent);
   --alert-warn-bg: #3a2c0f;  --alert-warn-line: #5a430f;
   --alert-good-bg: #0f3a26;  --alert-good-line: #1c5a3c;
   --alert-bad-bg:  #3a1212;  --alert-bad-line:  #5a1c1c;
@@ -215,10 +217,11 @@ header h1 {
 @media (max-width: 600px) {
   .sess-table .btn.btn-sm { padding: 5px 8px; }
 }
-/* Rows open on click. Hover (grey) and press (light accent) are driven by JS
-   classes so the name-field area is excluded from the trigger. */
+/* Rows open on click. Hover (a light accent, the trace list's: v640, grey to v639) and press
+   (a stronger accent) are driven by JS classes so the name-field area is excluded from the
+   trigger; the hover only where the pointer can hover, so that a tap leaves no tint behind. */
 .sess-row { cursor: pointer; }
-.sess-row.row-hot { background: var(--line); }
+@media (hover: hover) { .sess-row.row-hot { background: var(--row-hover); } }
 .sess-row.row-press { background: color-mix(in srgb, var(--accent) 32%, var(--panel2)); }
 /* Inline-editable project name: looks like text until hovered/focused */
 .sess-row .proj-rename {
@@ -1180,6 +1183,15 @@ footer a:hover {
 .file-row.is-excluded td.note-cell { opacity: 0.4; }
 .file-none { margin: 8px 0 0; }
 .file-row.dragging { opacity: 0.45; }
+/* A row under the pointer (v640, the user's request: to v639 none): a light accent, as
+   Projects' rows. On the row, not its cells, which an excluded trace dims; its menu open
+   lights it the same (.menu-on), the gap a dragged row would land in and the focus ring are
+   drawn over it. Only where the pointer can hover, so that a tap leaves no tint behind, and
+   none while a row or a file is dragged by its grip: the rows passed over do not flicker, the
+   dragged one keeps its own look. */
+@media (hover: hover) {
+  :where(.file-table:not(:has(.dragging, .fdragging))) .file-row:hover { background: var(--row-hover); }
+}
 /* Drop indicator: the gap the dragged row would land in — over a row, or under the last. */
 .file-row.drop-before td { box-shadow: inset 0 2px 0 var(--accent); }
 .file-row.drop-after td { box-shadow: inset 0 -2px 0 var(--accent); }
@@ -1667,11 +1679,11 @@ button.an-add:focus-visible { outline: 2px solid var(--accent); outline-offset: 
    wireRowMenu): the kinds' menu, each item after its control's icon (a box's tick, or its
    place; a button's own, drawn in the icon's box whatever its size), a line before the
    remove, red on hover as the row's × (.is-danger) and on the keyboard's focus; an item whose
-   control is disabled greyed. Its row lit while it is open (the trace list's as before, the
-   others as their hover lights them, a file row of a standards' window by its border; v587
-   Iodometry's standards, the Custom cards' series and the composer's panels and divisions on
-   the darker panel's ground); a row given the focus back by it ringed as the menu's items
-   are. Laid over the page: nothing moves. */
+   control is disabled greyed. Its row lit while it is open (as its hover lights it, the trace
+   list's too from v640, to v639 on the ground its box already had; a file row of a standards'
+   window by its border; v587 Iodometry's standards, the Custom cards' series and the
+   composer's panels and divisions on the darker panel's ground); a row given the focus back by
+   it ringed as the menu's items are. Laid over the page: nothing moves. */
 .an-menu-sep { height: 1px; margin: 3px 6px; background: var(--line); }
 .row-menu button { display: flex; align-items: center; gap: 10px; }
 .row-menu .rm-ic { flex: none; display: inline-flex; width: 15px; height: 15px; color: var(--muted); }
@@ -1680,9 +1692,9 @@ button.an-add:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .row-menu button.is-danger:focus-visible { color: var(--bad); }
 .row-menu button[aria-disabled="true"] { opacity: .45; cursor: default; }
 .row-menu button[aria-disabled="true"]:hover { background: none; color: var(--text); }
-.file-row.menu-on > td { background: var(--panel2); }
+.file-row.menu-on { background: var(--row-hover); }
 .rv-cif.menu-on { background: var(--panel); }
-.sess-row.menu-on { background: var(--line); }
+.sess-row.menu-on { background: var(--row-hover); }
 .xrd-std-row.menu-on { border-color: var(--accent); }
 :is(table.iodo-std tr, .fig-ser, .fig-panel, .fig-dgroup-h).menu-on { background: var(--panel2); border-radius: 6px; }
 .menu-on .idle-dim { opacity: 1; }

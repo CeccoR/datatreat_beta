@@ -18,7 +18,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { start, openModule, loadFiles, settle, download, readZip, moduleState, history, MODS } from './helpers.mjs';
+import { start, openModule, loadFiles, settle, download, readZip, moduleState, history, saveAs, MODS } from './helpers.mjs';
 import { ROWS, caryCsv, drsCsv, xrdml } from './fixtures.mjs';
 
 let env;
@@ -265,6 +265,108 @@ test('a row\'s grip: the left button drags it, the right and the middle ones do 
       assert.deepEqual(await names(), [...n0.slice(1), n0[0]], `${mod}: the left button: the first row last`);
       assert.equal((await history(page, mod)).index, s0 + 1);
     }
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+/* v640 (the user's request): a row under the pointer lit by a light accent (style.css
+   --row-hover; to v639 none), the same in every module's list (one renderer: DRS, XRPD, GC,
+   EPR, SEM here) and in Projects' (grey to v639), the theme's own accent in either theme; the
+   whole row, an excluded trace's too (the row's ground, not its cells', which its box dims); a
+   row whose menu is open lit the same, under the pointer or away from it, and a project's row
+   pressed keeping its stronger accent under it; none while a row is dragged by its grip (the
+   dragged one and the rows passed over as at rest, the gap's line drawn); none where the
+   pointer cannot hover (a touch screen: a tap leaves no tint behind), Projects' rows too. Both
+   fail on v639: the trace list's rows never lit, Projects' grey on a touch screen too. */
+const bgOf = loc => loc.evaluate(r=> getComputedStyle(r).backgroundColor);
+const away = page => page.mouse.move(2, 2);
+const fileRow = (page, mod, k)=> page.locator(`#${mod}FileTableWrap tr.file-row`).nth(k);
+const projectsRow = async (page, k)=>{
+  await page.click('#nav button[data-tab="projects"]'); await page.waitForSelector('#tab-projects.active'); await settle(page);
+  return page.locator('#sessListWrap tr.sess-row').nth(k);
+};
+test('v640: a row under the pointer lit by a light accent, in every module\'s list and in Projects\'; its menu\'s and a press\'s look kept; none while dragging', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    const tints = {};
+    let rest;
+    for (const mod of MODS){
+      await openModule(page, mod);
+      await loadFiles(page, mod, env.fx.files[mod]);
+      await away(page);
+      rest = await bgOf(fileRow(page, mod, 0));
+      await fileRow(page, mod, 0).locator('td.fname').hover();
+      tints[mod] = await bgOf(fileRow(page, mod, 0));
+      assert.notEqual(tints[mod], rest, `${mod}: the row under the pointer lit`);
+      assert.equal(await bgOf(fileRow(page, mod, 1)), rest, `${mod}: the next row as at rest`);
+    }
+    const tint = tints.tauc;
+    assert.deepEqual(Object.values(tints), MODS.map(()=> tint), 'the same accent in every list');
+    const mod = MODS[MODS.length - 1], r = k => fileRow(page, mod, k), all = page.locator(`#${mod}FileTableWrap tr.file-row`);
+    // An excluded trace's row: lit the same.
+    await r(1).locator('.file-incl').click(); await settle(page);
+    await r(1).locator('td.fname').hover();
+    assert.equal(await bgOf(r(1)), tint, 'an excluded trace\'s row lit the same');
+    // A row whose menu is open: lit the same, the pointer on it or away; at rest as it closes.
+    await r(0).locator('td.fname').click({ button: 'right' });
+    assert.equal(await page.locator('.row-menu').count(), 1);
+    assert.equal(await bgOf(r(0)), tint, 'its menu open, under the pointer');
+    await away(page);
+    assert.equal(await bgOf(r(0)), tint, 'its menu open, the pointer away');
+    await page.keyboard.press('Escape');
+    assert.equal(await bgOf(r(0)), rest, 'its menu closed: at rest');
+    // A row dragged by its grip over the last: every row as at rest, the gap's line drawn.
+    const h = await r(0).locator('.drag-handle').boundingBox(), last = await all.last().boundingBox();
+    await page.mouse.move(h.x + h.width/2, h.y + h.height/2);
+    await page.mouse.down();
+    await page.mouse.move(h.x + h.width/2, last.y + last.height*0.8, { steps: 8 });
+    assert.equal(await all.and(page.locator('.dragging')).count(), 1);
+    assert.equal(await all.and(page.locator('.drop-before, .drop-after')).count(), 1, 'the gap\'s line');
+    assert.ok((await all.evaluateAll(rs=> rs.map(x=> getComputedStyle(x).backgroundColor))).every(b=> b === rest), 'dragging: no row lit');
+    await page.mouse.up(); await settle(page);
+    // The light theme: its own accent.
+    await page.evaluate(async ()=>{ const u = await import('./utils.js'); u.applyTheme('light'); });
+    await away(page);
+    const restL = await bgOf(r(0));
+    await r(0).locator('td.fname').hover();
+    const tintL = await bgOf(r(0));
+    assert.ok(tintL !== restL && tintL !== tint, 'the light theme: lit by its own accent');
+    // Projects: the same accent; a press keeps its own, its menu the hover's.
+    await saveAs(page, 'Alpha');
+    const p = await projectsRow(page, 0), cell = p.locator('td').nth(3);
+    await away(page);
+    const restP = await bgOf(p);
+    await cell.hover();
+    assert.equal(await bgOf(p), tintL, 'Projects: the trace list\'s accent');
+    await page.mouse.down();
+    const pressed = await bgOf(p);
+    assert.ok(pressed !== tintL && pressed !== restP, 'pressed: its stronger accent under the pointer');
+    await away(page); await page.mouse.up();
+    await cell.click({ button: 'right' });
+    await away(page);
+    assert.equal(await bgOf(p), tintL, 'Projects: its menu open, lit as its hover');
+    await page.keyboard.press('Escape');
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+test('v640: no row lit where the pointer cannot hover (a touch screen), the trace list\'s nor Projects\'', async ()=>{
+  const { page, errors, close } = await env.page({ touch: true });
+  try {
+    assert.equal(await page.evaluate(()=> matchMedia('(hover: hover)').matches), false);
+    await openModule(page, 'tauc');
+    await loadFiles(page, 'tauc', env.fx.files.tauc);
+    const r = fileRow(page, 'tauc', 0);
+    await away(page);
+    const rest = await bgOf(r);
+    await r.locator('td.fname').hover();
+    assert.equal(await bgOf(r), rest, 'the trace list\'s row as at rest');
+    await saveAs(page, 'Alpha');
+    const p = await projectsRow(page, 0);
+    await away(page);
+    const restP = await bgOf(p);
+    await p.locator('td').nth(3).hover();
+    assert.equal(await bgOf(p), restP, 'Projects\' row as at rest');
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });

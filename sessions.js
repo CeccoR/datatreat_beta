@@ -802,7 +802,7 @@ wireRowMenu(document.getElementById('sessListWrap'), { rows: 'tr.sess-row', ...c
 document.getElementById('sessListWrap').addEventListener('keydown', e=>{
   if (e.target.classList.contains('proj-rename') && e.key==='Enter'){ e.preventDefault(); e.target.blur(); }
 });
-// Hover (grey) / press (light accent) highlight for the whole row EXCEPT the
+// Hover (a light accent) / press (a stronger one) highlight for the whole row EXCEPT the
 // name field. Driven by classes so we can exclude the name input from the trigger.
 (function(){
   const wrap = document.getElementById('sessListWrap');
