@@ -188,7 +188,7 @@ test('EPR: the frequency typed where a .DSC has none, its field rescaled as the 
   const t = EPR.readRow(files, { ghz: 9.0 });
   assert.ok(Math.abs(t.b[0] - none.b[0]*9.5/9.0) < 1e-9);
   const rec = { name: 'x', rawFiles: files, b: t.b, a: t.a, rescaled: true, ghz: 9 };
-  assert.equal(EPR.readNote(rec), 'x.DSC: no microwave frequency (MWFQ): rescaled to 9.5 GHz from the 9 GHz set in Import Options.');
+  assert.deepEqual(EPR.readNote(rec), { item: 'x.DSC', issue: 'no microwave frequency (MWFQ): rescaled to 9.5 GHz from the 9 GHz set in Import Options' });
   assert.deepEqual(EPR.importRow(rec, { ghz: 9 }), { name: 'x', own: ['ghz'], read: 'No MWFQ in its .DSC: the field rescaled to 9.5 GHz from 9 GHz, as set here.' });
   // a .DSC with its MWFQ: the frequency typed does not apply
   const own = [{ name: 'y.DTA', bytes: new Uint8Array(p.dta) }, { name: 'y.DSC', bytes: new Uint8Array(p.dsc) }];

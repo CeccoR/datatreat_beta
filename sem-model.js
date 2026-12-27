@@ -405,9 +405,10 @@ export const linkAllText = fs => fs.length && fs.every(g=> g.linked) ? 'Unlink a
 
 /* ---- Alerts ----
    A line's alerts (sem.js: by its line of history, the last 32 lines'): { bad: { names
-   (markup), ids } | null, dup: [{ id, html }] }. What the reading of an image said (its
-   warning) is none of them: worked out from the images in the list (sem-html.js fileNotes,
-   v572; to v571 `warn`, a line's, which a project reopened or a tab woken lost). */
+   (markup, or items: alerts.js lineItem, v643), ids } | null, dup: [{ id, html }] }. What the
+   reading of an image said (its warning) is none of them: worked out from the images in the
+   list (sem-html.js fileNotes, v572; to v571 `warn`, a line's, which a project reopened or a
+   tab woken lost). */
 export const NO_ALERTS = { bad: null, dup: [] };
 export const alertsNow = S => S.alertsOf.get(S.line) || NO_ALERTS;
 export function setAlerts(S, a){

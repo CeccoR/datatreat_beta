@@ -52,7 +52,7 @@ function decl(file, name){
 const UN = ['movingAverage', 'gradientArr', 'maxArr', 'minArr', 'fitLinear', 'betacf', 'logGamma', 'betainc', 'tcdf', 'tinv', 'linspace', 'fmtNum', 'csvField', 'csvJoin', 'csvLine', 'esc'];
 const KN = ['isObj', 'isArr', 'num', 'ownKey', 'without', 'finitePairs', 'wideCsv'];
 // (the CSVs' settings as a fresh page has them)
-const PAGE = new Function('settings', UN.map(n=> decl('utils.js', n)).join('\n') + '\n' + KN.map(n=> decl('modkit.js', n)).join('\n') +
+const PAGE = new Function('settings', UN.map(n=> decl(n === 'esc' ? 'alerts.js' : 'utils.js', n)).join('\n') + '\n' + KN.map(n=> decl('modkit.js', n)).join('\n') +
   `\nreturn { ${[...UN, ...KN].join(', ')} };`)({ decimal: '.', field: ';' });
 const U = Object.fromEntries(['movingAverage', 'gradientArr', 'maxArr', 'minArr', 'fitLinear', 'tinv', 'linspace', 'fmtNum', 'csvLine', 'wideCsv', 'isObj', 'num', 'ownKey', 'without', 'finitePairs'].map(k=> [k, PAGE[k]]));
 const HU = { esc: PAGE.esc, plotWrap: (id, o)=> `<div class="plot-wrap"><svg id="${id}"></svg>${o.extra || ''}</div>`, snavHtml: o=> `<span class="snav" id="${o.idx}"></span>` };

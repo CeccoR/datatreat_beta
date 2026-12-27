@@ -113,7 +113,9 @@ test('GC: every encoding and dialect loads to the numbers of the fixture, quoted
     }
     // (v567: each with why, C02: to v566 the names alone)
     const why = 'neither a GC table \\(no injection date and H₂ or O₂ column under a header\\) nor raw chromatograms \\(its first lines not all numbers\\)\\.';
-    assert.match(await page.locator('#gcAlerts').textContent(), new RegExp(`Not loaded:\\s*nodate\\.csv: ${why}\\s*comma-both\\.csv: ${why}\\s*aligned-blank\\.txt: ${why}`));
+    // (three refused alike: one group, v643, its summary the why, its files inside)
+    assert.match(await page.locator('#gcAlerts .alert.bad summary').textContent(), new RegExp(`^N${why.slice(1, -2)} \\(3 files\\)\\.$`));
+    assert.deepEqual(await page.locator('#gcAlerts .alert.bad details.alert-group li').allTextContents(), ['nodate.csv', 'comma-both.csv', 'aligned-blank.txt']);
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });

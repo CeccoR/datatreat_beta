@@ -25,7 +25,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { start, openModule, loadFiles, settle, moduleState, undo, PAYLOAD, injected } from './helpers.mjs';
+import { start, openModule, loadFiles, settle, moduleState, undo, PAYLOAD, injected, alertLines } from './helpers.mjs';
 
 let env;
 before(async ()=>{ env = await start(); });
@@ -80,7 +80,8 @@ const FALLBACK = ['25/10/2026 1:45:00 AM', '25/10/2026 2:30:00 AM', '25/10/2026 
 // The fixture, as a buffer: a drop's files are all paths or all buffers.
 const fixture = ()=> ({ name: path.basename(env.fx.files.gc[0]), mimeType: 'text/csv', buffer: fs.readFileSync(env.fx.files.gc[0]) });
 const files = st => Object.fromEntries(st.files.map(f=> [f.name, f]));
-const alerts = page => page.$$eval('#gcAlerts .alert', els=> els.map(e=> e.innerText.split('\n').map(s=> s.trim()).filter(Boolean)));
+// (a group of lines said alike, v643: its summary, then its files)
+const alerts = page => alertLines(page, '#gcAlerts');
 // (v567, utils.js FILE ALERTS: the rows left out in the box to check, the files read day/month
 // in the info of how the files were read; to v566 both in a box of their own, "Injection dates")
 const CHECK = '⚠ Loaded, to check:', READ = 'How these files were read:';
@@ -137,15 +138,11 @@ test('dates that do not exist left out and said, a day/month file found and said
       'badval.csv: no injection to read: 1 row with an injection date that does not exist, 3 with no gas value.',
       'emptyplusbad.csv: no injection to read: 4 rows with an injection date and no gas value.']);
     assert.deepEqual(await datesAlert(page), [CHECK,
-      'feb30.csv: 1 row left out: its injection date does not exist.',
-      'noleap.csv: 1 row left out: its injection date does not exist.',
-      'clock.csv: 4 rows left out: their injection date does not exist.',
-      'mixed.csv: 3 rows left out: their injection date does not exist.',
-      'mixed2.csv: 3 rows left out: their injection date does not exist.',
-      'typo.csv: 1 row left out: its injection date does not exist.',
+      'Rows left out: their injection date does not exist (6 files).',
+      'feb30.csv: 1 row', 'noleap.csv: 1 row', 'clock.csv: 4 rows', 'mixed.csv: 3 rows', 'mixed2.csv: 3 rows', 'typo.csv: 1 row',
       // (v620: the fall-back night's clock going back said, the injections kept in the file's order)
       "fallback.csv: its injections are not in time order (line 5, 02:00 after 02:45 on 25 Oct): kept in the file's order."]);
-    assert.deepEqual(await dmAlert(page), [READ, 'dm.csv: dates read as day/month.', 'ye-dm.csv: dates read as day/month.', 'fallback.csv: dates read as day/month.']);
+    assert.deepEqual(await dmAlert(page), [READ, 'Dates read as day/month (3 files).', 'dm.csv', 'ye-dm.csv', 'fallback.csv']);
     assert.deepEqual(al.map(a=> a[0]), ['✕ Not loaded:', CHECK, READ], 'one box a kind: error, warning, info');
     // The analysis takes them as any other: a card's Results drawn, no page error.
     assert.ok(await page.locator('#gcResultsBar').isVisible());

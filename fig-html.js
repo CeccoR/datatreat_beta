@@ -11,6 +11,7 @@
    (cards.js cardInfo) where a card's end with them.
 ========================================================= */
 import { ROLES, NORMS, tableOf } from './fig-model.js';
+import { linesHtml } from './alerts.js';
 
 /* ---- A Plot card's instructions (ending with the cards' own: `tail`, cards.js cardInfo) ---- */
 export const figInfo = tail => `A plot of the series chosen under <b>Series</b>, from any of the files: <b>+ Add series</b> opens the list of the series included in the trace list (each y set in Import Options… is a trace), by file, each named as it is named there: those ticked are in the plot (a file's box ticks or clears all its series). <b>Normalization</b> is the plot's: <b>none</b>, <b>local</b> (each series divided by its own largest |y|) or <b>global</b> (all divided by the largest of them); then each series is multiplied by its scale (×) and, in an XY plot, its offset (+) added. An <b>XY plot</b> draws each series against its x (the row number where it has none), with its error bars. A <b>bar chart</b> takes the series' x as categories (text, or numbers as they read: 1,0 is 1), its y as the bar and its error of y as the error bar; a category shared by series has their bars side by side. A <b>box plot</b> takes each series as a group, its values down the rows (its x not used), named as the series. A series whose file is removed, or whose column is no longer a y, leaves the plot. The figure composer of the plot's toolbar composes its figure, kept with the card in the project. ${tail}`;
@@ -99,8 +100,17 @@ export const headHtml = (ss, roles, t, u)=> `<tr class="fig-names">${nameCells(s
 // The table: the head over every row of the file's.
 export const tableHtml = (t, head, u)=> `<table class="fig-cols"><thead>${head}</thead><tbody>`
   + t.rows.map(r=> `<tr>${r.map(c=> `<td>${u.esc(c)}</td>`).join('')}</tr>`).join('') + `</tbody></table>`;
-// (the roles of all files alike: a file with fewer columns (short) than the one on show (f, its table t) said)
-export const warnHtml = (short, f, t, u)=> short.length ? `<div class="alert warn">⚠ Same roles for all files: ${short.map(g=> u.esc(`${g.label} has ${tableOf(g).n} column${tableOf(g).n > 1 ? 's' : ''}`)).join(', ')}, fewer than the ${t.n} of ${u.esc(f.label)}; the roles of the columns past its own do not apply to it.</div>` : '';
+/* (the roles of all files alike: a file with fewer columns (short) than the one on show (f, its
+   table t) said; several, grouped, each its count of columns: v643, alerts.js groupedLines, to v638
+   their names and counts in one line) */
+export function warnHtml(short, f, t, u){
+  const of = u.esc(f.label), issue = `Same roles for all files: fewer columns than the ${t.n} of ${of}; the roles of the columns past their own do not apply to them`;
+  const items = short.map(g=>{
+    const cols = `${tableOf(g).n} column${tableOf(g).n > 1 ? 's' : ''}`;
+    return { line: `Same roles for all files: ${u.esc(g.label)} has ${cols}, fewer than the ${t.n} of ${of}; the roles of the columns past its own do not apply to it.`, issue, item: u.esc(g.label), detail: cols };
+  });
+  return items.length ? `<div class="alert warn">⚠ ${linesHtml(items, 'fig-same')}</div>` : '';
+}
 
 /* ---- Add series: a window of the series of every file included, by file (by: fig-model.js
    pickGroups), those of the plot (on, by key) ticked ---- */

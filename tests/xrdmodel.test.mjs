@@ -29,6 +29,7 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import * as M from '../xrd-model.js';
 import * as H from '../xrd-html.js';
+import { linesHtml, lineItem } from '../alerts.js';
 import { recIn, okId, freeId, saved } from '../cards-model.js';
 
 const UPDATE = !!process.env.UPDATE_GOLDEN || process.env.npm_lifecycle_event === 'test:update';
@@ -50,9 +51,9 @@ function decl(file, name){
   if (m && /^[}\])]/.test(rest.slice(end + 1))) end = rest.indexOf('\n', end + 1);
   return rest.slice(0, end).replace(/^export /, '');
 }
-const UN = ['COLORS', 'colorOf', 'nextColor', 'esc', 'X_SVG', 'ALERT_ICON', 'markOf', 'seenFor', 'notesFor', 'alertHtml', 'FILE_ALERT', 'fileAlertHtml', 'fileLine', 'notesHtml'];
-const IN_ALERTS = new Set(['ALERT_ICON', 'markOf', 'seenFor', 'notesFor']);
-export const PAGE = new Function([...UN.map(n=> decl(IN_ALERTS.has(n) ? 'alerts.js' : 'utils.js', n)), decl('modkit.js', 'isObj')].join('\n') + `\nreturn { ${UN.join(', ')}, isObj };`)();
+const UN = ['COLORS', 'colorOf', 'nextColor', 'esc', 'X_SVG', 'ALERT_ICON', 'markOf', 'seenFor', 'notesFor', 'alertHtml', 'FILE_ALERT', 'dupItem', 'fileAlertHtml', 'fileLine', 'notesHtml'];
+const IN_ALERTS = new Set(['esc', 'fileLine', 'ALERT_ICON', 'markOf', 'seenFor', 'notesFor']);
+export const PAGE = new Function('linesHtml', [...UN.map(n=> decl(IN_ALERTS.has(n) ? 'alerts.js' : 'utils.js', n)), decl('modkit.js', 'isObj')].join('\n') + `\nreturn { ${UN.join(', ')}, isObj };`)(linesHtml);
 export const dec = b => new TextDecoder().decode(b);
 export const enc = s => new TextEncoder().encode(s);
 // A file's bytes read (the page's XML, here JSON of its scans: new objects at each reading).
@@ -207,23 +208,23 @@ test('a file read again from its bytes whatever its name; bytes that do not read
   const g = M.readAgain(U, { name: 'p.xy', label: 'P', rawBytes: xy, x: [10, 11], y: [5, 6] });
   const held = why => `its bytes no longer read: ${why}: its data are those the project holds`;
   assert.deepEqual([g.x, g.y, H.openedNote(g, M.keptScans)], [[10, 11], [5, 6], held('not well-formed XML')]);
-  assert.deepEqual(H.fileNotes([g], null, M.keptScans, HU).map(n=> [n.what, n.line]), [['opened', `P: ${held('not well-formed XML')}.`]]);
+  assert.deepEqual(H.fileNotes([g], null, M.keptScans).map(n=> [n.what, n.line]), [['opened', `P: ${held('not well-formed XML')}.`]]);
   // A reader that throws: why, as a drop says it (thrownWhy), escaped where it is said.
   const T = { ...U, scansOf: ()=>{ throw new Error('no <xrdMeasurements>'); } }, tb = enc('<thrown/>');
   const t = M.readAgain(T, { name: 't.xrdml', label: 'T', rawBytes: tb, x: [10, 11], y: [1, 2] });
   assert.deepEqual([t.y, H.openedNote(t, M.keptScans)], [[1, 2], held('could not be read: no <xrdMeasurements>')]);
-  assert.deepEqual(H.fileNotes([t], null, M.keptScans, HU).map(n=> n.line), [`T: ${held('could not be read: no &lt;xrdMeasurements&gt;')}.`]);
+  assert.deepEqual(H.fileNotes([t], null, M.keptScans).map(n=> n.line), [`T: ${held('could not be read: no &lt;xrdMeasurements&gt;')}.`]);
   // A file of two scans whose bytes do not read at all: each pattern held, said with the file's why.
   const two = enc('two scans, unread'), pats = [0, 1].map(k=> M.readAgain(U, { name: `w (scan ${k + 1}).xrdml`, label: `W ${k + 1}`, src: 'w.xrdml', scan: k, rawBytes: two, x: [1, 2], y: [k, k] }));
-  assert.deepEqual(H.fileNotes(pats, null, M.keptScans, HU).map(n=> [n.what, n.line]), [['opened', `W 1: ${held('not well-formed XML')}.`], ['opened', `W 2: ${held('not well-formed XML')}.`]]);
+  assert.deepEqual(H.fileNotes(pats, null, M.keptScans).map(n=> [n.what, n.line]), [['opened', `W 1: ${held('not well-formed XML')}.`], ['opened', `W 2: ${held('not well-formed XML')}.`]]);
   // A pattern whose scan its file does not hold: held, said with how many it holds.
   const one = enc(JSON.stringify({ scans: [scan([1, 2], [3, 4])] })), three = M.readAgain(U, { name: 'v (scan 3).xrdml', label: 'V', src: 'v.xrdml', scan: 2, rawBytes: one, x: [1, 2], y: [8, 9] });
   assert.deepEqual([three.y, H.openedNote(three, M.keptScans)], [[8, 9], held('the file holds one scan, not scan 3')]);
   const pair = enc(JSON.stringify({ scans: [scan([1, 2], [3, 4]), scan([1, 2], [5, 6])] })), five = M.readAgain(U, { name: 'u (scan 5).xrdml', label: 'U', src: 'u.xrdml', scan: 4, rawBytes: pair, x: [1, 2], y: [8, 9] });
-  assert.deepEqual(H.fileNotes([five], null, M.keptScans, HU).map(n=> [n.what, n.line]).filter(([w])=> w === 'opened'), [['opened', `U: ${held('the file holds 2 scans, not scan 5')}.`]]);
+  assert.deepEqual(H.fileNotes([five], null, M.keptScans).map(n=> [n.what, n.line]).filter(([w])=> w === 'opened'), [['opened', `U: ${held('the file holds 2 scans, not scan 5')}.`]]);
   // (a scan of a file read that no pattern holds: said as a drop's, as ever)
   const part = enc(JSON.stringify({ scans: [scan([1, 2], [3, 4]), { error: 'no scan data' }] })), p1 = M.readAgain(U, { name: 'q (scan 1).xrdml', label: 'Q', src: 'q.xrdml', scan: 0, rawBytes: part, x: [1, 2], y: [0, 0] });
-  assert.deepEqual(H.fileNotes([p1], null, M.keptScans, HU).map(n=> [n.what, n.line]), [['read', 'q.xrdml: 2 scans, 1 of them loaded, each a pattern of its own.'], ['check', 'q.xrdml: scan 2 not read: no scan data.']]);
+  assert.deepEqual(H.fileNotes([p1], null, M.keptScans).map(n=> [n.what, n.line]), [['read', 'q.xrdml: 2 scans, 1 of them loaded, each a pattern of its own.'], ['check', 'q.xrdml: scan 2 not read: no scan data.']]);
 });
 
 test('the cards\' states: slots, a run\'s results patched in, what it shows', ()=>{
@@ -318,12 +319,14 @@ test('the markup: the standard\'s window and file, its alerts, the drop\'s, a re
   assert.deepEqual([M.keptScans({ name: 'f.txt', rawBytes: b1 }).length, M.keptScans({ name: 'f.xrdml' }), M.keptScans({ name: 'f.xrdml', rawBytes: enc('h') })], [3, null, null]);
   const p1 = { name: 'f (scan 1).xrdml', src: 'f.xrdml', scan: 0, rawBytes: b1, y: [0] }, p3 = { name: 'f (scan 3).xrdml', src: 'f.xrdml', scan: 2, rawBytes: b1 };
   const g = { name: 'g.xrdml', label: 'G', rawBytes: b2 }, o = { name: 'o', label: 'O<', y: [3, 0, 1] }, q = { name: 'q.xrdml', label: 'Q', y: [3, 1] }, std = { name: 's.xrdml', y: [0] };
-  const box = (all, st, lost)=> PAGE.notesHtml(H.fileNotes(all, st, M.keptScans, HU), w=> 'xrd-dismiss-' + w, { opened: lost ? [lost] : [] });
+  const box = (all, st, lost)=> PAGE.notesHtml(H.fileNotes(all, st, M.keptScans), w=> 'xrd-dismiss-' + w, { opened: lost ? [lost] : [] });
   const CHECK = ['f.xrdml: scan 2 not read: no scan data.', 'f (scan 3).xrdml: n&lt;.'], READ = ['f.xrdml: 3 scans, 2 of them loaded, each a pattern of its own.', 'g.xrdml: intensities in cps with no counting time: 0.5 s per point estimated from the noise, for the weights.'];
   const OPENED = ['O&lt;: its bytes are not stored: its data are those the project holds; load it again to take its bytes back.', 'Q: its bytes are not stored: its data are those the project holds; load it again to take its bytes back.'];
-  const STD = 's.xrdml: its bytes are not stored: its data are those the project holds; load it again to take its bytes back.';
+  // (the patterns a project opened said alike, three: one group, v643, alerts.js groupedLines)
+  const HELD = 'its bytes are not stored: its data are those the project holds; load it again to take its bytes back';
   assert.equal(box([p1, p3, g, o, q], std, H.leftOutLine(1, true, null, HU)), PAGE.alertHtml('warn', 'Loaded, to check:', CHECK, 'xrd-dismiss-check')
-    + PAGE.alertHtml('warn', 'Opened, to check:', [...OPENED, STD, '1 file and the standard left out: no data in the project.'], 'xrd-dismiss-opened') + PAGE.alertHtml('info', 'How these files were read:', READ, 'xrd-dismiss-read'));
+    + PAGE.alertHtml('warn', 'Opened, to check:', [...['O<', 'Q', 's.xrdml'].map(n=> lineItem(n, HELD)), '1 file and the standard left out: no data in the project.'], 'xrd-dismiss-opened') + PAGE.alertHtml('info', 'How these files were read:', READ, 'xrd-dismiss-read'));
+  assert.ok(box([o, q], std, '').includes(`<summary>${HELD.charAt(0).toUpperCase()}${HELD.slice(1)} (3 files).</summary><ul class="alert-group-list"><li>O&lt;</li><li>Q</li><li>s.xrdml</li></ul>`));
   // A file's line goes when all its patterns are seen (or gone), a pattern's with it alone.
   assert.equal(box([{ ...p1, seen: ['check', 'read'] }, p3, g, o], null, ''), PAGE.alertHtml('warn', 'Loaded, to check:', CHECK, 'xrd-dismiss-check')
     + PAGE.alertHtml('warn', 'Opened, to check:', OPENED.slice(0, 1), 'xrd-dismiss-opened') + PAGE.alertHtml('info', 'How these files were read:', READ, 'xrd-dismiss-read'));
@@ -400,7 +403,7 @@ function dropCase(S, c, names){
 }
 // What the reading of the files in the list said (xrd.js rebuildXrdAlerts), a project opened's
 // line beside it.
-const notesOf = (S, lost)=> PAGE.notesHtml(H.fileNotes(S.all, S.std, M.keptScans, HU), w=> 'xrd-dismiss-' + w, { opened: lost ? [lost] : [] });
+const notesOf = (S, lost)=> PAGE.notesHtml(H.fileNotes(S.all, S.std, M.keptScans), w=> 'xrd-dismiss-' + w, { opened: lost ? [lost] : [] });
 const fileOut = f => f && [f.name, f.label, f.color, dg(f.x), dg(f.y), f.varMul ? dg(f.varMul) : null, f.src, f.scan, f.meas, f.included, f.held, f.rawBytes];
 // The state the module saves (its cards with their kinds' settings: a panel's its own as restored).
 // (v577: a file left out holding a sample's CIF, its text in its card's pool: heldOut)

@@ -28,14 +28,15 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import * as M from '../cards-model.js';
 import * as H from '../cards-html.js';
+import { esc } from '../alerts.js';
 
 const UPDATE = !!process.env.UPDATE_GOLDEN || process.env.npm_lifecycle_event === 'test:update';
 const GOLDEN = new URL('./golden/cardsmodel.json', import.meta.url);
 const sha = s => createHash('sha256').update(s).digest('hex');
-// utils.js's esc and X_SVG as they stand there (it needs a page to load).
+// alerts.js's esc, and utils.js's X_SVG as it stands there (it needs a page to load).
 const UTILS = fs.readFileSync(new URL('../utils.js', import.meta.url), 'utf8');
 const line = name => UTILS.slice(UTILS.search(new RegExp(`^const ${name} = `, 'm')), UTILS.indexOf('\n', UTILS.search(new RegExp(`^const ${name} = `, 'm'))));
-export const u = new Function(line('esc') + '\n' + line('X_SVG') + '\nreturn { esc, X_SVG };')();
+export const u = { esc, ...new Function(line('X_SVG') + '\nreturn { X_SVG };')() };
 export const canon = v => JSON.stringify(v, function(k, x){ const o = this[k]; if (typeof o === 'number') return Object.is(o, -0) ? '#-0' : '#' + o; return x; });
 
 test('the kinds offered, a record made, a kind and an id a state may hold, a record read and saved', ()=>{

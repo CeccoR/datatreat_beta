@@ -82,7 +82,7 @@ function decl(name, file = 'utils.js'){
 }
 const NAMES = ['maxArr', 'minArr', 'meanArr', 'stdArr', 'boxStats', 'fmtNum', 'csvField', 'csvJoin', 'csvLine', 'esc', 'X_SVG', 'DL_SVG', 'linspace', 'interpLinear', 'NORM_OPTIONS',
   'BAR_NAME_MAX', 'TILT_MIN', 'cutToWidth', 'tiltFits', 'tiltFor', 'barNames'];
-const U = new Function('settings', NAMES.map(n=> decl(n)).join('\n') + '\n' + decl('snavHtml', 'snav.js') + '\n' + decl('PLOT_DL_ICON', 'modcharts.js') + '\n' + decl('CSV_ICON', 'modcharts.js')
+const U = new Function('settings', NAMES.map(n=> decl(n, n === 'esc' ? 'alerts.js' : undefined)).join('\n') + '\n' + decl('snavHtml', 'snav.js') + '\n' + decl('PLOT_DL_ICON', 'modcharts.js') + '\n' + decl('CSV_ICON', 'modcharts.js')
   + '\nreturn { maxArr, minArr, meanArr, stdArr, boxStats, fmtNum, csvLine, esc, X_SVG, DL_SVG, linspace, interpLinear, NORM_OPTIONS, barNames, snavHtml, PLOT_DL_ICON, CSV_ICON };')({ decimal: '.', field: ';' });
 const sha = s => createHash('sha1').update(s).digest('hex');
 // A CSV's column j, its head left out.

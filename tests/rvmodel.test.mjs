@@ -586,8 +586,11 @@ test('the card\'s state: its phases, a phase added and removed, the Refinement e
   // A run that failed, CIFs not added: an error in the status's place (v571, X07).
   assert.deepEqual(['The pattern has too few points (40) for a refinement.', 'Refinement failed', 'The refinement worker failed', 'Refinement failed on purpose', 'SrTiO3: cell <x>', '⚠ No phase with id 3.', '', null].map(M.failText),
     ['Refinement failed: the pattern has too few points (40) for a refinement.', 'Refinement failed.', 'The refinement worker failed.', 'Refinement failed on purpose.', 'Refinement failed: SrTiO3: cell <x>.', 'Refinement failed: no phase with id 3.', 'Refinement failed.', 'Refinement failed.']);
-  assert.deepEqual([M.notAddedLines([['a.cif', 'Not a CIF: no data_ block found.']]), M.notAddedLines([['a.cif', 'None of the atom sites in the CIF could be read.'], ['b.tif', 'not a CIF file (.cif).']]), M.notAddedLines([])],
-    [['Not added: a.cif: not a CIF: no data_ block found.'], ['Not added:', 'a.cif: none of the atom sites in the CIF could be read.', 'b.tif: not a CIF file (.cif).'], []]);
+  // (markup; several, an item a file, grouped by why: v643)
+  const said = ls => ls.map(l=> typeof l === 'string' ? l : [l.line, l.item, l.issue]);
+  assert.deepEqual([M.notAddedLines([['a<.cif', 'Not a CIF: no data_ block found.']]), M.notAddedLines([['a.cif', 'None of the atom sites in the CIF could be read.'], ['b.tif', 'not a CIF file (.cif).']]), M.notAddedLines([])].map(said),
+    [['Not added: a&lt;.cif: not a CIF: no data_ block found.'], ['Not added:', ['a.cif: none of the atom sites in the CIF could be read.', 'a.cif', 'none of the atom sites in the CIF could be read'],
+      ['b.tif: not a CIF file (.cif).', 'b.tif', 'not a CIF file (.cif)']], []]);
   assert.deepEqual([M.runEndText({ fell: [], bgFreed: [] }), M.runEndText({ fell: ['a (x)', 'b (y)'], bgFreed: ['a', 'c'] })], ['',
     'From the CIF, no last result to start from: a (x); b (y). Scales and background refined, not held: the background\'s terms changed since the last result (a, c).']);
   const lbl = k => ['s0', 's1', 's2'][k], from = ['', ' from its last result'], R0 = { done: 1, n: 3 };

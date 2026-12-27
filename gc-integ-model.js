@@ -36,11 +36,12 @@
 ========================================================= */
 import { DEFAULT_METHOD, ENGINE_ID, windowCurves, fitCalibration, transferK, noisePlan, decideSeries } from './gc-tcd.js';
 import { injIn, methodsIn, methodsOut, methodAt, effective, INJECTION, CARRIERS } from './gc-inj.js';
-import { readTcd } from './gc-tcd-read.js';
+import { readTcd, NOTE_ISSUE } from './gc-tcd-read.js';
 import { decodeText } from './textdata.js';
 import { looksTcd, pairUp, pairByHand, pairedLines, unpaired, NEITHER } from './gc-pair.js';
 import { fixed } from './db.js';
-import { outOfOrderWhy } from './gc-model.js';
+import { outOfOrderWhy, outOfOrderAt, OUT_OF_ORDER } from './gc-model.js';
+import { lineItem, fileLine } from './alerts.js';
 
 /* ---- The colours, the marks and the rules (pure: the module's, for every instance) ---- */
 export const PEAK_COLORS = ['#9b7bff', '#4cc9a0', '#e3b341', '#d95fd0'];
@@ -863,25 +864,28 @@ export function chromCsv(U, gasOf, d){
   return ct;
 }
 
+/* What the reading of raw chromatograms said (gc-tcd-read.js readTcd's note), about a file: an
+   item (alerts.js groupedLines, v643), grouped by the kinds a note says (NOTE_ISSUE), each file's
+   note its own; under the module's drop zone, the Integration card's and the Calibration window's. */
+export const tcdItem = (name, note)=> lineItem(name, NOTE_ISSUE, { line: fileLine(name, note), detail: note.replace(/[.]$/, '') });
+
 /* ---- The calibration's window ---- */
-// (a line of the alerts ends with a full stop: utils.js fileLine)
-const full = t => /[.?!]$/.test(t) ? t : t + '.';
 /* A file dropped, told by what it holds (v549): raw chromatograms (gc-pair.js looksTcd),
    { kind: 'tcd', name, bytes, d }, or a GC table (gc.js's reader), { kind: 'table', name,
-   bytes, t }; else { bad } (why it is not loaded). */
+   bytes, t }; else { bad } (why it is not loaded: an item, alerts.js lineItem). */
 export function takeDropped(S, name, bytes){
   let text;
-  try { text = decodeText(bytes); } catch(e){ return { bad: `${name}: not text.` }; }
+  try { text = decodeText(bytes); } catch(e){ return { bad: lineItem(name, 'not text') }; }
   if (looksTcd(text)){
     let d;
     try { d = readTcd(text); } catch(e){ d = { error: String(e && e.message || e) }; }
-    if (d.error) return { bad: `${name}: raw chromatograms that cannot be read: ${full(d.error)}` };
+    if (d.error) return { bad: lineItem(name, `raw chromatograms that cannot be read: ${d.error}`) };
     return { kind: 'tcd', name, bytes, d };
   }
   const t = tableOf(S, bytes);
   // (a GC table with no injection to read, its why: v571; to v570 "neither raw chromatograms
   // nor a GC table" all the same; v618 why it is neither, gc-pair.js NEITHER)
-  if (t.error) return { bad: `${name}: ${full(t.error)}` };
+  if (t.error) return { bad: lineItem(name, t.error) };
   return { kind: 'table', name, bytes, t };
 }
 /* The calibration's files as the module's list shows them (v618, gc-integ.js calList, utils.js
@@ -940,16 +944,24 @@ export function calUnpaired(S, cal){
    alone, a pair by name of two counts too (v620, the user's decision: to v619 not loaded), is
    loaded, waiting. `bad` is takeDropped's alone. What the reading of a file loaded said, said too:
    raw chromatograms' (v615), a table's injections out of time order (v620, kept so).
-   Said to check (`check`): what the pairing left (pairedLines), the files waiting, what the
-   reading of raw chromatograms loaded said (v615). → { cal (the same where nothing is
+   Said to check (`check`, items: alerts.js lineItem, v643): what the pairing left (pairedLines),
+   the files waiting, each its count, what the reading of raw chromatograms loaded said (v615:
+   tcdItem). → { cal (the same where nothing is
    loaded), dup, check, made: the raw chromatograms of the pairs made } (to v617 a file alone
    waited in the window, `held`, not in the project). */
+// (a file of a drop waiting for its partner, n its injections or chromatograms)
+function waitItem(x, n){
+  const [what, count, why] = x.kind === 'tcd' ? ['raw chromatograms', plural(n, 'chromatogram'), 'without their GC table: waiting for it, left out of the standards; drop it too, or drag a file by its own grip onto its partner']
+    : ['a GC table', plural(n, 'injection'), 'without its raw chromatograms: waiting for them, left out of the standards; drop them too, or drag a file by its own grip onto its partner'];
+  return lineItem(x.name, `${what} ${why}`, { line: fileLine(x.name, `${what} (${count}) ${why}`), detail: count });
+}
 export function calDrop(S, cal, got){
   const loaded = new Set(cal.files.flatMap(f=> f.table ? [f.name, f.table.name] : [f.name])), count = x => calCount(S, x);
   const dup = got.filter(x=> loaded.has(x.name)).map(x=> x.name), news = got.filter(x=> !loaded.has(x.name)), check = [];
   news.forEach(x=>{ if (x.kind === 'tcd') prime(S, x.bytes, x.d); });
   const fresh = news.map(x=> x.kind === 'tcd' ? { kind: 'tcd', name: x.name, rawBytes: x.bytes, levels: x.d.cols.map(blankLevel) } : { kind: 'table', name: x.name, rawBytes: x.bytes });
-  const noteOf = new Map(news.map((x, k)=> [fresh[k], x.kind === 'tcd' ? x.d.note : outOfOrderWhy(x.t)]));
+  const noteOf = new Map(news.map((x, k)=> [fresh[k], x.kind === 'tcd' ? x.d.note && tcdItem(x.name, x.d.note)
+    : outOfOrderWhy(x.t) && lineItem(x.name, OUT_OF_ORDER, { line: fileLine(x.name, outOfOrderWhy(x.t)), detail: outOfOrderAt(x.t) })]));
   const rows = cal.files.map(calParts), P = pairUp(rows.filter(r=> r.length === 1 && !r[0].hand).map(r=> r[0]), fresh, x => x.kind, count);
   const pairOf = new Map(), made = new Set();
   P.pairs.forEach(p=>{ p.forEach(x=> pairOf.set(x, p)); made.add(p[1].name); });
@@ -960,11 +972,9 @@ export function calDrop(S, cal, got){
     const row = pairOf.get(x) || [x];
     row.forEach(y=> placed.add(y));
     out.push(row);
-    if (row.length < 2 && !told.has(x)) check.push(x.kind === 'tcd'
-      ? `${x.name}: raw chromatograms (${plural(count(x), 'chromatogram')}) without their GC table: waiting for it, left out of the standards; drop it too, or drag a file by its own grip onto its partner.`
-      : `${x.name}: a GC table (${plural(count(x), 'injection')}) without its raw chromatograms: waiting for them, left out of the standards; drop them too, or drag a file by its own grip onto its partner.`);
+    if (row.length < 2 && !told.has(x)) check.push(waitItem(x, count(x)));
   }
-  fresh.forEach(x=>{ if (placed.has(x) && noteOf.get(x)) check.push(`${x.name}: ${full(noteOf.get(x))}`); });
+  fresh.forEach(x=>{ if (placed.has(x) && noteOf.get(x)) check.push(noteOf.get(x)); });
   return { cal: fresh.some(x=> placed.has(x)) ? { ...cal, files: out.map(calRow) } : cal, dup, check, made };
 }
 /* The injection methods the calibration window draws the lines of (v631): those with files, a run's

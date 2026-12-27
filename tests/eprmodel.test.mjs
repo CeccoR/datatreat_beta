@@ -33,6 +33,7 @@ import { boxSmooth } from '../smooth.js';
 import { fieldNum } from '../textdata.js';
 import { settleNames, saved, recIn } from '../cards-model.js';
 import { autoPair, dropPart } from '../filelist-model.js';
+import { fileLine } from '../alerts.js';
 
 const UPDATE = !!process.env.UPDATE_GOLDEN || process.env.npm_lifecycle_event === 'test:update';
 const GOLDEN = new URL('./golden/eprmodel.json', import.meta.url);
@@ -55,9 +56,12 @@ function decl(file, name){
   if (m && /^[}\])]/.test(rest.slice(end + 1))) end = rest.indexOf('\n', end + 1);
   return rest.slice(0, end).replace(/^export /, '');
 }
+// What a note says (epr-model.js rowNote, heldNote, readNote: its files and issue, v643), as its line: rowNote's
+// { key, line }; the others' line, '' none.
+const rowSaid = n => n && { key: n.key, line: fileLine(n.item, n.issue) }, said = n => n ? fileLine(n.item, n.issue) : '';
 const UN = ['COLORS', 'colorOf', 'nextColor', 'esc', 'fmtNum', 'fmtData', 'csvField', 'csvJoin', 'csvLine', 'maxArr', 'minArr', 'NORM_OPTIONS', 'normOf'];
 const MK = ['isObj', 'isArr', 'num', 'ownKey', 'cardList', 'finitePairs', 'wideCsv'];
-export const PAGE = new Function('settings', [...UN.map(n=> decl('utils.js', n)), ...MK.map(n=> decl('modkit.js', n)),
+export const PAGE = new Function('settings', [...UN.map(n=> decl(n === 'esc' ? 'alerts.js' : 'utils.js', n)), ...MK.map(n=> decl('modkit.js', n)),
   decl('modcharts.js', 'PLOT_DL_ICON'), decl('modcharts.js', 'plotWrap'), decl('cards.js', 'cardInfo'), decl('cards.js', 'fileSafe')].join('\n')
   + `\nreturn { ${[...UN, ...MK].join(', ')}, plotWrap, cardInfo, fileSafe };`)({ decimal: '.', field: ';' });
 export const U = { num: PAGE.num, normOf: PAGE.normOf, finitePairs: PAGE.finitePairs, cardList: PAGE.cardList, maxArr: PAGE.maxArr, minArr: PAGE.minArr, fmtNum: PAGE.fmtNum, fmtData: PAGE.fmtData };
@@ -134,7 +138,7 @@ test('bug 23: files named constructor, __proto__ and toString pair and load as a
     ['toString', 'T', '#2', ['toString.DTA', 'toString.DSC'], true], ['valueOf.DTA', 'valueOf', '#3', ['valueOf.DTA'], false]]);
   assert.equal(Object.getPrototypeOf(all[1]), Object.prototype, 'no prototype written');
   assert.deepEqual([({}).dta, ({}).dsc, ({}).constructor === Object], [undefined, undefined, true], 'no object\'s prototype written either');
-  assert.deepEqual(M.rowNote(all[3]), { key: 'alone', line: 'valueOf.DTA: its .DSC is missing: not plotted until it is paired; drop it, or drag one onto it by its own grip.' });
+  assert.deepEqual(rowSaid(M.rowNote(all[3])), { key: 'alone', line: 'valueOf.DTA: its .DSC is missing: not plotted until it is paired; drop it, or drag one onto it by its own grip.' });
 });
 
 test('the rows: a half waiting, paired by a file\'s grip whatever its name, swapped, standing alone; each row\'s record; what is said', ()=>{
@@ -145,7 +149,7 @@ test('the rows: a half waiting, paired by a file\'s grip whatever its name, swap
   assert.deepEqual(names(), ['a.DTA + a.DSC', 'lone.DTA', 'x.dsc'], 'a pair .DTA first; each half a row of its own, waiting');
   assert.deepEqual(all.map(r=> [r.name, r.label, r.color, M.isSpectrum(r)]), [['a', 'Cu <2+>', '#0', true], ['lone.DTA', 'lone', '#1', false], ['x.dsc', 'B', '#2', false]], 'a half\'s label its .DSC\'s title, else its stem');
   assert.deepEqual(all.map(M.partsOf), [[{ name: 'a.DTA', warn: '' }, { name: 'a.DSC', warn: '' }], [{ name: 'lone.DTA', warn: 'its .DSC is missing: not plotted' }], [{ name: 'x.dsc', warn: 'its .DTA is missing: not plotted' }]]);
-  assert.deepEqual(all.map(M.rowNote), [null, { key: 'alone', line: 'lone.DTA: its .DSC is missing: not plotted until it is paired; drop it, or drag one onto it by its own grip.' },
+  assert.deepEqual(all.map(r=> rowSaid(M.rowNote(r))), [null, { key: 'alone', line: 'lone.DTA: its .DSC is missing: not plotted until it is paired; drop it, or drag one onto it by its own grip.' },
     { key: 'alone', line: 'x.dsc: its .DTA is missing: not plotted until it is paired; drop it, or drag one onto it by its own grip.' }]);
   // by its grip, the .DSC onto the .DTA alone, whatever their names: a spectrum, in the .DTA's row, its colour; named by its .DTA, labelled by its .DSC
   all[1].label = 'lone';   // (its label as it started)
@@ -164,14 +168,14 @@ test('the rows: a half waiting, paired by a file\'s grip whatever its name, swap
   assert.deepEqual(names(), ['lone.DTA', 'a.DSC', 'a.DTA', 'x.dsc']);
   M.regroup(all, dropPart(all.map(M.rowFiles), { i: 2, p: 0 }, { i: 0, p: 0 }), list => '#m' + list.length);
   assert.deepEqual(names(), ['lone.DTA + a.DTA', 'a.DSC', 'x.dsc']);
-  assert.deepEqual(M.rowNote(all[0]), { key: 'pair:a.DTA', line: 'lone.DTA + a.DTA: two .DTA files paired: not plotted; drag a file by its own grip to pair it.' });
+  assert.deepEqual(rowSaid(M.rowNote(all[0])), { key: 'pair:a.DTA', line: 'lone.DTA + a.DTA: two .DTA files paired: not plotted; drag a file by its own grip to pair it.' });
   assert.deepEqual(M.partsOf(all[0]).map(x=> x.warn), ['two .DTA files paired: not plotted', 'two .DTA files paired: not plotted']);
   // a row of the same files is its record as it is; a pair that cannot be read waits, said with why
   const before = all.slice();
   M.regroup(all, all.map(M.rowFiles), ()=> '#z');
   assert.ok(all.every((r, i)=> r === before[i]), 'nothing new where nothing changed');
   add([file('bad.DTA', bad.dta), file('bad.DSC', bad.dsc)]);
-  assert.deepEqual([all[3].name, M.isSpectrum(all[3]), M.rowNote(all[3])], ['bad', false, { key: 'pair:bad.DSC', line: 'bad.DTA + bad.DSC: its .DTA holds fewer than the 99 points its .DSC gives: not plotted.' }]);
+  assert.deepEqual([all[3].name, M.isSpectrum(all[3]), rowSaid(M.rowNote(all[3]))], ['bad', false, { key: 'pair:bad.DSC', line: 'bad.DTA + bad.DSC: its .DTA holds fewer than the 99 points its .DSC gives: not plotted.' }]);
   assert.equal(M.readRow([file('q.DTA', a.dta), file('q.DSC', null)]).why, 'its bytes are not stored in this browser any more');
   assert.equal(kept.name, 'a');
   // a project's: a row as it is held (its files in the list's order, its spectrum read again where it holds none), else left out
@@ -181,7 +185,7 @@ test('the rows: a half waiting, paired by a file\'s grip whatever its name, swap
   assert.deepEqual([r2.name, 'b' in r2, 'rescaled' in r2, M.rowNote(r2).key], ['h.DSC', false, false, 'alone']);
   assert.deepEqual([M.fileIn(U, { name: 'n', rawFiles: [{ name: 'n.txt' }] }), M.fileIn(U, { name: 'n' })], [null, null]);
   assert.deepEqual(M.rowFiles({ name: 'old', b: [1, 2], a: [1, 2] }), [{ name: 'old' }], 'a spectrum with no files: a stand-in, its row one of the list');
-  assert.equal(M.readNote({ rescaled: false, rawFiles: [file('m.DTA', null), file('m.DSC', null)], name: 'm' }), 'm.DSC: no microwave frequency (MWFQ): plotted on the field measured, not at 9.5 GHz; no g axis.');
+  assert.equal(said(M.readNote({ rescaled: false, rawFiles: [file('m.DTA', null), file('m.DSC', null)], name: 'm' })), 'm.DSC: no microwave frequency (MWFQ): plotted on the field measured, not at 9.5 GHz; no g axis.');
 });
 
 /* v582: a label renamed kept a file, as GC keeps one (a pair's second its own record): a row's
@@ -259,14 +263,14 @@ test('an old project: old fields ignored, the defaults, its spectra read again f
   assert.deepEqual([st.norm, st.smoothW, 'smooth' in st], ['global', 0.2, false]);
   // its bytes read again: the spectrum they read as now, the label, colour and other fields its own
   assert.deepEqual([files[0].b, files[0].a, files[0].rescaled, files[0].label, files[0].color], [now.b, now.a, true, 'mine', '#123']);
-  assert.equal(M.heldNote(files[0]), '');
+  assert.equal(M.heldNote(files[0]), null);
   // bytes as numbers, or gone: no bytes (its download none), its spectrum the one it holds, said so
   assert.deepEqual(files[1].rawFiles.map(x=> x.bytes), [null, null]);
   assert.deepEqual([files[1].b, files[1].a, files[2].b, files[2].a], [[1, 2, 3], [4, 5, 7], [1, 2, 3], [4, 5, 6]]);
-  assert.deepEqual(files.map(M.heldNote), ['', 'b.DTA + b.DSC: its bytes are not stored: its data are those the project holds; load it again to take its bytes back.', 'c.DTA + c.DSC: its bytes are not stored: its data are those the project holds; load it again to take its bytes back.']);
+  assert.deepEqual(files.map(f=> said(M.heldNote(f))), ['', 'b.DTA + b.DSC: its bytes are not stored: its data are those the project holds; load it again to take its bytes back.', 'c.DTA + c.DSC: its bytes are not stored: its data are those the project holds; load it again to take its bytes back.']);
   // bytes the reader refuses: the spectrum it holds, why said
   const bad = pairBytes('bad', { n: 99 }), r = M.fileIn(U, { name: 'x', rawFiles: [file('x.DTA', bad.dta), file('x.DSC', bad.dsc)], b: [1, 2], a: [3, 4] });
-  assert.deepEqual([r.b, M.heldNote(r)], [[1, 2], 'x.DTA + x.DSC: its bytes no longer read: its .DTA holds fewer than the 99 points its .DSC gives: its data are those the project holds.']);
+  assert.deepEqual([r.b, said(M.heldNote(r))], [[1, 2], 'x.DTA + x.DSC: its bytes no longer read: its .DTA holds fewer than the 99 points its .DSC gives: its data are those the project holds.']);
   // what the card draws, from the spectra so read
   assert.equal(M.ptsOf([files[0]], 0.2).t, M.ptsOf([{ b: now.b }], 0.2).t);
 });
@@ -317,7 +321,7 @@ test('the markup: a card\'s body and instructions; how the files were read (v567
   assert.ok(H.eprInfo('TAIL').endsWith(' TAIL') && H.eprInfo('').includes('<b>g = hν / (μ<sub>B</sub>·B)</b>'));
   // (v581: a lone half waits in the list, said to check, rowNote; a spectrum with no
   // microwave frequency, how it was read, named by its .DSC, else its name; v572: a file's)
-  assert.deepEqual([{ name: 'a', rescaled: true }, { name: 'b', rescaled: false, rawFiles: [{ name: 'b.DTA' }, { name: 'b.DSC' }] }, { name: 'c', rescaled: false }].map(M.readNote),
+  assert.deepEqual([{ name: 'a', rescaled: true }, { name: 'b', rescaled: false, rawFiles: [{ name: 'b.DTA' }, { name: 'b.DSC' }] }, { name: 'c', rescaled: false }].map(f=> said(M.readNote(f))),
     ['', 'b.DSC: no microwave frequency (MWFQ): plotted on the field measured, not at 9.5 GHz; no g axis.', 'c: no microwave frequency (MWFQ): plotted on the field measured, not at 9.5 GHz; no g axis.']);
   assert.deepEqual([M.extOf('x.dta'), M.extOf('y.DSC')], ['.DTA', '.DSC']);
 });
@@ -359,7 +363,7 @@ export function caseOf(seed){
 export function loadCase(c){
   const all = [], got = [...c.pairs.flatMap(q=> [{ name: q.stem + '.DSC', bytes: enc(q.dsc) }, { name: q.stem + '.DTA', bytes: q.dta }]), ...c.lone.map(n=> ({ name: n, bytes: enc(`TITL '${n}'\n`) }))];
   M.regroup(all, autoPair([], got, M.sideOf), PAGE.nextColor);
-  const S = { all, alerts: all.map(M.rowNote).filter(Boolean).map(n=> [n.key, PAGE.esc(n.line)]) };
+  const S = { all, alerts: all.map(M.rowNote).filter(Boolean).map(n=> [n.key, PAGE.esc(fileLine(n.item, n.issue))]) };
   restoreCase(S, { files: all.map(f=> ({ ...f })), ...c.state });
   return S;
 }

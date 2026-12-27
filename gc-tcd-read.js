@@ -43,6 +43,8 @@
    each, 8 at most) where there is any; or { error }. A file whose time steps regularly reads as
    it did to v614, to the bit.
 ========================================================= */
+// What the alerts group the files of a note by, each's note its own (v643: alerts.js groupedLines).
+export const NOTE_ISSUE = 'lines left out, gaps in the time or points left out';
 const TOL = 0.01;       // two times match within this part of dt
 const RUN = 3;          // lines in a row a step apart: the time regular there
 const SHOWN = 3;        // the places of a kind the note names; past them, how many more

@@ -12,6 +12,7 @@
    files, a pair's raw chromatograms with their table.
 ========================================================= */
 import { dropPart } from './filelist-model.js';
+import { lineItem, fileLine } from './alerts.js';
 
 /* A file of raw chromatograms (TCD), told by its content, never by its name: no header, its
    first lines all numbers (the time, then a value per injection), `;` between them with a
@@ -89,22 +90,28 @@ export function pairUp(alone, got, kindOf, countOf){
   return { pairs, twins, apart };
 }
 const plural = (n, w)=> `${n} ${w}${n === 1 ? '' : 's'}`;
-/* Why two files cannot be a pair (a drop's, by hand, a project's: v620; v621), or '': two of a
-   kind, or a table and raw chromatograms of two counts, the table's first. `q`, how a name is
-   said (by hand, in quotes: the line stands alone under the file dropped on). */
-function whyNot(a, b, kindOf, countOf, q = n => n){
-  if (kindOf(a) === kindOf(b)) return `${q(a.name)} + ${q(b.name)}: two ${kindOf(a) === 'table' ? 'GC tables' : 'raw-chromatogram files'}: not paired; a GC table pairs with raw chromatograms.`;
+/* Why two files cannot be a pair (a drop's, by hand, a project's: v620; v621), or null: two of a
+   kind, or a table and raw chromatograms of two counts, the table's first: { names, issue (the
+   same words for every such pair), counts (theirs, where they are why) }; in words (whyText), `q`
+   how a name is said (by hand, in quotes: the line stands alone under the file dropped on). */
+function whyNot(a, b, kindOf, countOf){
+  if (kindOf(a) === kindOf(b)) return { names: [a.name, b.name], issue: `two ${kindOf(a) === 'table' ? 'GC tables' : 'raw-chromatogram files'}: not paired; a GC table pairs with raw chromatograms` };
   const [t, c] = kindOf(a) === 'table' ? [a, b] : [b, a], n = countOf(t), m = countOf(c);
-  return n === m ? '' : `${q(t.name)} + ${q(c.name)}: ${plural(n, 'injection')} in the table, ${plural(m, 'chromatogram')}: not paired; they must be as many.`;
+  return n === m ? null : { names: [t.name, c.name], issue: 'not paired; they must be as many', counts: `${plural(n, 'injection')} in the table, ${plural(m, 'chromatogram')}` };
 }
+const whyText = (w, q = n => n)=> `${w.names.map(q).join(' + ')}: ${w.counts ? w.counts + ': ' : ''}${w.issue}.`;
+// (as the alerts say it: an item, alerts.js lineItem, its pair grouped with the others of its issue, v643)
+const whyItem = w => lineItem(w.names.join(' + '), w.issue, { line: whyText(w), detail: w.counts, of: 'pairs' });
 /* What a drop's pairing left to check (pairUp's twins and apart: the module's list and the
-   Calibration window alike, ALERTS-REVIEW.md R4), plain lines: a count several tables or files
-   of raw chromatograms share, none of them paired, which can be paired by hand, by a file's
-   grip; a table and raw chromatograms of a name, or the only two left, of two counts, not
-   paired, they cannot be (v620: to v619 the only two said with the hand's remedy). */
+   Calibration window alike, ALERTS-REVIEW.md R4), items (alerts.js lineItem, v643; to v638 plain
+   lines, a count's files in one): a count several tables or files of raw chromatograms share,
+   none of them paired, which can be paired by hand, by a file's grip, each file with its count;
+   a table and raw chromatograms of a name, or the only two left, of two counts, not paired, they
+   cannot be (v620: to v619 the only two said with the hand's remedy). */
+const TWINS = 'which table goes with which raw chromatograms cannot be told: not paired; drop one pair at a time, or drag a file by its own grip onto its partner';
 export const pairedLines = ({ twins, apart }, kindOf, countOf)=> [
-  ...twins.map(({ n, files })=> `${files.map(f=> f.name).join(', ')}: ${n === 1 ? '1 injection or chromatogram' : `${n} injections or chromatograms`} each, which table goes with which raw chromatograms cannot be told: not paired; drop one pair at a time, or drag a file by its own grip onto its partner.`),
-  ...apart.map(([t, c])=> whyNot(t, c, kindOf, countOf))];
+  ...twins.flatMap(({ n, files })=>{ const each = n === 1 ? '1 injection or chromatogram' : `${n} injections or chromatograms`; return files.map(f=> lineItem(f.name, TWINS, { line: fileLine(f.name, `${each}: ${TWINS}`), detail: each })); }),
+  ...apart.map(([t, c])=> whyNot(t, c, kindOf, countOf)).filter(Boolean).map(whyItem)];
 
 /* A file dragged by its own grip and dropped (v618: the module's list and the Calibration
    window alike; filelist-model.js dropPart: paired, swapped, or alone): `rows` the list's (arrays
@@ -119,8 +126,8 @@ export function pairByHand(rows, from, to, kindOf, countOf){
   if (out === rows) return { rows };
   const moved = new Set(out.flatMap(r=> r.some(f=> was.get(f).length !== r.length || was.get(f).some(x=> !r.includes(x))) ? r : []));
   for (const r of out){
-    const why = r.length > 1 && r.some(f=> moved.has(f)) ? whyNot(r[0], r[1], kindOf, countOf, n => `“${n}”`) : '';
-    if (why) return { rows, why };
+    const why = r.length > 1 && r.some(f=> moved.has(f)) ? whyNot(r[0], r[1], kindOf, countOf) : null;
+    if (why) return { rows, why: whyText(why, n => `“${n}”`) };
   }
   return { rows: out.map(r=> r.map(f=> moved.has(f) ? { ...f, hand: true } : f)), why: '' };
 }
@@ -129,13 +136,13 @@ export function pairByHand(rows, from, to, kindOf, countOf){
    before v620 may hold two of a kind, or a table and raw chromatograms of two counts, paired by
    their names or by hand; to v620 opened so): a pair that cannot be one unpaired, each of its
    files a row of its own in its place, as a drop leaves them (no mark of the hand; a row left out
-   leaves both out), and why, as a drop says it; the other rows as they are, the same arrays.
-   → { rows (the same where none), said } */
+   leaves both out), and why, as a drop says it (an item: whyItem); the other rows as they are,
+   the same arrays. → { rows (the same where none), said } */
 export function unpaired(rows, kindOf, countOf){
   const said = [], out = rows.flatMap(r=>{
-    const why = r.length > 1 ? whyNot(r[0], r[1], kindOf, countOf) : '';
+    const why = r.length > 1 ? whyNot(r[0], r[1], kindOf, countOf) : null;
     if (!why) return [r];
-    said.push(why);
+    said.push(whyItem(why));
     return r.map(({ hand: _h, ...f })=> [r[0].included === false ? { ...f, included: false } : f]);
   });
   return { rows: said.length ? out : rows, said };

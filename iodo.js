@@ -7,6 +7,7 @@ import { snavHtml, snav } from './snav.js';
 import * as M from './iodo-model.js';
 import * as H from './iodo-html.js';
 import { fieldNum, numText } from './textdata.js';
+import { lineItem } from './alerts.js';
 
 /* =========================================================
    IODOMETRY MODULE (v533)
@@ -162,10 +163,12 @@ function wireDrop(S){
 /* What the reading of the files said (modkit.js notes): the pairs of columns a file left out
    (fewer than three points: iodo-model.js pairsOut), to check, one line a file, about its
    traces in the list (to v566 with no word; to v571 said by its drop alone, gone at the next
-   undo or restore). */
+   undo or restore); the files of it grouped, each its count (v643, alerts.js groupedLines). */
 function fileNotes(S){
-  return bySource(S.allFiles).map(([src, fs])=> [src, fs, M.pairsOut(fs[0])]).filter(([, , n])=> n)
-    .map(([src, fs, n])=> ({ what: 'check', line: esc(fileLine(src, `${n} pair${n > 1 ? 's' : ''} of columns left out: fewer than 3 points`)), files: fs }));
+  return bySource(S.allFiles).map(([src, fs])=> [src, fs, M.pairsOut(fs[0])]).filter(([, , n])=> n).map(([src, fs, n])=>{
+    const pairs = `${n} pair${n > 1 ? 's' : ''}`;
+    return { what: 'check', ...lineItem(src, 'pairs of columns left out: fewer than 3 points', { line: fileLine(src, `${pairs} of columns left out: fewer than 3 points`), detail: pairs }), files: fs };
+  });
 }
 function afterFilesChange(S){
   S.kit.showFiles();

@@ -7,7 +7,7 @@
    What they need from the page is handed in, u = { esc, X_SVG, fileAlertHtml, fileLine }
    (utils.js's: xrd.js HU).
 ========================================================= */
-import { heldLine } from './alerts.js';
+import { heldLine, lineItem, fileLine } from './alerts.js';
 import { scanOf } from './xrd-model.js';
 
 /* ---- The instrumental standard's windows ---- */
@@ -67,9 +67,10 @@ export const scansNote = (name, n, k)=> `${name}: ${n} scans, ${k === n ? '' : k
    file's columns and unit (v635, xrd-text.js). The others (a scan not read, points left out,
    factors or times missing) are to check. */
 export const isReadNote = t => /: \d+ scans, |(^|: )counts over unequal counting times|with no counting time: .* estimated from the noise|(^|: )read as text: /.test(t);
-/* A drop's alerts (its lines escaped, each "{file}: {what}."): the files refused, those
-   already loaded (v567: to v566 every caveat in one warning, "Loaded, with a caveat:"; what
-   the reading of the files loaded said, fileNotes, v572). */
+/* A drop's alerts (its files refused, items: alerts.js lineItem, "{file}: {what}."; those
+   already loaded, their names escaped): the files refused, those already loaded (v567: to v566
+   every caveat in one warning, "Loaded, with a caveat:"; what the reading of the files loaded
+   said, fileNotes, v572). */
 export const dropAlerts = (invalid, already, u)=> ({
   load: u.fileAlertHtml('bad', invalid, 'xrd-dismiss-invalid'),
   upload: u.fileAlertHtml('dup', already, 'xrd-dismiss-upload') });
@@ -90,30 +91,32 @@ export function openedNote(f, scans){
    patterns in the list, and those not read (about all its patterns) but a pattern's own, which
    a project opened holds (openedNote); of each pattern, its scan's notes, to check or how it
    was read (isReadNote), and what a project opened found in it (openedNote), the standard's
-   (`std`) too. */
-export function fileNotes(all, std, scans, u){
-  const out = [], done = new Set(), opened = p =>{ const o = openedNote(p, scans); if (o) out.push({ what: 'opened', line: u.esc(u.fileLine(p.label || p.name, o)), files: [p] }); };
+   (`std`) too. Each an item (alerts.js lineItem, v643), its box grouping the files said alike: a
+   file's scans, and those not read, by their issue, each its counts (the scan's notes by their
+   words). */
+export function fileNotes(all, std, scans){
+  const out = [], done = new Set(), opened = p =>{ const o = openedNote(p, scans); if (o) out.push({ what: 'opened', ...lineItem(p.label || p.name, o), files: [p] }); };
   for (const p of all){
     const sc = scans(p);
     if (sc && !done.has(p.rawBytes)){
       done.add(p.rawBytes);
       const pats = all.filter(q=> q.rawBytes === p.rawBytes), name = p.src || p.name, held = new Set(pats.map(q=> scanOf(sc, q)));
-      if (sc.length > 1) out.push({ what: 'read', line: u.esc(scansNote(name, sc.length, pats.length)), files: pats });
-      sc.forEach((x, k)=>{ if (x.error && !held.has(x)) out.push({ what: 'check', line: u.esc(u.fileLine(name, `scan ${k+1} not read: ${x.error}`)), files: pats }); });
+      if (sc.length > 1) out.push({ what: 'read', ...lineItem(name, 'several scans, each a pattern of its own', { line: scansNote(name, sc.length, pats.length), detail: `${sc.length} scans${pats.length === sc.length ? '' : `, ${pats.length} of them loaded`}` }), files: pats });
+      sc.forEach((x, k)=>{ if (x.error && !held.has(x)) out.push({ what: 'check', ...lineItem(name, `scans not read: ${x.error}`, { line: fileLine(name, `scan ${k+1} not read: ${x.error}`), detail: `scan ${k+1}`, of: 'scans' }), files: pats }); });
     }
     const own = sc && scanOf(sc, p);
-    for (const t of own && own.notes || []) out.push({ what: isReadNote(t) ? 'read' : 'check', line: u.esc(u.fileLine(p.name, t)), files: [p] });
+    for (const t of own && own.notes || []) out.push({ what: isReadNote(t) ? 'read' : 'check', ...lineItem(p.name, t), files: [p] });
     opened(p);
   }
   if (std) opened(std);
   return out;
 }
 /* The Rietveld results an Import Options change cleared (v635: xrd-model.js withoutResults, refined
-   on a reading those options change), in the box Opened, to check: the patterns', the standard's;
-   '' none. */
-export function clearedLine(ch, u){
-  const n = [...ch.names].map(x=> `"${x}"`), what = [...(n.length ? [`${n.length > 1 ? 'patterns' : 'pattern'} ${n.join(', ')}`] : []), ...(ch.std ? ['the standard'] : [])];
-  return what.length ? u.esc(`Rietveld results of ${what.join(' and ')} cleared: refined on a reading the import options changed (undo brings them back).`) : '';
+   on a reading those options change), in the box Opened, to check: the patterns', the standard's,
+   an item each (alerts.js lineItem, v643: grouped; to v638 one line). */
+export function clearedLines(ch){
+  const why = 'refined on a reading the import options changed (undo brings them back)', one = (item, of)=> lineItem(item, `Rietveld results cleared: ${why}`, { line: `Rietveld results of ${of} cleared: ${why}.`, of: 'patterns' });
+  return [...[...ch.names].map(x=> one(x, `pattern "${x}"`)), ...(ch.std ? [one('the standard', 'the standard')] : [])];
 }
 /* What a project opened left out (no file in the list), beside those notes in its box
    (utils.js notesHtml's `more`): the files with no pattern to show (lost), and the

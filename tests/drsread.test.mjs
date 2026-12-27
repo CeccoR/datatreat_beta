@@ -25,7 +25,7 @@
    function the separator, and takes the header's width from it when it says one. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { start, openModule, settle, moduleState, injected, PAYLOAD } from './helpers.mjs';
+import { start, openModule, settle, moduleState, injected, PAYLOAD, alertLines, saidOf } from './helpers.mjs';
 import { drsCsv, caryCsv } from './fixtures.mjs';
 import { textLines, readTable } from '../textdata.js';
 
@@ -112,14 +112,15 @@ test('any other format: said, and read from the columns its header names', async
     // The Cary's export with its header on the first line: its footer under the data.
     await drop(page, [...Object.entries(files).map(([n, [t]])=> file(n, t)), file('footer.csv', 'Wavelength (nm),%R,\r\n' + cary.buffer.toString('utf8').split('\r\n').slice(2).join('\r\n'))]);
     const st = await moduleState(page, 'tauc', true), by = Object.fromEntries(st.files.map(f=> [f.name, f]));
-    const alerts = await page.locator('#taucAlerts').innerText();
+    // (what is said of each file, a line or a group's: v643)
+    const alerts = await page.locator('#taucAlerts').innerText(), said = saidOf((await alertLines(page, '#taucAlerts')).flat());
     assert.doesNotMatch(alerts, /Not loaded/);
     for (const [n, [, k]] of Object.entries(files)){
       assert.ok(by[n], n + ' not loaded');
       assert.deepEqual([by[n].warn, by[n].read], k === 'R' ? [true, 'R%'] : [true, undefined], n);
       assert.deepEqual(by[n].wl, D.map(r=> +r[0]), n + ': wavelengths');
       by[n].FR.forEach((v, i)=>{ const F = +D[i][1]; assert.ok(Math.abs(v - F) < 1e-4*Math.max(1, F), `${n}: F(R) at ${D[i][0]} nm, ${v} for ${F}`); });
-      assert.match(alerts, new RegExp('^' + n.replace('.', '\\.') + ': ' + (k === 'R' ? WARN_R : WARN_F) + '\\.$', 'm'), n);
+      assert.ok(said.some(([f, w])=> f === n && new RegExp('^' + (k === 'R' ? WARN_R : WARN_F) + '$').test(w)), n);
     }
     assert.deepEqual([by['footer.csv'].wl, by['footer.csv'].read, by['footer.csv'].warn], [cary.wl, 'R%', true]);
     by['footer.csv'].FR.forEach((v, i)=>{ const R = cary.R[i]/100; assert.ok(Math.abs(v - (1 - R)**2/(2*R)) <= 1e-12*Math.max(1, v)); });
@@ -166,7 +167,11 @@ test('no columns found, or not one way only: refused, and why said, escaped', as
     for (const f of st.files.slice(1)) f.wl.forEach((w, i)=>{ const want = f.name.startsWith('ev-in') ? 1239.842/+D[i][0] : +D[i][0]; assert.ok(Math.abs(w - want) < 0.1, `${f.name}: ${w} nm for ${want}`); });
     const alerts = await page.locator('#taucAlerts').innerText();
     const [bad, info] = alerts.trim().split('\nHow these files were read:\n');
-    assert.equal(bad, '✕ Not loaded:\n' + files.map(([n, , why])=> `${n}: ${why}.`).join('\n'));
+    // (the files refused alike, two or more, one group in place of the first, closed: v643)
+    const why = n => files.find(f=> f[0] === n)[2], one = n => `${n}: ${why(n)}.`, group = (w, k)=> `${w.charAt(0).toUpperCase()}${w.slice(1)} (${k} files).`;
+    assert.equal(bad, ['✕ Not loaded:', group(NONE, 2), one('two-wl.csv'), group('no line of data read under its header', 2), one('reflectance_FR.csv'), one('markup.csv')].join('\n'));
+    assert.deepEqual(await page.locator('#taucAlerts .alert.bad details.alert-group').evaluateAll(ds=> ds.map(d=> [...d.querySelectorAll('li')].map(li=> li.textContent))),
+      [['headerless.csv', PAYLOAD + '.csv'], ['comma.csv', 'seps.csv']]);
     assert.match(info, /^ev\.csv: not a standard format: its header names F\(R\) \(“F\(R\)”\), read as F\(R\); its x in eV \(“Wavelength \(eV\)”\), converted to nm\.\njasco\.csv: not a standard format: its line “YUNITS,%R” names the reflectance in %, read as %R\.\n/);
     assert.deepEqual(await injected(page), [], 'no element made from a header or a name');
     assert.deepEqual(errors, []);

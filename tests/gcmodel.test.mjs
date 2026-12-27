@@ -30,7 +30,7 @@ import { rng, gcCsv } from './fixtures.mjs';
 import { decodeText } from '../textdata.js';
 import * as M from '../gc-model.js';
 import * as H from '../gc-html.js';
-import { markSeen, ALERT_ICON } from '../alerts.js';
+import { markSeen, ALERT_ICON, linesHtml } from '../alerts.js';
 
 // The page's dates are local: the tests' time zone, as the browser tests' (helpers.mjs).
 process.env.TZ = 'UTC';
@@ -55,14 +55,14 @@ function decl(file, name){
   if (m && /^[}\])]/.test(rest.slice(end + 1))) end = rest.indexOf('\n', end + 1);
   return rest.slice(0, end).replace(/^export /, '');
 }
-const UN = ['esc', 'fmtNum', 'csvField', 'csvJoin', 'csvLine', 'cumtrapz', 'meanArr', 'stdArr', 'maxArr', 'minArr', 'X_SVG', 'ALERT_ICON', 'markOf', 'seenFor', 'notesFor', 'alertHtml', 'FILE_ALERT', 'fileAlertHtml', 'fileLine', 'notesHtml', 'exactKey'];
-const IN_ALERTS = new Set(['ALERT_ICON', 'markOf', 'seenFor', 'notesFor']);
+const UN = ['esc', 'fmtNum', 'csvField', 'csvJoin', 'csvLine', 'cumtrapz', 'meanArr', 'stdArr', 'maxArr', 'minArr', 'X_SVG', 'ALERT_ICON', 'markOf', 'seenFor', 'notesFor', 'alertHtml', 'FILE_ALERT', 'dupItem', 'fileAlertHtml', 'fileLine', 'notesHtml', 'exactKey'];
+const IN_ALERTS = new Set(['esc', 'fileLine', 'ALERT_ICON', 'markOf', 'seenFor', 'notesFor']);
 const KN = ['isObj', 'isArr', 'num', 'oneOf', 'dateOf', 'arrOf', 'without', 'wideCsv'];
 const CN = ['PLOT_DL_ICON', 'CSV_ICON', 'plotWrap'];
 // (the CSVs' settings as a fresh page has them; a decimal comma where a case asks for one)
 const settings = { decimal: '.', field: ';' };
-const PAGE = new Function('settings', [...UN.map(n=> decl(IN_ALERTS.has(n) ? 'alerts.js' : 'utils.js', n)), ...KN.map(n=> decl('modkit.js', n)), ...CN.map(n=> decl('modcharts.js', n))].join('\n') +
-  `\nreturn { ${[...UN, ...KN, ...CN].join(', ')} };`)(settings);
+const PAGE = new Function('settings', 'linesHtml', [...UN.map(n=> decl(IN_ALERTS.has(n) ? 'alerts.js' : 'utils.js', n)), ...KN.map(n=> decl('modkit.js', n)), ...CN.map(n=> decl('modcharts.js', n))].join('\n') +
+  `\nreturn { ${[...UN, ...KN, ...CN].join(', ')} };`)(settings, linesHtml);
 const ids = new WeakMap();
 let nid = 0;
 const objId = o => o == null || typeof o !== 'object' ? String(o) : ids.get(o) || (ids.set(o, ++nid), nid);
@@ -508,19 +508,24 @@ test('raw chromatograms\' reading said to check, a line a file, about it; its ×
    changed marked on copies. */
 test('pairRows and handPair (v618; v620): by name, else by counts; a name of two counts, shared counts and two counts said; by hand refused of two counts or of a kind, the files marked', ()=>{
   const d = new Date(2026, 0, 1), tb = (name, n, x = {})=> ({ name, label: name, injDates: Array(n).fill(d), gas: { h2: Array(n).fill(1) }, ...x }), tc = (name, n)=> ({ name, label: name, tcd: { n } });
-  const names = P => P.rows.map(r=> r.map(f=> f.name));
+  // (what is said, an item a pair or a file, v643: their lines, and issue, item and detail)
+  const names = P => P.rows.map(r=> r.map(f=> f.name)), lines = P => P.said.map(x=> x.line);
   let P = M.pairRows([], [tb('run 12.10.csv', 12), tc('export.csv', 12)]);
   assert.deepEqual([names(P), P.said], [[['run 12.10.csv', 'export.csv']], []], 'unrelated names, as many');
   P = M.pairRows([], [tb('run.csv', 12), tc('run_TCD.csv', 11), tc('other.csv', 12)]);
-  assert.deepEqual([names(P), P.said], [[['run.csv'], ['run_TCD.csv'], ['other.csv']], ['run.csv + run_TCD.csv: 12 injections in the table, 11 chromatograms: not paired; they must be as many.']],
+  assert.deepEqual([names(P), lines(P)], [[['run.csv'], ['run_TCD.csv'], ['other.csv']], ['run.csv + run_TCD.csv: 12 injections in the table, 11 chromatograms: not paired; they must be as many.']],
     'by name, of two counts: loaded unpaired, said, and paired with none other');
+  assert.deepEqual(P.said[0], { line: 'run.csv + run_TCD.csv: 12 injections in the table, 11 chromatograms: not paired; they must be as many.', issue: 'not paired; they must be as many',
+    item: 'run.csv + run_TCD.csv', detail: '12 injections in the table, 11 chromatograms', of: 'pairs' }, 'its pair grouped by the issue, its counts its own');
   P = M.pairRows([], [tc('y.csv', 5), tb('a.csv', 5), tb('b.csv', 7), tc('x.csv', 7)]);
   assert.deepEqual(names(P), [['a.csv', 'y.csv'], ['b.csv', 'x.csv']], 'two pairs by their counts, the table first');
   P = M.pairRows([], [tb('a.csv', 5), tb('b.csv', 5), tc('x.csv', 5)]);
-  assert.deepEqual([names(P), P.said], [[['a.csv'], ['b.csv'], ['x.csv']],
-    ['a.csv, b.csv, x.csv: 5 injections or chromatograms each, which table goes with which raw chromatograms cannot be told: not paired; drop one pair at a time, or drag a file by its own grip onto its partner.']]);
+  // (a count several files share: an item a file, its count its own, grouped by the issue: v643, to v638 one line)
+  const twins = 'which table goes with which raw chromatograms cannot be told: not paired; drop one pair at a time, or drag a file by its own grip onto its partner';
+  assert.deepEqual([names(P), P.said.map(x=> [x.item, x.issue, x.detail])], [[['a.csv'], ['b.csv'], ['x.csv']],
+    ['a.csv', 'b.csv', 'x.csv'].map(n=> [n, twins, '5 injections or chromatograms'])]);
   P = M.pairRows([], [tb('a.csv', 5), tc('x.csv', 6)]);
-  assert.deepEqual([names(P), P.said], [[['a.csv'], ['x.csv']], ['a.csv + x.csv: 5 injections in the table, 6 chromatograms: not paired; they must be as many.']]);
+  assert.deepEqual([names(P), lines(P)], [[['a.csv'], ['x.csv']], ['a.csv + x.csv: 5 injections in the table, 6 chromatograms: not paired; they must be as many.']]);
   const listed = [[tb('t.csv', 4)], [tb('h.csv', 3, { hand: true })]];
   P = M.pairRows(listed, [tc('u.csv', 4), tc('v.csv', 3)]);
   assert.deepEqual([names(P), P.said], [[['t.csv', 'u.csv'], ['h.csv'], ['v.csv']], []], 'a file alone takes its partner in its place; one parted by hand none');
@@ -543,7 +548,7 @@ test('unpairRows (v621): a state\'s pairs that cannot be one unpaired in their p
   const rows = [[tb('a.csv', 4), tb('b.csv', 4, { hand: true })], good, [tc('p.csv', 4), tc('q.csv', 4)], [tb('s.csv', 5, { included: false }), tc('s_TCD.csv', 4)], [tb('lone.csv', 2)]];
   const P = M.unpairRows(rows);
   assert.deepEqual(P.rows.map(r=> r.map(f=> f.name)), [['a.csv'], ['b.csv'], ['ok.csv', 'ok_TCD.csv'], ['p.csv'], ['q.csv'], ['s.csv'], ['s_TCD.csv'], ['lone.csv']]);
-  assert.deepEqual(P.said, ['a.csv + b.csv: two GC tables: not paired; a GC table pairs with raw chromatograms.',
+  assert.deepEqual(P.said.map(x=> x.line), ['a.csv + b.csv: two GC tables: not paired; a GC table pairs with raw chromatograms.',
     'p.csv + q.csv: two raw-chromatogram files: not paired; a GC table pairs with raw chromatograms.',
     's.csv + s_TCD.csv: 5 injections in the table, 4 chromatograms: not paired; they must be as many.']);
   assert.deepEqual([P.rows[1][0].hand, P.rows[2] === good, P.rows[6][0].included, rows[0][1].hand], [undefined, true, false, true], 'the hand\'s mark off, a pair by hand that can be one as it is, a row left out both out, the state\'s own untouched');

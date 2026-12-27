@@ -276,11 +276,12 @@ test('EPR: a spectrum in a text file, its field\'s unit and frequency from its h
   assert.deepEqual([row.own, row.bad], [['ghz'], undefined]);
   assert.match(row.read, /^Read as text: the field column 1 \(Field \[G\]\) in G/);
   assert.deepEqual(EPR.importRow({ name: 'b.txt', rawFiles: [{ name: 'b.txt', bytes: enc(bare) }] }, X()).own, ['ghz', 'unit'], 'not read: its own fields');
-  assert.match(EPR.readNote(rec, X()), /^x\.txt: read as text: the field column 1/);
-  assert.deepEqual(EPR.rowNote({ name: 'b.txt', rawFiles: [{ name: 'b.txt', bytes: enc(bare) }] }, X()), { key: 'text', line: "b.txt: the field's unit is not given (no G, mT or T in its header): Import Options… sets it: not plotted." });
+  // (what is said: its file and issue, v643, alerts.js groupedLines)
+  assert.deepEqual([EPR.readNote(rec, X()).item, EPR.readNote(rec, X()).issue.slice(0, 35)], ['x.txt', 'read as text: the field column 1 (F']);
+  assert.deepEqual(EPR.rowNote({ name: 'b.txt', rawFiles: [{ name: 'b.txt', bytes: enc(bare) }] }, X()), { key: 'text', item: 'b.txt', issue: "the field's unit is not given (no G, mT or T in its header): Import Options… sets it: not plotted" });
   // a project's: read again with its options; held where they no longer read (said so); none without bytes or data
   const held = EPR.fileIn({ finitePairs: (x, y)=> [x, y] }, { name: 'b.txt', rawFiles: [{ name: 'b.txt', bytes: enc(bare) }], b: [1, 2], a: [3, 4] }, X());
-  assert.deepEqual([held.b, EPR.heldNote(held, X({ fcol: '1' }))], [[1, 2], "b.txt: not read with these import options: the field's unit is not given (no G, mT or T in its header): Import Options… sets it: its data are as read before."]);
+  assert.deepEqual([held.b, EPR.heldNote(held, X({ fcol: '1' }))], [[1, 2], { item: 'b.txt', issue: "not read with these import options: the field's unit is not given (no G, mT or T in its header): Import Options… sets it: its data are as read before" }]);
   assert.equal(EPR.fileIn({ finitePairs: ()=> null }, { name: 'n', rawFiles: [{ name: 'n.txt' }] }), null);
   // a file of two spectra side by side (v636): a row each, its entry the file and its place, named
   // "<file> · k" as the shared samples are, labelled by its column, its options the file's
@@ -291,6 +292,7 @@ test('EPR: a spectrum in a text file, its field\'s unit and frequency from its h
   EPR.regroup(all, all.map(EPR.rowFiles), cs => '#' + cs.length, xOf);
   assert.ok(all.every((r, i)=> r === again[i]), 'the same rows: the same records');
   assert.deepEqual([EPR.importRow(all[0], xOf('two.txt'), 1).name, EPR.importRow(all[0], xOf('two.txt'), 1).read.slice(0, 55)], ['two.txt', 'Read as text (its first spectrum; 1 more side by side):']);
-  assert.match(EPR.readNote(all[1], xOf('two.txt')), /^two\.txt · 2: read as text: the field column 1 \(B\) in G, as set, the intensity column 3 \(im\)/);
+  assert.equal(EPR.readNote(all[1], xOf('two.txt')).item, 'two.txt · 2');
+  assert.match(EPR.readNote(all[1], xOf('two.txt')).issue, /^read as text: the field column 1 \(B\) in G, as set, the intensity column 3 \(im\)/);
   assert.equal(EPR.sideOf({ name: 'two.txt', k: 1 }).stem, '\0two.txt · 2');
 });

@@ -11,7 +11,7 @@ import { createDeck, cardInfo, fileSafe } from './cards.js';
 import { isObj } from './modkit.js';
 import * as M from './xrd-model.js';
 import * as H from './xrd-html.js';
-import { markSeen, inKeys, thrownWhy, withBytes, backFix } from './alerts.js';
+import { markSeen, inKeys, thrownWhy, withBytes, backFix, lineItem } from './alerts.js';
 
 /* =========================================================
    XRD MODULE
@@ -104,8 +104,8 @@ function sampleName(xml){
                           the reading of the files in the list said (xrd-html.js fileNotes:
                           to check, what a project opened found, how they were read; each
                           box's × marks its files seen, v572), with what a project opened
-                          left out (its line), those already loaded (to v566 the caveats in
-                          one box)
+                          left out or an Import Options change cleared (leftOut, its
+                          lines), those already loaded (to v566 the caveats in one box)
      peaksModal, rvModal  the standard's two windows ({ el, box, body }), and the one open
      openModal, onStdKey  (none: null), its Escape (a document listener while it is open)
      stdSaid              what the last drop on a window said ({ at: that window's element,
@@ -157,7 +157,7 @@ function createXrd(ctx){
 }
 function makeState({ key, root, layer, shown }){
   const $ = id => root.querySelector('#' + id);
-  const S = { key, root, layer, shown, $, allFiles: [], files: [], curIdx: 0, stdFile: null, deck: null, io: null, opts: optsIn(XIO, null), refused: [], unread: [], loadAlerts: '', leftOut: '', uploadAlerts: '',
+  const S = { key, root, layer, shown, $, allFiles: [], files: [], curIdx: 0, stdFile: null, deck: null, io: null, opts: optsIn(XIO, null), refused: [], unread: [], loadAlerts: '', leftOut: [], uploadAlerts: '',
     peaksModal: null, rvModal: null, openModal: null, stdSaid: NO_SAID, stdPeaks: null, stdRv: null, live: new Map(), cardsNext: null, patNext: null, stdNext: null, resList: null, hist: null,
     staging: false, due: new Set(), dueT: 0, dueHeld: false, dueWait: [] };
   S.onStdKey = e => onStdKey(S, e);
@@ -206,7 +206,7 @@ function shows(S){
 }
 // What the reading of the files said (xrd-html.js fileNotes), the standard's what a project
 // opened found in it too.
-const fileNotes = S => H.fileNotes(S.allFiles, S.stdFile, keptOf(S), HU);
+const fileNotes = S => H.fileNotes(S.allFiles, S.stdFile, keptOf(S));
 // What the reading of the standard's file said, in its windows (xrd-html.js stdNotes).
 const stdNotes = S => H.stdNotes(S.stdFile, keptOf(S), HU);
 // A box's ×: a drop's emptied; one of the notes', its files marked seen in the list, the
@@ -217,12 +217,12 @@ function onDismiss(S, e){
   const what = act.slice('xrd-dismiss-'.length);
   if (what === 'upload') S.uploadAlerts = '';
   else if (what === 'invalid') S.loadAlerts = '';
-  else { markSeen(S.hist, fileNotes(S), what, { put: inKeys(['files', 'std']) }); if (what === 'opened') S.leftOut = ''; }
+  else { markSeen(S.hist, fileNotes(S), what, { put: inKeys(['files', 'std']) }); if (what === 'opened') S.leftOut = []; }
   rebuildXrdAlerts(S);
 }
 // Every alert of the files: under the samples' drop zone, and under the standard's windows'.
 function rebuildXrdAlerts(S){
-  S.$('xrdAlerts').innerHTML = S.loadAlerts + notesHtml(fileNotes(S), w=> 'xrd-dismiss-' + w, { opened: S.leftOut ? [S.leftOut] : [] }) + S.uploadAlerts;
+  S.$('xrdAlerts').innerHTML = S.loadAlerts + notesHtml(fileNotes(S), w=> 'xrd-dismiss-' + w, { opened: S.leftOut }) + S.uploadAlerts;
   const notes = stdNotes(S), D = S.stdSaid;
   [S.peaksModal, S.rvModal].forEach(w=>{
     const at = w.el === D.at;
@@ -266,7 +266,7 @@ function fileCallbacks(S){
 function removeAll(S){
   S.allFiles.length=0;
   cards(S).forEach(a=>{ const e = S.live.get(a.id); if (a.type === 'scherrer' && e) e.inst.clear(); const s = a.states.scherrer; if (a.type !== 'scherrer' && s) M.keptClear(s); });
-  S.loadAlerts = ''; S.leftOut = ''; S.uploadAlerts = ''; S.refused = []; S.unread = []; afterFilesChange(S);
+  S.loadAlerts = ''; S.leftOut = []; S.uploadAlerts = ''; S.refused = []; S.unread = []; afterFilesChange(S);
 }
 
 /* Files dropped. Each file on its own: one that cannot be read at all (its bytes gone from
@@ -284,7 +284,7 @@ async function onDrop(S, fileList){
   for (const f of fileList){
     if (existing.has(f.name) && !lacking(f.name)){ alreadyLoaded.push(esc(f.name)); continue; }
     const bytes = await bytesOf(f);
-    if (!bytes){ unread.push(esc(fileLine(f.name, NOT_READ))); continue; }
+    if (!bytes){ unread.push(lineItem(f.name, NOT_READ)); continue; }
     const r = tryRead(S, f.name, bytes);
     if (r.error){ refused.push({ name: f.name, bytes, why: r.error, text: !looksXml(bytes) }); continue; }
     // A scan whose name is in the list stays as it is (xrd-model.js freshOf), its bytes taken
@@ -306,7 +306,7 @@ async function onDrop(S, fileList){
 }
 // A file's bytes read (readBytes), a reader that throws giving why (alerts.js thrownWhy).
 function tryRead(S, name, bytes){ try { return readBytes(S, name, bytes); } catch (e){ return { error: thrownWhy(e) }; } }
-const refusedLines = S => S.refused.map(e=> esc(fileLine(e.name, e.why)));
+const refusedLines = S => S.refused.map(e=> lineItem(e.name, e.why));
 /* The last drop's files the reader refused, read again (the Import Options changed, v635): those
    read loaded, as a drop loads them (a step of their own: afterFilesChange), the others said
    again. → whether any was loaded. */
@@ -343,7 +343,7 @@ function setField(S, part, k, v){
   const said = [S.loadAlerts, S.uploadAlerts], cut = M.withoutResults(s, ch);
   putBack(S, cut.s, true);
   [S.loadAlerts, S.uploadAlerts] = said;
-  S.leftOut = H.clearedLine(cut, HU);
+  S.leftOut = H.clearedLines(cut);
   if (retry(S)) afterFilesChange(S); else rebuildXrdAlerts(S);
 }
 /* A pattern dropped whose name is in `files`: where they hold it without its file's bytes, the
@@ -453,7 +453,7 @@ async function onStdDrop(S, m, fl){
   const f = fl[0];
   if (!f) return;
   const bytes = await bytesOf(f), r = bytes ? tryRead(S, f.name, bytes) : { error: NOT_READ };
-  if (r.error){ S.stdSaid = { at: m, bad: fileAlertHtml('bad', [esc(fileLine(f.name, r.error))], 'xrd-std-dismiss-bad'), read: '' }; rebuildXrdAlerts(S); return; }
+  if (r.error){ S.stdSaid = { at: m, bad: fileAlertHtml('bad', [lineItem(f.name, r.error)], 'xrd-std-dismiss-bad'), read: '' }; rebuildXrdAlerts(S); return; }
   // The standard without its file's bytes, the same: its bytes taken back, its analyses as they
   // are (v604, heldBack), not a standard set anew.
   const back = [];
@@ -696,7 +696,7 @@ function putBack(S, s0, step){
   // A drop's alerts are the drop's, not the state's (nor another tab's); what the reading of
   // the files said is theirs, as a project opened left out is the restore's.
   S.loadAlerts = ''; S.uploadAlerts = '';
-  S.leftOut = H.leftOutLine(R.lost, !!s.std, R.stdRead, HU);
+  S.leftOut = [H.leftOutLine(R.lost, !!s.std, R.stdRead, HU)].filter(Boolean);
   afterFilesChange(S);
 }
 function restoreStd(S, s, step){

@@ -23,7 +23,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { start, openModule, loadFiles, settle, moduleState, banner, download, readZip, parseCsv, undo } from './helpers.mjs';
+import { start, openModule, loadFiles, settle, moduleState, banner, download, readZip, parseCsv, undo, alertLines, saidOf } from './helpers.mjs';
 import { drsCsv, caryCsv, eprPair } from './fixtures.mjs';
 
 let env;
@@ -303,27 +303,30 @@ test('38, 39: DRS reads R% by its header; only the Cary layout is standard, any 
     assert.ok(!by['bad-f.csv'].wl.includes(251));
     const alerts = await page.locator('#taucAlerts').innerText();
     assert.match(alerts, /Not loaded:\s*noheader\.csv: no header naming its columns \(the wavelength, and F\(R\), %R, Abs or %T\), and no Y Mode or YUNITS line naming its quantity: set the quantity in Import Options\.\s*all-bad\.csv: no point with a physical value: 2 points left out: 1 with R outside 0–100 %, 1 with R = 0 %, where F\(R\) is infinite\.\s*⚠ Loaded/);
-    assert.match(alerts, /^jasco\.csv: not a standard format: its line “YUNITS,%R” names the reflectance in %, read as %R\.$/m);
-    assert.match(alerts, /^meta-r\.csv: not a standard format: its header names F\(R\) \(“KM”\), read as F\(R\)\.$/m);
+    // (a line, or a group's file, the files said alike one group: v643)
+    const said = saidOf((await alertLines(page, '#taucAlerts')).flat()), says = (n, re)=> said.some(([f, w])=> f === n && re.test(w));
+    assert.ok(says('jasco.csv', /^not a standard format: its line “YUNITS,%R” names the reflectance in %, read as %R$/));
+    assert.ok(says('meta-r.csv', /^not a standard format: its header names F\(R\) \(“KM”\), read as F\(R\)$/));
     // (v567: the points left out to check, a warning; how the files were read, an info, after it)
     assert.match(alerts, /Loaded, to check:[\s\S]*How these files were read:/);
     // A header naming the reflectance in any other layout: read as %R, and said.
     for (const n of ['r.csv', 'refl.csv', 'spaced.txt', 'semi.csv', 'quoted.txt', 'pr1.csv', 'pr3.csv'])
-      assert.match(alerts, new RegExp('^' + n.replace('.', '\\.') + ': not a standard format: its header names the reflectance in % \\(“[^”]+”\\), read as %R\\.$', 'm'), n);
-    for (const n of ['fr1', 'fru']) assert.match(alerts, new RegExp('^' + n + '\\.csv: not a standard format: its header names F\\(R\\) \\(“[^”]+”\\), read as F\\(R\\)\\.$', 'm'), n);
+      assert.ok(says(n, /^not a standard format: its header names the reflectance in % \(“[^”]+”\), read as %R$/), n);
+    for (const n of ['fr1', 'fru']) assert.ok(says(n + '.csv', /^not a standard format: its header names F\(R\) \(“[^”]+”\), read as F\(R\)$/), n);
     // The standard format, F(R) or %R, has no note on how it was read (the file list says it);
-    // the points left out keep theirs.
-    assert.match(alerts, /^bad-r\.csv: not a standard format: its header names the reflectance in % \(“R%”\), read as %R\.$/m);
-    assert.match(alerts, /^bad-r\.csv: 3 points left out: 2 with R outside 0–100 %, 1 with R = 0 %, where F\(R\) is infinite\.$/m);
-    assert.match(alerts, /^bad-f\.csv: 3 points left out: 1 with F\(R\) < 0, 2 with a value that is no finite number\.$/m);
-    assert.doesNotMatch(alerts, /^(ref|pr|prsemi)\.csv/m, 'the standard format, read as such: no note');
+    // the points left out keep theirs: one group, each file its kinds.
+    assert.ok(says('bad-r.csv', /^not a standard format: its header names the reflectance in % \(“R%”\), read as %R$/));
+    assert.match(alerts, /^Points left out \(2 files\)\.$/m);
+    assert.deepEqual(said.filter(([, w])=> w === 'points left out'), [['bad-r.csv', 'points left out', '2 with R outside 0–100 %, 1 with R = 0 %, where F(R) is infinite'],
+      ['bad-f.csv', 'points left out', '1 with F(R) < 0, 2 with a value that is no finite number']]);
+    assert.ok(!said.some(([f])=> /^(ref|pr|prsemi)\.csv$/.test(f)), 'the standard format, read as such: no note');
     // The file itself is downloaded as it came.
     const d = await download(page, ()=> page.locator('#taucFileTableWrap tr.file-row:nth-child(2) .dl-file').click());
     assert.equal(d.buf.toString('utf8'), R);
     // The notes come back with the project.
     const s = await encoded(page, 'tauc');
     assert.equal(await restore(page, 'tauc', s), 'ok');
-    assert.match(await page.locator('#taucAlerts').innerText(), /^bad-f\.csv: 3 points left out/m);
+    assert.ok(saidOf((await alertLines(page, '#taucAlerts')).flat()).some(([f, w, d])=> f === 'bad-f.csv' && w === 'points left out' && d === '1 with F(R) < 0, 2 with a value that is no finite number'));
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });

@@ -62,7 +62,7 @@ function decl(file, name){
   return rest.slice(0, end).replace(/^export /, '');
 }
 const UN = ['COLORS', 'colorOf', 'esc', 'X_SVG', 'csvNum', 'csvField', 'csvJoin', 'csvLine', 'meanArr', 'stdArr', 'boxStats', 'BAR_NAME_MAX', 'TILT_MIN', 'cutToWidth', 'tiltFits', 'tiltFor', 'barNames', 'exactKey'];
-const PAGE = new Function('settings', [...UN.map(n=> decl('utils.js', n)), decl('modkit.js', 'isObj'), decl('modkit.js', 'ownKey'), decl('modkit.js', 'cardList'), decl('modkit.js', 'wideCsv'),
+const PAGE = new Function('settings', [...UN.map(n=> decl(n === 'esc' ? 'alerts.js' : 'utils.js', n)), decl('modkit.js', 'isObj'), decl('modkit.js', 'ownKey'), decl('modkit.js', 'cardList'), decl('modkit.js', 'wideCsv'),
   decl('modcharts.js', 'PLOT_DL_ICON'), decl('modcharts.js', 'plotWrap'), decl('cards.js', 'cardInfo'), decl('cards.js', 'fileSafe')].join('\n')
   + '\nreturn { colorOf, esc, X_SVG, csvNum, csvLine, meanArr, stdArr, boxStats, barNames, exactKey, isObj, ownKey, cardList, wideCsv, plotWrap, cardInfo, fileSafe };')({ decimal: '.', field: ';' });
 const ids = new WeakMap();

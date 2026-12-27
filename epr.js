@@ -1,5 +1,5 @@
-import { fmtNum, fmtData, setupDropzone, maxArr, minArr, NORM_OPTIONS, normOf, fileLine, NOT_READ, bytesOf, nextColor, numField, esc, registerModule, keeper, objId, exactKey, takeBack } from './utils.js';
-import { backFix } from './alerts.js';
+import { fmtNum, fmtData, setupDropzone, maxArr, minArr, NORM_OPTIONS, normOf, NOT_READ, bytesOf, nextColor, numField, registerModule, keeper, objId, exactKey, takeBack } from './utils.js';
+import { backFix, lineItem } from './alerts.js';
 import { autoPair, bySource, fileOf } from './filelist-model.js';
 import { boxSmooth } from './smooth.js';
 import { fieldNum, numText } from './textdata.js';
@@ -166,7 +166,7 @@ async function onDrop(S, fileList){
     if (loaded && !M.lacks(S.allFiles, f.name)){ dup.push(f.name); continue; }
     names.add(f.name.toLowerCase());
     const bytes = await bytesOf(f);
-    if (bytes) (loaded ? held : M.kindOf(f.name) === 'txt' ? texts : got).push({ name: f.name, bytes }); else bad.push(fileLine(f.name, NOT_READ));
+    if (bytes) (loaded ? held : M.kindOf(f.name) === 'txt' ? texts : got).push({ name: f.name, bytes }); else bad.push(lineItem(f.name, NOT_READ));
   }
   if (held.length) takeHeld(S, held, dup);
   if (got.length) regroup(S, autoPair(S.allFiles.map(M.rowFiles), got, M.sideOf));
@@ -197,11 +197,12 @@ function takeHeld(S, held, dup){
 const regroup = (S, rows)=> M.regroup(S.allFiles, rows, nextColor, S.kit.optsFor);
 // What the reading of the rows said: those not plotted, to check; those a project opened plotted
 // from the spectrum it holds, not from their files' bytes (U8); the spectra read on the field measured.
+// Each an item (alerts.js lineItem: its box groups the rows said alike, v643).
 function notesOf(S){
-  const out = [], xo = r => S.kit.optsFor(fileOf(r));
-  S.allFiles.forEach(r=>{ const n = M.rowNote(r, xo(r)); if (n) out.push({ what: 'check', key: n.key, line: esc(n.line), files: [r] }); });
-  S.allFiles.forEach(r=>{ const t = M.heldNote(r, xo(r)); if (t) out.push({ what: 'opened', line: esc(t), files: [r] }); });
-  S.allFiles.forEach(r=>{ const t = M.readNote(r, xo(r)); if (t) out.push({ what: 'read', line: esc(t), files: [r] }); });
+  const out = [], xo = r => S.kit.optsFor(fileOf(r)), put = (what, n, r)=>{ if (n) out.push({ what, ...(n.key ? { key: n.key } : {}), ...lineItem(n.item, n.issue, { of: n.of }), files: [r] }); };
+  S.allFiles.forEach(r=> put('check', M.rowNote(r, xo(r)), r));
+  S.allFiles.forEach(r=> put('opened', M.heldNote(r, xo(r)), r));
+  S.allFiles.forEach(r=> put('read', M.readNote(r, xo(r)), r));
   return out;
 }
 function afterFilesChange(S){

@@ -1,25 +1,25 @@
 /* =========================================================
    SEM — the words and markup that need no page (sem.js puts them in the tab; tests/
-   semmodel.test.mjs reads them in Node): a file's line in the alerts, the alerts under
-   the drop zone, the Image box (an image's header, its crop and what the figure takes of
-   it), the groups' boxes, the options of the settings' scope and of the reference, and the
-   chain on a thumbnail. Taken out of v557's sem.js as they were: the same markup to the
-   byte.
+   semmodel.test.mjs reads them in Node): the alerts under the drop zone, the Image box (an
+   image's header, its crop and what the figure takes of it), the groups' boxes, the options
+   of the settings' scope and of the reference, and the chain on a thumbnail. Taken out of
+   v557's sem.js as they were: the same markup to the byte.
    What they need from the page is handed in, u = { esc, fileAlertHtml, notesHtml }
    (utils.js's: sem.js HU).
 ========================================================= */
 import { sig, magText, byId, inFigure } from './sem-model.js';
+import { lineItem } from './alerts.js';
 
 // The chain on a thumbnail: its crop linked to the other linked images'.
 export const LINK_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/></svg>';
 
-/* ---- Alerts ---- */
-// A file in the alerts: its name, and what is said of it, a full stop after (utils.js
-// fileLine; to v566 "{name} — {why}").
-export const fileLine = (u, name, why) => `${u.esc(name)}: ${u.esc(why)}${/[.?!]$/.test(why) ? '' : '.'}`;
+/* ---- Alerts ----
+   A file in the alerts: an item, its name and what is said of it, a full stop after (alerts.js
+   lineItem, grouped by what is said: v643; to v638 a line each, sem-html.js's own; to v566
+   "{name} — {why}"). */
 /* What the reading of the images in the list said (alerts.js notes, v572): an image's
    warning (sem-read.js readTescanTiff's, info(f)), to check. */
-export const fileNotes = (u, files, info)=> files.filter(f=> info(f) && info(f).warning).map(f=> ({ what: 'check', line: fileLine(u, f.name, info(f).warning), files: [f] }));
+export const fileNotes = (files, info)=> files.filter(f=> info(f) && info(f).warning).map(f=> ({ what: 'check', ...lineItem(f.name, info(f).warning), files: [f] }));
 /* The alerts of a line (sem-model.js alertsNow: A) about the files in the list now (their
    ids, here): each about files, those it names (the image a file dropped is a copy of),
    or, for the refused and the unreadable, which name files never loaded, those in the list

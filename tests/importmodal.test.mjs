@@ -97,7 +97,9 @@ test('DRS: a file with no header read as the quantity set, its drop tried again;
       f.wl.forEach((w, i)=> assert.ok(Math.abs(w - D[i][0]) < 1e-3, `${f.name}: ${w} nm`));
     }
     st.files.filter(f=> f.name !== 'cary.csv').forEach(f=> f.FR.forEach((v, i)=> assert.ok(Math.abs(v - D[i][1]) < 1e-4*Math.max(1, D[i][1]), `${f.name}: F(R) ${v} for ${D[i][1]}`)));
-    assert.match(await page.locator('#taucAlerts').innerText(), /Not loaded:\s*headerless\.csv: no header naming its columns .*: set the quantity in Import Options\./);
+    // (two files refused alike: one group, v643)
+    assert.match(await page.locator('#taucAlerts').innerText(), /Not loaded:\s*No header naming its columns .*: set the quantity in Import Options \(2 files\)\./);
+    assert.deepEqual(await page.locator('#taucAlerts .alert.bad details.alert-group li').allTextContents(), ['headerless.csv', PAYLOAD + '.csv']);
     // The window: how each was read, the files not loaded after them.
     await openIO(page, 'tauc');
     const r0 = await rows(page);
@@ -181,8 +183,9 @@ test('DRS: files of several samples side by side, a sample each: its row, its fi
     near(by['dt.csv · 1'].FR, Fs, 1e-4, 'dt.csv · 1'); near(by['both.csv · 1'].FR, Fs, 0, 'both.csv · 1'); near(by['both.csv · 2'].FR, Fs, 1e-4, 'both.csv · 2');
     assert.deepEqual(await page.$$eval('#taucFileTableWrap td.fname', s=> s.map(e=> e.textContent)), ['cary.csv', 'side.csv', 'side.csv', 'dt.csv', 'dt.csv', 'both.csv', 'both.csv']);
     const said = await page.locator('#taucAlerts').innerText();
-    assert.match(said, /How these files were read:\nside\.csv: not a standard format: its header names the reflectance in % \(“%R”\), read as %R; one of 2 samples side by side\.\ndt\.csv · 1: not a standard format: its header names the reflectance in % \(“R_percent_A”\), read as %R; one of 2 samples side by side\.\n/);
-    assert.match(said, /\nboth\.csv · 2: not a standard format: its header names the reflectance in % \(“%R”\), read as %R; one of 2 samples side by side\./);
+    // (side.csv's samples said alike, one line, the file's; both.csv's second said as they are: one group, v643)
+    assert.match(said, /How these files were read:\nNot a standard format: its header names the reflectance in % \(“%R”\), read as %R; one of 2 samples side by side \(2 files\)\.\ndt\.csv · 1: not a standard format: its header names the reflectance in % \(“R_percent_A”\), read as %R; one of 2 samples side by side\.\n/);
+    assert.deepEqual(await page.locator('#taucAlerts .alert.info details.alert-group li').allTextContents(), ['side.csv', 'both.csv · 2']);
     // The file again: loaded already.
     await page.setInputFiles('#taucFiles', [file('side.csv', side)]); await settle(page);
     assert.match(await page.locator('#taucAlerts').innerText(), /Already loaded, not loaded again:\s*side\.csv\./);

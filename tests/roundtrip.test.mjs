@@ -29,7 +29,9 @@ async function noBytes(page){
   assert.equal(await page.locator('#xrdFileTableWrap tr.file-row').count(), 2);
   const said = await page.locator('#xrdAlerts').innerText();
   assert.match(said, /Opened, to check:/);
-  assert.equal((said.match(/: its bytes are not stored: its data are those the project holds; load it again to take its bytes back\./g) || []).length, 2, said);
+  // (the two said alike: one group, v643, alerts.js groupedLines)
+  assert.match(said, /Its bytes are not stored: its data are those the project holds; load it again to take its bytes back \(2 files\)\./, said);
+  assert.equal(await page.locator('#xrdAlerts details.alert-group li').count(), 2);
   await page.locator('#xrdFileTableWrap .dl-file').nth(0).click();
   await page.waitForSelector('.pwa-confirm.show');
   assert.equal((await banner(page)).text, '“s00.xrdml”: its original bytes are not stored in this browser any more: it cannot be downloaded; load it again to take its bytes back.');

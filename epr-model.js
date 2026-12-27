@@ -346,14 +346,16 @@ export function partsOf(r, xo){
   return fs.map(f=> ({ name: f.name, warn: x ? x.why + ': not plotted' : '' }));
 }
 /* What is said of a row not plotted, to check (epr.js notes; ALERTS-REVIEW.md R4, E02, v581),
-   or null: { key, line } (plain text), its key the issue it names (alerts.js markOf, as GC's
+   or null: { key, item, issue, of } (plain text: its files and what is said of them, its line
+   alerts.js fileLine's, `{item}: {issue}.`; v643 its box groups the rows by the issue, alerts.js
+   groupedLines; `of`, 'pairs' for a pair), its key the issue it names (alerts.js markOf, as GC's
    pairs: `alone`, or the file paired with it), so that a × marks that issue alone. */
 export function rowNote(r, xo){
   if (isSpectrum(r)) return null;
   const fs = rowFiles(r), x = readRow(fs, xo);
-  if (x.alone) return { key: 'alone', line: `${fs[0].name}: ${x.why}: not plotted until it is paired; drop it, or drag one onto it by its own grip.` };
-  if (fs.length < 2) return { key: 'text', line: `${entryName(fs[0])}: ${x.why}: not plotted.` };
-  return { key: 'pair:' + fs[1].name, line: `${fs[0].name} + ${fs[1].name}: ${x.why}: not plotted${x.why.startsWith('two ') ? '; drag a file by its own grip to pair it' : ''}.` };
+  if (x.alone) return { key: 'alone', item: fs[0].name, issue: `${x.why}: not plotted until it is paired; drop it, or drag one onto it by its own grip` };
+  if (fs.length < 2) return { key: 'text', item: entryName(fs[0]), issue: `${x.why}: not plotted` };
+  return { key: 'pair:' + fs[1].name, item: `${fs[0].name} + ${fs[1].name}`, issue: `${x.why}: not plotted${x.why.startsWith('two ') ? '; drag a file by its own grip to pair it' : ''}`, of: 'pairs' };
 }
 /* Files loaded again whose names the list holds (v604, alerts.js BYTES BACK): whether a row holds
    one of that name (any case, as a drop matches them) without its bytes; and `files` those dropped
@@ -375,24 +377,25 @@ export function backOf(files, x, xOf = ()=> null){
   return r && r.b && sameKeys(x, r, ['b', 'a']) ? { ...x, rawFiles: fs } : null;
 }
 /* What a project opened says of a row plotted from the spectrum it holds, not read again from
-   its files' bytes (fileIn: none stored, or none the reader takes), or '': named by its files. */
+   its files' bytes (fileIn: none stored, or none the reader takes), or null: named by its files,
+   { item, issue } as rowNote's. */
 export function heldNote(r, xo){
-  if (!isSpectrum(r)) return '';
+  if (!isSpectrum(r)) return null;
   const fs = rowFiles(r), x = readRow(fs, xo), held = fs.every(f=> f.bytes instanceof Uint8Array);
   // (a text file's not read with options set: its data as read before, v636)
-  return x.b ? '' : `${fs.map(entryName).join(' + ')}: ${heldLine(held ? x.why : null, held && fs.some(f=> kindAt(f) === 'txt') && !!xo && !isAuto(xo))}.`;
+  return x.b ? null : { item: fs.map(entryName).join(' + '), issue: heldLine(held ? x.why : null, held && fs.some(f=> kindAt(f) === 'txt') && !!xo && !isAuto(xo)) };
 }
 /* How a file was read, said under the drop zone (utils.js FILE ALERTS, v567: to v566 with
-   no word), or '': a spectrum with no microwave frequency is drawn on the field measured, and
+   no word), or null: a spectrum with no microwave frequency is drawn on the field measured, and
    the plot has no g axis. Named by its .DSC, as its record keeps it (rawFiles), else by its
    name. A text file's (v636), how it was read (readText): its columns, its field's unit and its
-   frequency; xo the options it is read with. */
+   frequency; xo the options it is read with. { item, issue } as rowNote's. */
 export const readNote = (f, xo)=>{
   const t = Array.isArray(f.rawFiles) && f.rawFiles.length === 1 && kindAt(f.rawFiles[0]) === 'txt' ? readRow(f.rawFiles, xo) : null;
-  if (t) return t.how ? `${entryName(f.rawFiles[0])}: read as text: ${t.how}.` : '';
-  if (f.rescaled !== false && !(f.ghz > 0)) return '';
+  if (t) return t.how ? { item: entryName(f.rawFiles[0]), issue: `read as text: ${t.how}` } : null;
+  if (f.rescaled !== false && !(f.ghz > 0)) return null;
   const d = Array.isArray(f.rawFiles) && f.rawFiles.find(x=> kindAt(x) === 'dsc' && typeof x.name === 'string'), n = d ? d.name : f.name;
-  return f.ghz > 0 ? `${n}: no microwave frequency (MWFQ): rescaled to 9.5 GHz from the ${f.ghz} GHz set in Import Options.` : `${n}: no microwave frequency (MWFQ): plotted on the field measured, not at 9.5 GHz; no g axis.`;
+  return { item: n, issue: f.ghz > 0 ? `no microwave frequency (MWFQ): rescaled to 9.5 GHz from the ${f.ghz} GHz set in Import Options` : 'no microwave frequency (MWFQ): plotted on the field measured, not at 9.5 GHz; no g axis' };
 };
 /* What the Import Options window says of a row (importopts.js rows): the frequency its field is
    rescaled by and where it comes from, its own frequency's field where its .DSC has none (own);

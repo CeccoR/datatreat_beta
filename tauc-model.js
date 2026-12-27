@@ -771,9 +771,11 @@ export function drsPoints(t, q, unit = 'nm', R = textReader()){
 // The points left out, said: how many, and why.
 export const LEFT = { wl: 'a wavelength not above 0', r: 'R outside 0–100 %', r1: 'R outside 0–1', zero: 'R = 0 %, where F(R) is infinite', neg: 'F(R) < 0', inf: 'a value that is no finite number',
   rabs: 'Abs below 0, R above 100 %', aneg: 'A < 0', t: 'T outside 0–100 %', t1: 'T outside 0–1', tzero: 'T = 0, where A is infinite' };
+// (each kind of point left out, with how many: "1 with R outside 0–100 %, 3 with F(R) < 0")
+const leftKinds = left => Object.keys(LEFT).filter(k=> left[k] > 0).map(k=> `${left[k]} with ${LEFT[k]}`).join(', ');
 export function leftText(left){
-  const ks = Object.keys(LEFT).filter(k=> left[k] > 0), n = ks.reduce((t, k)=> t + left[k], 0);
-  return `${n} point${n > 1 ? 's' : ''} left out: ${ks.map(k=> `${left[k]} with ${LEFT[k]}`).join(', ')}`;
+  const n = Object.keys(LEFT).reduce((t, k)=> t + (left[k] > 0 ? left[k] : 0), 0);
+  return `${n} point${n > 1 ? 's' : ''} left out: ${leftKinds(left)}`;
 }
 /* What the alerts say of a file (utils.js FILE ALERTS): how a file of no standard format
    was read, in the info (`read`: its `how`), and the points left out, in the warning to
@@ -784,8 +786,13 @@ export function leftText(left){
    anywhere above the data was a standard format); but for an Abs (v634), said as read as
    log₁₀(1/R) of a reflectance, which a file measured in transmission sets otherwise. */
 const readWords = f => f.how || qtyOf(f).read;
+/* The points a file left out, said to check: { text, issue, detail }, the issue the same for every
+   file, its kinds and counts its own (v643: its box groups the files by the issue, alerts.js
+   groupedLines); none, null. */
+export const leftNote = f => f.left && Object.keys(LEFT).some(k=> f.left[k] > 0) ? { text: leftText(f.left), issue: 'points left out', detail: leftKinds(f.left) } : null;
 export function fileNotes(f){
-  return { read: f.warn ? [`not a standard format: ${readWords(f)}`] : f.read === 'A' ? [readWords(f)] : [], check: f.left && Object.keys(LEFT).some(k=> f.left[k] > 0) ? [leftText(f.left)] : [] };
+  const left = leftNote(f);
+  return { read: f.warn ? [`not a standard format: ${readWords(f)}`] : f.read === 'A' ? [readWords(f)] : [], check: left ? [left.text] : [] };
 }
 /* A file's bytes read (readDrs) with the options x (importopts-model.js optsFor's), kept by
    them: a drop's reading, and the file read again as a project opens or the options change

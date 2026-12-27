@@ -849,7 +849,7 @@ function offersOf(S){
 // card says it).
 async function addCifs(S, fl){
   const { got, errs } = await readCifs(fl);
-  S.cifSaid = errs.length ? boxHtml('bad', notAddedLines(errs).map(esc)) : '';
+  S.cifSaid = errs.length ? boxHtml('bad', notAddedLines(errs)) : '';
   if (got.length) takeCifs(S, got.map(c=> ({ file: c.file, cif: c.text })));
   else renderCifs(S);
 }

@@ -1,4 +1,4 @@
-import { esc, csvLine, fmtNum, fileAlertHtml, fileLine, NOT_READ, bytesOf, setupDropzone, X_SVG, bytesKey, exactKey, objId, numField, takeNum, flashFieldInvalid, kept, quickPress, runProgress, wireRowMenu, ctlMenu, renderUnifiedFileList } from './utils.js';
+import { esc, csvLine, fmtNum, fileAlertHtml, NOT_READ, bytesOf, setupDropzone, X_SVG, bytesKey, exactKey, objId, numField, takeNum, flashFieldInvalid, kept, quickPress, runProgress, wireRowMenu, ctlMenu, renderUnifiedFileList } from './utils.js';
 import { Plot, svgEl, linkX, niceTicks } from './plot.js';
 import { plotWrap, chipRow, viewOf, setView, PLOT_DL_ICON } from './modcharts.js';
 import { cardInfo, fileSafe, nameDownloads } from './cards.js';
@@ -9,6 +9,7 @@ import * as M from './gc-integ-model.js';
 import * as H from './gc-integ-html.js';
 import { numText } from './textdata.js';
 import { gcOpts } from './gc-opts.js';
+import { lineItem } from './alerts.js';
 
 /* =========================================================
    GC: THE INTEGRATION CARD (v544; laid out as a DRS card from v545; the calibration's
@@ -103,9 +104,10 @@ export function createInteg(ctx){
 }
 const idled = S =>{ if (!S.job || S.dead) S.idle.splice(0).forEach(f=> f()); };
 // What a project opened left out of the cards' calibrations, their files' data not in it, a line a
-// card (v591), and the pairs it unpaired, a line each (v621), for the module's box Opened, to check (gc.js).
+// file (v591; v643 grouped, to v638 a line a card), and the pairs it unpaired, a line each (v621), for
+// the module's box Opened, to check (gc.js).
 const openedLines = S => S.ctx.cards().filter(a=> a.type === 'integ').map(a=> [a.name, S.ctx.inst(a.id)]).filter(([, c])=> c)
-  .flatMap(([name, c])=> [...(c.calLost().length ? [H.calLostLine(HU, name, c.calLost())] : []), ...c.calApart().map(why=> H.calApartLine(HU, name, why))]);
+  .flatMap(([name, c])=> [...H.calLostLines(HU, name, c.calLost()), ...c.calApart().map(why=> H.calApartLine(HU, name, why))]);
 /* A file's results written: the store's and, where a card's results come from them, every
    state of the history that holds the file (→ true: the cards below to follow). A run's are
    the store's alone until it applies them, its step holding them. */
@@ -778,7 +780,7 @@ async function onCalDrop(S, C, W, list){
   const bad = [], got = [];
   for (const f of list){
     const b = await bytesOf(f);
-    if (!b){ bad.push(fileLine(f.name, NOT_READ)); continue; }
+    if (!b){ bad.push(lineItem(f.name, NOT_READ)); continue; }
     const x = M.takeDropped(S, f.name, b);
     if (x.bad) bad.push(x.bad); else got.push(x);
   }

@@ -1022,6 +1022,23 @@ svg.plot.plot-strip { aspect-ratio: 6.472; }
 /* The compact box (v567, ALERTS-REVIEW.md R1), in a card beside what it speaks of: the
    same icon and colours, less padding, smaller type (as GC's light-on warning). */
 .alert.compact { margin: 0; padding: 6px 8px; font-size: 11px; }
+/* The lines of one issue about many files or series (v643, alerts.js groupedLines): one line,
+   closed, a small chevron before it (turned down open), the box's colours; opened, their names
+   under it, in line with its words, scrolling past about ten. */
+.alert-group > summary { position: relative; padding-left: 1.05em; cursor: pointer; list-style: none; border-radius: 4px; }
+.alert-group > summary::-webkit-details-marker { display: none; }
+.alert-group > summary::before {
+  content: ''; position: absolute; left: 0.2em; top: 0.5em;
+  width: 0.32em; height: 0.32em; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg); transition: transform 0.15s;
+}
+.alert-group[open] > summary::before { transform: translateY(-0.1em) rotate(45deg); }
+.alert-group > summary:hover { text-decoration: underline; text-underline-offset: 2px; }
+.alert-group > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.alert-group-list {
+  margin: 1px 0 2px 1.05em; padding: 0; list-style: none;
+  max-height: 12.5em; overflow-y: auto; overflow-wrap: anywhere;
+}
 /* SEM's crop narrowed to fit its image (sem-html.js infoHtml): an info, in its colour. */
 .sem-note-info { color: var(--info); }
 .home-grid {

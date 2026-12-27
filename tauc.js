@@ -5,6 +5,7 @@ import { moduleKit, wideCsv, isObj, num, ownKey, without, cardList, finitePairs 
 import { plotWrap, swatchLegend, viewOf, setView, chipRow, toggleChip, valueBars } from './modcharts.js';
 import { snavHtml, snav } from './snav.js';
 import { bySource, fileOf } from './filelist-model.js';
+import { lineItem } from './alerts.js';
 import * as M from './tauc-model.js';
 import * as H from './tauc-html.js';
 import { fieldNum, numText } from './textdata.js';
@@ -164,14 +165,18 @@ function kitHooks(S, key, layer){
    "Verify how these files were read:"); the files a project opened plotted from the spectrum
    it holds, not from their bytes (a warning, U8: heldNote). Each file's until its box's ×
    (v572: to v571 the box's until the next drop, undo or restore). The samples of a file of
-   several (v633) said alike are one line, the file's, its × theirs; else a line each, its own. */
+   several (v633) said alike are one line, the file's, its × theirs; else a line each, its own.
+   Each an item (alerts.js lineItem, v643), its box grouping the files said alike: the points
+   left out by their issue, each file its counts (tauc-model.js leftNote). */
 function fileNotes(S){
+  // (note(f): what is said of a record, { text, issue, detail }, its issue the text where it has none; or none)
   const said = (what, note)=> bySource(S.allFiles).flatMap(([src, fs])=>{
-    const ns = fs.map(f=> [f, note(f)]).filter(([, n])=> n);
-    if (ns.length > 1 && ns.length === fs.length && ns.every(([, n])=> n === ns[0][1])) return [{ what, line: esc(fileLine(src, ns[0][1])), files: fs }];
-    return ns.map(([f, n])=> ({ what, line: esc(fileLine(f.name, n)), files: [f] }));
+    const ns = fs.map(f=> [f, note(f)]).filter(([, n])=> n), alike = ns.length > 1 && ns.length === fs.length && ns.every(([, n])=> n.text === ns[0][1].text);
+    return (alike ? [[src, ns[0][1], fs]] : ns.map(([f, n])=> [f.name, n, [f]]))
+      .map(([name, n, files])=> ({ what, ...lineItem(name, n.issue || n.text, n.issue ? { line: fileLine(name, n.text), detail: n.detail } : {}), files }));
   });
-  return [...['check', 'read'].flatMap(what=> said(what, f=> M.fileNotes(f)[what].join('; '))), ...said('opened', f=> M.heldNote(f, S.kit.optsFor(fileOf(f))))];
+  const words = t => t ? { text: t } : null;
+  return [...said('check', M.leftNote), ...said('read', f=> words(M.fileNotes(f).read.join('; '))), ...said('opened', f=> words(M.heldNote(f, S.kit.optsFor(fileOf(f)))))];
 }
 /* ---- Undo/redo (kit.snapshot): every analysis card, its kind, name, fold, reference,
    and the line positions and parameters of both its kinds, beside the files' records

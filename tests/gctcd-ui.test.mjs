@@ -332,7 +332,9 @@ test('pairs by content (v618): unrelated names by their counts, a count shared s
     assert.deepEqual(await names(), ['monday.csv + x1.csv', 'tuesday.csv + x2.csv'], 'two pairs by their counts, 12 and 10');
     assert.deepEqual(await alerts(page), ['✕ Not loaded: notes.csv: neither a GC table (no injection date and H₂ or O₂ column under a header) nor raw chromatograms (its first lines not all numbers).']);
     await load(page, [table('a.csv', tableRows()), table('b.csv', tableRows(1.1)), tcd('y.csv', areas())], 5);
-    assert.deepEqual(await alerts(page), ['⚠ Loaded, to check: a.csv, b.csv, y.csv: 12 injections or chromatograms each, which table goes with which raw chromatograms cannot be told: not paired; drop one pair at a time, or drag a file by its own grip onto its partner. y.csv: raw chromatograms with no table: shown in Integration, left out of Analysis, with no injection times.']);
+    // (the files of a count shared, one group, each its count: v643, to v638 one line)
+    assert.deepEqual(await alerts(page), ['⚠ Loaded, to check: Which table goes with which raw chromatograms cannot be told: not paired; drop one pair at a time, or drag a file by its own grip onto its partner (3 files). y.csv: raw chromatograms with no table: shown in Integration, left out of Analysis, with no injection times.']);
+    assert.deepEqual(await page.locator('#gcAlerts details.alert-group').first().locator('li').allTextContents(), ['a.csv', 'b.csv', 'y.csv'].map(n=> n + ': 12 injections or chromatograms'));
     const s0 = await steps(page);
     // by hand: 10 chromatograms onto a table of 12, refused; y.csv onto b.csv, paired, a step
     await dragFile(page, 'x2.csv', 'a.csv');
@@ -437,7 +439,8 @@ test('a project of before v620 with two tables paired and two files of raw chrom
     // (twin_TCD.csv is a table: misnamed, not paired by its name, v618; two tables and two files of
     // raw chromatograms of 12 each: none paired by their counts, said)
     await load(page, [table('twin.csv', tableRows()), table('twin_TCD.csv', tableRows(2)), tcd('P_TCD.csv', areas()), tcd('Q_TCD.csv', areas())], 4);
-    assert.ok((await alerts(page)).some(a=> a.includes('twin.csv, twin_TCD.csv, P_TCD.csv, Q_TCD.csv: 12 injections or chromatograms each, which table goes with which raw chromatograms cannot be told: not paired;')));
+    assert.ok((await alerts(page)).some(a=> a.includes('Which table goes with which raw chromatograms cannot be told: not paired; drop one pair at a time, or drag a file by its own grip onto its partner (4 files).')));
+    assert.deepEqual(await page.locator('#gcAlerts details.alert-group').first().locator('li').allTextContents(), ['twin.csv', 'twin_TCD.csv', 'P_TCD.csv', 'Q_TCD.csv'].map(n=> n + ': 12 injections or chromatograms'));
     await pairedOld(page, 'two of a kind', [['twin.csv', 'twin_TCD.csv'], ['P_TCD.csv', 'Q_TCD.csv']]);
     assert.deepEqual((await rowsOf(page)).map(r=> [r.files, r.sample]), [[['twin.csv'], true], [['twin_TCD.csv'], true], [['P_TCD.csv'], false], [['Q_TCD.csv'], false]], 'each its own row, in its place');
     assert.ok((await alerts(page)).includes('⚠ Opened, to check: twin.csv + twin_TCD.csv: two GC tables: not paired; a GC table pairs with raw chromatograms. '
@@ -1712,7 +1715,7 @@ test('Stop (v581, v582): a card\'s Stop holds its own files alone, applying noth
     assert.deepEqual([await c1.locator('.gci-status').getAttribute('data-state'), await c2.locator('.gci-status').getAttribute('data-state')], ['stopped', 'running'], 'the first stopped, the second running');
     const said = await c1.locator('.gci-status').textContent(), csv1 = await cardCsv(page, 'integration.csv'), rate = await cs.nth(1).locator('.gc-src').textContent();
     assert.match(said, /^Stopped: \d+ chromatograms? not integrated\.$/);
-    assert.ok(rate.includes(': its integration was stopped before its end'), 'the card under it says so at once: ' + rate);
+    assert.ok(/its integration was stopped before its end/i.test(rate), 'the card under it says so at once (alone, or grouped: v643): ' + rate);
     await until(async ()=> (await fitted(page)) === 2*N, { timeout: 60000, what: 'the second card\'s files integrated' });
     await until(async ()=> (await c2.locator('.gci-status').getAttribute('data-state')) === 'done', { what: 'the second card done' });
     await settle(page);
@@ -1759,7 +1762,9 @@ test('Stop (v584): a file an undo brings back to a stopped card applies nothing 
     assert.deepEqual([await c1.locator('.gci-status').getAttribute('data-state'), await c1.locator('.gci-status').textContent()],
       ['stopped', `Stopped: ${chroms(2*N - n1)} not integrated.`], 'the first still stopped, the file brought back not integrated on it');
     const rate = await cs.nth(1).locator('.gc-src').textContent();
-    assert.ok(rate.includes('bb: its integration was stopped before its end') && rate.includes('a: its integration was stopped before its end'), 'the card under it: ' + rate);
+    // (both samples so: one group, v643)
+    assert.ok(rate.includes('Its integration was stopped before its end (2 samples).'), 'the card under it: ' + rate);
+    assert.deepEqual((await cs.nth(1).locator('.gc-src details.alert-group li').allTextContents()).sort(), ['a', 'bb']);
     // Integrate on it: the second's results taken, nothing fitted again.
     await c1.locator('.gci-integ').click(); await settle(page); await integrated(page);
     assert.deepEqual([await fitted(page), await c1.locator('.gci-status').getAttribute('data-state')], [2*N, 'done']);

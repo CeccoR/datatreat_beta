@@ -1,6 +1,6 @@
-import { esc, fileAlertHtml, notesHtml, fileLine, NOT_READ, bytesOf, includedOf, setIncluded, removeFileAt, moveFileTo, renderUnifiedFileList, setTabLoaded, setupDropzone, registerHistory, registerTabRedraw, registerCsvExport, csvLine, nextColor, colorOf, takeBack } from './utils.js';
+import { esc, fileAlertHtml, notesHtml, NOT_READ, bytesOf, includedOf, setIncluded, removeFileAt, moveFileTo, renderUnifiedFileList, setTabLoaded, setupDropzone, registerHistory, registerTabRedraw, registerCsvExport, csvLine, nextColor, colorOf, takeBack } from './utils.js';
 import { createDeck } from './cards.js';
-import { markSeen, keepSeen, thrownWhy, withBytes, backFix } from './alerts.js';
+import { markSeen, keepSeen, thrownWhy, withBytes, backFix, lineItem } from './alerts.js';
 import { dropPart, fileOf, samplesOf } from './filelist-model.js';
 import { optsIn, optsOut, optsFor, withField, readerOf } from './importopts-model.js';
 import { importOpts } from './importopts.js';
@@ -149,15 +149,15 @@ export function moduleKit(mod, o){
     else { markSeen(hist, notes(), part, { put: o.markIn }); if (part === 'opened') opened = []; if (part === 'check') paired = []; }
     kit.drawAlerts();
   });
-  /* A drop's files not loaded, each its line (utils.js fileLine: the file and why), those
-     already loaded (by name), and what the drop left to check (`check`, plain lines first in the
-     box to check, before the files' notes, its × taking them too: GC's files the drop could not
-     pair, v618): each drop's replace the last drop's, whatever it loaded, and what a project
-     opened left out (utils.js FILE ALERTS). */
+  /* A drop's files not loaded, each an item (alerts.js lineItem: the file and why, grouped by
+     why, v643), those already loaded (by name), and what the drop left to check (`check`, items
+     or markup first in the box to check, before the files' notes, its × taking them too: GC's
+     files the drop could not pair, v618): each drop's replace the last drop's, whatever it
+     loaded, and what a project opened left out (utils.js FILE ALERTS). */
   kit.said = (bad, dup, check = [])=>{
-    parts.invalid = fileAlertHtml('bad', bad.map(esc), pre + 'invalid');
+    parts.invalid = fileAlertHtml('bad', bad, pre + 'invalid');
     parts.upload = fileAlertHtml('dup', dup.map(esc), pre + 'upload');
-    paired = check.map(esc);
+    paired = check;
     opened = [];
   };
 
@@ -237,9 +237,9 @@ export function moduleKit(mod, o){
      kit.textDrop(read, done, more), the same for a module that takes its drops itself (v636:
      EPR, whose pairs of files are its own, its text spectra read so): what dropText does with
      a drop's files, but the drop zone, → place(entries, bad, dup), entries [{ name, bytes }]
-     its files to read (none loaded), bad and dup the lines and names it has refused itself:
-     those read collected (more.collect), every one said (kit.said), the refused kept and tried
-     again as the options change. → { had, any } (place's). */
+     its files to read (none loaded), bad and dup the items (alerts.js lineItem) and names it
+     has refused itself: those read collected (more.collect), every one said (kit.said), the
+     refused kept and tried again as the options change. → { had, any } (place's). */
   let drop = null, unread = [];
   const readOne = (name, bytes)=>{
     const x = kit.optsFor(name);
@@ -255,13 +255,13 @@ export function moduleKit(mod, o){
       if (!data || data.error){ refused.push({ name, bytes, why: data ? data.error : drop.more.none || 'not a file this module reads' }); continue; }
       const { skipped: out = [], ...read } = data;
       for (const r of samplesOf(name, read)) got.push({ ...r, color: nextColor([...all, ...got]), rawBytes: bytes });
-      skipped.push(...out.map(w=> fileLine(name, w)));
+      skipped.push(...out.map(w=> lineItem(name, w)));
     }
     // (the bytes taken back first: what the tab was saved as, with them, is its state then; what
     // the module says of its list so, first to check: o.backList)
     let check = [...(back.length ? kit.takeBack(back) : []), ...skipped];
     if (drop.more.collect) check = [...check, ...drop.more.collect(got)]; else got.forEach(kit.add);
-    kit.said([...bad, ...refused.map(r=> fileLine(r.name, r.why))], dup, check);
+    kit.said([...bad, ...refused.map(r=> lineItem(r.name, r.why))], dup, check);
     return { had, any: got.length > 0 || back.length > 0 };
   }
   kit.textDrop = (read, done, more = {})=>{
@@ -277,7 +277,7 @@ export function moduleKit(mod, o){
         if (loaded && !lacking(f.name)){ dup.push(f.name); continue; }
         names.add(f.name);
         const bytes = await bytesOf(f);
-        if (bytes) entries.push({ name: f.name, bytes, loaded }); else bad.push(fileLine(f.name, NOT_READ));
+        if (bytes) entries.push({ name: f.name, bytes, loaded }); else bad.push(lineItem(f.name, NOT_READ));
       }
       done(put(entries, bad, dup).had);
     });

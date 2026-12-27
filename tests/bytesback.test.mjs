@@ -146,8 +146,9 @@ test('XRPD: a file of that name with other content refused as ever, the warning 
     await drop(page, 'xrd', [other]);
     const said = await alertsOf(page, 'xrd');
     assert.match(said, /Already loaded, not loaded again:\s*s00\.xrdml\./);
-    assert.match(said, /Opened, to check:\s*s00: its bytes are not stored/);
-    assert.match(said, /\ns11: its bytes are not stored: its data are those the project holds; load it again to take its bytes back\./, 'the standard\'s, under the samples\' drop zone');
+    // (the sample's and the standard's, under the samples' drop zone: one group, v643)
+    assert.match(said, /Opened, to check:\s*Its bytes are not stored: its data are those the project holds; load it again to take its bytes back \(2 files\)\./);
+    assert.deepEqual(await page.locator('#xrdAlerts details.alert-group li').allTextContents(), ['s00', 's11']);
     await page.click('#xrdA1Std'); await settle(page);
     await page.setInputFiles('#xrdStdPeaksFiles', env.fx.std); await settle(page);
     await page.keyboard.press('Escape'); await settle(page);
@@ -182,7 +183,8 @@ test('DRS: a mixed drop (taken back, refused, loaded); the project saved without
     await page.click('.proj-save'); await page.waitForSelector('.proj-save.is-saved');
     const was = { state: await content(page, 'tauc'), hist: await history(page, 'tauc'), rec: await records(page) };
     assert.ok(!was.rec.projects[0].refs.includes(sha(d1)));
-    assert.match(await alertsOf(page, 'tauc'), /Opened, to check:\s*drs1\.csv: its bytes are not stored[^\n]*\n\s*drs2\.csv: its bytes are not stored/);
+    assert.match(await alertsOf(page, 'tauc'), /Opened, to check:\s*Its bytes are not stored: its data are those the project holds; load it again to take its bytes back \(2 files\)\./);
+    assert.deepEqual(await page.locator('#taucAlerts details.alert-group li').allTextContents(), ['drs1.csv', 'drs2.csv'], 'one group, v643');
     await drop(page, 'tauc', [d1, other, d3]);
     const said = await alertsOf(page, 'tauc');
     assert.match(said, /Already loaded, not loaded again:\s*drs2\.csv\./);

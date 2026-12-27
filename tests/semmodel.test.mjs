@@ -28,7 +28,7 @@ import { rng, makeTiff } from './fixtures.mjs';
 import { readTescanTiff, cropStats, hashBytes } from '../sem-read.js';
 import * as M from '../sem-model.js';
 import * as H from '../sem-html.js';
-import { markSeen } from '../alerts.js';
+import { markSeen, linesHtml, lineItem } from '../alerts.js';
 
 const UPDATE = !!process.env.UPDATE_GOLDEN || process.env.npm_lifecycle_event === 'test:update';
 const GOLDEN = new URL('./golden/semmodel.json', import.meta.url);
@@ -51,10 +51,10 @@ function decl(file, name){
   if (m && /^[}\])]/.test(rest.slice(end + 1))) end = rest.indexOf('\n', end + 1);
   return rest.slice(0, end).replace(/^export /, '');
 }
-const UN = ['esc', 'fmtNum', 'csvField', 'csvJoin', 'csvLine', 'X_SVG', 'ALERT_ICON', 'markOf', 'seenFor', 'notesFor', 'alertHtml', 'FILE_ALERT', 'fileAlertHtml', 'fileLine', 'notesHtml', 'isIncluded', 'anySample', 'includedOf', 'includedIndex', 'setIncluded', 'removeFileAt'];
-const IN_ALERTS = new Set(['ALERT_ICON', 'markOf', 'seenFor', 'notesFor']);
+const UN = ['esc', 'fmtNum', 'csvField', 'csvJoin', 'csvLine', 'X_SVG', 'ALERT_ICON', 'markOf', 'seenFor', 'notesFor', 'alertHtml', 'FILE_ALERT', 'dupItem', 'fileAlertHtml', 'fileLine', 'notesHtml', 'isIncluded', 'anySample', 'includedOf', 'includedIndex', 'setIncluded', 'removeFileAt'];
+const IN_ALERTS = new Set(['esc', 'fileLine', 'ALERT_ICON', 'markOf', 'seenFor', 'notesFor']);
 const settings = { decimal: '.', field: ';' };
-const PAGE = new Function('settings', [...UN.map(n=> decl(IN_ALERTS.has(n) ? 'alerts.js' : 'utils.js', n)), decl('modkit.js', 'isObj')].join('\n') + `\nreturn { ${[...UN, 'isObj'].join(', ')} };`)(settings);
+const PAGE = new Function('settings', 'linesHtml', [...UN.map(n=> decl(IN_ALERTS.has(n) ? 'alerts.js' : 'utils.js', n)), decl('modkit.js', 'isObj')].join('\n') + `\nreturn { ${[...UN, 'isObj'].join(', ')} };`)(settings, linesHtml);
 // A canonical dump: every number by its shortest round-trip string, NaN, ±∞ and −0 too.
 const canon = v => JSON.stringify(v, function(k, x){ const o = this[k]; return typeof o === 'number' ? (Object.is(o, -0) ? '#-0' : '#' + o) : x; });
 
@@ -79,7 +79,7 @@ const U = { isObj: PAGE.isObj, fmtNum: PAGE.fmtNum, csvLine: PAGE.csvLine, info,
 const HU = { esc: PAGE.esc, fileAlertHtml: PAGE.fileAlertHtml, notesHtml: PAGE.notesHtml };
 // The alerts under the drop zone, as sem.js draws them: the line's and what the reading of the
 // images in the list said (v572).
-const alertsOf = S => H.alertsHtml(HU, M.alertsNow(S), new Set(S.allFiles.map(f=> f.raw.id)), H.fileNotes(HU, S.allFiles, info));
+const alertsOf = S => H.alertsHtml(HU, M.alertsNow(S), new Set(S.allFiles.map(f=> f.raw.id)), H.fileNotes(S.allFiles, info));
 
 /* ---- The images (made up) ---- */
 const IMG = {
@@ -528,7 +528,7 @@ test('the markup: the Image box, the groups, the alerts and the options, every n
   assert.equal(H.refHtml(HU, [b]), `<option value="${b.raw.id}">B &lt;i&gt;&amp;&quot;</option>`);
   // The alerts of a line, about the files still in the list; dismissed one kind at a time.
   S.line = 1;
-  M.setAlerts(S, { bad: { names: [H.fileLine(HU, 'x<1>.tif', 'not a TIFF')], ids: [b.raw.id] }, dup: [{ id: b.raw.id, html: 'b.tif' }] });
+  M.setAlerts(S, { bad: { names: [lineItem('x<1>.tif', 'not a TIFF')], ids: [b.raw.id] }, dup: [{ id: b.raw.id, html: 'b.tif' }] });
   const BAD = PAGE.alertHtml('bad', 'Not loaded:', ['x&lt;1&gt;.tif: not a TIFF.'], 'sem-dismiss-invalid'), DUP = PAGE.alertHtml('info', 'Already loaded, not loaded again:', ['b.tif.'], 'sem-dismiss-upload');
   assert.equal(alertsOf(S), BAD + DUP);
   // What the reading of an image in the list said (v572: worked out from the images there are,
@@ -541,7 +541,7 @@ test('the markup: the Image box, the groups, the alerts and the options, every n
   assert.equal(alertsOf(S), BAD + CHECK + DUP, 'error, warning, info');
   const states = [{ files: [{ ...w, raw: new Ref(w.raw.id, wb) }, { ...b }] }, { files: [] }, { cur: 1 }], hist = { patch: fn =>{ states.splice(0, 3, ...states.map(fn)); } };
   const was = states.slice();
-  markSeen(hist, H.fileNotes(HU, S.allFiles, info), 'check', { same: M.sameImage });
+  markSeen(hist, H.fileNotes(S.allFiles, info), 'check', { same: M.sameImage });
   assert.equal(alertsOf(S), BAD + DUP, 'dismissed');
   assert.deepEqual([w.seen, b.seen, states[0].files.map(f=> f.seen)], [['check'], undefined, [['check'], undefined]]);
   assert.ok(states[0] !== was[0] && states[0].files[1] === was[0].files[1] && states[1] === was[1] && states[2] === was[2] && !was[0].files[0].seen, 'copies where marked, the states\' own objects unchanged');
@@ -655,7 +655,7 @@ function step(S, [op, a, b]){
   else if (op === 'include'){ PAGE.setIncluded(S.allFiles, a, b, []); filesChanged(S); }
   else if (op === 'label'){ if (S.allFiles[a]){ S.allFiles[a].label = b; settingsDrawn(S); } }
   else if (op === 'remove'){ const x = S.allFiles[a]; if (x){ PAGE.removeFileAt(S.allFiles, a, []); M.dropAlertsOf(S, x.raw.id); filesChanged(S); } }
-  else if (op === 'dismiss'){ if (a === 'sem-dismiss-check') markSeen({ patch: ()=>{} }, H.fileNotes(HU, S.allFiles, info), 'check', { same: M.sameImage }); else M.setAlerts(S, { 'sem-dismiss-invalid': { bad: null }, 'sem-dismiss-upload': { dup: [] } }[a]); }
+  else if (op === 'dismiss'){ if (a === 'sem-dismiss-check') markSeen({ patch: ()=>{} }, H.fileNotes(S.allFiles, info), 'check', { same: M.sameImage }); else M.setAlerts(S, { 'sem-dismiss-invalid': { bad: null }, 'sem-dismiss-upload': { dup: [] } }[a]); }
 }
 // What the tab shows and keeps of a state: the settings drawn last (renderIntensity edits).
 function outputs(S){

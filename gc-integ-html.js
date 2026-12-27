@@ -14,7 +14,7 @@
    words (gasOf) where they say a gas, and the cards' own instructions (cards.js cardInfo)
    where they end with them.
 ========================================================= */
-import { UNITS, CHI2_HIGH, sig, plural, fin, fitMarks, susMarks, fullName, thumbPoints, levelsOf, windowName, peakName } from './gc-integ-model.js';
+import { UNITS, CHI2_HIGH, sig, plural, fin, fitMarks, susMarks, fullName, thumbPoints, levelsOf, windowName, peakName, tcdItem } from './gc-integ-model.js';
 import { INJECTION, CARRIERS, FACTORS_TEXT, vfOf, tauOf } from './gc-inj.js';
 import { boxHtml } from './alerts.js';
 
@@ -224,11 +224,13 @@ export function calStatusHtml(u, gasOf, x, left, rows){
   const state = ['running', 'failed', 'pending'].includes(x.state) ? x.state : x.state === 'stopped' && (left || x.pending) ? 'stopped' : left ? 'left' : 'done';
   return state === 'done' ? `<span>${plural(rows, 'chromatogram')} integrated.</span>` : statusHtml(u, gasOf, { ...x, state, left }, ' of the standards');
 }
-// A line of the alerts' "to check" (gc-integ-model.js alertFacts's warn).
+/* A line of the alerts' "to check" (gc-integ-model.js alertFacts's warn): an item (v643, alerts.js
+   groupedLines), grouped by its issue, each sample's count of injections its own. */
 function warnLine(u, gasOf, w){
   const e = w.e;
-  if (w.kind === 'read') return `${u.esc(e.tcd.name)}: ${u.esc(w.note)}`;
-  return `${u.esc(e.label)}: ${w.out} of ${w.n} injections' ${gasOf(w.g).label} outside the standards' range (${sig(w.lo, 3)}–${sig(w.hi, 3)} %mol): extrapolated${w.below ? `, below the lowest standard, where the intercept (${sig(w.L.intercept, 4)}) weighs most` : ''}.`;
+  if (w.kind === 'read') return tcdItem(e.tcd.name, w.note);
+  const issue = `injections' ${gasOf(w.g).label} outside the standards' range (${sig(w.lo, 3)}–${sig(w.hi, 3)} %mol): extrapolated${w.below ? `, below the lowest standard, where the intercept (${sig(w.L.intercept, 4)}) weighs most` : ''}`;
+  return { line: `${u.esc(e.label)}: ${w.out} of ${w.n} ${issue}.`, issue, item: u.esc(e.label), detail: `${w.out} of ${w.n}`, of: 'samples' };
 }
 /* (f: gc-integ-model.js alertFacts's) What the reading of a file said (v615, gc-tcd-read.js:
    lines left out, gaps in the time, points that are no number) is said here, to check, in a
@@ -239,9 +241,10 @@ function warnLine(u, gasOf, w){
    box). The calibration by the GC software's scale (k) is said in each Production Rate
    card below, with where its risks are written (to v566 an info box of its header alone).
    Compact boxes with no ×: worked out again with the files (v571, ALERTS-REVIEW.md G07: to
-   v570 a × took one away until the next drawing). */
+   v570 a × took one away until the next drawing); their lines items, grouped by their issue
+   (v643, alerts.js groupedLines). */
 export function alertsHtml(u, gasOf, f){
-  const errs = f.errs.map(e=> `${u.esc(e.tcd.name)}: ${u.esc(e.d.error)}`), warn = f.warn.filter(w=> w.kind !== 'alone').map(w=> warnLine(u, gasOf, w));
+  const errs = f.errs.map(e=> ({ line: `${u.esc(e.tcd.name)}: ${u.esc(e.d.error)}`, issue: u.esc(e.d.error), item: u.esc(e.tcd.name) })), warn = f.warn.filter(w=> w.kind !== 'alone').map(w=> warnLine(u, gasOf, w));
   const shown = f.warn.filter(w=> w.kind === 'alone').map(w=> `<p class="txt-meta gci-shown">${u.esc(w.e.label)}: shown here, no injection times.</p>`);
   return (errs.length ? boxHtml('bad', ['Raw chromatograms that could not be read:', ...errs]) : '')
     + (warn.length ? boxHtml('warn', ['Raw chromatograms to check:', ...warn]) : '')
@@ -327,13 +330,20 @@ export const calHtml = (u, p)=> `
         </div>
       </div>`;
 /* A card's calibration files a project opened left out, their data not in it (gc-integ-model.js
-   calLost): a line of the module's box Opened, to check (ALERTS-REVIEW.md U8, v591). */
-export const calLostLine = (u, card, files)=> u.esc(`Calibration of ${card}, ${files.join(', ')}: ${files.length > 1 ? 'their data are not in the project, so they' : 'its data are not in the project, so it'} could not be computed again: calibrate again.`);
-// A pair of a calibration a project held that cannot be one, unpaired (gc-integ-model.js calUnpaired, v621): the same box, why as a drop says it.
-export const calApartLine = (u, card, why)=> u.esc(`Calibration of ${card}, ${why}`);
+   calLost): lines of the module's box Opened, to check (ALERTS-REVIEW.md U8, v591), an item a
+   file, grouped (alerts.js groupedLines, v643: to v638 their names in one line). */
+export const calLostLines = (u, card, files)=>{
+  const why = 'its data are not in the project, so it could not be computed again: calibrate again';
+  return files.map(f=> ({ line: u.esc(`Calibration of ${card}, ${f}: ${why}.`), issue: u.esc(`Calibration of ${card}: ${why}`), item: u.esc(f) }));
+};
+/* A pair of a calibration a project held that cannot be one, unpaired (gc-integ-model.js
+   calUnpaired, v621): the same box, why as a drop says it (an item, gc-pair.js), the calibration
+   named before it. */
+export const calApartLine = (u, card, why)=> ({ ...why, line: `Calibration of ${u.esc(card)}, ${why.line}`, issue: `Calibration of ${u.esc(card)}: ${why.issue}` });
 // What a drop did not load, and why; what it held loaded already; what the reading of the raw
-// chromatograms it loaded said, to check (v615) (utils.js FILE ALERTS, in the order error, warning, info).
-export const dropAlertHtml = (u, bad, dup = [], check = [])=> u.fileAlertHtml('bad', bad.map(u.esc)) + u.fileAlertHtml('check', check.map(u.esc)) + u.fileAlertHtml('dup', dup.map(u.esc));
+// chromatograms it loaded said, to check (v615) (utils.js FILE ALERTS, in the order error, warning,
+// info; `bad` and `check` items, alerts.js lineItem, v643: grouped by their issue).
+export const dropAlertHtml = (u, bad, dup = [], check = [])=> u.fileAlertHtml('bad', bad) + u.fileAlertHtml('check', check) + u.fileAlertHtml('dup', dup.map(u.esc));
 // A thumbnail of a standard's chromatogram over the windows (lo–hi): a polyline, no plot.
 export function thumbHtml(d, j, lo, hi){
   const W = 72, H = 22, pts = thumbPoints(d, j, lo, hi, W, H);

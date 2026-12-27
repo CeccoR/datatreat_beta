@@ -26,6 +26,7 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import * as M from '../filelist-model.js';
 import * as H from '../filelist-html.js';
+import { esc } from '../alerts.js';
 
 const UPDATE = !!process.env.UPDATE_GOLDEN || process.env.npm_lifecycle_event === 'test:update';
 const GOLDEN = new URL('./golden/filelistmodel.json', import.meta.url);
@@ -37,7 +38,7 @@ function constDecl(name){
   assert.ok(i >= 0, name + ' in utils.js');
   return src.slice(i, src.indexOf('\n', i));
 }
-const PAGE = new Function(['esc', 'X_SVG', 'DL_SVG'].map(constDecl).join('\n') + '\nreturn { esc, X_SVG, DL_SVG };')();
+const PAGE = { esc, ...new Function(['X_SVG', 'DL_SVG'].map(constDecl).join('\n') + '\nreturn { X_SVG, DL_SVG };')() };
 export const U = { ...PAGE, isIncluded: f => f.included !== false, fileOf: M.fileOf };
 export const canon = v => JSON.stringify(v, function(k, x){ const o = this[k];
   if (o instanceof Uint8Array){ let h = 0; for (const b of o) h = (Math.imul(h, 31) + b) >>> 0; return 'U8:' + o.length + ':' + h; }

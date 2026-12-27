@@ -272,15 +272,19 @@ export function readGc(text, withNames, x){
 }
 /* What a table's injections out of time order say (readGc's outOfOrder; a project's own, any
    value: '' where it is not one), plain text after the file's name: the module's file list and
-   the Calibration window alike. */
+   the Calibration window alike; where (outOfOrderAt: "line {n}, {hh:mm} after {hh:mm} on {d Mmm}"),
+   in it. */
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const hm = d => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`, day = d => `${d.getDate()} ${MONTHS[d.getMonth()]}`;
-export function outOfOrderWhy(f){
+export function outOfOrderAt(f){
   const o = f.outOfOrder, ok = v => Number.isInteger(v) && v > 0;
   if (!isObj(o) || !ok(o.n) || !ok(o.line) || !Number.isFinite(o.t) || !Number.isFinite(o.prev)) return '';
   const t = new Date(o.t), p = new Date(o.prev), when = `${hm(t)}${day(t) === day(p) ? '' : ' on ' + day(t)} after ${hm(p)} on ${day(p)}`;
-  return `its injections are not in time order (${o.n > 1 ? `${o.n} times, the first at ` : ''}line ${o.line}, ${when}): kept in the file's order`;
+  return `${o.n > 1 ? `${o.n} times, the first at ` : ''}line ${o.line}, ${when}`;
 }
+export const outOfOrderWhy = f =>{ const at = outOfOrderAt(f); return at ? `its injections are not in time order (${at}): kept in the file's order` : ''; };
+// The issue the alerts group such tables by, where it is, outOfOrderAt, each's own (v643: alerts.js groupedLines).
+export const OUT_OF_ORDER = "injections not in time order: kept in the file's order";
 
 /* ---- Raw chromatograms (TCD, v544) ----
    A file is a table or raw chromatograms by what it holds (looksTcd: no header, a line of
@@ -503,7 +507,7 @@ const kindOf = f => isTcd(f) ? 'tcd' : 'table', countOf = f => isTcd(f) ? f.tcd.
    records the drop read, paired with each other and with the files alone in the list not
    parted by hand (`hand`, v618: pairByHand), by gc-pair.js pairUp: a file alone takes its
    partner from the drop in its place, the table first; then the drop's own rows, in the order
-   of their first file. → { rows, said } (said: what the drop leaves to check, its lines). */
+   of their first file. → { rows, said } (said: what the drop leaves to check, its items: gc-pair.js pairedLines). */
 export function pairRows(rows, added){
   const P = pairUp(rows.filter(r=> r.length === 1 && r[0].hand !== true).map(r=> r[0]), added, kindOf, countOf);
   const pairOf = new Map();

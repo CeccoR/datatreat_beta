@@ -4,7 +4,7 @@ import { snavHtml, snav } from './snav.js';
 import { isObj } from './modkit.js';
 import * as M from './sem-model.js';
 import * as H from './sem-html.js';
-import { markSeen, backFix } from './alerts.js';
+import { markSeen, backFix, lineItem } from './alerts.js';
 import { numText } from './textdata.js';
 import { importInfo } from './importopts.js';
 
@@ -439,7 +439,7 @@ function destroy(S){
    list (sem-html.js fileNotes), each image's until its box's ×, which marks it seen in the
    list and the history (alerts.js markSeen; v572: to v571 a line's, lost as the project
    was reopened or its tab woken). */
-const fileNotes = S => H.fileNotes(HU, S.allFiles, info);
+const fileNotes = S => H.fileNotes(S.allFiles, info);
 function alertClicked(S, e){
   const btn = e.target.closest('[data-action]');
   if (!btn) return;
@@ -494,7 +494,7 @@ async function loadFiles(S, list){
       const ext = (file.name.split('.').pop() || '').toLowerCase();
       // A .hdr beside its .tif says what the TIFF carries already.
       if (ext === 'hdr') continue;
-      if (ext !== 'tif' && ext !== 'tiff'){ said.bad.push(H.fileLine(HU, file.name, 'not a TIFF')); continue; }
+      if (ext !== 'tif' && ext !== 'tiff'){ said.bad.push(lineItem(file.name, 'not a TIFF')); continue; }
       const res = await readOne(file, job, S.owner);
       if (job.stopped) return;
       took(S, file, res, job, said, add, back);
@@ -513,8 +513,8 @@ async function loadFiles(S, list){
 // A file read (res: readOne's): refused, already loaded, or kept and added (add), or one of the
 // list whose bytes were not stored (back), what the reading made of it remembered.
 function took(S, file, res, job, said, add, back){
-  if (res.error != null){ said.bad.push(H.fileLine(HU, file.name, res.error)); return; }
-  if (res.fault != null){ said.bad.push(H.fileLine(HU, file.name, M.faultText(res))); return; }
+  if (res.error != null){ said.bad.push(lineItem(file.name, res.error)); return; }
+  if (res.fault != null){ said.bad.push(lineItem(file.name, M.faultText(res))); return; }
   const { id, r } = res, gone = S.unstored.some(u=> u.f.raw.id === id);
   if (job.ids.has(id) || (!gone && S.allFiles.some(f=> f.raw.id === id))){ said.dup.push({ id, html: esc(file.name) }); return; }
   job.ids.add(id);

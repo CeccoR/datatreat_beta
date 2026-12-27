@@ -5,7 +5,8 @@ import { setOwn } from './db.js';
    utils.js's alertHtml (the boxes with a header and a ×, under the drop zones) takes its
    icons from here; the modules' words-and-markup files (xrd-rv-html.js, gc-integ-html.js,
    iodo-html.js…) take the compact box, which they can import in Node too. And the marks of
-   the files' notes seen (v572), which the modules and their tests take alike.
+   the files' notes seen (v572), which the modules and their tests take alike; a box's lines
+   grouped by their issue (v643).
 ========================================================= */
 // 'bad' an error (✕), 'warn' a warning (⚠), 'info' what is worth knowing and needs no
 // check (a circled i, drawn in the text's colour, as wide as a character with its space).
@@ -13,14 +14,70 @@ export const ALERT_ICON = {
   bad: '✕ ', warn: '⚠ ',
   info: '<svg class="alert-ic" viewBox="0 0 16 16" width="1em" height="1em" aria-hidden="true"><circle cx="8" cy="8" r="6.9" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="4.75" r="1.05" fill="currentColor"/><path d="M8 7.4v4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
 };
+/* Text put into markup (innerHTML, an attribute, an SVG string) goes through esc: file
+   names, labels, project and card names, and anything else a file or an imported project
+   brings (a project's .json can carry any text in any field). Up to v469 a file named
+   <img src=x onerror=…>.csv ran its script as soon as it was listed. (Here from v643, for the
+   lines below; utils.js gives it to the page as before.) */
+export const esc = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+// A line of the alerts about files (utils.js FILE ALERTS), plain text: the file, what is said
+// of it, and a full stop.
+export const fileLine = (name, why)=> `${name}: ${why}${/[.?!]$/.test(why) ? '' : '.'}`;
+
+/* ---- A box's lines grouped by their issue (v643, the user's request: "le lunghe liste … che
+   elencano file e/o serie … raggruppale per tipo di warning e falle spawnare collassate, ma
+   apribili") ----
+   A line that names one file or one series (a sample, a chromatogram, a spectrum, a pattern, a
+   CIF, a pair of files) comes as an item, { line, issue, item, detail, of }: line, the line alone,
+   as it was before (markup); issue, what it says of its file, the same words for every file it
+   is said of (markup; by it the items are grouped); item, the file's or series' name (markup);
+   detail, what is its own beside the issue (a count, a value: markup; none, nothing); of, what
+   the items are, in the plural ('files' where none is given). The items of one issue,
+   GROUP_MIN of them or more, are one line, in place of the first: a disclosure, closed, its
+   summary the issue and how many ("Raw chromatograms with no table: … (14 files)."), opened, the
+   list of them, each with its detail ("a.csv: 3 rows"); fewer, each its own line. Any other line
+   (markup; an object with no issue, its line: a note that names no list) stays as it is. A group
+   opened stays open as its box is drawn anew (an undo, every draw), and one closed stays closed:
+   the groups open are kept by their tab (groupScope: the tab on show as they are drawn and
+   opened), their box (`box`: its × button's action, or its header) and their issue, in memory,
+   for the page's life (groupToggled: utils.js, as a group is opened or closed). */
+const GROUP_MIN = 2;
+const opened = new Set();
+let scopeOf = ()=> '';
+export const groupScope = f =>{ scopeOf = f; };
+export const groupToggled = (key, open)=>{ if (open) opened.add(key); else opened.delete(key); };
+// An item from plain text, escaped here: `name` the file's or series', `why` what is said of it,
+// its line fileLine's; o: { line (plain: the line alone, where it is not fileLine's; why then the
+// issue alone), detail (plain), of }.
+export const lineItem = (name, why, o = {})=> ({ line: esc(o.line || fileLine(name, why)), issue: esc(why), item: esc(name),
+  ...(o.detail ? { detail: esc(o.detail) } : {}), ...(o.of ? { of: o.of } : {}) });
+const isItem = l => !!l && typeof l === 'object' && typeof l.issue === 'string';
+const GROUP = '<details class="alert-group"';
+function groupHtml(xs, box){
+  const key = [scopeOf() || '', box, xs[0].issue].join('\n'), t = xs[0].issue.replace(/[.\s]+$/, ''), n = `${xs.length} ${xs[0].of || 'files'}`;
+  return `${GROUP} data-group="${esc(key)}"${opened.has(key) ? ' open' : ''}><summary>${t ? `${t.charAt(0).toUpperCase()}${t.slice(1)} (${n})` : n}.</summary>`
+    + `<ul class="alert-group-list">${xs.map(x=> `<li>${x.item}${x.detail ? ': ' + x.detail : ''}</li>`).join('')}</ul></details>`;
+}
+// The lines of a box (markup, items, notes), each item alone or in its group: markup, a line each.
+export function groupedLines(lines, box = ''){
+  const by = new Map();
+  for (const l of lines) if (isItem(l)){ if (!by.has(l.issue)) by.set(l.issue, []); by.get(l.issue).push(l); }
+  return lines.flatMap(l=>{
+    if (!isItem(l)) return l && typeof l === 'object' ? [l.line] : l ? [l] : [];
+    const g = by.get(l.issue);
+    return g.length < GROUP_MIN ? [l.line] : g[0] === l ? [groupHtml(g, box)] : [];
+  });
+}
+// Those lines in a box: a <br> between two lines, none beside a group (a block of its own).
+export const linesHtml = (lines, box)=> groupedLines(lines, box).reduce((t, l, i, a)=> t + (i && !l.startsWith(GROUP) && !a[i - 1].startsWith(GROUP) ? '<br>' : '') + l, '');
 /* A compact box (style.css .alert.compact: the same icon and colours as the others, less
    padding, smaller type), with no ×: a card's boxes are worked out again with what they
    speak of (R3), a × would hold only until the next drawing. `lines` markup (the caller
-   escapes what it puts in them), one or several, a header as the first; none, ''. `cls`:
-   more classes for its place. */
+   escapes what it puts in them), or items, one or several, a header as the first; none, ''.
+   `cls`: more classes for its place. */
 export function boxHtml(kind, lines, cls = ''){
   const l = [].concat(lines).filter(Boolean);
-  return l.length ? `<div class="alert ${kind} compact${cls ? ' ' + cls : ''}">${ALERT_ICON[kind]}${l.join('<br>')}</div>` : '';
+  return l.length ? `<div class="alert ${kind} compact${cls ? ' ' + cls : ''}">${ALERT_ICON[kind]}${linesHtml(l, [kind, cls, typeof l[0] === 'string' ? l[0] : ''].join('\n'))}</div>` : '';
 }
 
 /* ---- What the reading of the files said, seen (v572, ALERTS-REVIEW.md R3, U3) ----
@@ -28,7 +85,8 @@ export function boxHtml(kind, lines, cls = ''){
    is worked out from the files in the list at each draw, as notes, each { what: its box
    ('check', 'opened' or 'read': utils.js FILE ALERTS), key (the issue it names where that can
    change while its file stays: GC's raw chromatograms with no table, `alone`; to v620 a pair
-   too, by the file paired with it; none where the file's bytes fix it), line (markup), files (the records it speaks of) }: it comes back with its
+   too, by the file paired with it; none where the file's bytes fix it), line (markup), files (the records it speaks of),
+   and its issue, item and detail (v643: an item of groupedLines, above, by which its box groups it) }: it comes back with its
    files (a project reopened, an undo) and goes with them. A box's × marks the files of its
    notes seen for them, in each record's `seen` (markOf: the box's name, and the note's key
    after a colon where it has one): a note shows while one of its files is unmarked, so a new

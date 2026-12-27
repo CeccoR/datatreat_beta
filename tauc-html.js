@@ -10,6 +10,7 @@
 ========================================================= */
 import { EXPONENTS, URB_SUB_COLORS, qShort } from './tauc-model.js';
 import { fileOf } from './filelist-model.js';
+import { linesHtml } from './alerts.js';
 
 // A raised run in an svg label (the plot's axis titles).
 export const sup = v => `<tspan baseline-shift="super" font-size="8">${v}</tspan>`;
@@ -173,9 +174,10 @@ export const TOO_SMALL = '<div class="alert warn">⚠ Interval too small: too fe
 // sample's quantity, F(R) or a transmission's A: v634).
 export const blockedHtml = (sb, q)=> `<div class="alert warn">⚠ No subtracted fit: the Tauc baseline lies above ${q} at ${sb.lost} of the ${sb.inside} points between the lines${sb.neg ? ` with ${q} > 0` : ''}, where ${q} − ${q[0]}<sub>b</sub> has no logarithm.</div>`;
 // Negative values → one alert per series on show, under its chart, listing the
-// affected samples (`files`, by label) one per line. Live-computed → no X. An error (v567,
-// a warning to v566): a negative E_g or E_U is no result, and its bar is not drawn.
+// affected samples (`files`, by label) one per line, grouped (v643, alerts.js groupedLines:
+// the header their issue). Live-computed → no X. An error (v567, a warning to v566): a
+// negative E_g or E_U is no result, and its bar is not drawn.
 export function negWarnHtml(files, vals, what, u){
-  const list = files.filter((f,k)=> isFinite(vals[k]) && vals[k] < 0).map(f=>u.esc(f.label));
-  return list.length ? `<div class="alert bad">✕ Negative ${what} for:<br>${list.join('<br>')}</div>` : '';
+  const list = files.filter((f,k)=> isFinite(vals[k]) && vals[k] < 0).map(f=> ({ line: u.esc(f.label), issue: '', item: u.esc(f.label), of: 'samples' }));
+  return list.length ? `<div class="alert bad">✕ ${linesHtml([`Negative ${what} for:`, ...list], 'neg ' + what)}</div>` : '';
 }

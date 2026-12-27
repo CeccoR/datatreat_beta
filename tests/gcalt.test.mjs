@@ -26,7 +26,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { start, openModule, loadFiles, settle, moduleState, undo, download, readZip, parseCsv, PAYLOAD, injected } from './helpers.mjs';
+import { start, openModule, loadFiles, settle, moduleState, undo, download, readZip, parseCsv, PAYLOAD, injected, alertLines } from './helpers.mjs';
 
 let env;
 before(async ()=>{ env = await start(); });
@@ -77,17 +77,33 @@ const rateOfPct = pct => 1e3*pct/100*F*1e6/15;
 const DELAY = 60.6;
 
 const files = st => Object.fromEntries(st.files.map(f=> [f.name, f]));
-const alerts = page => page.$$eval('#gcAlerts .alert', els=> els.map(e=> e.innerText.split('\n').map(s=> s.trim()).filter(Boolean)));
+// (a group of lines said alike, v643: its summary, then its files)
+const alerts = page => alertLines(page, '#gcAlerts');
 /* (v567, utils.js FILE ALERTS: one box a kind, the alternative export and the dates read
    day/month in the info of how the files were read, the rows left out and the empty cells in
    the box to check; to v566 a box each). The info: its head and the files read as the
    alternative; the dates' and the empty cells' lines of the box to check (the latter's names
    and counts). */
 const INFO_HEAD = 'How these files were read:', ALT_SAID = ': the alternative export (Inject Time, Amount in ppm).', CHECK = '⚠ Loaded, to check:';
-const infoAlert = async page =>{ const a = (await alerts(page)).find(x=> x[0] === INFO_HEAD); return a ? [INFO_HEAD, ...a.slice(1).filter(l=> l.endsWith(ALT_SAID)).map(l=> l.slice(0, -ALT_SAID.length))] : null; };
-const checkLines = async (page, re)=>{ const a = (await alerts(page)).find(x=> x[0] === CHECK), l = a ? a.slice(1).filter(x=> re.test(x)) : []; return l.length ? l : null; };
+// The lines of a box said of a group's files (v643, its summary "{what} ({n} files)."): the summary,
+// then its n files; a line alone, itself.
+function grouped(lines, re){
+  const out = [];
+  for (let i = 0; i < lines.length; i++){
+    const n = re.test(lines[i]) && /\((\d+) files\)\.$/.exec(lines[i]);
+    if (n){ out.push(lines.slice(i, i + 1 + +n[1])); i += +n[1]; }
+    else if (re.test(lines[i])) out.push([lines[i]]);
+  }
+  return out;
+}
+const infoAlert = async page =>{
+  const a = (await alerts(page)).find(x=> x[0] === INFO_HEAD);
+  return a ? [INFO_HEAD, ...grouped(a.slice(1), /the alternative export/i).flatMap(g=> g.length > 1 ? g.slice(1) : [g[0].slice(0, -ALT_SAID.length)])] : null;
+};
+const checkLines = async (page, re)=>{ const a = (await alerts(page)).find(x=> x[0] === CHECK), l = a ? grouped(a.slice(1), re).flat() : []; return l.length ? l : null; };
 const dateAlert = page => checkLines(page, /injection date does not exist/);
-const blankAlert = async page =>{ const l = await checkLines(page, /empty .* cells?: /); return l && l.map(x=> x.slice(0, x.indexOf(': each of those'))); };
+// (the files' empty cells: a line each, or a group's files, its summary aside)
+const blankAlert = async page =>{ const l = await checkLines(page, /empty .*cells?: /i); return l && l.filter(x=> !/^Empty cells: /.test(x)).map(x=> x.includes(': each of those') ? x.slice(0, x.indexOf(': each of those')) : x); };
 const zip = async page =>{
   const z = await download(page, ()=> page.click('.proj-csv'));
   return Object.fromEntries(readZip(z.buf).map(e=> [e.name.replace(/^.* - /, ''), parseCsv(e.data.toString('utf8').replace(/^﻿/, ''), ';')]));
@@ -194,7 +210,7 @@ test('dates: every form in both layouts, numeric ones found month/day or day/mon
     assert.deepEqual([by['dm24.csv'].dayMonth, by['md24.csv'].dayMonth, by['dm24.csv'].monthNames], [true, undefined, undefined]);
     assert.deepEqual(by['typo24.csv'].injDates.map(iso), ['2025-10-05T23:45:00', '2025-10-06T00:15:00', '2025-10-06T00:30:00']);
     assert.deepEqual([by['typo24.csv'].dayMonth, by['typo24.csv'].badDates], [undefined, 1]);
-    assert.deepEqual(await dateAlert(page), ['dates-alt.txt: 4 rows left out: their injection date does not exist.', 'typo24.csv: 1 row left out: its injection date does not exist.']);
+    assert.deepEqual(await dateAlert(page), ['Rows left out: their injection date does not exist (2 files).', 'dates-alt.txt: 4 rows', 'typo24.csv: 1 row']);
     assert.ok((await alerts(page)).find(x=> x[0] === INFO_HEAD).includes('dm24.csv: dates read as day/month.'), 'day/month: how it was read');
     assert.deepEqual(errors, []);
   } finally { await close(); }

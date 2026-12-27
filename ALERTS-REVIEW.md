@@ -31,6 +31,8 @@ Solo questi quattro aspetti: via le righe ambra senza box, il testo rosso senza 
 
 Due punti tra nome e motivo, niente parentesi intorno al motivo, niente "—" né "!", niente numeri di versione, ogni riga col punto. Una cosa ha un nome solo (es. "the GC software's scale (k)"). In codice: `utils.js` FILE ALERTS (`fileAlertHtml`, `fileLine`, `NOT_READ`, `bytesOf`).
 
+**Liste** (v643, richiesta dell'utente). In ogni box, di ogni tipo, le righe che dicono la stessa cosa di due o più file o serie sono una riga sola, chiusa: la cosa e quanti (`Raw chromatograms with no table: … (14 files).`), apribile con la lista, ognuno col suo dettaglio (righe tolte, k, dove); un file solo resta la sua riga. Aperta resta aperta ridisegnando il box, chiusa resta chiusa (per scheda, box e cosa, in memoria). In codice: `alerts.js` groupedLines (`lineItem`, `{ line, issue, item, detail }`).
+
 ## Decisioni (U1–U8)
 
 | U | Decisione |

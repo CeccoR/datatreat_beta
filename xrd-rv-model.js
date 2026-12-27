@@ -21,6 +21,7 @@ import { spaceGroupName, spaceGroupSymbol } from './xrd-sg.js';
 import { fixed, isFixed, isObj, own, setOwn } from './db.js';
 import { MSG } from './xrd-math.js';
 import { decodeText, fieldNum } from './textdata.js';
+import { lineItem } from './alerts.js';
 import { WHOLE, winOf, winAt, winIdx, winKey, winText, winNum, winState, rangeOf } from './xrd-win.js';
 
 const PHASE_COLORS = ['#d4a72c', '#c77dff', '#ff8a65', '#7cc4ff', '#e05f8a', '#9ccc65'];
@@ -969,11 +970,12 @@ function failText(msg){
 // A result of another engine its workers failed to compute again, twice (xrd-rv.js recJob): a
 // warning in its pattern's results, with why (v591).
 const recFailText = why => `Its saved result could not be computed again: ${lowerFirst(bareWhy(why)) || 'its workers gave no reason'}. Refine again.`;
-// The CIFs a drop could not add ([file, its reader's message] each), an error in the status's
-// place: "Not added: {file}: {why}." (several: a line each under "Not added:").
+/* The CIFs a drop could not add ([file, its reader's message] each), an error in the status's
+   place: "Not added: {file}: {why}." (several: an item each under "Not added:", grouped by why:
+   alerts.js lineItem, v643), markup. */
 function notAddedLines(errs){
-  const ls = errs.map(([f, m])=> `${f}: ${lowerFirst(bareWhy(m))}.`);
-  return ls.length === 1 ? ['Not added: ' + ls[0]] : ls.length ? ['Not added:', ...ls] : [];
+  const ls = errs.map(([f, m])=> lineItem(f, lowerFirst(bareWhy(m))));
+  return ls.length === 1 ? ['Not added: ' + ls[0].line] : ls.length ? ['Not added:', ...ls] : [];
 }
 // A run ended: the patterns refined from the CIF though asked from their last result, and
 // those whose scales and background were refined rather than held.

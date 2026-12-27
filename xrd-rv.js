@@ -1018,8 +1018,8 @@ async function addCifs(S, fileList){
   if (got.length) S.sel = S.phases[S.phases.length - got.length].id;
   draw(S, true); renderSettings(S); S.host.commit();
   // (an error in the status's place, "Not added: {file}: {why}.": v571, X07; to v570 grey,
-  // "⚠ {file}: {message} · …")
-  if (errs.length) setStatus(S, M.notAddedLines(errs), 'bad');
+  // "⚠ {file}: {message} · …"; its lines markup, v643)
+  if (errs.length) S.$('Status').innerHTML = boxHtml('bad', M.notAddedLines(errs));
 }
 
 // ---- small UI pieces ----

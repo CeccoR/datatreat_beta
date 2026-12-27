@@ -47,7 +47,7 @@ function decl(file, name){
 }
 const UN = ['COLORS', 'colorOf', 'nextColor', 'esc', 'X_SVG', 'csvNum', 'csvField', 'csvJoin', 'csvLine', 'fitLinear', 'BAR_NAME_MAX', 'TILT_MIN', 'cutToWidth', 'tiltFits', 'tiltFor', 'barNames'];
 const MK = ['isObj', 'num', 'wideCsv'];
-export const PAGE = new Function('settings', [...UN.map(n=> decl('utils.js', n)), ...MK.map(n=> decl('modkit.js', n))].join('\n')
+export const PAGE = new Function('settings', [...UN.map(n=> decl(n === 'esc' ? 'alerts.js' : 'utils.js', n)), ...MK.map(n=> decl('modkit.js', n))].join('\n')
   + `\nreturn { ${[...UN, ...MK].filter(n=> n !== 'TILT_MIN').join(', ')} };`)({ decimal: '.', field: ';' });
 // (utils.js keeper's part here: what is kept by the trace's absorbances under its key)
 const kept = new WeakMap(), made = { n: 0 };

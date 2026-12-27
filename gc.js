@@ -187,7 +187,7 @@ function kitHooks(S){
     restore: (s, gone)=> restoreState(S, s, gone),
     // (a project opened: the pairs it held that cannot be one, unpaired, v621; the Integration
     // cards' standards it held whose data are not in it, v591, and their pairs so)
-    opened: ()=> [...S.apart.map(esc), ...S.integ.opened()],
+    opened: ()=> [...S.apart, ...S.integ.opened()],
     redrawTab: ()=> redrawTab(S),
     csv: ()=> cards(S).flatMap(a=> S.live.get(a.id).exportEntries(fileSafe(a.name))),
   };

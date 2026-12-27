@@ -2,7 +2,7 @@
    GENERIC UTILITIES
 ========================================================= */
 import { fixed, isFixed } from './db.js';
-import { ALERT_ICON, boxHtml, notesFor } from './alerts.js';
+import { ALERT_ICON, boxHtml, notesFor, esc, fileLine, linesHtml, groupScope, groupToggled } from './alerts.js';
 import { listHtml, menuHtml } from './filelist-html.js';
 import { fileOf, downloadOf, zipEntries, gapFor, landing, outside, halfAt, movedFrom, rowMenu, menuOrder, menuKey, LONG_PRESS_MS } from './filelist-model.js';
 import { menuAt } from './cards-model.js';
@@ -14,11 +14,7 @@ const COLORS = [
   '#7b1fa2','#43a047','#fb8c00','#00838f','#c62828','#1976d2',
 ];
 function colorOf(i){return COLORS[i % COLORS.length];}
-/* Text put into markup (innerHTML, an attribute, an SVG string) goes through esc: file
-   names, labels, project and card names, and anything else a file or an imported project
-   brings (a project's .json can carry any text in any field). Up to v469 a file named
-   <img src=x onerror=…>.csv ran its script as soon as it was listed. */
-const esc = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+// (esc, which text put into markup goes through: alerts.js, from v643)
 
 /* =========================================================
    CUSTOM COLOR PICKER
@@ -1610,6 +1606,8 @@ function dropKey(key){
 }
 // The key of the instance on show (a module's section on show), or null.
 const shownKey = ()=> MODULES.includes(_activeTab) ? K(_activeTab) : null;
+// (the groups of the alerts' lines open, by the tab they are drawn and opened in: alerts.js groupScope)
+groupScope(shownKey);
 /* A state put in a module and read out of it (a saved project's CSVs, its saved key): fn
    given the key to read it by, of an instance made for it, out of the page, its module's
    name standing for that one while fn runs; the instances of the tabs are left as they are.
@@ -2866,20 +2864,21 @@ function confirmModal(message, confirmLabel, altLabel, o = {}){
      opened  a project opened whose files changed or were left out, to check
      read    how a file was read, the normal case's choices: nothing to do
      dup     a file already loaded, not loaded again: its name, a full stop given here
-   `lines` are markup (the callers escape what they put in them, esc); `dismissAction` as
-   alertHtml's. Nothing to say, ''. */
+   `lines` are markup (the callers escape what they put in them, esc), or items (alerts.js
+   groupedLines: a file each, grouped by their issue; v643); `dismissAction` as alertHtml's.
+   Nothing to say, ''. A line of them, plain text: alerts.js fileLine. */
 const FILE_ALERT = { bad: ['bad', 'Not loaded:'], check: ['warn', 'Loaded, to check:'], opened: ['warn', 'Opened, to check:'],
   read: ['info', 'How these files were read:'], dup: ['info', 'Already loaded, not loaded again:'] };
-const fileAlertHtml = (what, lines, dismissAction)=> lines.length ? alertHtml(FILE_ALERT[what][0], FILE_ALERT[what][1], what === 'dup' ? lines.map(l=> l + '.') : lines, dismissAction) : '';
-// A line of those alerts, plain text: the file, what is said of it, and a full stop.
-const fileLine = (name, why)=> `${name}: ${why}${/[.?!]$/.test(why) ? '' : '.'}`;
+// (the files already loaded: their names, escaped, an item each, the box's header their issue)
+const dupItem = name =>({ line: name + '.', issue: '', item: name });
+const fileAlertHtml = (what, lines, dismissAction)=> lines.length ? alertHtml(FILE_ALERT[what][0], FILE_ALERT[what][1], what === 'dup' ? lines.map(dupItem) : lines, dismissAction) : '';
 /* The boxes of what the reading of the files said, worked out from the files in the list
    (v572, R3: alerts.js notes, those with a file not marked seen), in the order warning (to
    check, then a project opened), info: `act(what)` the data-action of each box's ×, which
    marks its files (alerts.js markSeen); `more[what]`, lines of a box after its notes (what a
    project opened left out, which is no file in the list); `lead[what]`, before them (what a
    drop on XRPD's standard's window said of the drop, v574: to v573 after its file's notes). */
-const notesHtml = (notes, act, more = {}, lead = {})=> ['check', 'opened', 'read'].map(w=> fileAlertHtml(w, [...(lead[w] || []), ...notesFor(notes, w).map(n=> n.line), ...(more[w] || [])], act(w))).join('');
+const notesHtml = (notes, act, more = {}, lead = {})=> ['check', 'opened', 'read'].map(w=> fileAlertHtml(w, [...(lead[w] || []), ...notesFor(notes, w), ...(more[w] || [])], act(w))).join('');
 /* A file dropped whose bytes cannot be read: gone from the disk since it was chosen,
    moved, or no permission (the browser's NotFoundError or NotReadableError). To v566 DRS,
    GC, Custom, SEM and Iodometry stopped the drop there with no word, XRPD and EPR said the
@@ -2891,7 +2890,8 @@ async function bytesOf(file){
 }
 /* One alert of a kind: 'bad' (an error, ✕), 'warn' (a warning, ⚠) or 'info' (v539: what
    is worth knowing and needs no check, a circled i, in azure), its header and its lines
-   (markup), dismissed by its button: `dismissAction`, a data-action value the owning tab's
+   (markup, or items: alerts.js groupedLines, v643, its box the button's action, else its
+   header), dismissed by its button: `dismissAction`, a data-action value the owning tab's
    delegated click listener handles, or none, the box removed (the delegated listener under
    this function: no inline handler, which the page's Content-Security-Policy would refuse). The
    same box, place and behaviour for every kind; only the icon and the colours differ
@@ -2901,12 +2901,18 @@ function alertHtml(kind, header, lines, dismissAction){
   const x = dismissAction
     ? `<button class="alert-dismiss close-x" data-action="${dismissAction}" title="Dismiss">${X_SVG(15)}</button>`
     : `<button class="alert-dismiss close-x" data-dismiss-alert title="Dismiss">${X_SVG(15)}</button>`;
-  return `<div class="alert ${kind}">${ALERT_ICON[kind]}${header}<br>${lines.join('<br>')}${x}</div>`;
+  return `<div class="alert ${kind}">${ALERT_ICON[kind]}${linesHtml([header, ...lines], dismissAction || header)}${x}</div>`;
 }
 document.addEventListener('click', e=>{
   const b = e.target.closest && e.target.closest('[data-dismiss-alert]');
   if (b){ const a = b.closest('.alert'); if (a) a.remove(); }
 });
+// A group of a box's lines opened or closed (alerts.js groupedLines, v643): so, as its box is
+// drawn anew. (The event does not bubble: taken on its way down.)
+document.addEventListener('toggle', e=>{
+  const d = e.target;
+  if (d.matches && d.matches('details.alert-group')) groupToggled(d.dataset.group, d.open);
+}, true);
 
 function nextColor(existingFiles){
   const used = new Set(existingFiles.map(f=>f.color));

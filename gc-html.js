@@ -12,9 +12,10 @@
    HU), and the cards' own instructions (cards.js cardInfo) where they end with them.
 ========================================================= */
 import { NORM, PER, normOf, P_ATM, P_UNITS, INJ_DELAY_AUTO, GASES, molarVolume, inUnit, injDelay, mOf, aOf, qOf, tOf, pOf, startOf, endOf,
-  lightOnWarn, seriesName, gasTxt, blankCounts, byName, headOf, isHead, isTable, isTcd, heldOf, outOfOrderWhy } from './gc-model.js';
-import { boxHtml } from './alerts.js';
+  lightOnWarn, seriesName, gasTxt, blankCounts, byName, headOf, isHead, isTable, isTcd, heldOf, outOfOrderWhy, outOfOrderAt, OUT_OF_ORDER } from './gc-model.js';
+import { boxHtml, lineItem, fileLine } from './alerts.js';
 import { failedWhy } from './gc-integ-html.js';
+import { tcdItem } from './gc-integ-model.js';
 
 /* ---- The instructions ---- */
 // What T and p are (their columns' titles, and the card's instructions).
@@ -271,42 +272,47 @@ export function sampleCell(all, f, i, u){
    value) and the empty cells skipped, what the reading of the raw chromatograms said (v615);
    how the files were read, the dates read day/month and the alternative export. Each line a
    note about the record that heads its row, or about its raw chromatograms. */
-/* The empty cells skipped, per file and gas (the blank cells of a row kept), and the rows
+/* Each note an item (alerts.js groupedLines, v643): its line as before, and the issue its box
+   groups the files by, each file's counts or places its own (`detail`).
+   The empty cells skipped, per file and gas (the blank cells of a row kept), and the rows
    with none of the file's gases, left out at parse (`emptyRows`; to v566 counted as an
    empty cell for each gas). */
+const tableItem = (u, f, issue, line, detail)=> ({ line, issue, item: u.esc(f.name), ...(detail ? { detail } : {}) });
+const rowsOf = n => `${n} row${n > 1 ? 's' : ''}`;
 function blankLines(f, u){
-  const n = blankCounts(f), rows = u.num(f.emptyRows, 0, v=> Number.isInteger(v) && v > 0);
-  return [...(n.some(Boolean) ? [u.esc(f.name) + ': ' + GASES.map((g, j)=> n[j] ? `${n[j]} empty ${g.label} cell${n[j] > 1 ? 's' : ''}` : '').filter(Boolean).join(', ')
-    + ': each of those injections is left out of that gas only, its rate, production and mean from the injections with a value.'] : []),
-  ...(rows ? [`${u.esc(f.name)}: ${rows} row${rows > 1 ? 's' : ''} with no gas value left out.`] : [])];
+  const n = blankCounts(f), rows = u.num(f.emptyRows, 0, v=> Number.isInteger(v) && v > 0), then = 'each of those injections is left out of that gas only, its rate, production and mean from the injections with a value';
+  const cells = GASES.map((g, j)=> n[j] ? `${n[j]} empty ${g.label} cell${n[j] > 1 ? 's' : ''}` : '').filter(Boolean).join(', ');
+  return [...(cells ? [tableItem(u, f, `empty cells: ${then}`, `${u.esc(f.name)}: ${cells}: ${then}.`, cells)] : []),
+    ...(rows ? [tableItem(u, f, 'rows with no gas value left out', `${u.esc(f.name)}: ${rowsOf(rows)} with no gas value left out.`, rowsOf(rows))] : [])];
 }
 /* The injection dates of a file: read as day/month (how it was read), the rows left out with
    a date that does not exist (to check; gc-model.js readGc). A project's .json may hold
    anything: only true and a whole count go into markup. */
-const dayMonthLines = (f, u)=> f.dayMonth === true ? [`${u.esc(f.name)}: dates read as day/month.`] : [];
+const dayMonthLines = f => f.dayMonth === true ? [lineItem(f.name, 'dates read as day/month')] : [];
 function badDateLines(f, u){
   const n = u.num(f.badDates, 0, v=> Number.isInteger(v) && v > 0);
-  return n ? [`${u.esc(f.name)}: ${n} row${n > 1 ? 's' : ''} left out: ${n > 1 ? 'their' : 'its'} injection date does not exist.`] : [];
+  return n ? [tableItem(u, f, 'rows left out: their injection date does not exist', `${u.esc(f.name)}: ${rowsOf(n)} left out: ${n > 1 ? 'their' : 'its'} injection date does not exist.`, rowsOf(n))] : [];
 }
-// A table whose injections are not in time order, kept so (v620: gc-model.js outOfOrderWhy).
-const orderLines = (f, u)=>{ const w = outOfOrderWhy(f); return w ? [`${u.esc(f.name)}: ${u.esc(w)}.`] : []; };
+// A table whose injections are not in time order, kept so (v620: gc-model.js outOfOrderWhy; where, outOfOrderAt).
+const orderLines = f =>{ const w = outOfOrderWhy(f); return w ? [lineItem(f.name, OUT_OF_ORDER, { line: fileLine(f.name, w), detail: outOfOrderAt(f) })] : []; };
 // A file read as the alternative export (gc-model.js readGc, `altExport`).
-const altLines = (f, u)=> f.altExport === true ? [`${u.esc(f.name)}: the alternative export (Inject Time, Amount in ppm).`] : [];
+const altLines = f => f.altExport === true ? [lineItem(f.name, 'the alternative export (Inject Time, Amount in ppm)')] : [];
 /* A row of raw chromatograms with no table, which Analysis leaves out (PAIRS, gc-model.js). Its
    note names the issue by its key (alerts.js markOf), `alone`, so that a × marks that issue alone
    (v573; to v620 two tables paired, and two files of raw chromatograms, said too, by the file
    paired with the row's, a project's: v621 unpaired as it opens, gc-model.js unpairRows). */
-const pairNotes = (r, u)=> isTcd(r) && !r.mate ? [{ what: 'check', key: 'alone', line: `${u.esc(r.name)}: raw chromatograms with no table: shown in Integration, left out of Analysis, with no injection times.`, files: [r] }] : [];
+const pairNotes = r => isTcd(r) && !r.mate ? [{ what: 'check', key: 'alone', ...lineItem(r.name, 'raw chromatograms with no table: shown in Integration, left out of Analysis, with no injection times'), files: [r] }] : [];
 // A table a project opened from the injections it holds, not from its bytes (U8: gc-model.js heldOf;
 // x the options the tables are read with).
-const heldLines = x => (f, u)=>{ const t = heldOf(f, x); return t ? [`${u.esc(f.name)}: ${u.esc(t)}.`] : []; };
+const heldLines = x => f =>{ const t = heldOf(f, x); return t ? [lineItem(f.name, t)] : []; };
 /* What the reading of a row's raw chromatograms said (v615, gc-tcd-read.js readTcd's note:
    lines left out, gaps in the time, points that are no number; v616 one line a file, to v615 a
-   line each), to check, about that file (heading its row or its pair's second). `tcdOf(f)`, raw
+   line each), to check, about that file (heading its row or its pair's second); grouped by the
+   kinds a reading can say, each file's what it says (gc-integ-model.js tcdItem). `tcdOf(f)`, raw
    chromatograms read (the Integration cards' reading, kept by their bytes: gc-integ.js read);
    bytes not stored or that cannot be read, nothing said here (the Integration card says why). */
 const tcdNotes = (r, u, tcdOf)=> [r, r.mate].filter(f=> isTcd(f) && tcdOf(f).note)
-  .map(f=> ({ what: 'check', line: `${u.esc(f.name)}: ${u.esc(tcdOf(f).note)}`, files: [f] }));
+  .map(f=> ({ what: 'check', ...tcdItem(f.name, tcdOf(f).note), files: [f] }));
 /* The notes (alerts.js: { what, key, line, files }), in the boxes' order: to check, the raw
    chromatograms with no table, then the tables' rows left out, their injections out of time
    order (v620) and empty cells, then the raw chromatograms' reading; a project opened, the
@@ -314,8 +320,8 @@ const tcdNotes = (r, u, tcdOf)=> [r, r.mate].filter(f=> isTcd(f) && tcdOf(f).not
    alternative export (these fixed by the file's bytes: no key). x: the options the tables are
    read with (importopts-model.js optsFor's). */
 export function fileNotes(all, u, tcdOf, x){
-  const tables = all.filter(isTable), by = (what, list, lines)=> list.flatMap(f=> lines(f, u).map(line=> ({ what, line, files: [f] })));
-  return [...all.flatMap(r=> pairNotes(r, u)), ...by('check', tables, badDateLines), ...by('check', tables, orderLines), ...by('check', tables, blankLines), ...all.flatMap(r=> tcdNotes(r, u, tcdOf)),
+  const tables = all.filter(isTable), by = (what, list, lines)=> list.flatMap(f=> lines(f, u).map(l=> ({ what, ...l, files: [f] })));
+  return [...all.flatMap(pairNotes), ...by('check', tables, badDateLines), ...by('check', tables, orderLines), ...by('check', tables, blankLines), ...all.flatMap(r=> tcdNotes(r, u, tcdOf)),
     ...by('opened', tables, heldLines(x)), ...by('read', tables, dayMonthLines), ...by('read', tables, altLines)];
 }
 
@@ -326,19 +332,22 @@ export function fileNotes(all, u, tcdOf, x){
    yet" in the warning, the failure untold). Said of the card's analysis, worked out again with
    it: compact boxes with no × (ALERTS-REVIEW.md R1–R3; v585: to v584 the info and the warning
    the drop zone's boxes, with a × that held until the next drawing). Nothing while no sample is
-   paired or no Integration card is above (`name`, that card's). */
+   paired or no Integration card is above (`name`, that card's). Each sample's line an item (v643,
+   alerts.js groupedLines), the samples said alike grouped, each its k where it has one. */
 export function srcAlertsHtml(dataTables, name, u){
   const used = [], kept = [], failed = [], txt = Object.fromEntries(GASES.map(g=> [g.key, gasTxt(g)]));
-  const k5 = v => Number.isFinite(v) ? String(+v.toPrecision(5)) : '?';
-  const how = (s, g)=> s.how[g] === 'cal' ? 'calibrated by the standards' : `by the GC software's scale (k = ${k5(s.k[g] && s.k[g].k)})`;
+  const k5 = v => Number.isFinite(v) ? String(+v.toPrecision(5)) : '?', gas = g => txt[g] || u.esc(g);
+  const how = (s, g)=> s.how[g] === 'cal' ? 'calibrated by the standards' : 'by the GC software\'s scale', kOf = (s, g)=> s.how[g] === 'cal' ? '' : `k = ${k5(s.k[g] && s.k[g].k)}`;
+  const item = (d, issue, line, detail)=> ({ line, issue, item: u.esc(d.label), ...(detail ? { detail } : {}), of: 'samples' });
   dataTables.forEach(d=>{
     const s = d.src;
     if (!s) return;
-    if (s.failed){ failed.push(`${u.esc(d.label)}: ${u.esc(failedWhy(s.failed))}.`); return; }
-    if (!s.gas){ kept.push(`${u.esc(d.label)}: ${u.esc(s.why)}`); return; }
+    if (s.failed){ const w = u.esc(failedWhy(s.failed)); failed.push(item(d, w, `${u.esc(d.label)}: ${w}.`)); return; }
+    if (!s.gas){ const w = u.esc(s.why); kept.push(item(d, w, `${u.esc(d.label)}: ${w}`)); return; }
     const re = Object.keys(s.how).filter(g=> s.how[g] !== 'table'), tb = Object.keys(s.how).filter(g=> s.how[g] === 'table');
-    if (re.length) used.push(`${u.esc(d.label)}: ${re.map(g=> `${txt[g] || u.esc(g)} ${u.esc(how(s, g))}`).join('; ')}`);
-    tb.forEach(g=> kept.push(`${u.esc(d.label)}, ${txt[g] || u.esc(g)}: ${u.esc(s.why[g] || 'the table')}`));
+    if (re.length) used.push(item(d, re.map(g=> `${gas(g)} ${u.esc(how(s, g))}`).join('; '),
+      `${u.esc(d.label)}: ${re.map(g=> `${gas(g)} ${u.esc(how(s, g))}${kOf(s, g) ? ` (${kOf(s, g)})` : ''}`).join('; ')}`, re.filter(g=> kOf(s, g)).map(g=> `${gas(g)} ${kOf(s, g)}`).join(', ')));
+    tb.forEach(g=>{ const w = u.esc(s.why[g] || 'the table'); kept.push(item(d, `${gas(g)}: ${w}`, `${u.esc(d.label)}, ${gas(g)}: ${w}`)); });
   });
   // (where the GC software's scale is taken: its risks, which the Integration card's
   // instructions give, said once; to v566 an info box of that card's, its header alone)

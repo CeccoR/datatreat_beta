@@ -143,6 +143,38 @@ export async function loadFiles(page, mod, files, rows){
   await settle(page);
 }
 export const tabLabels = page => page.locator('#tabBar .ptab').allTextContents();
+/* The alert boxes in `sel` (their container), each its lines as the page writes them, its icon's
+   character first; a group of lines said alike (v643, alerts.js groupedLines), closed or open, its
+   summary then its items, a line each (a name, or "{name}: {detail}"). */
+export const alertLines = (page, sel)=> page.$$eval(`${sel} .alert`, els=> els.map(box=>{
+  const out = [];
+  let cur = '';
+  const flush = ()=>{ const t = cur.replace(/\s+/g, ' ').trim(); if (t) out.push(t); cur = ''; };
+  for (const n of box.childNodes){
+    if (n.nodeName === 'BR') flush();
+    else if (n.nodeName === 'DETAILS'){ flush(); out.push(n.querySelector('summary').textContent.trim(), ...[...n.querySelectorAll('li')].map(li=> li.textContent.trim())); }
+    else if (!(n.classList && n.classList.contains('alert-dismiss'))) cur += n.textContent;
+  }
+  flush();
+  return out;
+}));
+/* What alert lines (alertLines', a box's or all of them) say of each file or series: [name, words,
+   detail], a line's "{name}: {words}." (no detail), a group's files its summary's words (their
+   first letter as a line has it) and each its detail (v643: "{Words} ({n} files)." then "{name}" or
+   "{name}: {detail}"). */
+export function saidOf(lines){
+  const out = [];
+  for (let i = 0; i < lines.length; i++){
+    const g = /^(.*) \((\d+) [a-z]+\)\.$/.exec(lines[i]), k = lines[i].indexOf(': ');
+    if (g){
+      const w = g[1].charAt(0).toLowerCase() + g[1].slice(1);
+      for (const l of lines.slice(i + 1, i + 1 + +g[2])){ const j = l.indexOf(': '); out.push(j > 0 ? [l.slice(0, j), w, l.slice(j + 2)] : [l, w]); }
+      i += +g[2];
+    }
+    else if (k > 0) out.push([lines[i].slice(0, k), lines[i].slice(k + 2).replace(/\.$/, '')]);
+  }
+  return out;
+}
 export const activeLabel = async page => (await page.locator('#tabBar .ptab.is-on').count()) ? page.locator('#tabBar .ptab.is-on').textContent() : null;
 // A tab chosen in the bar, its state loaded.
 export async function switchTab(page, i){ await page.locator('#tabBar .ptab').nth(i).locator('.ptab-label').click(); await settle(page); }

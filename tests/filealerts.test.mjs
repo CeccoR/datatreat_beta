@@ -64,7 +64,8 @@ async function drop(page, input, files, gone = []){
     await settle(page);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
-// The boxes under a drop zone (`sel`, their container), in order: their kind and their lines.
+// The boxes under a drop zone (`sel`, their container), in order: their kind and their lines (a
+// group of lines said alike, v643: its summary, closed).
 const boxes = (page, sel)=> page.$$eval(`${sel} .alert`, els=> els.map(e=> [e.classList[1], ...e.innerText.split('\n').map(s=> s.trim()).filter(Boolean)]));
 
 /* ---- Each module: three files it reads, one it refuses, the names it loads them under ---- */
@@ -98,8 +99,8 @@ const goneFiles = (mod, n)=> mod === 'sem' ? [tifs[n === 'gone' ? 3 : 4]] : mod 
   : mod === 'xrd' ? [{ name: n + '.xrdml', buffer: xrdml(5) }] : mod === 'iodo' ? [kinetics(n + '.csv')] : MODS[mod].files(9).map(f=> ({ ...f, name: n + '.csv' }));
 const goneLines = (mod, n)=> [`${goneOf(mod, n)}: ${GONE}`];
 const loadedName = (mod, f)=> mod === 'epr' ? f.name.replace(/\.[^.]+$/, '') : f.name;
-// (EPR: the halves whose partner was gone waiting, said to check)
-const waiting = (mod, ns)=> mod === 'epr' ? [['warn', '⚠ Loaded, to check:', ...ns.map(n=> EPR_ALONE(n + '.DTA'))]] : [];
+// (EPR: the halves whose partner was gone waiting, said to check; two or more one group, v643)
+const waiting = (mod, ns)=> mod === 'epr' ? [['warn', '⚠ Loaded, to check:', ...(ns.length > 1 ? [`Its .DSC is missing: not plotted until it is paired; drop it, or drag one onto it by its own grip (${ns.length} files).`] : ns.map(n=> EPR_ALONE(n + '.DTA')))]] : [];
 
 for (const [mod, M] of Object.entries(MODS)){
   test(`${M.name}: a file gone from the disk refused with why, the rest of its drop loaded; each drop's alerts replace the last's`, async ()=>{
@@ -110,7 +111,8 @@ for (const [mod, M] of Object.entries(MODS)){
       // A drop with a file refused and one already loaded: both said.
       await drop(page, input, f0);
       await drop(page, input, [...f0, M.junk]);
-      assert.deepEqual(await boxes(page, alerts), [['bad', '✕ Not loaded:', `${M.junk.name}: ${M.why}.`], ['info', 'Already loaded, not loaded again:', ...f0.map(f=> f.name + '.')]]);
+      // (EPR's pair, two files: one group, v643)
+      assert.deepEqual(await boxes(page, alerts), [['bad', '✕ Not loaded:', `${M.junk.name}: ${M.why}.`], ['info', 'Already loaded, not loaded again:', ...(f0.length > 1 ? [`${f0.length} files.`] : f0.map(f=> f.name + '.'))]]);
       // A file gone from the disk between two others: refused with why, the others loaded; the
       // last drop's alerts gone.
       await drop(page, input, [...f1, ...goneFiles(mod, 'gone'), ...f2], mod === 'epr' ? ['gone.DSC'] : [goneOf(mod, 'gone')]);
@@ -228,7 +230,7 @@ test('DRS: error, warning, info in that order, one box a kind: refused with why,
     assert.deepEqual(await boxes(page, '#taucAlerts'), [
       ['bad', '✕ Not loaded:', 'junk.csv: no header naming its columns (the wavelength, and F(R), %R, Abs or %T), and no two columns of numbers.'],
       ['warn', '⚠ Loaded, to check:', 'bad.csv: 3 points left out: 3 with F(R) < 0.'],
-      ['info', 'How these files were read:', 'nonstd.csv: not a standard format: its header names F(R) (“F(R)”), read as F(R).', 'bad.csv: not a standard format: its header names F(R) (“F(R)”), read as F(R).'],
+      ['info', 'How these files were read:', 'Not a standard format: its header names F(R) (“F(R)”), read as F(R) (2 files).'],
       ['info', 'Already loaded, not loaded again:', 'ref.csv.']]);
     // Each its own ×: the info dismissed, the warning stays.
     await page.click('#taucAlerts [data-action="tauc-dismiss-read"]'); await settle(page);
@@ -326,7 +328,7 @@ test('R3, DRS and EPR: each file\'s note until its box\'s × marks it, through u
     const body = drsCsv({ Eg: 3.2 }).toString('utf8').split('\n').slice(2), fr = n => csv(n, 'Wavelength (nm),F(R)\n' + body.join('\n'));
     const FR = n => `${n}: not a standard format: its header names F(R) (“F(R)”), read as F(R).`, LEFT = 'bad.csv: 3 points left out: 3 with F(R) < 0.';
     await walk(page, { mod: 'tauc', first: [fr('nonstd.csv'), csv('bad.csv', 'Wavelength (nm),F(R)\n' + body.map((l, i)=> i < 3 ? l.replace(/,.*/, ',-1') : l).join('\n'))], more: [fr('nonstd2.csv')], what: 'read', gone: 1,
-      A: [['warn', CHECK, LEFT], ['info', READ, FR('nonstd.csv'), FR('bad.csv')]], B: [['warn', CHECK, LEFT]], C: [['warn', CHECK, LEFT], ['info', READ, FR('nonstd2.csv')]], D: [['info', READ, FR('nonstd2.csv')]] });
+      A: [['warn', CHECK, LEFT], ['info', READ, 'Not a standard format: its header names F(R) (“F(R)”), read as F(R) (2 files).']], B: [['warn', CHECK, LEFT]], C: [['warn', CHECK, LEFT], ['info', READ, FR('nonstd2.csv')]], D: [['info', READ, FR('nonstd2.csv')]] });
     const a = eprPair({ title: 'a' }), dsc = a.dsc.toString('latin1'), nf = n => [{ name: n + '.DSC', buffer: Buffer.from(dsc.replace(/MWFQ .*\n/, ''), 'latin1') }, { name: n + '.DTA', buffer: a.dta }];
     const MW = n => `${n}.DSC: no microwave frequency (MWFQ): plotted on the field measured, not at 9.5 GHz; no g axis.`;
     await walk(page, { mod: 'epr', first: [{ name: 'a.DSC', buffer: a.dsc }, { name: 'a.DTA', buffer: a.dta }, ...nf('nf')], more: nf('nf2'), what: 'read', gone: 2,
@@ -346,7 +348,7 @@ test('R3, Iodometry, XRPD and SEM: each file\'s note until its box\'s × marks i
     const NOT = n => `${n}: scan 2 not read: no <intensities> or <counts>.`, SCANS = n => `${n}: 2 scans, 1 of them loaded, each a pattern of its own.`;
     await walk(page, { mod: 'xrd', first: [two('two.xrdml')], more: [two('two2.xrdml')], what: 'read', gone: 1,
       A: [['warn', CHECK, NOT('two.xrdml')], ['info', READ, SCANS('two.xrdml')]], B: [['warn', CHECK, NOT('two.xrdml')]],
-      C: [['warn', CHECK, NOT('two.xrdml'), NOT('two2.xrdml')], ['info', READ, SCANS('two2.xrdml')]], D: [['warn', CHECK, NOT('two.xrdml')]] });
+      C: [['warn', CHECK, 'Scans not read: no <intensities> or <counts> (2 scans).'], ['info', READ, SCANS('two2.xrdml')]], D: [['warn', CHECK, NOT('two.xrdml')]] });
     // (an info bar said to be 2 rows taller than it is: the row above it is the image's)
     const w = n => tif(n, { W: 60, H: 50, strip: 6, sign: n, seed: 3, extraMain: 'ImageStripSize=8\r\n' });
     const BAR = n => `${n}: the row under the image (row 43) is not the info bar's uniform border: the bar may not be where Tescan puts it, so check the image's bottom edge.`;
