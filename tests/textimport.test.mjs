@@ -10,10 +10,14 @@
    a monochromator, the radius, the Sollers, each assumption said); xrd-model.js reading a text
    file with its options (read once a bytes and options, an XRDML file whatever they are), the
    patterns whose reading other options change and their Rietveld results cleared, what the
-   Import Options window says; EPR's reading (epr-model.js readText): a Bruker-like export, the
-   field in G, mT or T, the frequency from the header or typed, no unit refused and read as the
-   unit set, a Bruker-style header, the columns, a row of its own, what is said of it, a
-   project's. Every file here is made up. The pages: tests/textimportui.test.mjs. */
+   Import Options window says; v646: a UXD file of counts alone (its 2θ from its header, one or
+   several counts a line, _2THETA, _CPS, a _STEPCOUNT unlike, two ranges, refused for want of its
+   start or step), a RAS file through its attenuator (its factors applied and weighed, as an esd
+   set, a factor not positive), an x in d or Q (named by its header, with and without a wavelength,
+   sorted with its esd, past 180°, in nm⁻¹, pyFAI's, set in Import Options); EPR's reading
+   (epr-model.js readText): a Bruker-like export, the field in G, mT or T, the frequency from the
+   header or typed, no unit refused and read as the unit set, a Bruker-style header, the columns, a
+   row of its own, what is said of it, a project's. Every file here is made up. The pages: tests/textimportui.test.mjs. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readBlock, keyValues, textLines, textReader } from '../textdata.js';
@@ -23,7 +27,7 @@ import * as XT from '../xrd-text.js';
 import * as M from '../xrd-model.js';
 import { readXrdmlScanText } from '../xrd-instr.js';
 import * as EPR from '../epr-model.js';
-import { xrdml, xyText, eprText } from './fixtures.mjs';
+import { xrdml, xyText, eprText, ATT } from './fixtures.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c=> ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const enc = t => new TextEncoder().encode(t);
@@ -91,11 +95,11 @@ test('XRPD: text files of every common form, their columns, unit and weights, wh
   sc = one('; (c) Bruker\n_WL1=1.540600\n_WL2=1.544390\n_WLRATIO=0.500000\n_STEPTIME=2.0\n_SAMPLE=\'ZnO\'\n_2THETACPS\n' + R.map(([t, c])=> `${t} ${c/2}`).join('\n'));
   assert.deepEqual([sc.instr.lam1, sc.instr.lam2, sc.rate, sc.varMul[0], sc.sample], [1.5406, 1.54439, true, 0.5, 'ZnO']);
   assert.match(sc.notes[0], /in counts per second, the weights from 2 s a point$/);
-  assert.match(one('_WL1=1.5406\n_COUNTS\n1 2 3 4\n5 6 7 8\n').error, /UXD file of counts alone/);
-  // Rigaku's RAS: its wavelengths and anode, its third column (the attenuator's) not read
+  // (a UXD file of counts alone, v646: below)
+  // Rigaku's RAS: its wavelengths and anode, its third column the attenuator's factor (v646; all 1 here: nothing changed)
   sc = one('*RAS_DATA_START\n*RAS_HEADER_START\n*HW_XG_TARGET_NAME "Co"\n*HW_XG_WAVE_LENGTH_ALPHA1 "1.788965"\n*HW_XG_WAVE_LENGTH_ALPHA2 "1.792850"\n*HW_XG_WAVE_LENGTH_BETA "1.620790"\n*RAS_HEADER_END\n*RAS_INT_START\n'
     + R.map(([t, c])=> `${t} ${c} 1.0000`).join('\n') + '\n*RAS_INT_END\n*RAS_DATA_END\n');
-  assert.deepEqual([sc.instr.anode, sc.instr.lam1, sc.instr.lam2, sc.x.length, sc.varMul], ['Co', 1.788965, 1.79285, 400, null]);
+  assert.deepEqual([sc.instr.anode, sc.instr.lam1, sc.instr.lam2, sc.x.length, sc.varMul, sc.y], ['Co', 1.788965, 1.79285, 400, null, R.map(r=> r[1])]);
   // a wavelength alone: one line, no Kα₂
   sc = one('# Wavelength: 0.72932\n' + R.map(r=> r.join('\t')).join('\n'));
   assert.deepEqual([sc.instr.lam1, sc.instr.lam2, sc.instr.ratio], [0.72932, 0.72932, 0]);
@@ -211,6 +215,95 @@ test('XRPD: a text file read with its options (xrd-model.js), once a bytes and o
   const files = filesHtml([{ name: 'a<b>.xy', read: 'r', own: XT.OWN }, { name: 'c.xrdml', read: 'r', own: [] }], XT.IMPORT.per, optsIn(XT.IMPORT, null), { esc });
   assert.equal((files.match(/data-part="a&lt;b&gt;.xy"/g) || []).length, XT.OWN.length);
   assert.ok(!files.includes('data-part="c.xrdml"'));
+});
+
+test('XRPD (v646): a UXD file of counts alone, its 2θ from its header; a RAS file through its attenuator; an x in d or Q', ()=>{
+  const xy = n => one(xyText(0, { n }).toString()), near = (a, b, tol)=> a.length === b.length && a.every((v, i)=> Math.abs(v - b[i]) <= tol);
+  // UXD: its 2θ from _START by _STEPSIZE (3501 steps of 0.02° over 10–80°), its counts eight to a line, the fixture's .xy's; its sample, its wavelengths
+  const ref = xy(3501), uxd = xyText(0, { form: 'uxd', n: 3501 }).toString();
+  let sc = one(uxd, X0, 'f.uxd');
+  assert.deepEqual([sc.x.length, sc.y, sc.varMul, sc.rate, sc.sample, sc.instr.lam1, sc.instr.lam2, sc.dropped], [3501, ref.y, null, false, 'perovskite 0', 1.540598, 1.544426, 0]);
+  assert.ok(near(sc.x, ref.x, 1e-9), 'the .xy\'s 2θ');
+  assert.deepEqual(sc.notes, ['read as text: 2θ (°) from _START 10 by _STEPSIZE 0.02, intensities its _COUNTS in counts, the weights from the counts']);
+  // one count a line; _2THETA where there is no _START; per second (_CPS), weighed by _STEPTIME; a _STEPCOUNT unlike the counts, said
+  const L = uxd.trim().split('\r\n'), at = L.indexOf('_COUNTS'), head = L.slice(0, at), body = ref.y.slice(0, 40);
+  sc = one([...head.filter(l=> !/^_START/.test(l)).map(l=> l.replace('_STEPTIME=1.000000', '_STEPTIME=2')), '_CPS', ...body.map(v=> String(v/2))].join('\n'));
+  assert.deepEqual([sc.x.slice(0, 3), sc.y.slice(0, 2), sc.rate, sc.varMul[0]], [[10, 10.02, 10.04], [body[0]/2, body[1]/2], true, 0.5]);
+  assert.deepEqual(sc.notes, ['read as text: 2θ (°) from _2THETA 10 by _STEPSIZE 0.02, intensities its _CPS in counts per second, the weights from 2 s a point', 'its _STEPCOUNT 3501, 40 counts read']);
+  // refused where its header lacks the start or the step, saying which
+  assert.equal(one('_WL1=1.5406\n_STEPSIZE=0.02\n_COUNTS\n1 2 3 4\n').error, 'a Bruker UXD file of counts alone, its 2θ in no column, and no _START (or _2THETA) in its header to build it from');
+  assert.equal(one('_WL1=1.5406\n_COUNTS\n1 2 3 4\n5 6 7 8\n').error, 'a Bruker UXD file of counts alone, its 2θ in no column, and no _START (or _2THETA) nor _STEPSIZE in its header to build it from');
+  assert.equal(one('_START=10\n_STEPSIZE=0\n_COUNTS\n1 2\n').error, 'a Bruker UXD file of counts alone, its 2θ in no column, and no _STEPSIZE in its header to build it from');
+  assert.equal(one('_START=10\n_STEPSIZE=0.02\n_COUNTS\n7\n').error, 'fewer than two counts under its _COUNTS');
+  // two ranges: a pattern each, "range k", each its own scan, unit and time over the file's
+  const two = XT.readXrdText([...head, '_COUNTS', '1 2 3', '4 5', '; (Data for Range number 2)', '_STEPTIME=4', '_STEPSIZE=0.05', '_START=40', '_CPS', '8 9 10'].join('\n'), X0, 'two.uxd');
+  assert.deepEqual(two.map(p=> [p.name, p.x, p.y, p.rate, p.varMul, p.sample, p.instr === two[0].instr]),
+    [['range 1', [10, 10.02, 10.04, 10.06, 10.08], [1, 2, 3, 4, 5], false, null, 'perovskite 0', true], ['range 2', [40, 40.05, 40.1], [8, 9, 10], true, [0.25, 0.25, 0.25], 'perovskite 0', true]]);
+  assert.deepEqual(M.patternsOf('two.uxd', enc('x'), two, '').pats.map(q=> [q.f.name, q.f.label]), [['two.uxd · 1', 'range 1'], ['two.uxd · 2', 'range 2']]);
+  // the text format's decimal mark taken
+  assert.deepEqual(one('_START=10,5\n_STEPSIZE=0,5\n_STEPTIME=1\n_CPS\n1,5 2,5\n', xWith({ text: { dec: ',' } })).x, [10.5, 11]);
+
+  // RAS: its counts times the attenuator's factor where it was in the beam (ATT where the counts passed 2000), weighed by it (var = c·f², varMul f)
+  const ras = xyText(0, { form: 'ras', n: 3501 }).toString(), rows = ras.split('\r\n').filter(l=> /^\d/.test(l)).map(l=> l.split(' ').map(Number));
+  sc = one(ras, X0, 'f.ras');
+  assert.ok(rows.some(r=> r[2] === ATT) && rows[0][2] === 1 && rows.at(-1)[2] === 1, 'the attenuator in mid-scan');
+  assert.deepEqual([sc.x.length, sc.y, sc.varMul, sc.sample], [3501, rows.map(r=> r[1]*r[2]), rows.map(r=> r[2]), 'perovskite 0']);
+  assert.ok(sc.y.every((v, i)=> Math.abs(v - ref.y[i]) <= ATT/2), 'the counts the attenuator cut, back to the .xy\'s');
+  assert.equal(sc.notes[0], 'read as text: 2θ (°) column 1, intensities column 2 in counts (not said by the file), each times its attenuator factor (column 3), the weights from the counts');
+  // the esd's None: still applied; column 3 set as the esd: an esd, no factor; the intensities column 3: neither
+  assert.deepEqual(one(ras, xWith({ esd: 'none' }), 'f.ras').y, sc.y);
+  sc = one(ras, xWith({ esd: '3' }), 'f.ras');
+  assert.deepEqual([sc.y, sc.notes[0]], [rows.map(r=> r[1]), 'read as text: 2θ (°) column 1, intensities column 2 in counts (not said by the file), the weights from the esd in column 3']);
+  assert.match(one(ras, xWith({ y: '3' }), 'f.ras').notes[0], /intensities column 3 in counts \(not said by the file\), the weights from the counts; column 2 not read/);
+  // per second as set: weighed by the time and the factor; a point of no positive factor left out, said
+  assert.deepEqual(one(ras, xWith({ unit: 'cps', time: 2 }), 'f.ras').varMul, rows.map(r=> r[2]/2));
+  sc = one('*RAS_INT_START\n10 5 1\n10.02 6 0\n10.04 7 2\n10.06 8 x\n*RAS_INT_END\n');
+  assert.deepEqual([sc.x, sc.y, sc.notes.slice(1)], [[10, 10.04], [5, 14], ['2 of 4 points left out, their attenuator factor not a positive number']]);
+  assert.equal(XT.readXrdText(ras, X0, 'f.ras').length, 1, 'one pattern: the third column no intensities');
+
+  // d: its header names it; made 2θ at Cu Kα₁, no wavelength in the file (assumed, warned); by rising d, 2θ sorted, each point's esd with it
+  const dRows = xyText(0, { form: 'd', n: 3501 }).toString().split('\r\n').slice(1, -1).map(l=> l.split('\t').map(Number)).reverse();
+  sc = one(xyText(0, { form: 'd', n: 3501 }).toString(), X0, 'f.txt');
+  assert.deepEqual([sc.x.length, sc.y, sc.instr.lam1, sc.instr.lam2], [3501, ref.y, 1.540598, 1.544426]);
+  assert.ok(near(sc.x, ref.x, 1e-4) && sc.x.every((v, i)=> !i || v > sc.x[i - 1]), '2θ the .xy\'s, ascending');
+  assert.ok(sc.varMul.every((m, i)=> Math.abs(m - dRows[i][2]**2/dRows[i][1]) < 1e-9), 'each point\'s esd its own');
+  assert.equal(sc.notes[0], 'read as text: 2θ (°) from d (Å) column 1 (d (Å)) at λ 1.540598 Å, intensities column 2 (Intensity) in counts (not said by the file), the weights from the esd in column 3 (esd)');
+  assert.match(texts(sc)[0], /^warn: No wavelength in the file: Cu Kα assumed/);
+  // a wavelength in its header: made 2θ at it, one line, no warning; a d past 180° and one not positive left out, said
+  const dLam = xyText(0, { form: 'd', n: 3501, lam: 0.72932 }).toString();
+  sc = one(dLam + '0.3\t5\t1\n0.36466\t5\t1\n-2\t5\t1\n', X0, 'f.txt');
+  assert.deepEqual([sc.x.length, sc.instr.lam1, sc.instr.lam2, sc.instr.warnings.length], [3501, 0.72932, 0.72932, 1]);
+  assert.ok(near(sc.x, ref.x, 1e-4));
+  assert.deepEqual(sc.notes.slice(1), ['2 of 3504 points left out, at 2θ = 180° or past it: their d at most λ/2 = 0.36466 Å', '1 of 3504 points left out, their d not positive']);
+  // Q: its header names it (with and without a wavelength), by rising Q; in nm⁻¹ where its unit says so
+  for (const lam of [0, 0.72932]){
+    sc = one(xyText(0, { form: 'q', n: 3501, lam }).toString(), X0, 'f.csv');
+    assert.deepEqual([sc.y, sc.instr.lam1], [ref.y, lam || 1.540598]);
+    assert.ok(near(sc.x, ref.x, 1e-4), 'Q at ' + lam);
+    assert.equal(sc.notes[0], `read as text: 2θ (°) from Q (Å⁻¹) column 1 (Q (1/Å)) at λ ${lam || 1.540598} Å, intensities column 2 (Intensity) in counts (not said by the file), the weights from the counts`);
+  }
+  const qs = xyText(0, { form: 'q', n: 200 }).toString().split('\r\n').slice(1, -1).map(l=> l.split(',').map(Number));
+  sc = one('Q [nm-1];I\n' + qs.map(([q, v])=> `${String(+(q*10).toFixed(5)).replace('.', ',')};${v}`).join('\n'));
+  assert.ok(near(sc.x, xy(200).x, 1e-4), 'Q in nm⁻¹');
+  assert.match(sc.notes[0], /^read as text: 2θ \(°\) from Q \(nm⁻¹\) column 1 \(Q \[nm-1\]\) at λ 1\.540598 Å/);
+  assert.deepEqual(one('Q I\n1 1\n2 2\n9 3\n').notes.slice(1), ['1 of 3 points left out, at 2θ = 180° or past it: their Q at least 4π/λ = 8.15681 Å⁻¹']);
+  assert.equal(one('Q I\n10 1\n20 2\n').error, 'fewer than two points with a 2θ under 180° from their Q at λ 1.540598 Å');
+  // pyFAI's integration: its wavelength in m, its 'Distance Sample to Detector' no sample's name, its q_nm^-1
+  sc = one(['# == pyFAI calibration ==', '# Distance Sample to Detector: 0.1 m', '# Wavelength: 7.2932e-11 m', '#       q_nm^-1             I', ...qs.map(([q, v])=> `${(q*10*1.540598/0.72932).toFixed(6)} ${v}`)].join('\n'));
+  assert.deepEqual([sc.instr.lam1, sc.sample], [0.72932, '']);
+  assert.ok(near(sc.x, xy(200).x, 1e-4), 'pyFAI\'s Q');
+  // the x quantity set (Import Options): d on two bare columns, as set; 2θ on a column its header names d; of 2θ and d named, 2θ, else the one set
+  const bare = dRows.slice(0, 300).map(r=> `${r[0]} ${r[1]}`).join('\n');
+  sc = one(bare, xWith({ xq: 'd' }));
+  assert.deepEqual([sc.x[0] < sc.x[1], sc.y[0]], [true, dRows[0][1]]);
+  assert.match(sc.notes[0], /^read as text: 2θ \(°\) from d \(Å\) column 1, as set, at λ 1\.540598 Å, intensities column 2 in counts/);
+  assert.equal(one('d I\n1 2\n3 4\n', xWith({ xq: 'tt' })).x[0], 1);
+  const both = '2Theta d I\n' + ref.x.slice(0, 50).map((t, i)=> `${t} ${dRows[i][0]} ${ref.y[i]}`).join('\n');
+  assert.match(one(both).notes[0], /^read as text: 2θ \(°\) column 1 \(2Theta\), intensities column 3 \(I\) .*; column 2 not read/);
+  assert.match(one(both, xWith({ xq: 'd' })).notes[0], /^read as text: 2θ \(°\) from d \(Å\) column 2 \(d\), as set, at λ 1\.540598 Å, intensities column 3 \(I\) .*; column 1 not read/);
+  // Import Options: the x quantity among the columns, and a text file's own, first
+  assert.deepEqual([XT.IMPORT.fields.slice(0, 3).map(f=> f.key), XT.IMPORT.fields[1].choices.map(c=> c[0]), XT.OWN], [['tt', 'xq', 'y'], ['', 'tt', 'd', 'q'], ['xq', 'unit', 'time', 'anode', 'lam1']]);
+  assert.match(secsHtml(XT.IMPORT, optsIn(XT.IMPORT, null), 'XRPD', { esc }), /x quantity<\/span>\s*<select[^>]*data-key="xq"/);
 });
 
 test('XRPD: the text reader takes what the text format sets (UTF-16, Windows-1252, a delimiter)', ()=>{

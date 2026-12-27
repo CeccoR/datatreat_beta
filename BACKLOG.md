@@ -42,11 +42,14 @@ was proposed; nothing here is in the code yet.
   radius, Soller slits); else assumed, each assumption said under the pattern on the Rietveld
   card, whose **Import Options…** button there opens the window on its file. A change clears the
   Rietveld results of the patterns whose reading it changes (undone, they come back). The Scherrer
-  card's λ stays its own setting, as for an XRDML file. Left: a UXD file of counts alone (no 2θ
-  column) is refused, not rebuilt from its `_START` and `_STEPSIZE`; a RAS file's third column
-  (its attenuator's factor) is not applied; an x in d-spacing or Q, a synchrotron's linear polarisation, the
-  divergence slit's kind (automatic) and the geometry (transmission) of a text file are not
-  offered (a fixed slit and Bragg–Brentano reflection assumed, said).
+  card's λ stays its own setting, as for an XRDML file. Done in v646 (the user's request): a UXD
+  file of counts alone (no 2θ column) is read, its 2θ built from its `_START` (else `_2THETA`) and
+  `_STEPSIZE`, refused only where its header lacks them, saying which; a RAS file's third column,
+  its attenuator's factor, is applied (the counts × the factor, the weights so); an x in d (Å) or
+  Q (Å⁻¹), named by the header or set in Import Options (*x quantity*), is made 2θ at the
+  instrument's Kα₁, the points past 180° left out, said. Left: the divergence slit's kind
+  (automatic) and the geometry (transmission) of a text file are not offered (a fixed slit and
+  Bragg–Brentano reflection assumed, said).
 
 - **Kα1/Kα2 separation without fitting, through the standard.** The classic FWHM is
   measured on the unresolved Kα1+Kα2 doublet, whose splitting grows with angle

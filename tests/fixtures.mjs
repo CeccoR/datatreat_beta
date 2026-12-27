@@ -76,16 +76,39 @@ export function xrdml(k = 0, o = {}){
    header; 'xye', a third, √counts; 'csv', as PANalytical's HighScore writes it (its measurement's
    conditions, the anode, Kα₁, Kα₂, their ratio and the goniometer's radius among them, then the
    scan's points under Angle,Intensity); 'cps', the intensities per second over a header naming
-   them, a decimal comma and ';' (each point counted `t` s). */
-export function xyText(k = 0, { form = 'xy', t = 2, ...o } = {}){
-  const { lo, hi, n, y } = perovskite(k, o), x = i => (lo + (hi - lo)*i/(n - 1)).toFixed(4);
+   them, a decimal comma and ';' (each point counted `t` s); v646, the forms of FORMS (`lam` the
+   wavelength a d or Q file's header writes). */
+export function xyText(k = 0, { form = 'xy', t = 2, lam = 0, ...o } = {}){
+  const p = perovskite(k, o), { lo, hi, n, y } = p, tt = i => lo + (hi - lo)*i/(n - 1), x = i => tt(i).toFixed(4);
+  if (FORMS[form]) return crlf(FORMS[form]({ k, ...p, tt, x, lam }));
   const rows = form === 'cps' ? y.map((v, i)=> `${x(i).replace('.', ',')};${String(+(v/t).toFixed(3)).replace('.', ',')}`)
     : y.map((v, i)=> [x(i), v, ...(form === 'xye' ? [Math.sqrt(Math.max(v, 1)).toFixed(3)] : [])].join(form === 'csv' ? ',' : ' '));
   const head = form === 'csv' ? ['[Measurement conditions:]', 'File name,C:\\XRD\\s.xrdml', 'Sample identification,perovskite ' + k, 'Anode material,Cu',
     'K-Alpha1 wavelength,1.540598', 'K-Alpha2 wavelength,1.544426', 'Ratio K-Alpha2/K-Alpha1,0.5', 'K-Beta wavelength,1.39225', 'Goniometer radius,240.00', '[Scan points]', 'Angle,Intensity']
     : form === 'cps' ? ['2Theta;Intensity (cps)'] : [];
-  return Buffer.from([...head, ...rows].join('\r\n') + '\r\n', 'utf8');
+  return crlf([...head, ...rows]);
 }
+const crlf = lines => Buffer.from(lines.join('\r\n') + '\r\n', 'utf8');
+/* xyText's forms of v646 (xrd-text.js), the lines of each from the perovskite's pattern (k, lo,
+   hi, n, y), its 2θ tt(i) (x(i) as written) and a wavelength lam: 'uxd', a Bruker UXD file of counts alone, its scan in its header
+   (_START, _2THETA, _STEPSIZE, _STEPCOUNT) over its _COUNTS, eight to a line; 'ras', a Rigaku RAS
+   file through its automatic attenuator, the factor in its third column ATT where the counts pass
+   2000 (the counts written cut by it, rounded, as measured), 1 elsewhere; 'd' and 'q', the x in d
+   (Å, by rising d: 2θ falling, an esd column beside, √counts) or Q (Å⁻¹) under a header naming
+   it, made at the wavelength lam written in the header, else (none written) at Cu Kα₁. */
+export const ATT = 10.05;
+const FORMS = {
+  uxd: ({ k, lo, hi, n, y })=> ['; (c) Bruker AXS, made up', `_SAMPLE='perovskite ${k}'`, `_WL1=${L1}`, `_WL2=${L2}`, '_WLRATIO=0.500000', '; (Data for Range number 1)', "_DRIVE='COUPLED'",
+    '_STEPTIME=1.000000', `_STEPSIZE=${+((hi - lo)/(n - 1)).toFixed(6)}`, `_START=${lo}`, `_2THETA=${lo}`, `_THETA=${lo/2}`, `_STEPCOUNT=${n}`, '_COUNTS',
+    ...Array.from({ length: Math.ceil(n/8) }, (_, j)=> y.slice(8*j, 8*j + 8).map(v=> String(v).padStart(8)).join(''))],
+  ras: ({ k, y, x })=> ['*RAS_DATA_START', '*RAS_HEADER_START', `*FILE_SAMPLE "perovskite ${k}"`, '*HW_XG_TARGET_NAME "Cu"', `*HW_XG_WAVE_LENGTH_ALPHA1 "${L1}"`, `*HW_XG_WAVE_LENGTH_ALPHA2 "${L2}"`,
+    '*HW_XG_WAVE_LENGTH_BETA "1.392250"', '*HW_ATTENUATOR_AUTOMODE "1"', '*RAS_HEADER_END', '*RAS_INT_START',
+    ...y.map((v, i)=> v > 2000 ? `${x(i)} ${Math.round(v/ATT)} ${ATT.toFixed(4)}` : `${x(i)} ${v} 1.0000`), '*RAS_INT_END', '*RAS_DATA_END'],
+  d: ({ y, tt, lam })=> [...(lam ? [`# Wavelength: ${lam}`] : []), 'd (Å)\tIntensity\tesd',
+    ...y.map((v, i)=> `${((lam || L1)/(2*Math.sin(tt(i)*Math.PI/360))).toFixed(6)}\t${v}\t${Math.sqrt(Math.max(v, 1)).toFixed(3)}`).reverse()],
+  q: ({ y, tt, lam })=> [...(lam ? [`Wavelength,${lam}`] : []), 'Q (1/Å),Intensity',
+    ...y.map((v, i)=> `${(4*Math.PI*Math.sin(tt(i)*Math.PI/360)/(lam || L1)).toFixed(6)},${v}`)],
+};
 // The perovskite's pattern (xrdml's, xyText's): its range, points and counts.
 function perovskite(k, { n = 5384, a = 3.905*(1 - 0.00035*k), seed = 101 + k, lo = 10, hi = 80, refl = PEROV } = {}){
   const r = rng(seed), y = new Array(n);

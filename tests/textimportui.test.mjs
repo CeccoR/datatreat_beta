@@ -10,7 +10,9 @@
    text file; the project opened again with its options; at a phone's width, no sideways
    scroll. EPR: text spectra beside a pair, their unit and frequency from their header or Import
    Options (a file's own frequency bringing the g axis back), one of no unit loaded as the unit is
-   set, the project opened again. Every file here is made up. The readers in Node:
+   set, the project opened again. XRPD, v646: a pattern in Q by its header, one in d by its own x
+   quantity, then 2θ for all, undone; a UXD file of counts alone and a RAS file through its
+   attenuator, each said. Every file here is made up. The readers in Node:
    tests/textimport.test.mjs. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -181,6 +183,42 @@ test('XRPD: a text file refused, loaded as its own time is set; the standard a t
     assert.ok(m.l >= 0 && m.r <= m.w && m.sw <= m.w && m.inner === 0, JSON.stringify(m));
     assert.deepEqual(ph.errors, []);
   } finally { await ph.close(); }
+});
+
+test('XRPD (v646): a pattern in Q by its header, one in d by the x quantity set in Import Options (its own, then for all), a UXD file of counts alone, a RAS file through its attenuator', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    await openModule(page, 'xrd');
+    const R = { n: 601, lo: 20, hi: 50 }, d = xyText(1, { form: 'd', ...R }).toString().trim().split('\r\n').slice(1).map(l=> l.split('\t').slice(0, 2).join(' '));
+    await drop(page, 'xrd', [file('q.csv', xyText(0, { form: 'q', lam: 0.72932, ...R })), file('bare.xy', Buffer.from(d.join('\n') + '\n')), file('c.uxd', xyText(2, { form: 'uxd', ...R })), file('a.ras', xyText(3, { form: 'ras', ...R }))], 4);
+    const range = f => [+f.x[0].toFixed(3), +f.x.at(-1).toFixed(3), f.x.length], [d0, d1] = [d[0], d.at(-1)].map(l=> +(+l.split(' ')[0]).toFixed(3));
+    let st = await moduleState(page, 'xrd', true);
+    assert.deepEqual(st.files.map(f=> [f.name, f.label, range(f)]), [['q.csv', 'q', [20, 50, 601]], ['bare.xy', 'bare', [d0, d1, 601]], ['c.uxd', 'perovskite 2', [20, 50, 601]], ['a.ras', 'perovskite 3', [20, 50, 601]]]);
+    assert.ok(st.files[3].varMul.some(m=> m > 1), 'the attenuator\'s factors in the weights');
+    const said = await page.locator('#xrdAlerts').innerText();
+    assert.match(said, /q\.csv: read as text: 2θ \(°\) from Q \(Å⁻¹\) column 1 \(Q \(1\/Å\)\) at λ 0\.72932 Å, intensities column 2 \(Intensity\)/);
+    assert.match(said, /c\.uxd: read as text: 2θ \(°\) from _START 20 by _STEPSIZE 0\.05, intensities its _COUNTS in counts, the weights from the counts\./);
+    assert.match(said, /a\.ras: read as text: 2θ \(°\) column 1, intensities column 2 in counts \(not said by the file\), each times its attenuator factor \(column 3\), the weights from the counts\./);
+    // Import Options: the x quantity for all, and a text file's own; bare.xy's own d: its 2θ 20–50°, said; undone, its d again
+    await page.click('#xrdImportOpts'); await page.waitForSelector(IO);
+    assert.deepEqual(await page.$$eval(`${IO} [data-part="mod"][data-key="xq"] option`, os=> os.map(o=> [o.value, o.textContent])), [['', 'Automatic'], ['tt', '2θ (°)'], ['d', 'd (Å)'], ['q', 'Q (Å⁻¹)']]);
+    assert.equal(await page.locator(`${IO} [data-part="bare.xy"][data-key="xq"]`).count(), 1);
+    await setField(page, 'bare.xy', 'xq', 'd');
+    st = await moduleState(page, 'xrd', true);
+    assert.deepEqual([range(st.files[1]), st.importOpts], [[20, 50, 601], { per: [{ name: 'bare.xy', xq: 'd' }] }]);
+    assert.match(await page.locator(`${IO} .io-file[data-file="bare.xy"] .io-read`).innerText(), /^2θ 20–50° \(601 points\); read as text: 2θ \(°\) from d \(Å\) column 1, as set, at λ 1\.540598 Å/);
+    // 2θ for all: q.csv's Q read as 2θ, bare.xy's own d kept; undone, Q again
+    await setField(page, 'mod', 'xq', 'tt');
+    st = await moduleState(page, 'xrd', true);
+    assert.deepEqual([range(st.files[0])[0] < 3, range(st.files[1])], [true, [20, 50, 601]]);
+    await page.keyboard.press('Escape'); await settle(page);
+    await undo(page); await settle(page);
+    assert.deepEqual(range((await moduleState(page, 'xrd', true)).files[0]), [20, 50, 601]);
+    await undo(page); await settle(page);
+    st = await moduleState(page, 'xrd', true);
+    assert.deepEqual([range(st.files[1]), st.importOpts], [[d0, d1, 601], undefined]);
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
 });
 
 test('EPR: text spectra beside a pair, their unit and frequency from their header or Import Options; one refused loaded as the unit is set; kept with the project', async ()=>{

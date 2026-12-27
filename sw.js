@@ -1,6 +1,6 @@
 /* DataTreat service worker — cache-first offline app shell.
    Bump CACHE when any precached asset changes to force a refresh. */
-const CACHE = 'datatreat-v645';
+const CACHE = 'datatreat-v646';
 const ASSETS = [
   './',
   './index.html',
