@@ -1127,7 +1127,8 @@ const GRIPS = '.drag-handle, .fpart-grip';
 /* A list's rows given their menu (v585, out of v579's trace list's own): `box` the element
    they are in (its listeners, delegated: wired once a box, off with o.signal), o.rows their
    selector, o.items(row) a row's items (rowMenu's form, menuHtml's fields; none or empty: no
-   menu), o.press(row, ctl) the control an item presses (none: nothing), o.label(row) the
+   menu), o.press(row, ctl) the control an item presses (none: nothing), or o.act(row, ctl) what
+   it does where it presses no control of the row (the tab bar's menu, v642), o.label(row) the
    menu's name; o.home the element the rows are looked for in to give the focus back where its
    row is gone (none: box), o.busy() a row or a file dragged by its grip. Its state L: press (a
    press, and whether it began in a text field being typed in: the right button's menu then
@@ -1287,15 +1288,19 @@ function closeRowMenu(){
   if (row.isConnected) row.focus({ preventScroll: true });
   else focusRowAt(L, i);
 }
-/* An item chosen: the menu closed, its row's control pressed (a row no longer in the page:
-   nothing). The list drawn again by it, the focus goes to the row in its place (after a
-   removal the next, or the last). */
+/* An item chosen: the menu closed, its row's control pressed, or its act done (a row no longer
+   in the page: nothing). The list drawn again by it, the focus goes to the row in its place
+   (after a removal the next, or the last). */
 function pickRowItem(ctl){
   const { row, L, i } = rowMenuOn;
   closeRowMenu();
-  const c = row.isConnected && L.o.press(row, ctl);
-  if (!c) return;
-  c.click();
+  if (!row.isConnected) return;
+  if (L.o.act) L.o.act(row, ctl);
+  else {
+    const c = L.o.press(row, ctl);
+    if (!c) return;
+    c.click();
+  }
   if (!row.isConnected && document.activeElement === document.body) focusRowAt(L, i);
 }
 

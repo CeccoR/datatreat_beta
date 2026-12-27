@@ -881,6 +881,7 @@ function renderTabs(){
     el.dataset.id = t.id;
     el.setAttribute('role', 'tab');
     el.setAttribute('aria-selected', on ? 'true' : 'false');
+    el.setAttribute('aria-haspopup', 'menu');   // (its menu: sessions.js, v642)
     el.title = tech + ' · ' + t.title + (t.dirty ? ' *' : '') + (t.conflict ? ' · not saved: ' + conflictWhy(t.conflict) : '');
     const label = document.createElement('span');
     label.className = 'ptab-label';
@@ -1026,6 +1027,7 @@ function initBar(){
 const TAB_GAP = 6;   // matches .tab-bar gap
 let _drag = null;
 let _dragMoved = false;
+const tabDragged = ()=> !!(_drag && _drag.moved);   // (a tab's menu none meanwhile: sessions.js)
 function initDrag(bar){
   bar.addEventListener('pointerdown', e=>{
     if (e.button !== 0) return;
@@ -1132,6 +1134,16 @@ async function requestClose(id){
     if (t.dirty) return;   // (changed while it was written, v517: the change is kept, unsaved)
   }
   closeTab(id);
+}
+/* Several tabs closed (a tab's menu: Close others, Close tabs to the right, Close all;
+   sessions.js, v642), one after the other, each as its × closes it (requestClose: asked about its
+   job and its unsaved changes; one kept by the answer stays, the next asked all the same). The
+   tab on show the last, so that none put on show by a close is woken only to be closed: the one
+   before it then, one kept. */
+async function closeTabs(ids){
+  const shown = ids.includes(_activeId) ? _activeId : null;
+  for (const id of ids) if (id !== shown) await requestClose(id);
+  if (shown) await requestClose(shown);
 }
 
 // Home technique cards: each opens a blank project of that technique in a new tab. They,
@@ -1311,7 +1323,7 @@ async function discardTab(t){
 })();
 
 export { TABS, UNTITLED, activeTab, tabById, tabByProject, openTab, activateTab, blinkTabs,
-         closeTab, closeKept, reopenTab, setTabTitle, setTabDirty, setTabProject, renderTabs,
+         closeTab, closeTabs, tabDragged, closeKept, reopenTab, setTabTitle, setTabDirty, setTabProject, renderTabs,
          onTabActivated, onTabLoaded, onTabTaken, onCloseSave, onCloseConflict, initTabs, persistTab, persistMoved, owed, isRestoring,
          isLive, ensureLive, notice, notStored, tabOf, stateOf, isEmpty, tabsGoing, conflictOn, discardTab, ask,
          keepLimits as sleepTick, tabsNow, underLoader, restored };

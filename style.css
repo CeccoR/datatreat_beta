@@ -2750,6 +2750,9 @@ table.gco-meths select { width: auto; padding: 2px 4px; }
   transition: background-color 0.14s, color 0.14s;
 }
 .ptab:hover { background: var(--panel2); color: var(--accent); }
+/* A tab whose menu is open (sessions.js, v642; utils.js wireRowMenu, menu-on): lit as under the
+   pointer, the pointer on it or away. */
+.ptab.menu-on:not(.is-on) { background: var(--panel2); color: var(--accent); }
 /* Drag to reorder: the grabbed tab rides above its neighbours and follows the
    cursor (no transform transition so it tracks 1:1), with no shadow. A dragged
    inactive tab wears its hover look at half opacity; the active one keeps its own. */

@@ -9,10 +9,10 @@
 ========================================================= */
 import { MODULES, MODULE_LABELS, esc, moduleStateKey, getModuleState,
          moduleHasData, runCsvExport, confirmBanner, normalizeProjIcons, refreshProjBar, onSectionChange,
-         moduleBusy, onAnyChange, onBytesBack, withState, viewOnlyChange, saveBlob, wireRowMenu, ctlMenu } from './utils.js';
+         moduleBusy, onAnyChange, onBytesBack, withState, viewOnlyChange, saveBlob, wireRowMenu, ctlMenu, goTab, shownSection, X_SVG } from './utils.js';
 import { allProjects, putProject, deleteProject, deleteProjectsNow, putProjectsNow, rehashProject, retitleProject, readProject, exportedProject, uid, encode, decode, park,
          hydrate, sweepSoon, dbBlocked, onDbBlocked, onDbClosing, onDbClosed, onProjectLost, lostAsWent } from './db.js';
-import { TABS, activeTab, tabById, tabByProject, openTab, blinkTabs, closeTab, closeKept, reopenTab, setTabTitle,
+import { TABS, activeTab, activateTab, tabById, tabByProject, openTab, blinkTabs, closeTab, closeTabs, tabDragged, closeKept, reopenTab, setTabTitle,
          setTabDirty, setTabProject, onTabActivated, onTabLoaded, onTabTaken, onCloseSave, onCloseConflict, initTabs,
          persistTab, persistMoved, owed, isRestoring, isLive, ensureLive, notice, notStored, renderTabs,
          stateOf, isEmpty, UNTITLED, underLoader, tabsGoing, conflictOn, discardTab, ask, restored } from './tabs.js';
@@ -714,6 +714,61 @@ document.addEventListener('click', async e=>{
   // The "+" at the tail of the tab bar is a shortcut to the same picker.
   document.addEventListener('click', e=>{ if (e.target.closest('.ptab-add')) openTechniqueModal(); });
 })();
+/* ---- A tab's menu (v642, the user's request) ----
+   A right-click on a tab in the bar, a finger held on it, or the ContextMenu key on its ×: the
+   menu of the lists' rows (utils.js wireRowMenu: its look, keys, place, one open at a time),
+   named by the tab. Its items act on that tab, on show or not, and none puts it on show but
+   Rename: Rename (its name field in the project bar chosen), Save and Save as… (the project
+   bar's; Save greyed on a tab saved and unchanged, both on an empty tab), Show in Projects (its
+   row in the list; greyed for a project never saved); then Close, Close others, Close tabs to
+   the right (greyed on the last tab) and Close all, each tab closed as its × closes it, asked
+   about as it is (tabs.js closeTabs). */
+const tabMenu = t => t && [
+  { ctl: 'rename', label: 'Rename', ic: '' },
+  { ctl: 'save', label: 'Save', ic: document.querySelector('#projectBar .proj-save').dataset.origHtml, disabled: isEmpty(t) || (t.projectId && !t.dirty) },
+  { ctl: 'saveas', label: 'Save as…', ic: document.querySelector('#projectBar .proj-saveas svg').outerHTML, disabled: isEmpty(t) },
+  { ctl: 'show', label: 'Show in Projects', ic: document.querySelector('#nav [data-tab="projects"] svg').outerHTML, disabled: !t.projectId },
+  { sep: true },
+  { ctl: 'close', label: 'Close', ic: X_SVG(15) },
+  { ctl: 'others', label: 'Close others', ic: '', disabled: TABS.length < 2 },
+  { ctl: 'right', label: 'Close tabs to the right', ic: '', disabled: t === TABS[TABS.length - 1] },
+  { ctl: 'all', label: 'Close all', ic: '' },
+];
+const TAB_ACTS = {
+  rename: renameTab,
+  save: t => doSave(t, false),
+  saveas: t => doSave(t, true),
+  show: showInProjects,
+  close: t => closeTabs([t.id]),
+  others: t => closeTabs(TABS.filter(x=> x !== t).map(x=> x.id)),
+  right: t => closeTabs(TABS.slice(TABS.indexOf(t) + 1).map(x=> x.id)),
+  all: ()=> closeTabs(TABS.map(x=> x.id)),
+};
+wireRowMenu(document.getElementById('tabBar'), { rows: '.ptab', busy: tabDragged,
+  items: el => tabMenu(tabById(el.dataset.id)),
+  act: (el, ctl)=>{ const t = tabById(el.dataset.id); if (t) TAB_ACTS[ctl](t); },
+  label: el =>{ const t = tabById(el.dataset.id); return (MODULE_LABELS[t.module] || t.module) + ' · ' + (t.title || UNTITLED); } });
+// Rename: the tab put on show where it is not, its name field chosen, to be typed over (kept as
+// it is typed, as ever).
+function renameTab(t){
+  if (t !== activeTab() || shownSection() !== t.module) activateTab(t.id);
+  const inp = nameInput(t.module);
+  if (inp){ inp.focus(); inp.select(); }
+}
+// Show in Projects: the list on show, the project's row in view and given the focus; the
+// filters let go where they hide it.
+async function showInProjects(t){
+  goTab('projects');
+  await renderList();
+  const row = ()=> document.querySelector('#sessListWrap tr.sess-row[data-id="' + CSS.escape(t.projectId) + '"]');
+  if (!row()){
+    document.getElementById('sessFilterName').value = ''; document.getElementById('sessFilterModule').value = '';
+    await renderList();
+  }
+  const r = row();
+  if (r){ r.scrollIntoView({ block: 'nearest' }); r.focus({ preventScroll: true }); }
+}
+
 // Editing the project name marks a pending change, clears the red "missing name"
 // state, and updates the project-bar visibility (a name alone reveals the buttons).
 // One name field, rebound to the active module — read data-module at event time,

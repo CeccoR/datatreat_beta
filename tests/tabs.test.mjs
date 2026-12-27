@@ -5,7 +5,7 @@
    runs, and is asked about before its tab is closed. A project asked again from the
    Projects list, open already, blinks its tab where it is (v638); one opened from it, in
    the background, blinks its new tab (v639). The tabs past the strip's width page by an
-   arrow at each end (v641). */
+   arrow at each end (v641). A tab's menu, by a right-click or a finger held (v642). */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { start, openModule, loadFiles, saveAs, switchTab, tabLabels, activeLabel, undo, banner, answer, idb, settle, ready, moduleState, MODS } from './helpers.mjs';
@@ -443,6 +443,118 @@ test('the tabs past the strip\'s width: the next arrow at the start, both in the
     a = await arrows(page);
     assert.ok(await page.locator('#tabBar .ptab').count() >= 2, 'two tabs at least fit');
     assert.deepEqual([a.shown, a.max <= 1], [[false, false], true], 'closed till they fit: ' + JSON.stringify(a));
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+/* ---- A tab's menu (v642) ---- */
+const menuOn = page => page.locator('.row-menu').count();
+// The menu's items: [its words, disabled].
+const menuItems = page => page.evaluate(()=> [...document.querySelectorAll('.row-menu [data-ctl]')].map(b=> [b.textContent, b.getAttribute('aria-disabled') === 'true']));
+const tabAt = (page, i)=> page.locator('#tabBar .ptab').nth(i);
+// A tab's item chosen from its menu, opened by a right-click.
+async function pick(page, i, ctl){ await tabAt(page, i).click({ button: 'right' }); await page.click(`.row-menu [data-ctl="${ctl}"]`); await settle(page); }
+const section = page => page.evaluate(()=> document.querySelector('main > .tab.active').id);
+
+test('a tab\'s menu: a right-click opens it on that tab, the tab on show the same; Escape closes it; what does not apply disabled; Save, Show in Projects, Rename, Save as… act on that tab (v642)', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    await twoGc(page);
+    await relabel(page, 'B1');   // (Beta changed)
+    await switchTab(page, 0);
+    // 1) Alpha's (on show, saved): named by it, lit, nothing to save; Beta's menu-less, Alpha on show.
+    await tabAt(page, 0).click({ button: 'right' });
+    assert.equal(await menuOn(page), 1);
+    assert.equal(await page.locator('.row-menu').getAttribute('aria-label'), 'GC · Alpha');
+    assert.deepEqual(await menuItems(page), [['Rename', false], ['Save', true], ['Save as…', false], ['Show in Projects', false], ['Close', false], ['Close others', false], ['Close tabs to the right', false], ['Close all', false]]);
+    assert.deepEqual(await page.evaluate(()=> [...document.querySelectorAll('#tabBar .ptab')].map(el=> el.classList.contains('menu-on'))), [true, false]);
+    // 2) Escape: closed, nothing else.
+    await page.keyboard.press('Escape');
+    assert.deepEqual([await menuOn(page), await activeLabel(page)], [0, 'GC · Alpha']);
+    // 3) Beta's (hidden, changed, the last): Save to make, no tab to its right. Save: Beta saved, Alpha
+    // still on show.
+    await tabAt(page, 1).click({ button: 'right' });
+    assert.deepEqual((await menuItems(page)).filter(x=> x[1]).map(x=> x[0]), ['Close tabs to the right']);
+    await page.click('.row-menu [data-ctl="save"]');
+    await page.waitForFunction(()=> !document.querySelector('#tabBar .ptab-star'));
+    assert.deepEqual([await tabLabels(page), await activeLabel(page)], [['GC · Alpha', 'GC · Beta'], 'GC · Alpha']);
+    // 4) Show in Projects, by the keys: the list on show, Beta's row given the focus.
+    await tabAt(page, 1).click({ button: 'right' });
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=> document.activeElement.matches('tr.sess-row'));
+    assert.deepEqual([await section(page), await page.evaluate(()=> document.activeElement.querySelector('.proj-rename').value)], ['tab-projects', 'Beta']);
+    // 5) Rename, Alpha's behind the list: Alpha on show, its name field chosen, its name selected.
+    await pick(page, 0, 'rename');
+    assert.equal(await section(page), 'tab-gc');
+    assert.deepEqual(await page.evaluate(()=>{ const el = document.activeElement; return [el.classList.contains('project-name-input'), el.value, el.selectionStart, el.selectionEnd]; }), [true, 'Alpha', 0, 5]);
+    assert.equal(await activeLabel(page), 'GC · Alpha');
+    // 6) Save as…, Beta's (hidden): its name offered; a copy of Beta opens on show.
+    await pick(page, 1, 'saveas');
+    assert.equal(await page.inputValue('#projSaveAsInput'), 'Beta');
+    await page.fill('#projSaveAsInput', 'Beta copy'); await page.click('#projSaveAsOk');
+    await tabCount(page, 3);
+    assert.equal(await activeLabel(page), 'GC · Beta copy');
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+test('a tab\'s menu: Close, Close others, Close tabs to the right and Close all close as its ×, each tab asked about as it is, one kept by the answer staying; the tab on show closed last (v642)', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    await twoGc(page);
+    await relabel(page, 'B1');   // (Beta changed)
+    await openModule(page, 'gc'); await loadFiles(page, 'gc', [env.fx.files.gc[0]]);   // (never saved)
+    await openModule(page, 'tauc');   // (empty, on show)
+    assert.deepEqual(await tabLabels(page), ['GC · Alpha', 'GC · Beta*', 'GC · Untitled project*', 'UV-Vis DRS · Untitled project']);
+    // 1) Close tabs to the right of Alpha: Beta asked, kept (×); the untitled GC asked, not saved; the
+    // empty one on show closed last, unasked: on show the one before it, Beta.
+    await pick(page, 0, 'right');
+    assert.equal((await banner(page)).text, 'Save “Beta” before closing?');
+    await answer(page, 'x');
+    assert.equal((await banner(page)).text, 'Save “Untitled project” before closing?');
+    await answer(page, 'alt');
+    await tabCount(page, 2);
+    assert.deepEqual([await tabLabels(page), await activeLabel(page)], [['GC · Alpha', 'GC · Beta*'], 'GC · Beta*']);
+    // 2) Close others of Alpha: Beta (on show) asked, saved, closed; Alpha on show.
+    await pick(page, 0, 'others');
+    assert.equal((await banner(page)).text, 'Save “Beta” before closing?');
+    await answer(page, 'ok');
+    await tabCount(page, 1);
+    assert.equal(await activeLabel(page), 'GC · Alpha');
+    assert.ok(await page.evaluate(async ()=> JSON.stringify((await (await import('./db.js')).allProjects()).find(r=> r.title === 'Beta').state).includes('B1')), 'Beta saved with its change');
+    // 3) Close, an empty tab's: closed, unasked, the one before it on show.
+    await openModule(page, 'gc'); await loadFiles(page, 'gc', [env.fx.files.gc[1]]);
+    await openModule(page, 'xrd');
+    await pick(page, 2, 'close');
+    await tabCount(page, 2);
+    assert.equal(await activeLabel(page), 'GC · Untitled project*');
+    // 4) Close all, from Alpha's: Alpha closed unasked, the untitled one (on show, last) asked, not saved: Home.
+    await pick(page, 0, 'all');
+    assert.equal((await banner(page)).text, 'Save “Untitled project” before closing?');
+    await answer(page, 'alt');
+    await tabCount(page, 0);
+    assert.equal(await section(page), 'tab-home');
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+test('a tab\'s menu: a finger held on a tab opens it at the finger, the tab on show the same, the click it ends with eaten; an item tapped done (v642)', async ()=>{
+  const { page, ctx, errors, close } = await env.page({ touch: true });
+  try {
+    await openModule(page, 'gc'); await openModule(page, 'tauc');
+    const cdp = await ctx.newCDPSession(page);
+    const b = await tabAt(page, 0).locator('.ptab-label').boundingBox(), p = { x: b.x + b.width/2, y: b.y + b.height/2 };
+    const touch = (type, q)=> cdp.send('Input.dispatchTouchEvent', { type, touchPoints: q ? [{ x: q.x, y: q.y, id: 1 }] : [] });
+    await touch('touchStart', p); await page.waitForTimeout(750); await touch('touchEnd'); await settle(page);
+    assert.equal(await menuOn(page), 1, 'held: the menu');
+    const m = await page.locator('.row-menu').boundingBox();
+    assert.ok(Math.abs(m.x - p.x) < 1 && Math.abs(m.y - p.y) < 1, 'at the finger: ' + JSON.stringify([m, p]));
+    assert.equal(await page.locator('.row-menu').getAttribute('aria-label'), 'GC · Untitled project');
+    assert.equal(await activeLabel(page), 'UV-Vis DRS · Untitled project', 'the tab on show the same');
+    const it = await page.locator('.row-menu [data-ctl="others"]').boundingBox();
+    await page.touchscreen.tap(it.x + it.width/2, it.y + it.height/2); await settle(page);
+    assert.deepEqual([await tabLabels(page), await activeLabel(page)], [['GC · Untitled project'], 'GC · Untitled project']);
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });
