@@ -46,8 +46,8 @@
      is none from v588: oldprojects.test.mjs.) With no standards, the drop zone alone, nothing of
      the standards removed left in the window, hidden or not (v588).
    - No standards: the GC software's scale taken over (k = median of area/table value), said
-     in an info alert in Integration (its message alone) and in the rate card, the file's k
-     under its Peaks, the units said plainly, no superscript.
+     in the rate card (each sample's k; v644 nothing there of samples on the standards), the
+     file's k under its Peaks, the units said plainly, no superscript.
    - The rates from the re-integrated values against a hand calculation from the known areas.
    - No sample (v569): every table left out, or removed with raw chromatograms left: the
      Production Rate card as one that never had any, no CSV of its. After a Stop (v569):
@@ -1048,9 +1048,9 @@ test('calibration: standards typed by hand, free and zero intercept, %mol and pp
     assert.match(await line('h2'), /n = 2/);
     await m.locator('input[data-j="1"][data-g="on"]').check(); await settle(page);
     await page.keyboard.press('Escape'); await settle(page);
-    // The rates: from the re-integration, calibrated by the standards, the times from the table.
-    const ra = (await alerts(page, '#tab-gc .gc-src')).join(' ');
-    assert.ok(ra.includes('cal: H₂ calibrated by the standards; O₂ calibrated by the standards'), ra);
+    // The rates: from the re-integration, calibrated by the standards, the times from the table:
+    // the normal case, nothing said (v644: to v643 an info, "cal: H₂ calibrated by the standards; …").
+    assert.deepEqual(await alerts(page, '#tab-gc .gc-src'), []);
     let z = await zip(page);
     const raw = z['gc_raw.csv'], A = column(raw, 'H2 area [cal]').slice(1).map(num), c = column(raw, 'H2 reintegrated (%mol) [cal]').slice(1).map(num);
     assert.ok(column(raw, 'H2 source [cal]').slice(1).every(s=> s === 'reintegrated, calibrated by the standards'));
@@ -1371,7 +1371,7 @@ test('no standards: the GC software\'s scale taken over (k, the median of area/t
     assert.ok(Math.abs(k - med) < 1e-4*med, `k ${k}, by hand ${med}`);
     assert.ok(column(integ, 'H2 source').every(s=> s.startsWith('transfer (k = ')));
     const ra = (await alerts(page, '#tab-gc .gc-src')).join(' ');
-    assert.ok(ra.includes('H₂ by the GC software\'s scale (k = ') && ra.includes('The GC software\'s scale (k): its risks are in the instructions of '), ra);
+    assert.match(ra, /^Concentrations from the GC software's scale \(k\), no standards: sw: H₂ k = [\d.]+, O₂ k = [\d.]+\. The GC software's scale \(k\): its risks are in the instructions of Integration\.$/, ra);
     // Area / k: the table's scale, so the table's rates within the fit's noise.
     const mean = z['mean_rates.csv'][1], want = meanRate(tableRows(1.1).map(r=> r[0]));
     assert.ok(Math.abs(num(mean[2]) - want) < 0.01*want, `H₂ ${mean[2]} for ${want}`);

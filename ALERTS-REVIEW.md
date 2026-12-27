@@ -531,3 +531,12 @@ GC, regola dell'utente (research/gc-negpeaks, round 1–5): le aree di H₂ e O�
 | Finestra Calibration, tabella degli standard | `{area}` | `0 · n.d.` col tooltip di Peaks | grigio |
 | Finestra Calibration, riga del fit sotto il grafico | `{gas}: area {A} ± {sd}, χ²r {x}` | per un gas non rilevato `{gas}: area 0 · not detected · < {U}, χ²r {x}` | grigio |
 | integration.csv | `H2 area`, … | `H2 area` (0 se non rilevato), `H2 detected` (yes/no), `H2 threshold (area)`, `H2 upper limit (area)`, …, `H2 (%mol)` (0 se non rilevato), `H2 upper limit (%mol)`; lo stesso per O2 | — |
+
+## Dopo (v644)
+
+GC, richiesta dell'utente: l'info in testa a una Production Rate che diceva, campione per campione, come ogni gas ri-integrato diventa una concentrazione descriveva il caso normale (ri-integrati dai cromatogrammi grezzi, calibrati dagli standard), quindi è tolta. Resta solo il ripiego, la scala del software GC (k): la card Integration lo dice solo per un metodo senza standard quando un altro ne ha (`Standards count only for the files of their own injection method: …`), non quando non c'è nessuno standard né per un gas senza standard in un metodo che ne ha; Peaks dà il k del solo file mostrato. Error e warn della card come prima.
+
+| Cosa | Prima (v643) | Dopo (v644) | Tipo |
+|---|---|---|---|
+| Production Rate, campioni calibrati dagli standard | `H₂ and O₂ re-integrated from the raw chromatograms ({card}), the times from the tables:` + `{campione}: H₂ calibrated by the standards; O₂ calibrated by the standards` | niente detto | — |
+| Production Rate, campioni sulla scala del software GC | nella stessa info `{campione}: H₂ by the GC software's scale (k = {k}); …`, poi `The GC software's scale (k): its risks are in the instructions of {card}.` | `Concentrations from the GC software's scale (k), no standards:` + `{campione}: H₂ k = {k}, O₂ k = {k}.` (più campioni sugli stessi gas: una riga chiusa, `H₂ and O₂ ({n} samples).`, aperta coi k di ognuno), poi la riga dei rischi com'era | info |

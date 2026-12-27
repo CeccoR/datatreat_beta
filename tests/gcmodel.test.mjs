@@ -667,9 +667,20 @@ test('the cards\' markup, the parameter table and the alerts, every label escape
   const d = { label: 'S<1>', color: '#f00"', gas: { h2: {}, o2: {} } };
   assert.equal(H.gasLegendHtml(d, M.GASES, HU), '<span><i style="background:#f00&quot;"></i>S&lt;1&gt; H₂</span><span><i class="mk-dash" style="color:#f00&quot;"></i>S&lt;1&gt; O₂</span>');
   const src = H.srcAlertsHtml([{ label: 'A', src: { gas: { h2: [1] }, how: { h2: 'transfer', o2: 'table' }, why: { o2: 'no <cal>' }, k: { h2: { k: 41234.567 } } } }, { label: 'B', src: { gas: null, why: '2 rows, 3 chromatograms' } }, { label: 'C' }], 'Int <1>', HU);
-  assert.ok(src.includes('re-integrated from the raw chromatograms (Int &lt;1&gt;)') && src.includes('A: H₂ by the GC software&#39;s scale (k = 41235)') && src.includes('A, O₂: no &lt;cal&gt;') && src.includes('B: 2 rows, 3 chromatograms'));
+  assert.ok(src.includes('A: H₂ k = 41235.') && src.includes('A, O₂: no &lt;cal&gt;') && src.includes('B: 2 rows, 3 chromatograms'));
   // (the GC software's scale: where its risks are written, once; v567)
   assert.ok(src.includes('The GC software\'s scale (k): its risks are in the instructions of Int &lt;1&gt;.'));
+  /* v644 (the user's request): the samples calibrated by the standards, the normal case, said no
+     more (to v643 "H₂ and O₂ re-integrated from the raw chromatograms (…), the times from the
+     tables:", a line each); those on the GC software's scale alone, each its k, grouped by their
+     gases (v643). */
+  const cal = { gas: { h2: [1], o2: [1] }, how: { h2: 'cal', o2: 'cal' }, why: {}, k: {} };
+  assert.equal(H.srcAlertsHtml([{ label: 'A', src: cal }, { label: 'B', src: cal }], 'Int', HU), '', 'all on the standards: nothing said');
+  const onK = (label, h2, o2)=> ({ label, src: { gas: { h2: [1], o2: [1] }, how: { h2: h2 ? 'transfer' : 'cal', o2: 'transfer' }, why: {}, k: { ...(h2 ? { h2: { k: h2 } } : {}), o2: { k: o2 } } } });
+  const ks = H.srcAlertsHtml([{ label: 'S', src: cal }, onK('P<1>', 41234.567, 3456.789), onK('Q', 40000, 3500), onK('R', 0, 3333)], 'Int', HU);
+  assert.ok(ks.startsWith('<div class="alert info compact">' + ALERT_ICON.info + 'Concentrations from the GC software\'s scale (k), no standards:<details class="alert-group"'), ks);
+  assert.ok(ks.includes('<summary>H₂ and O₂ (2 samples).</summary><ul class="alert-group-list"><li>P&lt;1&gt;: H₂ k = 41235, O₂ k = 3456.8</li><li>Q: H₂ k = 40000, O₂ k = 3500</li></ul></details>R: O₂ k = 3333.<br>The GC software\'s scale (k): its risks are in the instructions of Int.</div>'), ks);
+  assert.ok(!/calibrated|re-integrated|>S:/.test(ks), 'no line for a sample on the standards');
   // (with samples and no rate, the card says why under it, v567)
   assert.ok(b.includes('id="gc4NoRate"') && H.NO_RATE === 'No rate to show: no sample\'s interval overlaps its injections.');
   assert.equal(H.srcAlertsHtml([{ label: 'C' }], '', HU), '');
@@ -681,7 +692,7 @@ test('the cards\' markup, the parameter table and the alerts, every label escape
   /* v585: said of the card's analysis, worked out again with it: every box compact, with no ×
      (ALERTS-REVIEW.md R1–R3; to v584 the info and the warning the drop zone's, with a × that
      held until the next drawing), each its header first, its lines under it. */
-  assert.equal(src, '<div class="alert info compact">' + ALERT_ICON.info + 'H₂ and O₂ re-integrated from the raw chromatograms (Int &lt;1&gt;), the times from the tables:<br>A: H₂ by the GC software&#39;s scale (k = 41235)<br>The GC software\'s scale (k): its risks are in the instructions of Int &lt;1&gt;.</div>'
+  assert.equal(src, '<div class="alert info compact">' + ALERT_ICON.info + 'Concentrations from the GC software\'s scale (k), no standards:<br>A: H₂ k = 41235.<br>The GC software\'s scale (k): its risks are in the instructions of Int &lt;1&gt;.</div>'
     + '<div class="alert warn compact">⚠ The GC software\'s table used instead of the re-integration (Int &lt;1&gt;):<br>A, O₂: no &lt;cal&gt;<br>B: 2 rows, 3 chromatograms</div>');
   assert.ok(![src, fx].some(h=> /alert-dismiss|close-x|data-dismiss/.test(h)), 'no ×');
 });

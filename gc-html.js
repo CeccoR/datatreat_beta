@@ -325,35 +325,34 @@ export function fileNotes(all, u, tcdOf, x){
     ...by('opened', tables, heldLines(x)), ...by('read', tables, dayMonthLines), ...by('read', tables, altLines)];
 }
 
-/* Where a card's values came from, said at its top (v544): the samples re-integrated, and
-   how each gas is made a concentration (the standards, or the GC software's scale, an info);
-   the samples paired with raw chromatograms that keep their table, and why (a warning); those
-   whose integration failed, with the job's message, an error first (v584: to v583 "not done
-   yet" in the warning, the failure untold). Said of the card's analysis, worked out again with
-   it: compact boxes with no × (ALERTS-REVIEW.md R1–R3; v585: to v584 the info and the warning
-   the drop zone's boxes, with a × that held until the next drawing). Nothing while no sample is
-   paired or no Integration card is above (`name`, that card's). Each sample's line an item (v643,
-   alerts.js groupedLines), the samples said alike grouped, each its k where it has one. */
+/* Where a card's values came from, said at its top (v544): those whose integration failed, with
+   the job's message, an error first (v584: to v583 "not done yet" in the warning, the failure
+   untold); the samples whose concentrations come from the GC software's scale (k), with no
+   standards, each its k, an info (v644, the user's request: to v643 every sample re-integrated,
+   each gas calibrated by the standards too, the normal case, said no more); the samples paired
+   with raw chromatograms that keep their table, and why (a warning). Said of the card's analysis,
+   worked out again with it: compact boxes with no × (ALERTS-REVIEW.md R1–R3; v585: to v584 the
+   info and the warning the drop zone's boxes, with a × that held until the next drawing).
+   Nothing while no sample is paired or no Integration card is above (`name`, that card's). Each
+   sample's line an item (v643, alerts.js groupedLines), the samples said alike grouped. */
 export function srcAlertsHtml(dataTables, name, u){
-  const used = [], kept = [], failed = [], txt = Object.fromEntries(GASES.map(g=> [g.key, gasTxt(g)]));
+  const onK = [], kept = [], failed = [], txt = Object.fromEntries(GASES.map(g=> [g.key, gasTxt(g)]));
   const k5 = v => Number.isFinite(v) ? String(+v.toPrecision(5)) : '?', gas = g => txt[g] || u.esc(g);
-  const how = (s, g)=> s.how[g] === 'cal' ? 'calibrated by the standards' : 'by the GC software\'s scale', kOf = (s, g)=> s.how[g] === 'cal' ? '' : `k = ${k5(s.k[g] && s.k[g].k)}`;
   const item = (d, issue, line, detail)=> ({ line, issue, item: u.esc(d.label), ...(detail ? { detail } : {}), of: 'samples' });
   dataTables.forEach(d=>{
     const s = d.src;
     if (!s) return;
     if (s.failed){ const w = u.esc(failedWhy(s.failed)); failed.push(item(d, w, `${u.esc(d.label)}: ${w}.`)); return; }
     if (!s.gas){ const w = u.esc(s.why); kept.push(item(d, w, `${u.esc(d.label)}: ${w}`)); return; }
-    const re = Object.keys(s.how).filter(g=> s.how[g] !== 'table'), tb = Object.keys(s.how).filter(g=> s.how[g] === 'table');
-    if (re.length) used.push(item(d, re.map(g=> `${gas(g)} ${u.esc(how(s, g))}`).join('; '),
-      `${u.esc(d.label)}: ${re.map(g=> `${gas(g)} ${u.esc(how(s, g))}${kOf(s, g) ? ` (${kOf(s, g)})` : ''}`).join('; ')}`, re.filter(g=> kOf(s, g)).map(g=> `${gas(g)} ${kOf(s, g)}`).join(', ')));
-    tb.forEach(g=>{ const w = u.esc(s.why[g] || 'the table'); kept.push(item(d, `${gas(g)}: ${w}`, `${u.esc(d.label)}, ${gas(g)}: ${w}`)); });
+    const on = how => Object.keys(s.how).filter(g=> s.how[g] === how), tr = on('transfer');
+    // (grouped by the gases on k, each sample its k)
+    if (tr.length){ const ks = tr.map(g=> `${gas(g)} k = ${k5(s.k[g] && s.k[g].k)}`).join(', '); onK.push(item(d, tr.map(gas).join(' and '), `${u.esc(d.label)}: ${ks}.`, ks)); }
+    on('table').forEach(g=>{ const w = u.esc(s.why[g] || 'the table'); kept.push(item(d, `${gas(g)}: ${w}`, `${u.esc(d.label)}, ${gas(g)}: ${w}`)); });
   });
-  // (where the GC software's scale is taken: its risks, which the Integration card's
-  // instructions give, said once; to v566 an info box of that card's, its header alone)
-  if (dataTables.some(d=> d.src && d.src.gas && Object.values(d.src.how).includes('transfer'))) used.push(`The GC software's scale (k): its risks are in the instructions of ${u.esc(name)}.`);
   const head = `The GC software's table used instead of the re-integration (${u.esc(name)}):`;
+  // (the GC software's scale's risks, which the Integration card's instructions give, said once
+  // under its samples; to v566 an info box of that card's, its header alone)
   return (failed.length ? boxHtml('bad', [head, ...failed]) : '')
-    + (used.length ? boxHtml('info', [`H₂ and O₂ re-integrated from the raw chromatograms (${u.esc(name)}), the times from the tables:`, ...used]) : '')
+    + (onK.length ? boxHtml('info', ['Concentrations from the GC software\'s scale (k), no standards:', ...onK, `The GC software's scale (k): its risks are in the instructions of ${u.esc(name)}.`]) : '')
     + (kept.length ? boxHtml('warn', [head, ...kept]) : '');
 }
