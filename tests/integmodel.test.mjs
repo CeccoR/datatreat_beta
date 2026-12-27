@@ -1164,11 +1164,17 @@ test('the markup: the instructions, the card\'s and the window\'s bodies, Window
     'Integrate every file and standard with the windows as edited: all of it changes at once when they are done', 'Integrate the chromatograms not integrated yet', 'Every chromatogram is integrated with these windows']);
   const e = { label: 'L<b>', n: 1, tcd: { name: 't<i>' }, d: { error: 'e<>' } };
   const ah = H.alertsHtml(HU, gasOf, { errs: [e], warn: [{ kind: 'read', e, note: 'line 5, <empty>: left out.' }, { kind: 'alone', e }, { kind: 'out', e, g: 'o2', out: 2, n: 5, lo: 0.02, hi: 0.1, below: true, L: { intercept: -123.456 } }], noStds: [] });
-  for (const s of ['t&lt;i&gt;: e&lt;&gt;', '⚠ Raw chromatograms to check:<br>t&lt;i&gt;: line 5, &lt;empty&gt;: left out.<br>L&lt;b&gt;: 2 of 5',
+  for (const s of ['t&lt;i&gt;: e&lt;&gt;', '⚠ Raw chromatograms to check:<br>t&lt;i&gt;: line 5, &lt;empty&gt;: left out.<br>L&lt;b&gt;: no GC table: shown here, left out of Analysis, with no injection times.<br>L&lt;b&gt;: 2 of 5',
     'L&lt;b&gt;: 2 of 5 injections\' O<sub>2</sub> outside the standards\' range (0.02–0.1 %mol): extrapolated, below the lowest standard, where the intercept (-123.5) weighs most.']) assert.ok(ah.includes(s), s);
-  // (v567: raw chromatograms with no table a grey line here; to check under the drop zone; the GC
-  // software's scale said by the Production Rate cards)
-  assert.ok(ah.endsWith('</div><p class="txt-meta gci-shown">L&lt;b&gt;: shown here, no injection times.</p>') && !ah.includes('software'), ah);
+  // (v645: raw chromatograms with no table to check here too, as under the drop zone; v567–v644 a
+  // grey line; the GC software's scale said by the Production Rate cards)
+  assert.ok(ah.endsWith('most.</div>') && !ah.includes('software') && !ah.includes('txt-meta'), ah);
+  /* several with no table, one closed group of the box, its summary the issue and how many, their
+     names inside (alerts.js groupedLines); one, a line of its own (above) */
+  const alone = ['a<1>', 'b'].map(label=> ({ kind: 'alone', e: { label } }));
+  const gh = H.alertsHtml(HU, gasOf, { errs: [], warn: [{ kind: 'read', e, note: 'n.' }, ...alone], noStds: [] });
+  assert.ok(gh.startsWith('<div class="alert warn compact">⚠ Raw chromatograms to check:<br>t&lt;i&gt;: n.<details class="alert-group" data-group=') && gh.split('<details').length === 2 && !gh.includes(' open>')
+    && gh.endsWith('><summary>No GC table: shown here, left out of Analysis, with no injection times (2 files).</summary><ul class="alert-group-list"><li>a&lt;1&gt;</li><li>b</li></ul></details></div>'), gh);
   assert.equal(H.alertsHtml(HU, gasOf, { errs: [], warn: [], noStds: [] }), '');
   /* v631: the injection methods with files and no standards of their own, while another has some:
      their files take the GC software's scale (k), said in an info box */

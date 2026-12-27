@@ -16,7 +16,7 @@
 ========================================================= */
 import { UNITS, CHI2_HIGH, sig, plural, fin, fitMarks, susMarks, fullName, thumbPoints, levelsOf, windowName, peakName, tcdItem } from './gc-integ-model.js';
 import { INJECTION, CARRIERS, FACTORS_TEXT, vfOf, tauOf } from './gc-inj.js';
-import { boxHtml } from './alerts.js';
+import { boxHtml, lineItem } from './alerts.js';
 
 /* ---- The instructions ---- */
 /* "From the area to the concentration", a box of its own in the card's instructions, as the
@@ -229,27 +229,26 @@ export function calStatusHtml(u, gasOf, x, left, rows){
 function warnLine(u, gasOf, w){
   const e = w.e;
   if (w.kind === 'read') return tcdItem(e.tcd.name, w.note);
+  if (w.kind === 'alone') return lineItem(e.label, 'no GC table: shown here, left out of Analysis, with no injection times');
   const issue = `injections' ${gasOf(w.g).label} outside the standards' range (${sig(w.lo, 3)}–${sig(w.hi, 3)} %mol): extrapolated${w.below ? `, below the lowest standard, where the intercept (${sig(w.L.intercept, 4)}) weighs most` : ''}`;
   return { line: `${u.esc(e.label)}: ${w.out} of ${w.n} ${issue}.`, issue, item: u.esc(e.label), detail: `${w.out} of ${w.n}`, of: 'samples' };
 }
 /* (f: gc-integ-model.js alertFacts's) What the reading of a file said (v615, gc-tcd-read.js:
    lines left out, gaps in the time, points that are no number) is said here, to check, in a
    line after the file's name, as a file that cannot be read is said in the box before it;
-   under the drop zone too (gc-html.js fileNotes). Raw chromatograms with no table are said under
-   the drop zone, to check (gc-html.js pairNotes; to v620 two files of them paired too), and in the
-   file list's tooltip: here a grey line names them (v567: to v566 a third time, in this
-   box). The calibration by the GC software's scale (k) is said in each Production Rate
-   card below, with where its risks are written (to v566 an info box of its header alone).
+   under the drop zone too (gc-html.js fileNotes). Raw chromatograms with no table, which Analysis
+   leaves out, are said to check under the drop zone (gc-html.js pairNotes; to v620 two files of
+   them paired too) and here, and in the file list's tooltip (v645: v567–v644 here a grey line
+   each). The calibration by the GC software's scale (k) is said in each Production Rate card
+   below, with where its risks are written (to v566 an info box of its header alone).
    Compact boxes with no ×: worked out again with the files (v571, ALERTS-REVIEW.md G07: to
    v570 a × took one away until the next drawing); their lines items, grouped by their issue
    (v643, alerts.js groupedLines). */
 export function alertsHtml(u, gasOf, f){
-  const errs = f.errs.map(e=> ({ line: `${u.esc(e.tcd.name)}: ${u.esc(e.d.error)}`, issue: u.esc(e.d.error), item: u.esc(e.tcd.name) })), warn = f.warn.filter(w=> w.kind !== 'alone').map(w=> warnLine(u, gasOf, w));
-  const shown = f.warn.filter(w=> w.kind === 'alone').map(w=> `<p class="txt-meta gci-shown">${u.esc(w.e.label)}: shown here, no injection times.</p>`);
+  const errs = f.errs.map(e=> ({ line: `${u.esc(e.tcd.name)}: ${u.esc(e.d.error)}`, issue: u.esc(e.d.error), item: u.esc(e.tcd.name) })), warn = f.warn.map(w=> warnLine(u, gasOf, w));
   return (errs.length ? boxHtml('bad', ['Raw chromatograms that could not be read:', ...errs]) : '')
     + (warn.length ? boxHtml('warn', ['Raw chromatograms to check:', ...warn]) : '')
-    + boxHtml('info', f.noStds.length ? u.esc(noStdsText(f.noStds)) : '', 'gci-nostds')
-    + shown.join('');
+    + boxHtml('info', f.noStds.length ? u.esc(noStdsText(f.noStds)) : '', 'gci-nostds');
 }
 /* The injection methods with files and no standards while another has some (v631, gc-integ-model.js
    alertFacts's noStds): a standard holds for the split and makeup it was measured with, so it

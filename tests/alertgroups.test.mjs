@@ -82,7 +82,7 @@ const T = Array.from({ length: 200 }, (_, i)=> 250 + 0.5*i);
 const tcd = (name, k)=> ({ name, mimeType: 'text/csv', buffer: Buffer.from(T.map(t=> `${t};${(100*Math.exp(-(((t - 287)/1.5)**2))*(k + 1) + 50*Math.exp(-(((t - 302)/1.5)**2))).toFixed(4)};`).join('\r\n') + '\r\n') });
 const NO_TABLE = 'Raw chromatograms with no table: shown in Integration, left out of Analysis, with no injection times';
 
-test('GC: 14 raw chromatograms with no table, one closed group under the drop zone, the 14 inside; opened, it stays open drawn anew, closed it stays closed; × takes the box', async ()=>{
+test('GC: 14 raw chromatograms with no table, one closed group under the drop zone and one in the Integration card, the 14 inside; opened, it stays open drawn anew, closed it stays closed; × takes the box', async ()=>{
   const { page, errors, close } = await env.page();
   try {
     await openModule(page, 'gc');
@@ -95,6 +95,12 @@ test('GC: 14 raw chromatograms with no table, one closed group under the drop zo
     assert.equal(await group.evaluate(d=> d.open), false, 'closed');
     assert.deepEqual(await group.locator('li').allTextContents(), names, 'the full list inside');
     assert.equal(await group.locator('ul').isVisible(), false);
+    // the Integration card's "to check" too (v645: to v644 a grey line each): one closed group, the
+    // 14 by their labels inside
+    const card = page.locator('#tab-gc .an-card .gci-alerts .alert.warn');
+    await card.waitFor();
+    assert.deepEqual(await card.evaluate(e=> e.innerText.split('\n').map(s=> s.trim()).filter(Boolean)), ['⚠ Raw chromatograms to check:', 'No GC table: shown here, left out of Analysis, with no injection times (14 files).']);
+    assert.deepEqual([await card.locator('details.alert-group').evaluateAll(ds=> ds.map(d=> d.open)), await card.locator('li').allTextContents()], [[false], names.map(n=> n.replace(/\.csv$/, ''))], 'closed, the labels inside');
     // opened by its summary: the list on show; drawn anew (an undo and a redo of the drop, the
     // files included again): a new element, open
     await group.locator('summary').click(); await settle(page);

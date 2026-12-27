@@ -116,7 +116,7 @@ ID della mappa tra parentesi. Fase: 1 file illeggibile, 2 drop zone e testi, 3 c
 | G01 | Date: info `{file}: dates read as day/month.` + warn `{file}: {n} rows left out: their injection date does not exist.` | fatto in v567 |
 | G02 | Righe senza gas → riga a parte `{file}: {n} rows with no gas value left out.` | fatto in v567 |
 | G03 | Export alternativo → `How these files were read:` + `{file}: the alternative export (Inject Time, Amount in ppm).` | fatto in v567 |
-| G04 | Coppie da controllare: warn alla drop zone e tooltip; nella card Integration solo `{label}: shown here, no injection times.` in grigio | fatto in v567 |
+| G04 | Coppie da controllare: warn alla drop zone e tooltip; nella card Integration solo `{label}: shown here, no injection times.` in grigio | fatto in v567; v645: nella card un warn, raggruppato (sotto) |
 | G05 | Sempre `{n} injections in the table, {m} chromatograms`; GC12 rimanda alla card Integration | fatto in v567 |
 | G06 | Un nome: `the GC software's scale (k)`; GI13 via, i rischi nominati nelle righe di GC11 | fatto in v567 |
 | G07–G12 | × che non regge (GI07 GI08), righe ambra → warn compatto, "Suspicious" in un colore, "Method changed" una volta, campi rifiutati (C19) | fatto in v571 (G07: ogni box della card Integration compatto, senza ×) |
@@ -540,3 +540,12 @@ GC, richiesta dell'utente: l'info in testa a una Production Rate che diceva, cam
 |---|---|---|---|
 | Production Rate, campioni calibrati dagli standard | `H₂ and O₂ re-integrated from the raw chromatograms ({card}), the times from the tables:` + `{campione}: H₂ calibrated by the standards; O₂ calibrated by the standards` | niente detto | — |
 | Production Rate, campioni sulla scala del software GC | nella stessa info `{campione}: H₂ by the GC software's scale (k = {k}); …`, poi `The GC software's scale (k): its risks are in the instructions of {card}.` | `Concentrations from the GC software's scale (k), no standards:` + `{campione}: H₂ k = {k}, O₂ k = {k}.` (più campioni sugli stessi gas: una riga chiusa, `H₂ and O₂ ({n} samples).`, aperta coi k di ognuno), poi la riga dei rischi com'era | info |
+
+## Dopo (v645)
+
+GC, richiesta dell'utente: le righe grigie della card Integration, una per ogni cromatogramma grezzo senza tabella (14 file, 14 righe), diventano warn e si raggruppano. Warn, non info: un file così resta fuori dall'analisi, ed è da controllare come sotto la drop zone. Vanno nel box warn che la card ha già, con le parole della drop zone, senza ripetere quelle del titolo del box.
+
+| Cosa | Prima (v644) | Dopo (v645) | Tipo |
+|---|---|---|---|
+| Card Integration, un cromatogramma grezzo senza tabella | grigio `{label}: shown here, no injection times.` | nel warn `Raw chromatograms to check:` `{label}: no GC table: shown here, left out of Analysis, with no injection times.` | warn |
+| Card Integration, due o più | una riga grigia ognuno | nello stesso warn una riga chiusa `No GC table: shown here, left out of Analysis, with no injection times ({n} files).`, aperta coi nomi (le etichette dei file) | warn |

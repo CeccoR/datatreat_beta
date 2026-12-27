@@ -558,6 +558,9 @@ test('raw chromatograms alone: an Integration card, no sample, said; its overvie
     assert.ok(await page.locator('#gcAnalyses').isVisible(), 'the cards shown');
     assert.equal(await page.locator('#tab-gc .an-card').count(), 2);
     assert.ok((await alerts(page)).some(a=> a.includes('alone_TCD.csv: raw chromatograms with no table: shown in Integration, left out of Analysis')));
+    // in the Integration card's "to check" too, one file a line of its own (v645: to v644 a grey line)
+    assert.deepEqual([await alerts(page, '#tab-gc .gci-alerts'), await page.locator('#tab-gc .gci-alerts details').count()],
+      [['⚠ Raw chromatograms to check: alone_TCD: no GC table: shown here, left out of Analysis, with no injection times.'], 0]);
     assert.equal(await page.locator('#tab-gc .an-card').nth(1).locator('.gc-row').count(), 0, 'no sample');
     const card = page.locator('#tab-gc .an-card').nth(0);
     assert.equal(await card.locator('svg.plot[id$="Over"] .plot-label').first().textContent(), 'Injection');
