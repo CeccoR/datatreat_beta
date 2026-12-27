@@ -684,16 +684,15 @@ setTimeout(revealApp, 2500);
 
 /* ---- Open / activate / close --------------------------------------------- */
 // Open a project (or a blank technique) in a NEW tab and focus it. Opening a
-// project that is already open never steals focus: nothing happens, or its tab blinks
-// where it is asked from the Projects list (`blink`, blinkTabs).
+// project that is already open is a no-op: it never steals focus (the tab given back).
 // Any number may be open: only the tabs awake are limited (keepLimits), and one opened in
 // the background is asleep. A tab left is left as it is: its job goes on, hidden (to v517
 // leaving a tab asked to stop its job). (async: its callers await it)
-async function openTab({ module, title, projectId, pbase, state, dirty, focus = true, blink = false }){
+async function openTab({ module, title, projectId, pbase, state, dirty, focus = true }){
   if (!MODULES.includes(module)) return null;
   if (projectId){
     const existing = tabByProject(projectId);
-    if (existing){ if (blink) blinkTabs([existing]); return existing; }
+    if (existing) return existing;   // already open → nothing happens
   }
   // (owed till its record is written: rec null)
   const t = { id: uid(), module, title: title || untitledName(module), projectId: projectId || null, dirty: !!dirty,
@@ -934,12 +933,14 @@ function intoStrip(bar, el){
 
 /* ---- A tab blinking ------------------------------------------------------------
    A project asked from the Projects list, open already, is not opened again: its tab blinks in
-   the bar, so that it is seen where it is (v638: to v637 nothing happened). Three pulses of the
-   accent over 1.2 s, or one glow fading out where the system asks for less motion (style.css
-   .ptab-blink); nothing moves, no tab is put on show, the focus stays where it is. Several asked
-   at once blink together; one out of the strip's view is scrolled into it. Asked again while it
-   blinks, it starts again; the bar drawn anew meanwhile carries it on where it was (blinkOn),
-   the tab put on show stops it. */
+   the bar, so that it is seen where it is (v638: to v637 nothing happened); one opened from the
+   list, in the background, blinks so too (v639: to v638 it did not; sessions.js openProjects).
+   No other tab blinks: one opened on show is seen already, and those restored at load or given
+   back (reopenTab) were asked by no one. Three pulses of the accent over 1.2 s, or one glow
+   fading out where the system asks for less motion (style.css .ptab-blink); nothing moves, no
+   tab is put on show, the focus stays where it is. Several asked at once blink together; one out
+   of the strip's view is scrolled into it. Asked again while it blinks, it starts again; the bar
+   drawn anew meanwhile carries it on where it was (blinkOn), the tab put on show stops it. */
 const BLINK_MS = 1200;   // (style.css .ptab-blink's length)
 const _blinks = new Map();   // (tab id → when its blink began)
 function blinkTabs(list){

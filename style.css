@@ -2790,10 +2790,11 @@ table.gco-meths select { width: auto; padding: 2px 4px; }
 }
 .ptab:hover .ptab-x { opacity: 1; }
 .ptab-x:hover { opacity: 1; }   /* colour comes from the shared X-buttons rule */
-/* A tab blinking (tabs.js blinkTabs, v638): its project asked from the Projects list, open
-   already. Its outline and a veil in the accent, under its label, three pulses over 1.2 s
-   (BLINK_MS); where the system asks for less motion, one glow held, then faded out. On the
-   border it has already and a shadow inside it, so that nothing moves; not on the tab on show. */
+/* A tab blinking (tabs.js blinkTabs): its project asked from the Projects list, open already
+   (v638) or opened now in the background (v639). Its outline and a veil in the accent, under its
+   label, three pulses over 1.2 s (BLINK_MS); where the system asks for less motion, one glow
+   held, then faded out. On the border it has already and a shadow inside it, so that nothing
+   moves; not on the tab on show. */
 .ptab-blink:not(.is-on) { animation: ptab-blink 1.2s ease-in-out; }
 @keyframes ptab-blink {
   0%, 33.3%, 66.7%, 100% { border-color: transparent; box-shadow: inset 0 0 0 100vmax transparent; }

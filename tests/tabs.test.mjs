@@ -3,7 +3,8 @@
    registered by hand), holding no mark of the history, leaves undo doing nothing,
    silently, goes on in its tab left (v518: GC made per tab), which never sleeps while it
    runs, and is asked about before its tab is closed. A project asked again from the
-   Projects list, open already, blinks its tab where it is (v638). */
+   Projects list, open already, blinks its tab where it is (v638); one opened from it, in
+   the background, blinks its new tab (v639). */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { start, openModule, loadFiles, saveAs, switchTab, tabLabels, activeLabel, undo, banner, answer, idb, settle, ready, moduleState } from './helpers.mjs';
@@ -244,7 +245,7 @@ test('a restore that fails: under the loader, then Home, said; one that never en
   } finally { await close(); }
 });
 
-/* ---- A project asked again from the Projects list, open already (v638) ---- */
+/* ---- A project asked from the Projects list: open already (v638), or opened now (v639) ---- */
 // A row of the list pressed by its project's name (its date: not a control).
 const row = (page, name)=> page.locator('#sessListWrap tr.sess-row').filter({ has: page.locator(`input.proj-rename[value="${name}"]`) });
 const pressRow = (page, name)=> row(page, name).locator('td').nth(3).click();
@@ -258,17 +259,21 @@ const where = page => page.evaluate(async ()=> ({ section: document.querySelecto
   shown: (await import('./tabs.js')).tabsNow().find(t=> t.shown).title, focus: !!document.activeElement.closest('#tabBar') }));
 const blinkOver = page => page.waitForFunction(()=> !document.querySelector('#tabBar .ptab-blink'), null, { timeout: 3000 });
 async function toList(page){ await page.click('#nav button[data-tab="projects"]'); await page.waitForSelector('#tab-projects.active'); await settle(page); }
+const tabCount = (page, n)=> page.waitForFunction(n=> document.querySelectorAll('#tabBar .ptab').length === n, n);
+// Alpha and Beta open, Beta on show; Gamma saved and closed; the list on show.
+async function gammaClosed(page){
+  await twoGc(page);
+  await openModule(page, 'gc'); await loadFiles(page, 'gc', [env.fx.files.gc[0]]); await saveAs(page, 'Gamma');
+  await page.locator('#tabBar .ptab').nth(2).locator('.ptab-x').click();
+  await tabCount(page, 2);
+  await toList(page);
+}
+const still = { section: 'tab-projects', marked: 0, shown: 'Beta', focus: false };
 
-test('a project opened again from Projects, open already: its tab blinks where it is, nothing put on show; again, from the start; several together; less motion, one glow; a restore or a new tab blinks none (v638)', async ()=>{
+test('a project opened again from Projects, open already: its tab blinks where it is, nothing put on show; again, from the start; several together, one opened now with them; less motion, one glow; a restore blinks none (v638, v639)', async ()=>{
   const { page, errors, close } = await env.page();
   try {
-    await twoGc(page);
-    // Gamma saved and closed.
-    await openModule(page, 'gc'); await loadFiles(page, 'gc', [env.fx.files.gc[0]]); await saveAs(page, 'Gamma');
-    await page.locator('#tabBar .ptab').nth(2).locator('.ptab-x').click();
-    await page.waitForFunction(()=> document.querySelectorAll('#tabBar .ptab').length === 2);
-    await toList(page);
-    const still = { section: 'tab-projects', marked: 0, shown: 'Beta', focus: false };
+    await gammaClosed(page);
     // 1) Alpha's row: Alpha's tab blinks, Beta's does not; no tab opened, none on show, the list kept.
     await pressRow(page, 'Alpha');
     let b = await blinks(page);
@@ -288,17 +293,15 @@ test('a project opened again from Projects, open already: its tab blinks where i
     });
     assert.ok(was > 200 && Math.abs(now - was) < 40, 'carried on: ' + was + ' → ' + now + ' ms');
     await blinkOver(page);
-    // 4) Alpha, Beta and Gamma ticked, Open selected: Alpha and Beta blink together; Gamma opens behind
-    // the list and does not blink, theirs carried on as it comes.
+    // 4) Alpha, Beta and Gamma ticked, Open selected: Gamma opens behind the list, and the three blink
+    // together once it is in the bar (v639: to v638 Alpha and Beta at once, Gamma not).
     for (const n of ['Alpha', 'Beta', 'Gamma']) await row(page, n).locator('.sess-check').check();
     await page.click('#sessOpenSelected');
+    await tabCount(page, 3);
     b = await blinks(page);
-    assert.deepEqual(b.slice(0, 2).map(x=> x.slice(0, 2)), [['GC · Alpha', 'ptab-blink'], ['GC · Beta', 'ptab-blink']]);
-    assert.ok(Math.abs(b[0][2] - b[1][2]) < 20, 'together: ' + b[0][2] + ', ' + b[1][2]);
-    await page.waitForFunction(()=> document.querySelectorAll('#tabBar .ptab').length === 3);
-    b = await blinks(page);
-    assert.deepEqual(b.map(x=> x[0]), ['GC · Alpha', 'GC · Beta', 'GC · Gamma']);
-    assert.equal(b[2][1], '', 'Gamma, opened now, does not blink');
+    assert.deepEqual(b.map(x=> x.slice(0, 2)), [['GC · Alpha', 'ptab-blink'], ['GC · Beta', 'ptab-blink'], ['GC · Gamma', 'ptab-blink']]);
+    const far = b.map(x=> x[2]);
+    assert.ok(Math.max(...far) - Math.min(...far) < 20, 'together: ' + far);
     assert.deepEqual(await where(page), still);
     await blinkOver(page);
     // 5) Less motion asked: one glow.
@@ -306,20 +309,47 @@ test('a project opened again from Projects, open already: its tab blinks where i
     await pressRow(page, 'Beta');
     assert.deepEqual((await blinks(page)).map(x=> x[1]), ['', 'ptab-glow', '']);
     await blinkOver(page);
-    // 6) The tabs restored by a reload, and a new project's tab: none blinks.
+    // 6) The tabs restored by a reload, one of them blinking as the page went: none blinks.
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await pressRow(page, 'Alpha');
+    assert.equal((await blinks(page))[0][1], 'ptab-blink');
     await page.reload(); await ready(page); await settle(page);
     assert.equal(await page.locator('#tabBar .ptab').count(), 3);
     assert.equal(await page.locator('#tabBar .ptab-blink').count(), 0, 'restored');
-    await openModule(page, 'gc');
-    assert.equal(await page.locator('#tabBar .ptab-blink').count(), 0, 'a new project');
-    // 7) An open of a project open already (one opened meanwhile by another press): its tab blinks
-    // only where the list asks (openTab's `blink`).
-    const ask = blink => page.evaluate(async blink=>{
+    // 7) openTab of a project open already (one opened meanwhile by another press): the tab given
+    // back, nothing blinking (the list blinks it, openProjects).
+    const back = await page.evaluate(async ()=>{
       const m = await import('./tabs.js'), t = m.TABS[0];
-      await m.openTab({ module: t.module, projectId: t.projectId, focus: false, blink });
-      return document.querySelector('#tabBar .ptab').classList.contains('ptab-blink');
-    }, blink);
-    assert.deepEqual([await ask(false), await ask(true)], [false, true]);
+      return [await m.openTab({ module: t.module, projectId: t.projectId, focus: false }) === t, !!document.querySelector('#tabBar .ptab-blink')];
+    });
+    assert.deepEqual(back, [true, false]);
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+test('a project opened from Projects, not open yet: its new tab blinks behind the list, the tab on show the same; one opened on show (from Home, the bar\'s +, Save as) blinks none (v639)', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    await gammaClosed(page);
+    // 1) Gamma's row: its tab comes in the bar and blinks, Alpha's and Beta's not; Beta still the
+    // tab behind the list, none marked, the focus not in the bar.
+    await pressRow(page, 'Gamma');
+    await tabCount(page, 3);
+    assert.deepEqual((await blinks(page)).map(x=> x.slice(0, 2)), [['GC · Alpha', ''], ['GC · Beta', ''], ['GC · Gamma', 'ptab-blink']]);
+    assert.deepEqual(await where(page), still);
+    await blinkOver(page);
+    // 2) A tab opened on show blinks not: there is nothing to find. From Home, from the bar's +, by
+    // Save as (Gamma's copy).
+    const none = async (n, how)=>{ await tabCount(page, n); await settle(page); assert.equal(await page.locator('#tabBar .ptab-blink').count(), 0, how); };
+    await openModule(page, 'gc');
+    await none(4, 'from Home');
+    await page.click('#tabBar .ptab-add'); await page.click('#projNewModal [data-new-module="tauc"]');
+    await page.waitForSelector('#tab-tauc.active');
+    await none(5, 'from the bar\'s +');
+    await switchTab(page, 2);
+    await page.click('.proj-saveas'); await page.fill('#projSaveAsInput', 'Gamma copy'); await page.click('#projSaveAsOk');
+    await none(6, 'by Save as');
+    assert.equal(await activeLabel(page), 'GC · Gamma copy');
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });

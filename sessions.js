@@ -404,15 +404,17 @@ async function commitSaveAs(){
 }
 
 /* ---- Open projects (from the Projects tab) ----
-   Each project opens in its own tab, so any number can be open at once, several on
-   the same technique. Nothing is ever replaced, and a project that is already open
-   is not focused: its tab blinks in the bar, those of several open together (v638,
-   tabs.js blinkTabs; one opened meanwhile by another press too, openTab). */
+   Each project opens in its own tab, in the background, so any number can be open at once,
+   several on the same technique. Nothing is ever replaced, and a project that is already
+   open is not focused. Every tab asked blinks in the bar, so that it is seen where it is:
+   those open already (v638) and those opened now (v639: to v638 these did not), together
+   once the new ones are in the bar (tabs.js blinkTabs); one opened meanwhile by another
+   press too (openTab gives it back). */
 async function openProjects(recs){
-  const open = recs.map(r=> tabByProject(r.id));
-  blinkTabs(open.filter(Boolean));
-  for (const [i, r] of recs.entries()){
-    if (open[i]) continue;   // (already open: nothing to read)
+  const asked = [];
+  for (const r of recs){
+    const open = tabByProject(r.id);
+    if (open){ asked.push(open); continue; }   // (already open: nothing to read)
     // The record as stored now, with its files' bytes, read together (v517: to v516 the
     // list's copy, which held them, was opened as it was)
     let got;
@@ -421,8 +423,10 @@ async function openProjects(recs){
     if (!got){ goneProject(r); continue; }
     if (got.missing) notice(notStored(got.rec.title, got.missing, 'it opens'));
     // Background: the tab appears in the bar but you stay on the Projects list.
-    await openTab({ module: r.module, title: got.rec.title, projectId: r.id, pbase: got.rec.rev, state: got.state, dirty: false, focus: false, blink: true });
+    const t = await openTab({ module: r.module, title: got.rec.title, projectId: r.id, pbase: got.rec.rev, state: got.state, dirty: false, focus: false });
+    if (t) asked.push(t);
   }
+  blinkTabs(asked);
 }
 // A project of the list that another window has deleted since the list was drawn.
 function goneProject(r){
