@@ -2909,6 +2909,29 @@ function nextColor(existingFiles){
   return colorOf(existingFiles.length);
 }
 
+/* ---- A row paged by arrows ----
+   A row wider than its box, an arrow at each end outside it (SEM's groups of images; the tab
+   bar, v641): an arrow only where there is more to see that way, checked as the row scrolls
+   and as the window is resized (pageArrows); a click turns a page, the row sliding by what it
+   shows, landing on an item's start: of those that way, the one nearest a whole box on
+   (turnPage; what SEM's scroll snap made of a slide by its box, v641: no snap needed). A finger
+   can still swipe it. */
+export function pageArrows(row, prev, next){
+  const more = row.scrollWidth - row.clientWidth;
+  prev.hidden = !(more > 1 && row.scrollLeft > 1);
+  next.hidden = !(more > 1 && row.scrollLeft < more - 1);
+}
+export function turnPage(row, dir){
+  const at = row.scrollLeft, want = at + dir*row.clientWidth, max = row.scrollWidth - row.clientWidth;
+  const o = row.getBoundingClientRect().left + row.clientLeft - at;
+  let to = null;
+  for (const el of row.children){
+    const s = Math.min(Math.max(el.getBoundingClientRect().left - o, 0), max);
+    if (dir*(s - at) > 1 && (to === null || Math.abs(s - want) < Math.abs(to - want))) to = s;
+  }
+  if (to !== null) row.scrollTo({ left: to, behavior: 'smooth' });
+}
+
 /* ---- Tilted category names under a bar chart ----
    Every name hangs down-left from its tick and turns about the middle of its last
    letter (Plot's tilted tick labels). On the page no name measures more than

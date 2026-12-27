@@ -1,4 +1,4 @@
-import { esc, csvLine, fmtNum, setupDropzone, renderUnifiedFileList, includedOf, setIncluded, removeFileAt, moveFileTo, fileAlertHtml, notesHtml, NOT_READ, bytesOf, setTabLoaded, registerHistory, registerTabRedraw, registerCsvExport, registerBusy, busyChanged, registerModule, onSectionChange, flashFieldInvalid, numField, confirmBanner, kept, getModuleHistory, takeBack } from './utils.js';
+import { esc, csvLine, fmtNum, setupDropzone, renderUnifiedFileList, includedOf, setIncluded, removeFileAt, moveFileTo, fileAlertHtml, notesHtml, NOT_READ, bytesOf, setTabLoaded, registerHistory, registerTabRedraw, registerCsvExport, registerBusy, busyChanged, registerModule, onSectionChange, flashFieldInvalid, numField, confirmBanner, kept, getModuleHistory, takeBack, pageArrows, turnPage } from './utils.js';
 import { readTescanTiff, readFile, SemReadError, reducedCopy, cropStats, resample, cardKey, cardLevels } from './sem-read.js';
 import { snavHtml, snav } from './snav.js';
 import { isObj } from './modkit.js';
@@ -307,12 +307,11 @@ function levelsRow(px, row, t, d, o, w){ for (let x = 0; x < w; x++) d[o + x] = 
 /* ---- Groups: the row of images ---- */
 /* A group's row of images, wider than the box: an arrow at each end where there is
    more, boxed, as tall as the images and outside the row, turns a page — the row
-   slides by what it shows, landing on an image's edge (scroll snap). A finger can
-   also swipe it. */
-function pageArrows(row){
-  const strip = row.parentElement, more = row.scrollWidth - row.clientWidth;
-  strip.querySelector('.sem-page-prev').hidden = !(more > 1 && row.scrollLeft > 1);
-  strip.querySelector('.sem-page-next').hidden = !(more > 1 && row.scrollLeft < more - 1);
+   slides by what it shows, landing on an image's edge (utils.js pageArrows, turnPage).
+   A finger can also swipe it, landing so too (scroll snap). */
+function rowArrows(row){
+  const strip = row.parentElement;
+  pageArrows(row, strip.querySelector('.sem-page-prev'), strip.querySelector('.sem-page-next'));
 }
 // A finger holds an image this long (ms) before it drags it.
 const HOLD_MS = 300;
@@ -1013,7 +1012,7 @@ function renderGroups(S){
   sizeGroups(S);
   box.querySelectorAll('.sem-gimg').forEach(el=>{ const f = M.byId(S, el.dataset.id), cv = f && cardOf(S, f); if (cv) el.querySelector('.sem-gimg-pic').appendChild(cv); });
   box.querySelectorAll('.sem-group-name').forEach(fitGroupName);
-  box.querySelectorAll('.sem-group-imgs').forEach(row=>{ row.addEventListener('scroll', ()=> pageArrows(row), { passive: true }); pageArrows(row); });
+  box.querySelectorAll('.sem-group-imgs').forEach(row=>{ row.addEventListener('scroll', ()=> rowArrows(row), { passive: true }); rowArrows(row); });
 }
 /* The groups' height: a box 4φ : 1 at full screen, kept whatever the window. Full
    screen is the screen's width, at most the page's 1500 px, less what lies around a
@@ -1040,7 +1039,7 @@ function sizeGroups(S){
 }
 function windowResized(S){
   if (!S.shown()) return;
-  sizeGroups(S); S.root.querySelectorAll('#semGroups .sem-group-imgs').forEach(pageArrows); fitWork(S);
+  sizeGroups(S); S.root.querySelectorAll('#semGroups .sem-group-imgs').forEach(rowArrows); fitWork(S);
 }
 /* Crop and intensity in three columns, until a field's name would be cut short ("…"), or
    a field (two fifths of the settings' column, v531) narrower than 90 px: then one
@@ -1086,7 +1085,7 @@ function groupEdited(S, t){
 }
 function groupsClicked(S, e){
   const pg = e.target.closest('[data-page]');
-  if (pg){ const row = pg.parentElement.querySelector('.sem-group-imgs'); row.scrollBy({ left: +pg.dataset.page*row.clientWidth, behavior: 'smooth' }); return; }
+  if (pg){ turnPage(pg.parentElement.querySelector('.sem-group-imgs'), +pg.dataset.page); return; }
   const b = e.target.closest('[data-fig]'); if (b){ openFigure(S, b.dataset.fig); return; }
   const d = e.target.closest('[data-del]');
   if (d){ M.dropGroup(U, S, d.dataset.del); groupsChanged(S); }

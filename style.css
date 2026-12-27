@@ -2691,6 +2691,44 @@ table.gco-meths select { width: auto; padding: 2px 4px; }
   margin: -16px 0;
 }
 .tab-bar::-webkit-scrollbar { display: none; }
+/* The tabs past the strip's width (v641): an arrow at each end, outside the tabs, where there is
+   more that way; a click turns a page, landing on a tab's edge (tabs.js tabArrows; utils.js
+   pageArrows, turnPage, as SEM's groups). Their room is kept at both ends while the tabs overflow
+   (one hidden at its end: the tabs never shift), none where they fit, nor where the strip, less
+   their room, would not hold a whole tab (a phone's: 120 px and the arrows' 2 x 18; the tabs
+   swiped there, as ever). */
+.tab-strip {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+  container-type: inline-size;
+}
+.tab-page {
+  display: none;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 19px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.14s, color 0.14s;
+}
+.tab-strip.is-over .tab-page { display: flex; }
+.tab-strip.is-over .tab-page[hidden] { visibility: hidden; }
+@container (width < 156px) { .tab-strip.is-over .tab-page { display: none; } }
+/* The +'s plate on hover and press */
+.tab-page:hover { background: var(--plate-hover); color: var(--accent); }
+.tab-page:active { background: var(--plate-press); color: var(--accent); }
 .ptab {
   position: relative;
   display: flex;
@@ -3482,9 +3520,9 @@ button.sem-link.is-on { background: var(--accent); border-color: var(--accent); 
    the window (sem.js sizeGroups sets --sem-group-h, and --sem-img, the images' side:
    what the height leaves under the head and over the names). Its name is at the top
    left, on the same line its scale (two radio buttons, one or the other) and its
-   figure at the right; then its images across the box in one row. Wider than the box, the row pages (sem.js
-   pageArrows): an arrow at an end where there is more, boxed and as tall as the
-   images, the scrollbar hidden; snapping lands a page on an image's edge. The arrows
+   figure at the right; then its images across the box in one row. Wider than the box, the row pages (utils.js
+   pageArrows, turnPage): an arrow at an end where there is more, boxed and as tall as the
+   images, the scrollbar hidden; a page lands on an image's edge, a swipe too (snapping). The arrows
    stand outside the row, never over an image: their room is kept at both ends even
    where an arrow is not needed (hidden, not removed), so the row never shifts. */
 .sem-group {

@@ -7,7 +7,8 @@
    to 339, and from 340 to about 465 the strip was narrower than a tab), its strip at least a
    tab wide; from 480 px up it is as it was (to v503): the brand's name in full, the bar's
    16-px side padding and 8-px gaps; from 358 px the tiles stand side by side. The tab on
-   show is scrolled into the strip. */
+   show is scrolled into the strip. The tabs past it page by an arrow at each end only where
+   the strip, less their room, holds a whole tab (v641): none at 320 to 360 px nor at 480. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { start, openModule, loadFiles, poke, settle, MODS } from './helpers.mjs';
@@ -64,6 +65,7 @@ const bar = page => page.evaluate(()=>{
     brand: { w: h1.clientWidth, sw: h1.scrollWidth, mark: box(h1.querySelector('.logo-mark')).w, text: h1.textContent.trim() },
     gear: box(document.querySelector('#nav .nav-settings')), strip: { ...box(strip), cw: strip.clientWidth, sw: strip.scrollWidth, left: strip.scrollLeft },
     tiles: [...document.querySelectorAll('.home-actions .home-action-btn')].map(box), head: box(head),
+    arrows: [...document.querySelectorAll('.tab-page')].map(a=> getComputedStyle(a).display !== 'none'),
   };
 });
 
@@ -112,6 +114,7 @@ test('320 px, three tabs open: the strip about a tab wide, scrolling inside itse
     let b = await bar(page);
     assert.ok(b.strip.cw >= 110, 'the strip about a tab wide: ' + b.strip.cw);
     assert.ok(b.strip.sw > b.strip.cw, 'its tabs scroll inside it');
+    assert.deepEqual(b.arrows, [false, false], 'no arrows: the strip less their room would not hold a tab (v641)');
     // The tab on show (the last opened) scrolled into the strip, its × whole inside it (v507:
     // to v506 the strip stayed on the first tab).
     const x = await page.evaluate(()=>{ const s = document.getElementById('tabBar').getBoundingClientRect(), on = document.querySelector('#tabBar .ptab.is-on'), t = on.getBoundingClientRect(), g = on.querySelector('.ptab-x svg').getBoundingClientRect(); return t.left >= s.left - 0.5 && g.right <= s.right + 0.5; });
@@ -163,6 +166,9 @@ for (const width of [340, 360, 390, 479, 480, 768, 1400]){
       // The strip at least a tab wide (a tab asks 120 px at least), the tab on show whole in it.
       b = await bar(page);
       assert.ok(b.strip.cw >= 120, 'the strip at least a tab wide: ' + b.strip.cw);
+      // (the two tabs past the strip: its arrows where it holds a whole tab and their room, v641)
+      const paged = width === 390 || width === 479;
+      assert.deepEqual(b.arrows, [paged, paged], 'the arrows' + (paged ? '' : ' none') + ': ' + JSON.stringify(b.strip));
       const whole = await page.evaluate(()=>{ const s = document.getElementById('tabBar').getBoundingClientRect(), t = document.querySelector('#tabBar .ptab.is-on').getBoundingClientRect(); return t.left >= s.left - 0.5 && t.right <= s.right + 0.5; });
       assert.ok(whole, 'the tab on show whole in the strip');
       await show(page, 'home');

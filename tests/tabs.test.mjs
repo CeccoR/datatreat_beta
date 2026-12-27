@@ -4,10 +4,11 @@
    silently, goes on in its tab left (v518: GC made per tab), which never sleeps while it
    runs, and is asked about before its tab is closed. A project asked again from the
    Projects list, open already, blinks its tab where it is (v638); one opened from it, in
-   the background, blinks its new tab (v639). */
+   the background, blinks its new tab (v639). The tabs past the strip's width page by an
+   arrow at each end (v641). */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { start, openModule, loadFiles, saveAs, switchTab, tabLabels, activeLabel, undo, banner, answer, idb, settle, ready, moduleState } from './helpers.mjs';
+import { start, openModule, loadFiles, saveAs, switchTab, tabLabels, activeLabel, undo, banner, answer, idb, settle, ready, moduleState, MODS } from './helpers.mjs';
 
 let env;
 before(async ()=>{ env = await start(); });
@@ -371,6 +372,77 @@ test('a tab past the strip\'s view, its project asked again: scrolled into the s
     const after = await view();
     assert.deepEqual([after.seen, after.left, after.page], [true, 0, [0, 0]], JSON.stringify(after));
     assert.equal((await blinks(page))[0][1], 'ptab-blink');
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
+/* ---- The tabs past the strip's width: an arrow at each end (v641) ---- */
+// Each arrow shown ([prev, next]: in the page, not hidden at its end); where the strip is
+// scrolled, of how far it goes.
+const arrows = page => page.evaluate(()=>{
+  const bar = document.getElementById('tabBar'), on = a => getComputedStyle(a).display !== 'none' && getComputedStyle(a).visibility !== 'hidden';
+  return { shown: [on(document.querySelector('.tab-page-prev')), on(document.querySelector('.tab-page-next'))], left: Math.round(bar.scrollLeft), max: bar.scrollWidth - bar.clientWidth,
+    room: getComputedStyle(document.querySelector('.tab-page-prev')).display !== 'none' };
+});
+// A tab's start on the strip's left edge.
+const onEdge = page => page.evaluate(()=>{ const bar = document.getElementById('tabBar'), b = bar.getBoundingClientRect(); return [...bar.children].some(e=> Math.abs(e.getBoundingClientRect().left - b.left) < 1); });
+// Every × in the strip's view reached where it is: no arrow over it.
+const xsFree = page => page.evaluate(()=>{
+  const b = document.getElementById('tabBar').getBoundingClientRect();
+  return [...document.querySelectorAll('#tabBar .ptab-x')].every(x=>{
+    const r = x.getBoundingClientRect(), cx = r.left + r.width/2;
+    return cx < b.left || cx > b.right || x.contains(document.elementFromPoint(cx, r.top + r.height/2));
+  });
+});
+// An arrow pressed, its page turned to its end (the strip's scrollend).
+async function turn(page, which){
+  await page.evaluate(()=>{ window.__turned = new Promise(f=> document.getElementById('tabBar').addEventListener('scrollend', f, { once: true })); });
+  await page.click('.tab-page-' + which);
+  await page.evaluate(()=> window.__turned);
+  await settle(page);
+}
+
+test('the tabs past the strip\'s width: the next arrow at the start, both in the middle, the previous at the end; a click a page, onto a tab\'s edge; the window resized and the tabs closed till they fit, none (v641)', async ()=>{
+  const { page, errors, close } = await env.page({ viewport: { width: 640, height: 500 } });
+  try {
+    await openModule(page, 'gc');
+    let a = await arrows(page);
+    assert.deepEqual([a.shown, a.room], [[false, false], false], 'one tab: no arrow, no room for them');
+    for (let i = 0; i < 5; i++) await openModule(page, MODS[i % MODS.length]);
+    // The last opened on show, scrolled into the strip: the + past it, the next arrow there too.
+    a = await arrows(page);
+    assert.ok(a.room && a.shown[0], 'scrolled to the tab on show: the previous arrow ' + JSON.stringify(a));
+    // At the start: the next arrow alone.
+    await page.evaluate(()=>{ document.getElementById('tabBar').scrollLeft = 0; });
+    await settle(page);
+    assert.deepEqual((await arrows(page)).shown, [false, true], 'at the start');
+    assert.ok(await xsFree(page), 'every × reached at the start');
+    // A page on: a tab's start on the edge, both arrows; on to the end: the previous alone.
+    await turn(page, 'next');
+    a = await arrows(page);
+    assert.ok(a.left > 0 && a.left < a.max && await onEdge(page), 'a page on, onto a tab\'s edge: ' + JSON.stringify(a));
+    assert.deepEqual(a.shown, [true, true], 'in the middle');
+    assert.ok(await xsFree(page), 'every × reached in the middle');
+    for (let i = 0; i < 6 && (await arrows(page)).shown[1]; i++) await turn(page, 'next');
+    a = await arrows(page);
+    assert.deepEqual([a.shown, a.left], [[true, false], a.max], 'at the end');
+    assert.ok(await xsFree(page), 'every × reached at the end');
+    // A page back: onto a tab's edge, both arrows.
+    await turn(page, 'prev');
+    a = await arrows(page);
+    assert.ok(a.left < a.max && await onEdge(page), 'a page back, onto a tab\'s edge: ' + JSON.stringify(a));
+    assert.deepEqual(a.shown, [true, true]);
+    // The window wide enough for every tab: no arrow, no room for them; narrow again, back.
+    await page.setViewportSize({ width: 1400, height: 500 }); await settle(page);
+    a = await arrows(page);
+    assert.deepEqual([a.shown, a.room, a.max <= 1], [[false, false], false, true], 'wide: ' + JSON.stringify(a));
+    await page.setViewportSize({ width: 640, height: 500 }); await settle(page);
+    assert.equal((await arrows(page)).room, true, 'narrow again');
+    // The tabs closed (empty: nothing asked) till they fit: no arrow, no room for them.
+    while ((await arrows(page)).room) await page.locator('#tabBar .ptab').last().locator('.ptab-x').click();
+    a = await arrows(page);
+    assert.ok(await page.locator('#tabBar .ptab').count() >= 2, 'two tabs at least fit');
+    assert.deepEqual([a.shown, a.max <= 1], [[false, false], true], 'closed till they fit: ' + JSON.stringify(a));
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });

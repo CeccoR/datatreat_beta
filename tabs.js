@@ -23,7 +23,7 @@
 import { MODULES, MODULE_LABELS, goTab, shownSection, dropHash, getModuleState, restoreModuleState,
          getModuleHistory, setModuleHistory, confirmBanner, moduleHasData, X_SVG,
          onSectionChange, moduleBusy, stopModule, makeInstance, attachInstance,
-         detachInstance, dropKey, settings, saveSettings, numField, onBusyChange, onAnyChange, dropsBytes, asleep, vacate, shownOf, showAgain, orderModuleCards } from './utils.js';
+         detachInstance, dropKey, settings, saveSettings, numField, onBusyChange, onAnyChange, dropsBytes, asleep, vacate, shownOf, showAgain, orderModuleCards, pageArrows, turnPage } from './utils.js';
 import { numText } from './textdata.js';
 import { allTabStates, readTabRec, readProject, putTabRec, putTabRecNow, patchTabRec, patchTabRecNow, deleteTabRec, deleteTabRecsNow, keepTabRec,
          putConflict, putConflictNow, dropConflict, takeConflicts, onTabLost, uid, encode, park, decode, unload, load, unread, refsIn } from './db.js';
@@ -917,10 +917,23 @@ function renderTabs(){
   add.textContent = '+';
   bar.appendChild(add);
   keepHint();
+  tabArrows();
   // The tab on show is scrolled into the strip (up to v505 the strip stayed where it was, on
   // the first tab whatever was on).
   const cur = bar.querySelector('.ptab.is-on');
   if (cur) intoStrip(bar, cur);
+}
+/* The tabs past the strip's width (v641): an arrow at each end (index.html .tab-strip), each
+   shown where there is more that way, checked as the bar is drawn, scrolled and the window
+   resized; a click turns a page, landing on a tab's edge (utils.js pageArrows, turnPage, as
+   SEM's groups). Their room is taken only while the tabs overflow the strip's whole width
+   (style.css .tab-page): measured against it, not against the bar the arrows narrow (the tabs
+   then at their narrowest, the bar's scroll width theirs), so that tabs that fit without the
+   arrows never keep them. */
+function tabArrows(){
+  const bar = document.getElementById('tabBar'), strip = bar.parentElement;
+  strip.classList.toggle('is-over', bar.scrollWidth - strip.clientWidth > 1);
+  pageArrows(bar, strip.querySelector('.tab-page-prev'), strip.querySelector('.tab-page-next'));
 }
 // A tab scrolled into the strip where the strip is narrower than the tabs (a phone), the page
 // not moved: its start shown first, a tab wider than the strip showing its technique.
@@ -991,6 +1004,9 @@ function initBar(){
     _blinks.delete(e.target.dataset.id);
     unblink(e.target);
   });
+  bar.addEventListener('scroll', tabArrows, { passive: true });
+  window.addEventListener('resize', tabArrows);
+  bar.parentElement.addEventListener('click', e=>{ const pg = e.target.closest('.tab-page'); if (pg) turnPage(bar, +pg.dataset.page); });
   // Tabs past the strip's width scroll in it, its scrollbar hidden: the wheel scrolls it
   // sideways too (a mouse had no way along it; a trackpad's sideways swipe is the
   // browser's own), and at its end the page as before.
