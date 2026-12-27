@@ -19,14 +19,14 @@ was proposed; nothing here is in the code yet.
   export of several, the Cary's of several), refused to v632, is read from v633 (the user's
   request) by Custom's reader of several series, shared (textdata.js readSeries): a sample each y
   column, a row each in the list, its file one row in Import Options (filelist-model.js
-  samplesOf, sampleOf, bySource). An absorbance or a transmittance (a header's, a `Y Mode`'s or
-  `YUNITS`' Abs, %T, Log(1/R)), refused to v633, is read from v634 (the user's request): an Abs as
-  log₁₀(1/R) of a reflectance by default, said; a transmittance, or an Abs set in Import Options to
-  be a transmission's, analysed on its absorbance A = −log₁₀ T in F(R)'s place, named so in the
-  cards, the Results and the CSVs. Left: a multi-word name in another language under single
-  spaces is split into words, not read; samples side by side under single spaces (their header's
-  names split into words) are not read; a transmission's absorbance is taken as it is, with no
-  correction for the reflection at the film's faces nor for its substrate (the clean minimum).
+  samplesOf, sampleOf, bySource). An absorbance (a header's, a `Y Mode`'s or `YUNITS`' Abs,
+  Log(1/R)), refused to v633, is read from v634 (the user's request) as log₁₀(1/R) of a
+  reflectance, said. A transmittance (%T), read by v634 to v646 (its absorbance A = −log₁₀ T in
+  F(R)'s place), is refused again from v647 at the user's request: DRS reads reflectance only. A
+  file whose header, `Y Mode` or `YUNITS` names one is not loaded, said; the Import Options'
+  choices of a transmission's are gone (an old project's, Automatic). Left: a multi-word name in
+  another language under single spaces is split into words, not read; samples side by side under
+  single spaces (their header's names split into words) are not read.
 
 ## XRPD
 

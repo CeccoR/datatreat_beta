@@ -109,9 +109,11 @@ test('DRS: the Cary\'s Y Mode, a JASCO export, no header, other languages and un
   const j = DRS.readDrs('TITLE,s\nDATA TYPE,UV/VIS\nXUNITS,NANOMETERS\nYUNITS,%R\nFIRSTX,300\nNPOINTS,20\nXYDATA\n' + body());
   assert.deepEqual([j.read, j.wl, j.FR], ['R%', rows.map(r=> r[0]), rows.map(r=> F(r[1]))]);
   assert.equal(j.how, 'its line “YUNITS,%R” names the reflectance in %, read as %R');
-  // a YUNITS of an absorbance (v634: to v633 refused), read as log₁₀(1/R); of another quantity, refused, said
-  assert.deepEqual([DRS.readDrs('YUNITS,ABSORBANCE\nXYDATA\n' + body()).read, DRS.readDrs('YUNITS,ABSORBANCE\nXYDATA\n' + body(), X({ q: 'At' })).FR], ['A', rows.map(r=> r[1])]);
-  assert.deepEqual(DRS.readDrs('YUNITS,LOG(1/T)\nXYDATA\n' + body()), { error: 'its line "YUNITS,LOG(1/T)" names LOG(1/T), not a quantity read (F(R), a reflectance, an absorbance, a transmittance): set the quantity in Import Options' });
+  // a YUNITS of an absorbance (v634: to v633 refused), read as log₁₀(1/R), the quantity set over it; of a
+  // transmittance (v647: DRS reads reflectance only), refused whatever is set; of another quantity, refused, said
+  assert.deepEqual([DRS.readDrs('YUNITS,ABSORBANCE\nXYDATA\n' + body()).read, DRS.readDrs('YUNITS,ABSORBANCE\nXYDATA\n' + body(), X({ q: 'F' })).FR], ['A', rows.map(r=> r[1])]);
+  assert.deepEqual(DRS.readDrs('YUNITS,%T\nXYDATA\n' + body(), X({ q: 'F' })), { error: 'its line "YUNITS,%T" names a transmittance: DRS reads reflectance only' });
+  assert.deepEqual(DRS.readDrs('YUNITS,LOG(1/T)\nXYDATA\n' + body()), { error: 'its line "YUNITS,LOG(1/T)" names LOG(1/T), not a quantity read (F(R), a reflectance, an absorbance): set the quantity in Import Options' });
   // no header: refused by itself; read as the quantity set, the x in nm (or as set)
   assert.match(DRS.readDrs(body()).error, /set the quantity in Import Options$/);
   const h = DRS.readDrs(body(), X({ q: 'F' })), hu = DRS.readDrs(body(';', r=> [r[0]/1000, String(r[1]/100).replace('.', ',')]), X({ q: 'R', x: 'um' }));

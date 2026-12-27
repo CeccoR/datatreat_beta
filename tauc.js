@@ -255,8 +255,6 @@ function makePanel(S, spec, card){
     const p = P.params(S.currIndex);
     for (const k of spec.keys) V.$(M.FIELD[k]).value = numText(p[k]);
     if (V.$('NExp')) V.$('NExp').textContent = spec.fmtA(p.a);
-    // (the quantity the sample on show is analysed on: F(R), or a transmission's A, v634)
-    if (S.files[S.currIndex]) V.$('NQ').textContent = M.qName([S.files[S.currIndex]]);
   };
   P.syncModeButton = ()=>{ const c = V.$('ModeAll'); if (c) c.textContent = P.mode==='shared' ? 'all' : 'one'; };
   P.initPlot = ()=> initPlot(S, P, V);
@@ -353,7 +351,7 @@ const panelOff = (S, spec)=> (spec.hidden && spec.hidden()) || !drawable(S);
 function initPlot(S, P, V){
   const { spec, $ } = V;
   if (panelOff(S, spec)){ V.plot = null; return; }
-  const plot = V.plot = new Plot($('Svg'), {xlabel:'hν (eV)', ylabelSvg: spec.yLabel(P.params(S.currIndex), S.files[S.currIndex]), xTickStep:0.5, noYTickLabels:true});
+  const plot = V.plot = new Plot($('Svg'), {xlabel:'hν (eV)', ylabelSvg: spec.yLabel(P.params(S.currIndex)), xTickStep:0.5, noYTickLabels:true});
   plot.attachTools(plot.svg.closest('.plot-wrap'));
   // A spec whose lines are each sample's own has no common set to start.
   if (!spec.ownLines && !isFinite(P.sharedVlines.v1)){
@@ -378,7 +376,7 @@ function drawPanel(S, P, V, preserveView){
   const res = P.analyze(S.currIndex);
   $('Alert').innerHTML = drawFits(V, c, p, res, nm) ? H.TOO_SMALL : '';
   if (spec.extra) spec.extra(V.plot, res, c.hv, nm);
-  spec.show($, res, S.files[S.currIndex]);
+  spec.show($, res);
   drawLines(S, P, V);
   if (!V.dragging && spec.onSettled) spec.onSettled();   // skip the heavy summaries mid-drag
 }
@@ -392,7 +390,7 @@ function drawCurve(S, P, V, c, p, preserveView){
   plot.setRange(minArr(hv), maxArr(hv), yLo, yHi);
   setView(plot, prev, S.files[S.currIndex].name);
   plot.clearData();
-  plot.ylabelSvg = spec.yLabel(p, S.files[S.currIndex]) + ' (a. u.)';
+  plot.ylabelSvg = spec.yLabel(p) + ' (a. u.)';
   plot.drawAxes();
   if (spec.bands) spec.bands(S.currIndex).forEach(b=> plot.vband(b.x0, b.x1, b.color, b.opacity));
   // Named for the figure composer: this plot has no legend, so without these the
@@ -463,8 +461,7 @@ function taucSpec(S, a){
   return {
     ...M.TAUC,
     prefix: 'an' + a.id,
-    // (the sample's F(R), or a transmission's A: v634)
-    yLabel: (p, f)=> `[${M.qName([f])}·hν]${H.sup(M.fmtA(p.a))}`,
+    yLabel: p => `[F(R)·hν]${H.sup(M.fmtA(p.a))}`,
     results: (f, p)=> ({ ...M.taucEg(U, f[0], f[1], p.M, p.M2), regs: f[0], regs2: f[1] }),
     show: ($, r)=>{ $('Eg').textContent = M.fmtE(r.Eg, r.EgErr, 'eV'); $('EgInt').textContent = M.fmtE(r.EgInt, r.EgIntErr, 'eV'); },
     hidden: ()=> isFolded(S, a),
@@ -492,7 +489,7 @@ function urbachSpec(S, a){
   return {
     ...M.URBACH,
     prefix: 'an' + a.id,
-    yLabel: (p, f)=> `ln[${M.qName([f])}]`,
+    yLabel: ()=> 'ln[F(R)]',
     // Placed under the sample's Tauc linear region in the reference (tauc-model.js
     // urbachLines).
     suggest: i => M.urbachLines(U, taucWindow(S, refPanel(S, a), i), S.files[i].hv),
@@ -525,8 +522,8 @@ function drawSubtracted(plot, r, hv, nm){
   plot.line(L.xe, L.ye, M.URB_SUB_COLORS.fit, 1, '5,4', { label: `${nm} Urbach region, subtracted, extended`, key: 'regs subtracted line' });
 }
 // What an Urbach card says of its fits: E_U, and the subtracted fit's NRMSE, R², E_U and
-// the two parts of its error, or why there is none (f: the sample's record).
-function showUrbach($, r, f){
+// the two parts of its error, or why there is none.
+function showUrbach($, r){
   $('Eu').textContent = M.fmtE(r.Eu, r.EuErr, 'meV', 1, 1000);
   const sb = r.sub, g = sb && sb.regs;
   $('RMSE1s').textContent = M.statText(g, 'NRMSE');
@@ -535,7 +532,7 @@ function showUrbach($, r, f){
   $('EuS').parentElement.title = M.subErrTitle(sb);
   $('LegSub').style.display = sb ? '' : 'none';
   $('LegSubFit').style.display = g && isFinite(g.slope) ? '' : 'none';
-  if (sb && sb.blocked) $('Alert').insertAdjacentHTML('beforeend', H.blockedHtml(sb, M.qName([f])));
+  if (sb && sb.blocked) $('Alert').insertAdjacentHTML('beforeend', H.blockedHtml(sb));
 }
 
 const SPECS = { tauc: taucSpec, urbach: urbachSpec };
@@ -812,10 +809,6 @@ function renderResView(S){
     S.resPlot0.attachTools(S.resPlot0.svg.closest('.plot-wrap'));
   }
   const plot0 = S.resPlot0; plot0.clearData();
-  // (v634: a transmission's A in F(R)'s place, said: the captions and the axes)
-  const q = M.qName(S.files), cap = M.byKind(S.files, 'Kubelka-Munk Function', 'Absorbance');
-  S.$('taucResCap0').textContent = cap; S.$('taucResCapLog').textContent = cap + ' vs Energy, log scale';
-  plot0.ylabel = q + ' (a. u.)';
   S.$('taucResLegend0').innerHTML = swatchLegend(S.files);
   let ymax0=-Infinity;
   S.files.forEach(f=>{ ymax0=Math.max(ymax0,maxArr(f.FR)); });
@@ -824,29 +817,26 @@ function renderResView(S){
   plot0.drawAxes();
   S.files.forEach(f=> plot0.line(f.wl, f.FR, f.color, 1.3, undefined, { label: f.label, key: f.name }));
   renderReflView(S);
-  renderLogView(S, q);
+  renderLogView(S);
   cards(S).forEach(a=> renderAnalysisRes(S, a));
 }
-// R (%) against λ, every sample's, on 0–100 %, all R can be (v634: a transmission's T).
+// R (%) against λ, every sample's, on 0–100 %, all R can be.
 function renderReflView(S){
   if (!S.resPlotR){
     S.resPlotR = new Plot(S.$('taucResSvgR'), {xlabel:'Wavelength (nm)', ylabel:'R (%)', xTickStep:50});
     S.resPlotR.attachTools(S.resPlotR.svg.closest('.plot-wrap'));
   }
   const p = S.resPlotR; p.clearData();
-  S.$('taucResCapR').textContent = M.byKind(S.files, 'Reflectance', 'Transmittance');
-  p.ylabel = M.byKind(S.files, 'R', 'T') + ' (%)';
   S.$('taucResLegendR').innerHTML = swatchLegend(S.files);
   const [wl0, wl1] = M.unionWl(U, S.files);
   p.setRange(wl0, wl1, 0, 100);
   p.drawAxes();
-  S.files.forEach(f=> p.line(f.wl, reflKept(f.FR, M.isTrans(f) ? 'T' : 'R', ()=> M.pctOf(f)), f.color, 1.3, undefined, { label: f.label, key: f.name }));
+  S.files.forEach(f=> p.line(f.wl, reflKept(f.FR, '', ()=> f.FR.map(M.reflOf)), f.color, 1.3, undefined, { label: f.label, key: f.name }));
 }
 // F(R) against hν on a log y-axis: the absorption edge and the tail below it, over
 // the decades they span, on the energy axis the analyses work on. The plot draws
-// log10 F(R); a point with F(R) ≤ 0 has none and is left out. (q: what the spectra are
-// called, F(R) or a transmission's A: v634)
-function renderLogView(S, q){
+// log10 F(R); a point with F(R) ≤ 0 has none and is left out.
+function renderLogView(S){
   if (!S.resPlotLog){
     // A wider left margin than the default 55: powers of ten are wider tick labels
     // than numbers, and in an export (type ×1.6) they reached the axis title.
@@ -854,7 +844,6 @@ function renderLogView(S, q){
     S.resPlotLog.attachTools(S.resPlotLog.svg.closest('.plot-wrap'));
   }
   const p = S.resPlotLog; p.clearData();
-  p.ylabel = q + ' (a. u.)';
   S.$('taucResLegendLog').innerHTML = swatchLegend(S.files);
   const logs = S.files.map(f=> logKept(f.FR, '', ()=> M.log10Of(f.FR)));
   const [yLo, yHi] = M.logRange(logs), [hv0, hv1] = M.unionHv(U, S.files);
@@ -892,7 +881,7 @@ function drawTaucRes(S, a){
 
   const plot1 = resPlotOf(S, a, {xlabel:'Energy (eV)', xTickStep:0.5, noYTickLabels:true});
   plot1.clearData();
-  plot1.ylabelSvg = `[${M.qIn(M.qName(files))}·hν]${H.sup(L.aLabel)} (a. u.)`;
+  plot1.ylabelSvg = `[F(R)·hν]${H.sup(L.aLabel)} (a. u.)`;
   $('RL1').innerHTML = swatchLegend(files);
   // (the card's own curves, kept: the same numbers)
   const Ys_all = files.map((f,k)=> P.curve(k).Ys);
@@ -940,15 +929,14 @@ function drawUrbachRes(S, a){
   }));
   const series = M.euSeries(fits);
   // Why the subtracted series may be missing, said under its plot.
-  const q = M.qName(files), why = M.noSubWhy(!!refPanel(S, a), fits, q);
+  const why = M.noSubWhy(!!refPanel(S, a), fits);
 
   const [hv0, hv1] = M.unionHv(U, files), xExt = linspace(hv0, hv1, 100);
   // One of the two plots: each sample's curve, and its Urbach fit dashed over the whole
   // span; its range tauc-model.js urbachRange's.
   const drawOne = (which, key, ylabelSvg, fitOf, tag, legendId)=>{
-    const plot = resPlotOf(S, a, {xlabel:'Energy (eV)', xTickStep:0.5, noYTickLabels:true}, which);
+    const plot = resPlotOf(S, a, {xlabel:'Energy (eV)', ylabelSvg, xTickStep:0.5, noYTickLabels:true}, which);
     plot.clearData();
-    plot.ylabelSvg = ylabelSvg;
     const [yLo, yHi] = M.urbachRange(curves.map(c=> c[key]), files.map(f=> f.hv), key === 'p', k=> Math.min(P.vlinesFor(k).v1, P.vlinesFor(k).v2));
     plot.setRange(hv0, hv1, yLo, yHi);
     plot.drawAxes();
@@ -963,9 +951,8 @@ function drawUrbachRes(S, a){
     });
     $(legendId).innerHTML = swatchLegend(files);
   };
-  const b = '<tspan baseline-shift="sub" font-size="8">b</tspan>';
-  drawOne('R1', 'p', `ln[${q}] (a. u.)`, k=> fits[k].regs, '', 'RL1');
-  drawOne('R3', 's', `ln[${M.byKind(files, `F(R) − F${b}`, `A − A${b}`)}] (a. u.)`, k=> fits[k].sub && fits[k].sub.regs, '/sub', 'RL3');
+  drawOne('R1', 'p', 'ln[F(R)] (a. u.)', k=> fits[k].regs, '', 'RL1');
+  drawOne('R3', 's', 'ln[F(R) − F<tspan baseline-shift="sub" font-size="8">b</tspan>] (a. u.)', k=> fits[k].sub && fits[k].sub.regs, '/sub', 'RL3');
   // With no subtracted curve at all, the subtracted plot says why it is empty.
   const noSub = !curves.some(c=> c.s && c.s.some(isFinite));
   $('RS').textContent = noSub ? why + '.' : ''; $('RS').hidden = !noSub;

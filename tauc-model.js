@@ -385,37 +385,33 @@ export const copyPer = p => p ? {...p, vlines: p.vlines ? {...p.vlines} : undefi
 export const clone = o => JSON.parse(JSON.stringify(o));
 
 /* ---- Reading a file ---- */
-/* ---- The quantity a y column holds (v634: an absorbance and a transmittance too, the user's
-   request; to v632 refused) ----
-   What the analyses take of it (`of`): F(R) where the light was reflected, the Kubelka–Munk
-   function (1 − R)²/2R ∝ α/S; where it was transmitted (`trans`), the absorbance A = −log₁₀ T ∝ α·d,
-   in F(R)'s place (a record's FR holds it then; isTrans), as the Tauc and Urbach analyses of a film
-   take it. An absorbance is the Cary's in DRS, log₁₀(1/R) of a reflectance (its pseudo-absorbance:
-   R = 10^−A), unless set to be a transmission's (Import Options). A value outside what it can be
-   (`ok`) is left out by `out`, one whose quantity is infinite by `inf`, one below 0 by `neg` (LEFT).
-   Each its words (how it was read: `words`, `read`) and its short name (the file list's note). */
+/* ---- The quantity a y column holds (v634: an absorbance too, the user's request; to v633
+   refused) ----
+   What the analyses take of it (`of`): F(R), the Kubelka–Munk function (1 − R)²/2R ∝ α/S. An
+   absorbance is the Cary's in DRS, log₁₀(1/R) of a reflectance (its pseudo-absorbance: R = 10^−A).
+   A transmittance is none (v647, the user's request: DRS reads reflectance only; v634 to v646 read
+   it, its absorbance −log₁₀ T in F(R)'s place): a file naming one is refused (TRANS). A value
+   outside what it can be (`ok`) is left out by `out`, one whose quantity is infinite by `inf`, one
+   below 0 by `neg` (LEFT). Each its words (how it was read: `words`, `read`) and its short name
+   (the file list's note). */
 const km = R => (1 - R)**2/(2*R);
 const QTY = {
   'R%': { of: v => km(v/100), ok: v => v >= 0 && v <= 100, out: 'r', inf: 'zero', words: 'the reflectance in %', read: 'read as %R', short: '%R' },
   R: { of: km, ok: v => v >= 0 && v <= 1, out: 'r1', inf: 'zero', words: 'the reflectance from 0 to 1', read: 'read as R (0–1)', short: 'R' },
   F: { of: v => v, inf: 'inf', neg: 'neg', words: 'F(R)', read: 'read as F(R)', short: 'F(R)' },
   A: { of: v => km(10**-v), ok: v => v >= 0, out: 'rabs', inf: 'zero', words: 'an absorbance', read: 'read as log₁₀(1/R) of a reflectance, R = 10^−A', short: 'Abs' },
-  At: { of: v => v, trans: true, inf: 'inf', neg: 'aneg', words: 'an absorbance', read: 'read as the absorbance of a transmission', short: 'Abs (T)' },
-  'T%': { of: v => 0 - Math.log10(v/100), trans: true, ok: v => v >= 0 && v <= 100, out: 't', inf: 'tzero', words: 'the transmittance in %', read: 'read as %T, a transmission, A = −log₁₀ T', short: '%T' },
-  T: { of: v => 0 - Math.log10(v), trans: true, ok: v => v >= 0 && v <= 1, out: 't1', inf: 'tzero', words: 'the transmittance from 0 to 1', read: 'read as T (0–1), a transmission, A = −log₁₀ T', short: 'T' },
 };
-// A record's quantity (its `read`; none, or one that is none: F(R)); whether it was measured in
-// transmission, its FR the absorbance A; its short name, the file list's note (tauc-html.js readNote).
-const qtyOf = f => typeof f.read === 'string' && Object.hasOwn(QTY, f.read) ? QTY[f.read] : QTY.F;
-export const isTrans = f => !!qtyOf(f).trans;
+// Whether q is a quantity (a key of QTY's own); a record's quantity (its `read`; none, or one
+// that is none: F(R)); its short name, the file list's note (tauc-html.js readNote).
+const ownQ = q => typeof q === 'string' && Object.hasOwn(QTY, q);
+const qtyOf = f => ownQ(f.read) ? QTY[f.read] : QTY.F;
 export const qShort = f => qtyOf(f).short;
 /* DRS's Import Options (v630, importopts-model.js): the quantity of the y column and the unit
    of the x column, for all files, and a file's own quantity (the per-file switch the file
    list's note opens: tauc-html.js readNote). Automatic, the file says them (readDrs); an Abs
-   read as log₁₀(1/R) (v634), which a file measured in transmission sets otherwise. */
-const Q_FIELD = { key: 'q', label: 'Quantity', title: 'What the y column holds. Automatic: as the header, else a Y Mode or YUNITS line, names it; an absorbance read as log₁₀(1/R) of a reflectance, the module being diffuse reflectance: set Abs (transmission) for a file measured in transmission',
-  choices: [['', 'Automatic'], ['R%', '%R: reflectance in %'], ['R', 'R: reflectance from 0 to 1'], ['F', 'F(R): Kubelka–Munk'],
-    ['A', 'Abs: log₁₀(1/R) (reflectance)'], ['At', 'Abs: absorbance (transmission)'], ['T%', '%T: transmittance in %'], ['T', 'T: transmittance from 0 to 1']] };
+   read as log₁₀(1/R) (v634). A transmittance none of them (v647). */
+const Q_FIELD = { key: 'q', label: 'Quantity', title: 'What the y column holds. Automatic: as the header, else a Y Mode or YUNITS line, names it; an absorbance read as log₁₀(1/R) of a reflectance. A transmittance is not read: DRS reads reflectance only',
+  choices: [['', 'Automatic'], ['R%', '%R: reflectance in %'], ['R', 'R: reflectance from 0 to 1'], ['F', 'F(R): Kubelka–Munk'], ['A', 'Abs: log₁₀(1/R) (reflectance)']] };
 const X_FIELD = { key: 'x', label: 'x axis', title: 'The unit of the x column, converted to nm. Automatic: as the header, else an XUNITS or X Mode line, names it; nm where nothing does',
   choices: [['', 'Automatic'], ['nm', 'Wavelength (nm)'], ['um', 'Wavelength (µm)'], ['A', 'Wavelength (Å)'], ['eV', 'Energy (eV)'], ['cm-1', 'Wavenumber (cm⁻¹)']] };
 export const IMPORT = { text: true, fields: [Q_FIELD, X_FIELD], per: [Q_FIELD] };
@@ -433,6 +429,9 @@ const AUTO_X = { text: null, q: '', x: '' };
    - a file of several samples side by side (v633, the user's request: DataTreat's own export of
      several, the Cary's of several), its header naming several wavelength or y columns: a
      sample each y column (sideBySide), each read as a file of one sample is (spectrumOf);
+   - a file whose Y Mode or YUNITS line, or whose header with no y column read, names a
+     transmittance is refused, whatever the Import Options set (v647, the user's request: DRS
+     reads reflectance only; v634 to v646 read it): TRANS;
    - else the file is not loaded, and the alert says why (the error).
    The quantity read (v630): the file's own Import Options, else the tab's, else the header's
    name (the standard's, then the column's), else a Y Mode or YUNITS line; a reflectance named
@@ -448,14 +447,14 @@ const AUTO_X = { text: null, q: '', x: '' };
    its first two columns, the second as a header above it said: F(R) with no header (two
    bare columns of numbers), %R under a line naming it (a JASCO export's YUNITS,%R), and
    a row with an empty cell between its numbers (350,,0.5) left out, without a word.
-   → { wl, FR, warn, how, label?, read? (a key of QTY: 'R%', 'R', v634 'A', 'At', 'T%', 'T'; none:
-   F(R)), left? } or { error }; a file
-   of several samples { samples: [{ k (its place among the file's series), ...as one's }],
-   skipped? (the words of those left out: no point) } (filelist-model.js samplesOf makes a
-   record of each). */
-const QS = [...Object.keys(QTY), 'R?', 'T?'];
+   → { wl, FR, warn, how, label?, read? (a key of QTY: 'R%', 'R', v634 'A'; none: F(R)), left? }
+   or { error }; a file of several samples { samples: [{ k (its place among the file's series),
+   ...as one's }], skipped? (the words of those left out: no point) } (filelist-model.js
+   samplesOf makes a record of each). */
+const QS = [...Object.keys(QTY), 'R?'];
 export function readDrs(text, x = AUTO_X){
   const R = textReader(x.text), lines = textLines(text), meta = metaOf(lines);
+  if (meta.trans) return { error: `its line "${meta.qLine}" names a transmittance${REFL_ONLY}` };
   const t = readXY(lines, R), std = t && drsStandard(lines, t, R), told = !!x.q || QS.includes(meta.q);
   const c = std || drsColumns(lines, R, told) || bareColumns(t, told, meta, x);
   if (c.error) return { error: c.error };
@@ -467,8 +466,8 @@ export function readDrs(text, x = AUTO_X){
 /* A spectrum from the columns found (c: drsStandard's, drsColumns', bareColumns' or a side's):
    its x's unit and its quantity (as readDrs says), its points (drsPoints), how it was read. */
 function spectrumOf(c, { meta, x, R, std }){
-  const unit = x.x || c.unit || meta.x || 'nm', mq = meta.q0 ? byValues(c.t.y, meta.q0) : meta.q;
-  const q = x.q || c.q || (c.q0 ? byValues(c.t.y, c.q0) : mq);
+  const unit = x.x || c.unit || meta.x || 'nm', mq = meta.q0 ? byValues(c.t.y) : meta.q;
+  const q = x.q || c.q || (c.q0 ? byValues(c.t.y) : mq);
   const { wl, FR, left } = drsPoints(c.t, q, unit, R);
   if (!wl.length) return { error: Object.keys(left).length ? `no point with a physical value: ${leftText(left)}` : NO_DATA };
   const how = howOf({ q, unit, c, meta, x, std, t: c.t });
@@ -504,10 +503,10 @@ export function sampleName(line, sep){
    of spaces, which may split the names too, the header is read whole, its quotes
    dropped. The one place that decides the standard (to v501 any header naming R% or
    F(R), on any line above the data, was standard, with no word). R: the file's reader. The
-   Cary's own export in its other modes too (v634): "%T" (a transmittance in %) and "Abs" (an
-   absorbance, its how said as an info: fileNotes).
-   → { q ('R%', 'F', 'T%' or 'A'), unit: 'nm', name (the column's), t: the two columns (readXY) } or null */
-const STD_WL = /^wavelength\s*\(\s*nm\s*\)$/i, STD_Q = [[/^%\s*r$/i, 'R%'], [/^f\s*\(\s*r\s*\)$/i, 'F'], [/^%\s*t$/i, 'T%'], [/^abs$/i, 'A']];
+   Cary's own export in Abs mode too (v634: an absorbance, its how said as an info: fileNotes;
+   in %T mode, v634 to v646, refused from v647: drsColumns, noColumns).
+   → { q ('R%', 'F' or 'A'), unit: 'nm', name (the column's), t: the two columns (readXY) } or null */
+const STD_WL = /^wavelength\s*\(\s*nm\s*\)$/i, STD_Q = [[/^%\s*r$/i, 'R%'], [/^f\s*\(\s*r\s*\)$/i, 'F'], [/^abs$/i, 'A']];
 const STD_LINE = /^wavelength\s*\(\s*nm\s*\)\s+(\S.*)$/i;
 export function drsStandard(lines, t, R){
   if (t.rows.findIndex(r=> isFinite(R.parseNum(r[0])) && isFinite(R.parseNum(r[1]))) !== 2) return null;
@@ -554,14 +553,15 @@ function xName(s){
    languages above, DataTreat's "R_percent_<sample>"), or a reflectance with no unit
    ("Reflectance", "R": decided by its values, byValues); v634, an absorbance (Abs, Abs.,
    Absorbance, Absorbanz, Assorbanza, Absorbancia, Extinction, Extinktion, OD, optical density,
-   Log(1/R), with no unit or one of no meaning, "(a.u.)"; read as log₁₀(1/R): QTY.A), the
-   transmittance in % (%T, T%, T (%), Transmittance (%), Transmission (%), Trasmittanza (%),
-   Durchlässigkeit (%)…, DataTreat's "T_percent_<sample>"), a transmittance with no unit
-   ("Transmittance", not a bare "T": a temperature, maybe), DataTreat's "A_transmission_<sample>"
-   (the absorbance of a transmission). A bare "A", a sample's name maybe, is none.
-   → 'F', 'R%', 'R?', 'A', 'At', 'T%', 'T?' or null. */
+   Log(1/R), with no unit or one of no meaning, "(a.u.)"; read as log₁₀(1/R): QTY.A); a
+   transmittance (%T, T%, T (%), Transmittance (%), Transmission (%), Trasmittanza (%),
+   Durchlässigkeit (%)…, or with no unit, "Transmittance", not a bare "T": a temperature, maybe),
+   named only to refuse it (TRANS, v647: DRS reads reflectance only). A bare "A", a sample's name
+   maybe, is none.
+   → 'F', 'R%', 'R?', 'A', TRANS or null. */
 const R_WORD = "(reflectance|reflectivity|reflexionsgrad|reflexion|reflektanz|remission|riflettanza|riflettivita|reflectancia|refletancia|refl\\.?|r)(?![a-z])";
 const Y_R = new RegExp(`^(%\\s*)?${R_WORD}\\s*(.*)$`), PCT = /^(%|\(\s*%\s*\)|\[\s*%\s*\]|\/\s*%|,\s*%|in\s+%|_?percent|\(percent\))$/;
+const TRANS = 'T', REFL_ONLY = ': DRS reads reflectance only';
 const Y_T = /^(%\s*)?(transmittance|transmissivity|transmissionsgrad|transmission|durchlassigkeit|trasmittanza|trasmissione|transmitancia|t)(?![a-z])\s*(.*)$/;
 const Y_A = /^(absorbance|absorbanz|assorbanza|absorbancia|abs\.?|extinction|extinktion|optical density|o\.?d\.?|log\s*\(\s*1\s*\/\s*r\s*\))(?![a-z])\s*(.*)$/;
 const NO_UNIT = /^([([]\s*(a\.?\s*u\.?|arb\.?\s*units?|-)?\s*[)\]])?$/;
@@ -569,24 +569,22 @@ function yName(s){
   const f = fold(s);
   if (/f\s*\(\s*r\s*(∞|inf)?\s*\)/.test(f) || /^(kubelka[- ]?munk|k-m|km)(?![a-z])/.test(f) || /^fr_/.test(f)) return 'F';
   if (/^r_percent_/.test(f)) return 'R%';
-  if (/^t_percent_/.test(f)) return 'T%';
-  if (/^a_transmission_/.test(f)) return 'At';
   const a = Y_A.exec(f);
   if (a) return NO_UNIT.test(a[2]) ? 'A' : null;
   const t = Y_T.exec(f);
-  if (t) return t[1] ? (t[3] ? null : 'T%') : PCT.test(t[3]) ? 'T%' : !t[3] && t[2] !== 't' ? 'T?' : null;
+  if (t) return (t[1] ? !t[3] : PCT.test(t[3]) || (!t[3] && t[2] !== 't')) ? TRANS : null;
   const m = Y_R.exec(f);
   if (!m) return null;
   if (m[1]) return m[3] ? null : 'R%';
   return !m[3] ? 'R?' : PCT.test(m[3]) ? 'R%' : null;
 }
 /* A name's kind: a wavelength ('wl': any x read), an x in a unit not read ('unit'), a y (Y_KIND's:
-   F(R), %R, a reflectance with no unit; v634 Abs, the absorbance of a transmission, %T, a
-   transmittance with no unit), or ''. */
-const KIND_OF = { F: 'F', 'R%': 'R', 'R?': 'Rq', A: 'A', At: 'At', 'T%': 'T', 'T?': 'Tq' };
+   F(R), %R, a reflectance with no unit; v634 Abs), a transmittance ('T': no y, noColumns refuses
+   it), or ''. */
+const KIND_OF = { F: 'F', 'R%': 'R', 'R?': 'Rq', A: 'A', [TRANS]: 'T' };
 const kindOf = s =>{ const x = xName(s); if (x) return x.other ? 'unit' : 'wl'; return KIND_OF[yName(s)] || ''; };
-/* The quantity of a y column of each kind (QTY's; '' one its values decide, `by`: byValues). */
-const Y_KIND = { F: { q: 'F' }, R: { q: 'R%' }, Rq: { q: '', by: 'R' }, A: { q: 'A' }, At: { q: 'At' }, T: { q: 'T%' }, Tq: { q: '', by: 'T' } };
+/* The quantity of a y column of each kind (QTY's; '' one its values decide: byValues). */
+const Y_KIND = { F: 'F', R: 'R%', Rq: '', A: 'A' };
 const yKinds = c => Object.keys(Y_KIND).flatMap(k=> c[k]);
 /* A line's words, each with what follows it in brackets, a lone '%' or '/unit': "% R" one
    word (v634: "% T" too), its '%' not the word's before it; "Wavelength nm", "Wavelength in eV"
@@ -594,8 +592,9 @@ const yKinds = c => Object.keys(Y_KIND).flatMap(k=> c[k]);
 const WORDS = /((wavelength|λ),?\s+(in\s+[^\s([/]+|nm\.?(?=\s|$))|%\s*[rt](?![^\s([/])|[^\s([/]+)(\s*(\([^)]*\)|\[[^\]]*\]|%(?=\s|$)(?!\s+[rt](\s|$))|\/\s*[^\s([]+))*|\S+/gi;
 const words = f => f.join(' ').match(WORDS) || [];
 /* The columns `names` names, when an x and a y among them (n: how many): the y one named F(R),
-   %R or a reflectance (v634: an absorbance or a transmittance too: Y_KIND); where the quantity is
-   told otherwise (`told`: the Import Options, a Y Mode line), the one other column there is too. */
+   %R or a reflectance (v634: an absorbance too: Y_KIND); where the quantity is told otherwise
+   (`told`: the Import Options, a Y Mode line), the one other column there is too, never one
+   named a transmittance (v647). */
 function columnsOf(names, n, told){
   const c = { wl: [], other: [], ...Object.fromEntries(Object.keys(Y_KIND).map(k=> [k, []])) };
   names.forEach((s, i)=>{ const k = kindOf(s); if (c[k]) c[k].push(i); else if (!k && String(s).trim()) c.other.push(i); });
@@ -611,7 +610,7 @@ const drsHead = told => (f, sep)=>{
   const w = words(f);
   return columnsOf(w, w.length, told);
 };
-const NO_DATA = 'no line of data read under its header', SET = ': set the quantity in Import Options', NAMES = 'the wavelength, and F(R), %R, Abs or %T';
+const NO_DATA = 'no line of data read under its header', SET = ': set the quantity in Import Options', NAMES = 'the wavelength, and F(R), %R or Abs';
 // Whether a line is two numbers (its first two fields not empty) under `sep`.
 const twoNums = (l, sep, R)=>{ const v = splitFields(l, sep).filter(c=> c !== ''); return R.isNum(v[0]) && R.isNum(v[1]); };
 /* Any other file: its columns found by their names in its header, as GC finds its own
@@ -631,10 +630,9 @@ const twoNums = (l, sep, R)=>{ const v = splitFields(l, sep).filter(c=> c !== ''
    (to v632 never read). No such header: null (bareColumns); a header that
    names some of them, the error says what it lacks (noColumns). R: the file's reader; told:
    whether the quantity is told otherwise (columnsOf).
-   → { q (the y's quantity by its name: 'R%', 'F', v634 'A', 'At', 'T%', or none; q0 'R' a
-   reflectance with no unit, 'T' a transmittance), unit (the x's: a key of TO_NM, '' none
-   named), xName, yName, t: { rows: each line's two cells, x, y } }, { sides: [those, each with
-   its place k and name] }, { error } or null */
+   → { q (the y's quantity by its name: 'R%', 'F', v634 'A', or none; q0 a reflectance with no
+   unit), unit (the x's: a key of TO_NM, '' none named), xName, yName, t: { rows: each line's two
+   cells, x, y } }, { sides: [those, each with its place k and name] }, { error } or null */
 export function drsColumns(lines, R, told){
   const isRow = (r, c)=> R.isNum(r[c.x]) && R.isNum(r[c.y]), d = lines.findIndex(l=> R.seps.some(s=> twoNums(l, s, R))), head = drsHead(told);
   let tb = readTable(lines, head, isRow, R), h = d;
@@ -651,8 +649,8 @@ export function drsColumns(lines, R, told){
 }
 // The columns of a sample read (drsColumns', sideBySide's): its quantity by its y's name (Y_KIND), its x's unit, their names.
 function columnsRead(xn, yn, t){
-  const k = Y_KIND[kindOf(yn)] || { q: '' };
-  return { q: k.q, q0: k.by || '', unit: xName(xn).unit, xName: String(xn).trim(), yName: String(yn).trim(), t };
+  const k = kindOf(yn);
+  return { q: Y_KIND[k] || '', q0: k === 'Rq', unit: xName(xn).unit, xName: String(xn).trim(), yName: String(yn).trim(), t };
 }
 /* Several samples side by side (v633, the user's request), read by Custom's reader (textdata.js
    readSeries): the columns by their header's names, each y column (any of Y_KIND) a
@@ -671,16 +669,15 @@ function sideBySide(lines, R){
     return { k, name: titleName(T, s.col) || sideName(yn), ...columnsRead(T.head[s.x], yn, { rows: s.rows, x: s.xs, y: s.ys }) };
   }) };
 }
-// The sample a column of DataTreat's own exports is of ("FR_<sample>", "R_percent_<sample>"; v634
-// "A_transmission_<sample>", "T_percent_<sample>"), or ''.
-const sideName = s =>{ const m = /^(fr|r_percent|a_transmission|t_percent)_(.+)$/i.exec(s); return m ? m[2] : ''; };
+// The sample a column of DataTreat's own exports is of ("FR_<sample>", "R_percent_<sample>"), or ''.
+const sideName = s =>{ const m = /^(fr|r_percent)_(.+)$/i.exec(s); return m ? m[2] : ''; };
 /* Two bare columns of numbers (readXY's t), no header naming them: read where the quantity is
    told (by the Import Options or a Y Mode line), the x in the unit they or an XUNITS line say
    (else nm); else why not (v630: to v628 refused, "no header naming its columns"). */
 function bareColumns(t, told, meta, x){
   if (t && told) return { q: '', unit: '', t };
   const why = !t ? `no header naming its columns (${NAMES}), and no two columns of numbers`
-    : meta.q ? `its line "${meta.qLine}" names ${meta.q}, not a quantity read (F(R), a reflectance, an absorbance, a transmittance)` : `no header naming its columns (${NAMES}), and no Y Mode or YUNITS line naming its quantity`;
+    : meta.q ? `its line "${meta.qLine}" names ${meta.q}, not a quantity read (F(R), a reflectance, an absorbance)` : `no header naming its columns (${NAMES}), and no Y Mode or YUNITS line naming its quantity`;
   return { error: why + (t || x.q ? SET : '') };
 }
 /* Why no columns were found where a header names some of them: the line nearest above the
@@ -691,31 +688,33 @@ function bareColumns(t, told, meta, x){
    ';', which ';' leaves whole). Its names both kinds there: a header with no line of data read
    under it (a ',' both the separator and the decimal mark, a blank cell under a run of spaces,
    more names than the data have fields, the header with one separator and the data with
-   another). A line naming the quantity or the x's unit (metaOf's) is none. No such line: null
-   (two bare columns, maybe: bareColumns). */
+   another). Its names a transmittance and no y read: refused, that said (v647: DRS reads
+   reflectance only). A line naming the quantity or the x's unit (metaOf's) is none. No such
+   line: null (two bare columns, maybe: bareColumns). */
 const hasY = k => Object.keys(Y_KIND).some(t=> k[t]);
 function noColumns(lines, d, R){
   const at = d < 0 ? R.seps : R.seps.filter(s=> twoNums(lines[d], s, R));
   // A line's names under each separator in `ss` (under spaces its fields and its words, as
   // drsHead reads them), `min` or more, the kinds each names: the one naming the most.
   const named = (l, ss, min)=> ss.flatMap(s=>{ const f = splitFields(l, s); return s === '  ' ? [f, words(f)] : [s === ' ' ? words(f) : f]; })
-    .filter(ns=> ns.length >= min).map(ns=>{ const k = {}; for (const n of ns){ const t = kindOf(n); if (t && !k[t]) k[t] = n; } return { k, n: !!(k.wl || k.unit) + hasY(k) }; })
+    .filter(ns=> ns.length >= min).map(ns=>{ const k = {}; for (const n of ns){ const t = kindOf(n); if (t && !k[t]) k[t] = n; } return { k, n: !!(k.wl || k.unit) + (hasY(k) || !!k.T) }; })
     .reduce((a, b)=> b.n > (a ? a.n : 0) ? b : a, null);
   for (let i = (d < 0 ? lines.length : d) - 1; i >= 0; i--){
     const { k } = !META.test(lines[i]) && (named(lines[i], at, 2) || named(lines[i], R.seps, 1)) || {};
     if (!k) continue;
     if (k.wl && hasY(k)) return NO_DATA;
+    if (k.T && !hasY(k)) return `its header names a transmittance (${k.T})${REFL_ONLY}`;
     const u = k.unit && k.unit.length > 40 ? k.unit.slice(0, 39) + '…' : k.unit;
-    return 'its header names ' + [!k.wl && (u ? `the x in a unit not read (${u})` : 'no wavelength column'), !hasY(k) && 'no F(R), %R, Abs or %T column'].filter(Boolean).join(' and ') + (k.wl ? SET : '');
+    return 'its header names ' + [!k.wl && (u ? `the x in a unit not read (${u})` : 'no wavelength column'), !hasY(k) && 'no F(R), %R or Abs column'].filter(Boolean).join(' and ') + (k.wl ? SET : '');
   }
   return null;
 }
 /* The lines that name the quantity and the x's unit, as instruments write them beside the
    data (v630): the Cary's "Y Mode  %R" and "X Mode  Nanometers" in its parameter list, a
    JASCO export's "YUNITS,%R" and "XUNITS,NANOMETERS" over its XYDATA. The first of each.
-   → { q (yName's: 'R%', 'R?', 'F', v634 'A', 'T%', 'T?'; or the words of another; '' none), q0
-   ('R' or 'T': a reflectance or a transmittance with no unit, byValues), qLine, x (a key of
-   TO_NM, '' none or another), xLine } */
+   → { q (yName's: 'R%', 'R?', 'F', v634 'A'; or the words of another; '' none), q0 (a
+   reflectance with no unit, byValues), trans (a transmittance, v647: the file refused), qLine, x
+   (a key of TO_NM, '' none or another), xLine } */
 const META = /^[\s"]*([xy])[\s_-]*(mode|units?)["\s]*(?:[,;:=\t]|\s)[\s",;:=]*([^",;\t]*?)[\s",;\t]*$/i, META_KEY = /^[xy][\s_-]*(mode|units?)\b/;
 function metaOf(lines){
   const out = { q: '', qLine: '', x: '', xLine: '' };
@@ -723,24 +722,22 @@ function metaOf(lines){
     const m = META.exec(l);
     if (!m || !m[3]) continue;
     const line = l.trim().replace(/\s{2,}/g, ' ');
-    if (/y/i.test(m[1]) && !out.qLine){ const y = yName(m[3]); out.q = y || m[3].trim(); out.qLine = line; }
+    if (/y/i.test(m[1]) && !out.qLine){ const y = yName(m[3]); out.q = y || m[3].trim(); out.trans = y === TRANS; out.qLine = line; }
     else if (/x/i.test(m[1]) && !out.xLine){ out.x = unitKey(m[3]) || ''; out.xLine = line; }
   }
-  out.q0 = out.q === 'R?' ? 'R' : out.q === 'T?' ? 'T' : '';
+  out.q0 = out.q === 'R?';
   return out;
 }
-/* A reflectance named with no unit (v: 'R'; v634 a transmittance, 'T'): from 0 to 1 where its
-   values stay within 1.5, else in %. */
-const byValues = (y, v)=>{ let m = -Infinity; for (const a of y) if (a > m) m = a; return m <= 1.5 ? v : v + '%'; };
+// A reflectance named with no unit: R from 0 to 1 where its values stay within 1.5, else %R.
+const byValues = y =>{ let m = -Infinity; for (const v of y) if (v > m) m = v; return m <= 1.5 ? 'R' : 'R%'; };
 /* How a file was read (its record's `how`, plain text): where its quantity came from (QTY's
    words), and its x's unit where it is not nm. */
-const UNITLESS = { R: 'a reflectance', T: 'a transmittance' };
 function howOf({ q, unit, c, meta, x, std, t }){
   const max = ()=> +Math.max(...t.y).toPrecision(3);
   const from = x.q ? 'Import Options set its quantity'
     : c.q ? `its header names ${QTY[q].words} (“${std ? c.name : c.yName}”)`
-    : c.q0 ? `its header names ${UNITLESS[c.q0]} with no unit (“${c.yName}”), its values up to ${max()}`
-    : meta.q0 ? `its line “${meta.qLine}” names ${UNITLESS[meta.q0]} with no unit, its values up to ${max()}`
+    : c.q0 ? `its header names a reflectance with no unit (“${c.yName}”), its values up to ${max()}`
+    : meta.q0 ? `its line “${meta.qLine}” names a reflectance with no unit, its values up to ${max()}`
     : `its line “${meta.qLine}” names ${QTY[q].words}`;
   const xFrom = x.x ? 'as Import Options set' : c.unit ? `“${c.xName}”` : meta.x ? `its line “${meta.xLine}”` : '';
   return `${from}, ${QTY[q].read}${unit !== 'nm' ? `; its x in ${U_WORDS[unit]} (${xFrom}), converted to nm` : ''}${std && !x.q && !x.x ? ' (the standard format)' : ''}`;
@@ -749,11 +746,10 @@ function howOf({ q, unit, c, meta, x, std, t }){
    why: a wavelength not above 0 (wl), a reflectance outside 0–100 % (r) or 0–1 (r1) or of 0,
    where F(R) is ∞ (zero), F(R) below 0 (neg), a value that is no finite number (inf: a NaN or
    an Inf written in the file, a number past the doubles' range); v634, an Abs below 0, its
-   reflectance above 100 % (rabs), the absorbance of a transmission below 0 (aneg), a
-   transmittance outside 0–100 % (t) or 0–1 (t1) or of 0, where A is ∞ (tzero). To v494 they
-   were kept, and the analysis left out of each curve it made the values it could not take (F(R)
-   ≤ 0 under a logarithm). q: the y's quantity (a key of QTY: what the analysis takes of it, its
-   `of`); unit, the x's (a key of TO_NM: converted to nm, v630). */
+   reflectance above 100 % (rabs). To v494 they were kept, and the analysis left out of each
+   curve it made the values it could not take (F(R) ≤ 0 under a logarithm). q: the y's quantity
+   (a key of QTY: what the analysis takes of it, its `of`); unit, the x's (a key of TO_NM:
+   converted to nm, v630). */
 export function drsPoints(t, q, unit = 'nm', R = textReader()){
   const wl = [], FR = [], left = {}, out = k =>{ left[k] = (left[k] || 0) + 1; }, nm = TO_NM[unit], Q = QTY[q];
   t.x.forEach((x0, i)=>{
@@ -770,7 +766,7 @@ export function drsPoints(t, q, unit = 'nm', R = textReader()){
 }
 // The points left out, said: how many, and why.
 export const LEFT = { wl: 'a wavelength not above 0', r: 'R outside 0–100 %', r1: 'R outside 0–1', zero: 'R = 0 %, where F(R) is infinite', neg: 'F(R) < 0', inf: 'a value that is no finite number',
-  rabs: 'Abs below 0, R above 100 %', aneg: 'A < 0', t: 'T outside 0–100 %', t1: 'T outside 0–1', tzero: 'T = 0, where A is infinite' };
+  rabs: 'Abs below 0, R above 100 %' };
 // (each kind of point left out, with how many: "1 with R outside 0–100 %, 3 with F(R) < 0")
 const leftKinds = left => Object.keys(LEFT).filter(k=> left[k] > 0).map(k=> `${left[k]} with ${LEFT[k]}`).join(', ');
 export function leftText(left){
@@ -784,7 +780,7 @@ export function leftText(left){
    format has no word on how it was read: the file list's note says it (to v501 an R% file
    was said here, the Cary's own export as well; to v501 a header naming R% or F(R)
    anywhere above the data was a standard format); but for an Abs (v634), said as read as
-   log₁₀(1/R) of a reflectance, which a file measured in transmission sets otherwise. */
+   log₁₀(1/R) of a reflectance, a reading the file does not state. */
 const readWords = f => f.how || qtyOf(f).read;
 /* The points a file left out, said to check: { text, issue, detail }, the issue the same for every
    file, its kinds and counts its own (v643: its box groups the files by the issue, alerts.js
@@ -810,17 +806,18 @@ const ownReading = (f, x)=> sampleOf(readingOf(f.rawBytes, x), f);
    how it was read (READ), the rest of the record as it is. Where they read as none (bytes not
    stored, or ones the reader refuses with these options: heldNote says so), the spectrum it
    holds: its wavelengths and F(R), the points with both a finite number and a wavelength above
-   0 (none: left out, null); how it was read (a format not standard where it says how, its `how`
-   or its quantity), and the points left out at its load, as its notes say them. tauc.js fixes its spectrum (fixedSpectrum) and makes its energies from its
+   0 (none: left out, null; one held as read as a quantity that is none, its FR no F(R), none
+   too: v634 to v646's transmittance, its absorbance); how it was read (a format not standard
+   where it says how, its `how` or its quantity), and the points left out at its load, as its
+   notes say them. tauc.js fixes its spectrum (fixedSpectrum) and makes its energies from its
    wavelengths (withHv). */
 const READ = ['wl', 'FR', 'warn', 'how', 'read', 'left'];
 export function restoredFile(U, f0, x = AUTO_X){
   const f = f0.rawBytes != null && !(f0.rawBytes instanceof Uint8Array) ? { ...f0, rawBytes: null } : f0, r = f.rawBytes ? ownReading(f, x) : null;
   if (r && !r.error){ const g = { ...f }; for (const k of READ) if (k in r) g[k] = r[k]; else delete g[k]; return g; }
-  const p = U.finitePairs(f.wl, f.FR, v=> v > 0);
-  if (!p || !p[0].length) return null;
-  const { read, how, head: _h, left, ...g } = f, n = U.isObj(left) ? Object.keys(LEFT).filter(k=> U.num(left[k], 0) > 0) : [];
-  const q = read !== 'F' && typeof read === 'string' && Object.hasOwn(QTY, read), said = typeof how === 'string';
+  const p = U.finitePairs(f.wl, f.FR, v=> v > 0), { read, how, head: _h, left, ...g } = f;
+  if (!p || !p[0].length || (read !== undefined && !ownQ(read))) return null;
+  const n = U.isObj(left) ? Object.keys(LEFT).filter(k=> U.num(left[k], 0) > 0) : [], q = read !== undefined && read !== 'F', said = typeof how === 'string';
   return { ...g, wl: p[0], FR: p[1], warn: f.warn === true && (said || q), ...(q ? { read } : {}), ...(said ? { how } : {}),
     ...(n.length ? { left: Object.fromEntries(n.map(k=> [k, left[k]])) } : {}) };
 }
@@ -855,17 +852,6 @@ export function importRow(src, fs, x){
    F(R) < 0 (a project from before the points that are no physical value were left out
    may hold it) has none. */
 export const reflOf = F => F >= 0 ? 100/(1 + F + Math.sqrt(F*F + 2*F)) : NaN;
-/* ---- A file measured in transmission (v634, the user's request) ----
-   Its FR is the absorbance A (isTrans): what is said of the spectra names it so, the words of a
-   reflectance's (refl) where none is a transmission's, the words of a transmission's (trans)
-   where all are, both where some are ('F(R)', 'A', 'F(R) or A'); the percent plot draws a
-   transmission's T = 10^−A in %, a reflectance's R (reflOf). */
-export const byKind = (files, refl, trans)=>{ const n = files.filter(isTrans).length; return !n ? refl : n === files.length ? trans : `${refl} or ${trans}`; };
-export const qName = files => byKind(files, 'F(R)', 'A');
-// (in a formula, a name of two words in brackets: [(F(R) or A)·hν])
-export const qIn = q => q.includes(' ') ? `(${q})` : q;
-export const transOf = A => 100*Math.pow(10, -A);
-export const pctOf = f => f.FR.map(isTrans(f) ? transOf : reflOf);
 
 // Union of all files' ranges (for shared overlay axes)
 export function unionWl(U, files){ let lo=Infinity,hi=-Infinity; files.forEach(f=>{ lo=Math.min(lo,U.minArr(f.wl)); hi=Math.max(hi,U.maxArr(f.wl)); }); return [lo,hi]; }
@@ -1127,10 +1113,9 @@ export function euSeries(fits){
   return URB_METHODS.map(m=> ({ ...m, vals: vals[m.key], errs: errs[m.key] }));
 }
 // Why the subtracted series may be missing (`hasRef`: a Tauc reference), said under its plot.
-// (q: what the spectra are called, qName: v634)
-export const noSubWhy = (hasRef, fits, q)=> !hasRef ? 'No Tauc reference: nothing to subtract'
+export const noSubWhy = (hasRef, fits)=> !hasRef ? 'No Tauc reference: nothing to subtract'
   : fits.every(r=> !r.sub) ? "The Tauc reference's baseline has no fit: nothing to subtract"
-  : `No subtracted fit for any sample: the Tauc baseline lies above ${q} in the Urbach region (the card says where)`;
+  : 'No subtracted fit for any sample: the Tauc baseline lies above F(R) in the Urbach region (the card says where)';
 /* One of an Urbach card's two plots' y-range: each sample's curve (`ys[k]`; null: none)
    on its energies `hvs[k]`. The plain curves (`plain`) are ranged in full; a subtracted
    curve runs down without end where F(R) − F_b goes to zero, below the tail, so those are
@@ -1165,26 +1150,25 @@ export const log10Of = FR => FR.map(v=> v > 0 ? Math.log10(v) : NaN);
 /* The reflectance once (F(R), R in %, F(R) against the energy), each sample's columns, named so
    that a file of one sample loads back (v630: readDrs, its x "wavelength_nm_" or "energy_eV_"
    and its y "FR_" or "R_percent_"; to v628 F(R)'s column was named by the sample alone), and of
-   several (v633). A sample measured in transmission (v634) gives its absorbance in F(R)'s place
-   ("A_transmission_") and its T in % in R's ("T_percent_"). */
+   several (v633). */
 export function spectraCsvs(U, files){
-  const entries = [], yHead = f => (isTrans(f) ? 'A_transmission_' : 'FR_') + f.label;
+  const entries = [];
   // reflectance_FR.csv — (wavelength, F(R)) per sample
   {
     const cols=[];
     files.forEach(f=>{
       cols.push({h:'wavelength_nm_'+f.label, v:f.wl.map(x=>U.fmtNum(x,6))});
-      cols.push({h:yHead(f),                 v:f.FR.map(x=>U.fmtNum(x,6))});
+      cols.push({h:'FR_'+f.label,            v:f.FR.map(x=>U.fmtNum(x,6))});
     });
     entries.push({name:'reflectance_FR.csv', text:U.wideCsv(cols)});
   }
   // reflectance_R.csv — (wavelength, R in %) per sample: the Reflectance plot's data
-  // (a point with no R, empty; a transmission's T)
+  // (a point with no R, empty)
   {
     const cols=[];
     files.forEach(f=>{
       cols.push({h:'wavelength_nm_'+f.label, v:f.wl.map(x=>U.fmtNum(x,6))});
-      cols.push({h:(isTrans(f) ? 'T_percent_' : 'R_percent_')+f.label, v:pctOf(f).map(x=>U.fmtNum(x,6))});
+      cols.push({h:'R_percent_'+f.label,     v:f.FR.map(x=>U.fmtNum(reflOf(x),6))});
     });
     entries.push({name:'reflectance_R.csv', text:U.wideCsv(cols)});
   }
@@ -1193,7 +1177,7 @@ export function spectraCsvs(U, files){
     const cols=[];
     files.forEach(f=>{
       cols.push({h:'energy_eV_'+f.label, v:f.hv.map(x=>U.fmtNum(x,6))});
-      cols.push({h:yHead(f),             v:f.FR.map(x=>U.fmtNum(x,6))});
+      cols.push({h:'FR_'+f.label,        v:f.FR.map(x=>U.fmtNum(x,6))});
     });
     entries.push({name:'FR_vs_energy.csv', text:U.wideCsv(cols)});
   }

@@ -21,7 +21,9 @@
    from their source as they stand there. v633: a file of several samples side by side (a
    sample each, its name, quantity and unit, one left out, a y before any wavelength refused;
    a record read again as its own sample, one its file holds no more said, its bytes taken
-   back by its sample, its file's row in the Import Options). Under two seconds. */
+   back by its sample, its file's row in the Import Options). v634: an absorbance read as
+   log₁₀(1/R); v647: a transmittance refused, an old project's quantity of a transmission's
+   Automatic, a record read as one left out. Under two seconds. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -30,6 +32,7 @@ import { rng, drsCsv, caryCsv } from './fixtures.mjs';
 import { decodeText } from '../textdata.js';
 import * as M from '../tauc-model.js';
 import * as H from '../tauc-html.js';
+import { optsIn, optsFor } from '../importopts-model.js';
 
 const UPDATE = !!process.env.UPDATE_GOLDEN || process.env.npm_lifecycle_event === 'test:update';
 const GOLDEN = new URL('./golden/taucmodel.json', import.meta.url);
@@ -173,7 +176,7 @@ test('a file read: the standard format, the Cary\'s %R, a header naming its colu
   // (v567: how it was read, an info; the points left out, to check)
   assert.deepEqual(M.fileNotes(ns), { read: ['not a standard format: its header names the reflectance in % (“R (%)”), read as %R'], check: ['4 points left out: 1 with a wavelength not above 0, 1 with R outside 0–100 %, 1 with R = 0 %, where F(R) is infinite, 1 with a value that is no finite number'] });
   assert.deepEqual(M.readDrs('Wavelength,F(R)\n350,0.5\n351,0.6\n'), { wl: [350, 351], FR: [0.5, 0.6], warn: true, how: 'its header names F(R) (“F(R)”), read as F(R)' });
-  assert.deepEqual(M.readDrs('350,0.5\n351,0.6\n'), { error: 'no header naming its columns (the wavelength, and F(R), %R, Abs or %T), and no Y Mode or YUNITS line naming its quantity: set the quantity in Import Options' });
+  assert.deepEqual(M.readDrs('350,0.5\n351,0.6\n'), { error: 'no header naming its columns (the wavelength, and F(R), %R or Abs), and no Y Mode or YUNITS line naming its quantity: set the quantity in Import Options' });
   // (v630: another unit, converted to nm; one not read, said)
   assert.deepEqual(M.readDrs('Wavelength (eV),F(R)\n3.5,0.5\n').wl, [1239.842/3.5]);
   assert.deepEqual(M.readDrs('Wavelength (furlongs),F(R)\n3.5,0.5\n'), { error: 'its header names the x in a unit not read (Wavelength (furlongs))' });
@@ -193,69 +196,65 @@ test('a file read: the standard format, the Cary\'s %R, a header naming its colu
   assert.equal(M.withHv({ wl: [1239.842] }).hv[0], 1);
 });
 
+/* v634: an absorbance (to v633 refused): its header's, the Cary's standard export's, a Y Mode's, a
+   JASCO's YUNITS, Log(1/R), read as log₁₀(1/R) of a reflectance, F(R) of R = 10^−A, said; one
+   below 0 left out; a bare "A" or "T" no quantity. v647 (the user's request: DRS reads reflectance
+   only; v634 to v646 read a transmittance, its absorbance in F(R)'s place): a transmittance (%T,
+   T%, T (%), Transmittance, the Cary's standard export's %T, a Y Mode's, a YUNITS') refused, said,
+   whatever the Import Options set; beside a reflectance, no y; the quantity's choices none of a
+   transmittance's. An old project: its quantity of a transmission's ('At', 'T%', a value no longer
+   one) Automatic (importopts-model.js optsIn), its Abs read again as log₁₀(1/R); a record held as
+   read as a transmittance, or as a quantity that is none, no F(R): none. */
+test('an absorbance read as log₁₀(1/R) (v634); a transmittance refused, an old project\'s Automatic (v647)', ()=>{
+  const rows = [[400, 50], [500, 20], [600, 1]], body = rows.map(r=> r.join(',')).join('\n') + '\n', X = q => ({ text: null, q, x: '' });
+  const km = R => (1 - R)**2/(2*R);
+  // An Abs: log₁₀(1/R) of a reflectance.
+  const a = M.readDrs('Wavelength (nm),Abs\n400,0.5\n500,0.1\n600,-0.01\n');
+  assert.deepEqual([a.read, a.wl, a.left, a.how, M.qShort(a)], ['A', [400, 500], { rabs: 1 }, 'its header names an absorbance (“Abs”), read as log₁₀(1/R) of a reflectance, R = 10^−A', 'Abs']);
+  a.FR.forEach((v, i)=> near(v, km(10**-[0.5, 0.1][i]), 1e-12, 'F(R) of 10^−A'));
+  near(M.reflOf(a.FR[0]), 100*10**-0.5, 1e-9, 'R back');
+  for (const h of ['Absorbance (a.u.)', 'ABS.', 'Extinktion', 'OD', 'Log(1/R)', 'Assorbanza']) assert.equal(M.readDrs(`nm,${h}\n${body}`).read, 'A', h);
+  for (const h of ['A', 'T', 'Abs (%)', 'Temperature', 'T (K)']) assert.deepEqual(M.readDrs(`nm,${h}\n${body}`), { error: 'its header names no F(R), %R or Abs column: set the quantity in Import Options' }, h + ': no quantity');
+  // The Cary's standard export in Abs: its name, the standard format; said.
+  const cary = caryCsv({ name: 'S9' }).buffer.toString('utf8'), ca = M.readDrs(cary.replace('Wavelength (nm),%R,', 'Wavelength (nm),Abs,'));
+  assert.deepEqual([ca.label, ca.read, ca.warn, M.fileNotes(ca).read], ['S9', 'A', false, ['its header names an absorbance (“Abs”), read as log₁₀(1/R) of a reflectance, R = 10^−A (the standard format)']]);
+  // A Y Mode, a YUNITS: Abs, Log(1/R); another, refused.
+  assert.deepEqual(['Y Mode  Abs', 'YUNITS,ABSORBANCE', 'Y Mode  Log(1/R)'].map(l=> M.readDrs(`${l}\n${body}`).read), ['A', 'A', 'A']);
+  assert.equal(M.readDrs('YUNITS,ABSORBANCE\n' + body).how, 'its line “YUNITS,ABSORBANCE” names an absorbance, read as log₁₀(1/R) of a reflectance, R = 10^−A');
+  assert.deepEqual(M.readDrs('YUNITS,ABS*FACTOR\n' + body), { error: 'its line "YUNITS,ABS*FACTOR" names ABS*FACTOR, not a quantity read (F(R), a reflectance, an absorbance): set the quantity in Import Options' });
+  // A transmittance: refused, said, whatever the Import Options set (v647).
+  const TR = h => ({ error: `its header names a transmittance (${h}): DRS reads reflectance only` });
+  for (const h of ['%T', 'T%', 'T (%)', 'Transmittance (%)', 'Transmittance', 'Trasmittanza [%]', 'Durchlässigkeit (%)', '% T']){
+    assert.deepEqual(M.readDrs(`Wavelength (nm),${h}\n${body}`), TR(h), h);
+    assert.deepEqual(M.readDrs(`Wavelength (nm),${h}\n${body}`, X('R%')), TR(h), h + ', the quantity set');
+  }
+  assert.deepEqual(M.readDrs('Wavelength nm   % T\n400   50\n500   20\n'), TR('% T'), 'under spaces');
+  assert.deepEqual(M.readDrs(cary.replace('Wavelength (nm),%R,', 'Wavelength (nm),%T,')), TR('%T'), 'the Cary\'s in %T, its Y Mode %R');
+  assert.deepEqual(M.readDrs(cary.replace('Wavelength (nm),%R,', 'Wavelength (nm),%T,').replace(/(Y Mode +)%R/, '$1%T')), { error: 'its line "Y Mode %T" names a transmittance: DRS reads reflectance only' });
+  for (const l of ['Y Mode  %T', 'YUNITS,TRANSMITTANCE', 'YUNITS,%T']) for (const x of [undefined, X('F')])
+    assert.deepEqual(M.readDrs(`${l}\n${body}`, x), { error: `its line "${l.replace(/\s{2,}/g, ' ')}" names a transmittance: DRS reads reflectance only` }, l);
+  // (beside a reflectance, a transmittance is no y: the reflectance read)
+  assert.deepEqual(M.readDrs('Wavelength (nm),%T,%R\n400,50,40\n').read, 'R%');
+  assert.deepEqual(M.IMPORT.fields[0].choices.map(c=> c[0]), ['', 'R%', 'R', 'F', 'A']);
+  // An old project: a transmission's quantity no choice, Automatic; its Abs read again as log₁₀(1/R).
+  const o = optsIn(M.IMPORT, { mod: { q: 'T%' }, per: [{ name: 'abs.csv', q: 'At' }, { name: 't.csv', q: 'T' }] }), x = optsFor(M.IMPORT, o, 'abs.csv');
+  assert.deepEqual([o.mod.q, o.per.size, x.q], ['', 0, '']);
+  const enc = s => new TextEncoder().encode(s), g = M.restoredFile(U, { name: 'abs.csv', rawBytes: enc('Wavelength (nm),Abs\n400,0.5\n'), wl: [400], FR: [0.5], read: 'At' }, x);
+  assert.deepEqual([g.read, g.wl, g.FR], ['A', [400], [km(10**-0.5)]]);
+  // A record read as a transmittance: its bytes refused, its absorbance held no F(R): none; none too without its bytes, or of a quantity that is none.
+  const tb = enc('Wavelength (nm),%T\n400,50\n');
+  assert.deepEqual(M.readingOf(tb), TR('%T'));
+  assert.equal(M.restoredFile(U, { name: 't.csv', rawBytes: tb, wl: [400], FR: [0.30103], read: 'T%', warn: true, how: 'x' }, x), null);
+  for (const read of ['T%', 'At', 'constructor']) assert.equal(M.restoredFile(U, { name: 'f', wl: [400], FR: [0.3], read }), null, read);
+  assert.deepEqual(M.restoredFile(U, { name: 'f', wl: [400], FR: [0.3], read: 'R%', warn: true, how: 'x' }).read, 'R%', 'one of now, kept');
+});
+
 /* v633: a file of several samples side by side (sideBySide, Custom's reader): each y column a
    sample against the wavelength before it, its quantity and its x's unit its own columns', its
    name over its pair, else DataTreat's own column's, else none; a sample with no point left out,
    said (none left: refused); a y before any wavelength, refused. A record of one read again from
    its bytes as its own sample (restoredFile, by k); one its file no longer holds, its spectrum
    kept, said; its bytes taken back by its sample (backOf); the Import Options' row of its file. */
-/* v634: an absorbance and a transmittance (to v633 refused). An Abs (its header's, the Cary's
-   standard export's, a Y Mode's, a JASCO's YUNITS, Log(1/R)) read as log₁₀(1/R) of a reflectance,
-   F(R) of R = 10^−A, said; a transmittance (%T, T%, T (%), Transmittance with no unit by its
-   values, the Cary's standard export's %T) and an Abs set to be a transmission's: their FR the
-   absorbance A = −log₁₀ T, the file measured in transmission (isTrans); the points left out (an
-   Abs below 0, A < 0, T outside its range or of 0); a bare "A" or "T" no quantity; what is said of
-   the spectra (qName, byKind, the note's short name), the percent plot's T; the CSVs' columns,
-   read back as they were; a project's record without its bytes keeping its quantity. */
-test('an absorbance and a transmittance: read, the absorbance of a transmission in F(R)\'s place, its words, its CSVs (v634)', ()=>{
-  const rows = [[400, 50], [500, 20], [600, 1]], body = rows.map(r=> r.join(',')).join('\n') + '\n', X = q => ({ text: null, q, x: '' });
-  const km = R => (1 - R)**2/(2*R);
-  // An Abs: log₁₀(1/R) of a reflectance.
-  const a = M.readDrs('Wavelength (nm),Abs\n400,0.5\n500,0.1\n600,-0.01\n');
-  assert.deepEqual([a.read, a.wl, a.left, a.how, M.isTrans(a), M.qShort(a)], ['A', [400, 500], { rabs: 1 }, 'its header names an absorbance (“Abs”), read as log₁₀(1/R) of a reflectance, R = 10^−A', false, 'Abs']);
-  a.FR.forEach((v, i)=> near(v, km(10**-[0.5, 0.1][i]), 1e-12, 'F(R) of 10^−A'));
-  near(M.reflOf(a.FR[0]), 100*10**-0.5, 1e-9, 'R back');
-  for (const h of ['Absorbance (a.u.)', 'ABS.', 'Extinktion', 'OD', 'Log(1/R)', 'Assorbanza']) assert.equal(M.readDrs(`nm,${h}\n${body}`).read, 'A', h);
-  for (const h of ['A', 'T', 'Abs (%)', 'Temperature', 'T (K)']) assert.ok(M.readDrs(`nm,${h}\n${body}`).error, h + ': no quantity');
-  // A transmittance: its absorbance.
-  const t = M.readDrs('Wavelength (nm),%T\n' + body);
-  assert.deepEqual([t.read, M.isTrans(t), t.how, M.qShort(t)], ['T%', true, 'its header names the transmittance in % (“%T”), read as %T, a transmission, A = −log₁₀ T', '%T']);
-  t.FR.forEach((v, i)=> near(v, -Math.log10(rows[i][1]/100), 1e-15, 'A = −log₁₀ T'));
-  assert.deepEqual(M.pctOf(M.withHv(t)).map(v=> +v.toFixed(9)), rows.map(r=> r[1]), 'T back in %');
-  for (const h of ['T%', 'T (%)', 'Transmittance (%)', 'Trasmittanza [%]', 'Durchlässigkeit (%)', '% T']) assert.equal(M.readDrs(`nm,${h}\n${body}`).read, 'T%', h);
-  assert.deepEqual([M.readDrs('nm,Transmittance\n400,0.5\n500,0.2\n').read, M.readDrs('nm,Transmittance\n' + body).read], ['T', 'T%'], 'by its values');
-  assert.deepEqual(M.readDrs('nm,%T\n400,0\n500,101\n600,50\n').left, { tzero: 1, t: 1 });
-  assert.deepEqual(M.readDrs('nm,T\n400,0.5\n', X('T')).FR, [-Math.log10(0.5)]);
-  // An Abs set to be a transmission's: A itself, one below 0 left out.
-  const at = M.readDrs('Wavelength (nm),Abs\n400,0.5\n500,-0.01\n', X('At'));
-  assert.deepEqual([at.read, at.FR, at.left, at.how, M.qShort(at)], ['At', [0.5], { aneg: 1 }, 'Import Options set its quantity, read as the absorbance of a transmission', 'Abs (T)']);
-  // The Cary's standard export in %T and Abs: its name, the standard format; an Abs said.
-  const cary = caryCsv({ name: 'S9' }).buffer.toString('utf8'), ct = M.readDrs(cary.replace('Wavelength (nm),%R,', 'Wavelength (nm),%T,')), ca = M.readDrs(cary.replace('Wavelength (nm),%R,', 'Wavelength (nm),Abs,'));
-  assert.deepEqual([ct.label, ct.read, ct.warn, M.fileNotes(ct).read], ['S9', 'T%', false, []]);
-  assert.deepEqual([ca.label, ca.read, ca.warn, M.fileNotes(ca).read], ['S9', 'A', false, ['its header names an absorbance (“Abs”), read as log₁₀(1/R) of a reflectance, R = 10^−A (the standard format)']]);
-  // A Y Mode, a YUNITS: Abs, %T, Log(1/R); another, refused.
-  assert.deepEqual(['Y Mode  Abs', 'Y Mode  %T', 'YUNITS,ABSORBANCE', 'Y Mode  Log(1/R)'].map(l=> M.readDrs(`${l}\n${body}`).read), ['A', 'T%', 'A', 'A']);
-  assert.equal(M.readDrs('YUNITS,ABSORBANCE\n' + body).how, 'its line “YUNITS,ABSORBANCE” names an absorbance, read as log₁₀(1/R) of a reflectance, R = 10^−A');
-  assert.deepEqual(M.readDrs('YUNITS,ABS*FACTOR\n' + body), { error: 'its line "YUNITS,ABS*FACTOR" names ABS*FACTOR, not a quantity read (F(R), a reflectance, an absorbance, a transmittance): set the quantity in Import Options' });
-  // What the spectra are called.
-  const r = { read: 'R%' }, tr = { read: 'T%' };
-  assert.deepEqual([M.qName([r]), M.qName([tr, { read: 'At' }]), M.qName([r, tr]), M.byKind([r, tr], 'R', 'T'), M.qIn('F(R) or A'), M.qIn('A')], ['F(R)', 'A', 'F(R) or A', 'R or T', '(F(R) or A)', 'A']);
-  assert.deepEqual([M.isTrans({}), M.isTrans({ read: 'constructor' }), M.qShort({ read: 'toString' })], [false, false, 'F(R)'], 'a quantity that is none: F(R)');
-  assert.deepEqual(M.IMPORT.fields[0].choices.map(c=> c[0]), ['', 'R%', 'R', 'F', 'A', 'At', 'T%', 'T']);
-  // The CSVs: a transmission's A and T, read back as they were (several samples at once).
-  const s1 = M.withHv({ label: 'film', ...t }), s2 = M.withHv({ label: 'powder', ...M.readDrs('Wavelength (nm),%R\n' + body) });
-  const C = Object.fromEntries(M.spectraCsvs(U, [s1, s2]).map(e=> [e.name, e.text]));
-  assert.deepEqual(Object.values(C).map(c=> c.split('\n')[0]), ['wavelength_nm_film;A_transmission_film;wavelength_nm_powder;FR_powder', 'wavelength_nm_film;T_percent_film;wavelength_nm_powder;R_percent_powder', 'energy_eV_film;A_transmission_film;energy_eV_powder;FR_powder']);
-  for (const [n, text] of Object.entries(C)){
-    const back = M.readDrs(text.replace(/;/g, ','));
-    assert.deepEqual(back.samples.map(x=> [x.label, x.read]), [['film', n === 'reflectance_R.csv' ? 'T%' : 'At'], ['powder', n === 'reflectance_R.csv' ? 'R%' : undefined]], n);
-    back.samples[0].FR.forEach((v, i)=> near(v, s1.FR[i], 1e-5, n + ': A back'));
-  }
-  // A project's record without its bytes: its quantity kept.
-  assert.equal(M.restoredFile(U, { name: 'f', wl: [400], FR: [0.3], read: 'T%', warn: true, how: 'x' }).read, 'T%');
-  assert.equal(M.restoredFile(U, { name: 'f', wl: [400], FR: [0.3], read: 'constructor' }).read, undefined);
-});
-
 test('several samples side by side: a sample each, its name, its quantity, one left out; a record read again as its sample (v633)', ()=>{
   const dt = 'wavelength_nm_A,R_percent_A,energy_eV_B,FR_B,wavelength_nm_C,FR_C\n400,50,3,0.5,400,-1\n500,60,2.5,0.4,,\n';
   const r = M.readDrs(dt);
@@ -364,7 +363,7 @@ test('an old project: old fields ignored, the defaults, its spectra read again f
   // bytes as numbers: none; the spectrum it holds, read so by no reader of now: no word of how
   assert.deepEqual([files[1].rawBytes, files[1].wl, files[1].warn, M.fileNotes(files[1]).read], [null, [400, 500, 600], false, []]);
   assert.deepEqual(files.map(M.heldNote), ['', 'its bytes are not stored: its data are those the project holds; load it again to take its bytes back', 'its bytes are not stored: its data are those the project holds; load it again to take its bytes back',
-    'its bytes no longer read: no header naming its columns (the wavelength, and F(R), %R, Abs or %T), and no Y Mode or YUNITS line naming its quantity: set the quantity in Import Options: its data are those the project holds']);
+    'its bytes no longer read: no header naming its columns (the wavelength, and F(R), %R or Abs), and no Y Mode or YUNITS line naming its quantity: set the quantity in Import Options: its data are those the project holds']);
   assert.deepEqual(files[3].wl, [400, 500]);
   // a card's settings: the old fields ignored, the defaults; its lines and parameters of now kept
   const T = panel('tauc', files.slice(0, 2)), lines = { v1: 2.95, v2: 3.6, v3: 2.1, v4: 2.85 };
@@ -454,9 +453,8 @@ test('the references, the Results\' words, series and ranges', ()=>{
   const fits = [{ Eg: 3, EgErr: 0.1, EgInt: 3.1, EgIntErr: 0.2, Eu: 0.05, EuErr: 0.001, sub: null }, { Eg: -1, EgErr: NaN, EgInt: NaN, EgIntErr: NaN, Eu: 0.08, EuErr: 0.002, sub: { Eu: 0.07, EuErr: 0.003 } }];
   assert.deepEqual(M.egSeries(fits, ['b']).map(s=> [s.key, s.vals, s.errs]), [['b', [3.1, NaN], [0.2, NaN]]]);
   assert.deepEqual(M.euSeries(fits).map(s=> [s.key, s.vals.map(v=> +v.toFixed(9))]), [['p', [50, 80]], ['s', [NaN, 70]]]);
-  assert.equal(M.noSubWhy(false, fits, 'F(R)'), 'No Tauc reference: nothing to subtract');
-  assert.equal(M.noSubWhy(true, [{ sub: null }], 'F(R)'), "The Tauc reference's baseline has no fit: nothing to subtract");
-  assert.equal(M.noSubWhy(true, fits, 'A'), 'No subtracted fit for any sample: the Tauc baseline lies above A in the Urbach region (the card says where)', 'v634: a transmission\'s A');
+  assert.equal(M.noSubWhy(false, fits), 'No Tauc reference: nothing to subtract');
+  assert.equal(M.noSubWhy(true, [{ sub: null }]), "The Tauc reference's baseline has no fit: nothing to subtract");
   // The plain curves ranged in full, the subtracted from their regions up, at the 5th percentile.
   const ys = [axis(0, 1, 101), null], hvs = [axis(1, 0.01, 101)];
   assert.deepEqual(M.urbachRange(ys, hvs, true, ()=> 0), [-5, 105]);
@@ -490,9 +488,7 @@ test('the cards\' markup and alerts, every label escaped', ()=>{
   // (v567: an error, no result; to v566 a warning)
   assert.equal(H.negWarnHtml([{ label: '<i>a' }, { label: 'b' }], [-1, 2], 'E<sub>g</sub>', HU), '<div class="alert bad">✕ Negative E<sub>g</sub> for:<br>&lt;i&gt;a</div>');
   assert.equal(H.negWarnHtml([{ label: 'b' }], [NaN], 'x', HU), '');
-  assert.match(H.blockedHtml({ lost: 3, inside: 40, neg: 1 }, 'F(R)'), /above F\(R\) at 3 of the 40 points between the lines with F\(R\) > 0, where F\(R\) − F<sub>b<\/sub> has no logarithm/);
-  assert.match(H.blockedHtml({ lost: 3, inside: 40, neg: 0 }, 'A'), /above A at 3 of the 40 points between the lines, where A − A<sub>b<\/sub> has no logarithm/, 'v634: a transmission\'s A');
-  for (const id of ['an4NQ', 'an5NQ']) assert.ok((id === 'an4NQ' ? t : u).includes(`id="${id}"`), id);
+  assert.match(H.blockedHtml({ lost: 3, inside: 40, neg: 1 }), /at 3 of the 40 points between the lines with F\(R\) > 0,/);
   assert.equal(H.TOO_SMALL, '<div class="alert warn">⚠ Interval too small: too few points for the regression.</div>');
   assert.equal(H.sup('2/3'), '<tspan baseline-shift="super" font-size="8">2/3</tspan>');
 });

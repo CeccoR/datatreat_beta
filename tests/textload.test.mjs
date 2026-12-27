@@ -79,7 +79,7 @@ test('DRS: every encoding and dialect loads to the numbers of the fixture', asyn
     const alerts = await page.locator('#taucAlerts').textContent();
     // Two columns with no header (to v509 read as F(R), with a warning): refused, and why said.
     // Three columns named two ways (to v632 refused): two samples side by side, a y column each.
-    assert.match(alerts, /Not loaded:\s*noheader\.txt: no header naming its columns \(the wavelength, and F\(R\), %R, Abs or %T\), and no Y Mode or YUNITS line naming its quantity: set the quantity in Import Options\.\s*How/);
+    assert.match(alerts, /Not loaded:\s*noheader\.txt: no header naming its columns \(the wavelength, and F\(R\), %R or Abs\), and no Y Mode or YUNITS line naming its quantity: set the quantity in Import Options\.\s*How/);
     assert.deepEqual([by['three.csv · 1'].read, by['three.csv · 1'].wl, by['three.csv · 2'].FR, by['three.csv · 2'].src], ['R%', [250, 251], [0.5, 0.6], 'three.csv']);
     // (how it was read said: the F(R) its header names; the standard ones need no word)
     assert.match(alerts, /How these files were read:\s*spaces-comma\.txt: not a standard format: its header names F\(R\) \(“F\(R\)”\), read as F\(R\)\.\s*units\.csv: not a standard format: its header names F\(R\) \(“F\(R\) \(a\.u\.\)”\), read as F\(R\)\.\s*three\.csv · 1: not a standard format: its header names the reflectance in % \(“R%”\), read as %R; one of 2 samples side by side\.\s*three\.csv · 2: not a standard format: its header names F\(R\) \(“F\(R\)”\), read as F\(R\); one of 2 samples side by side\.\s*$/);

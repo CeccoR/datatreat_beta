@@ -79,7 +79,7 @@ const tifs = ['i1.tif', 'i2.tif', 'i3.tif', 'gone.tif', 'gone2.tif'].map((n, k)=
 const pairs = k =>{ const e = eprPair({ title: 't' + k, seed: 11 + k }); return [{ name: `e${k}.DSC`, buffer: e.dsc }, { name: `e${k}.DTA`, buffer: e.dta }]; };
 const MODS = {
   tauc: { name: 'DRS', files: k => [csv(`d${k}.csv`, drsCsv({ Eg: 2.8 + 0.1*k, seed: 3 + k }))], junk: csv('junk.csv', 'hello\n'),
-    why: 'no header naming its columns (the wavelength, and F(R), %R, Abs or %T), and no two columns of numbers', names: st => st.files.map(f=> f.name) },
+    why: 'no header naming its columns (the wavelength, and F(R), %R or Abs), and no two columns of numbers', names: st => st.files.map(f=> f.name) },
   gc: { name: 'GC', files: k => [csv(`g${k}.csv`, gcCsv({ seed: 7 + k }))], junk: csv('junk.csv', 'hello\n'),
     why: 'neither a GC table (no injection date and H₂ or O₂ column under a header) nor raw chromatograms (its first lines not all numbers)', names: st => st.files.map(f=> f.name) },
   fig: { name: 'Custom', files: k => [csv(`c${k}.csv`, `x,y\n1,${k}\n2,${k + 2}\n3,${k + 1}\n`)], junk: csv('junk.csv', 'hello\n'),
@@ -228,7 +228,7 @@ test('DRS: error, warning, info in that order, one box a kind: refused with why,
     await drop(page, '#taucFiles', [csv('ref.csv', ref), csv('junk.csv', 'hello\n'), csv('nonstd.csv', 'Wavelength (nm),F(R)\n' + body.join('\n')),
       csv('bad.csv', 'Wavelength (nm),F(R)\n' + body.map((l, i)=> i < 3 ? l.replace(/,.*/, ',-1') : l).join('\n'))]);
     assert.deepEqual(await boxes(page, '#taucAlerts'), [
-      ['bad', '✕ Not loaded:', 'junk.csv: no header naming its columns (the wavelength, and F(R), %R, Abs or %T), and no two columns of numbers.'],
+      ['bad', '✕ Not loaded:', 'junk.csv: no header naming its columns (the wavelength, and F(R), %R or Abs), and no two columns of numbers.'],
       ['warn', '⚠ Loaded, to check:', 'bad.csv: 3 points left out: 3 with F(R) < 0.'],
       ['info', 'How these files were read:', 'Not a standard format: its header names F(R) (“F(R)”), read as F(R) (2 files).'],
       ['info', 'Already loaded, not loaded again:', 'ref.csv.']]);

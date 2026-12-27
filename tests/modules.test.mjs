@@ -302,7 +302,7 @@ test('38, 39: DRS reads R% by its header; only the Cary layout is standard, any 
     assert.equal(by['bad-f.csv'].wl.length, 548);
     assert.ok(!by['bad-f.csv'].wl.includes(251));
     const alerts = await page.locator('#taucAlerts').innerText();
-    assert.match(alerts, /Not loaded:\s*noheader\.csv: no header naming its columns \(the wavelength, and F\(R\), %R, Abs or %T\), and no Y Mode or YUNITS line naming its quantity: set the quantity in Import Options\.\s*all-bad\.csv: no point with a physical value: 2 points left out: 1 with R outside 0–100 %, 1 with R = 0 %, where F\(R\) is infinite\.\s*⚠ Loaded/);
+    assert.match(alerts, /Not loaded:\s*noheader\.csv: no header naming its columns \(the wavelength, and F\(R\), %R or Abs\), and no Y Mode or YUNITS line naming its quantity: set the quantity in Import Options\.\s*all-bad\.csv: no point with a physical value: 2 points left out: 1 with R outside 0–100 %, 1 with R = 0 %, where F\(R\) is infinite\.\s*⚠ Loaded/);
     // (a line, or a group's file, the files said alike one group: v643)
     const said = saidOf((await alertLines(page, '#taucAlerts')).flat()), says = (n, re)=> said.some(([f, w])=> f === n && re.test(w));
     assert.ok(says('jasco.csv', /^not a standard format: its line “YUNITS,%R” names the reflectance in %, read as %R$/));

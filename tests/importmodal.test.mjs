@@ -225,59 +225,46 @@ test('DRS: files of several samples side by side, a sample each: its row, its fi
   } finally { await close(); }
 });
 
-/* v634 (the user's request): files whose quantity is an absorbance or a transmittance, refused to
-   v633. A %T file (the Cary's standard export in %T: its name, no word) analysed on its absorbance
-   A = −log₁₀ T, a %R file beside it: the notes %T and %R; the card's axis and field [A·hν] on the
-   %T sample, [F(R)·hν] on the other; the Results' captions and axes naming both (Kubelka-Munk
-   Function or Absorbance, R or T (%)), the percent plot the %T as it was; the CSVs' columns
-   A_transmission_ and T_percent_. An Abs file read as log₁₀(1/R), said; set in Import Options to
-   be a transmission's, its note Abs (T), its F(R) its absorbance; the Urbach card's axis ln[A]. */
-test('DRS: an absorbance and a transmittance read, a transmission analysed on its absorbance, said so everywhere (v634)', async ()=>{
-  const pct = s => s.replace(/^(\d+(\.\d+)?),(\d+(\.\d+)?),/gm, (l, w, _a, r)=> `${w},${(100*(1 - +r/100)**0.5).toFixed(6)},`);
-  const cary = caryCsv({ name: 'film' }).buffer.toString('utf8').replace('Wavelength (nm),%R,', 'Wavelength (nm),%T,').split('\r\n').join('\n');
-  const tfile = pct(cary), Ts = tfile.split('\n').filter(l=> /^\d/.test(l)).map(l=> +l.split(',')[1]);
+/* v647 (the user's request: DRS reads reflectance only; v634 to v646 read a transmittance, its
+   absorbance in F(R)'s place): the Cary's standard export in %T refused, said, beside a %R and an
+   Abs loaded (its note Abs, read as log₁₀(1/R), said; the cards and the Results on F(R)); the
+   quantity's choices none of a transmittance's. An old project (v634 to v646): its quantity of a
+   transmission's ('At' its Abs's own, 'T%' the tab's, values no longer choices) opens on
+   Automatic, its Abs read again as log₁₀(1/R); its file read as a transmittance, its absorbance
+   held, left out, said. */
+test('DRS: a transmittance refused, an absorbance read as log₁₀(1/R); an old project\'s transmission on Automatic (v647)', async ()=>{
+  const film = caryCsv({ name: 'film' }).buffer.toString('utf8').replace('Wavelength (nm),%R,', 'Wavelength (nm),%T,').replace(/(Y Mode +)%R/, '$1%T');
   const abs = 'Wavelength (nm),Abs\n' + body((w, f)=> [w, (1 - Math.log10(Rp(f))).toFixed(6)]);
   const { page, errors, close } = await env.page();
   const labels = sel => page.$$eval(sel + ' .plot-label', s=> s.map(e=> e.textContent));
   try {
     await openModule(page, 'tauc');
-    await loadFiles(page, 'tauc', [file('film.csv', tfile), file('powder.csv', caryCsv({ name: 'powder' }).buffer), file('abs.csv', abs)], 3);
+    await loadFiles(page, 'tauc', [file('film.csv', film), file('powder.csv', caryCsv({ name: 'powder' }).buffer), file('abs.csv', abs)], 2);
     let st = await moduleState(page, 'tauc', true);
-    assert.deepEqual(st.files.map(f=> [f.label, f.read, f.warn]), [['film', 'T%', false], ['powder', 'R%', false], ['abs', 'A', true]]);
-    st.files[0].FR.forEach((v, i)=> assert.ok(Math.abs(v + Math.log10(Ts[i]/100)) < 1e-12, `A at ${i}: ${v}`));
-    assert.deepEqual(await page.$$eval('#taucFileTableWrap td.note-cell', s=> s.map(e=> e.textContent)), ['%T', '%R', 'Abs']);
-    assert.match(await page.locator('#taucAlerts').innerText(), /How these files were read:\s*abs\.csv: not a standard format: its header names an absorbance \(“Abs”\), read as log₁₀\(1\/R\) of a reflectance, R = 10\^−A\./);
-    // The card on the %T sample: [A·hν]; on the %R one: [F(R)·hν].
-    const card = '#tab-tauc .an-card';
-    assert.deepEqual([(await labels(card))[1], await page.textContent(card + ' [id$="NQ"]')], ['[A·hν]0.5 (a. u.)', 'A']);
-    await page.click(card + ' .an-next'); await settle(page);
-    assert.deepEqual([(await labels(card))[1], await page.textContent(card + ' [id$="NQ"]')], ['[F(R)·hν]0.5 (a. u.)', 'F(R)']);
-    // The Results: both named; the percent plot the %T as it was.
-    assert.deepEqual(await page.$$eval('#taucResCap0, #taucResCapR, #taucResCapLog', s=> s.map(e=> e.textContent)),
-      ['Kubelka-Munk Function or Absorbance', 'Reflectance or Transmittance', 'Kubelka-Munk Function or Absorbance vs Energy, log scale']);
-    assert.deepEqual([(await labels('#taucResSvg0'))[1], (await labels('#taucResSvgR'))[1], (await labels('#taucResSvgLog'))[1]], ['F(R) or A (a. u.)', 'R or T (%)', 'F(R) or A (a. u.)']);
-    assert.equal((await labels('#taucResList'))[1], '[(F(R) or A)·hν]0.5 (a. u.)');
-    // The CSVs: a transmission's columns its own.
-    const z = readZip((await download(page, ()=> page.click('.proj-csv'))).buf), csv = n => z.find(e=> e.name.endsWith(n)).data.toString('utf8').replace(/^\uFEFF/, '');
-    assert.match(csv('reflectance_FR.csv'), /^wavelength_nm_film;A_transmission_film;wavelength_nm_powder;FR_powder;wavelength_nm_abs;FR_abs\r?\n/);
-    const tp = csv('reflectance_R.csv').split(/\r?\n/);
-    assert.match(tp[0], /^wavelength_nm_film;T_percent_film;/);
-    assert.ok(tp.slice(1, 50).every((l, i)=> Math.abs(+l.split(';')[1] - Ts[i]) < 1e-5), 'T back in %');
-    // The Abs set to be a transmission's: its own quantity, its note, its spectrum its absorbance.
-    await page.click('#taucFileTableWrap tr.file-row:nth-child(3) td.note-cell .io-note');
+    assert.deepEqual(st.files.map(f=> [f.name, f.read, f.warn]), [['powder.csv', 'R%', false], ['abs.csv', 'A', true]]);
+    assert.deepEqual(await page.$$eval('#taucFileTableWrap td.note-cell', s=> s.map(e=> e.textContent)), ['%R', 'Abs']);
+    const said = await page.locator('#taucAlerts').innerText();
+    assert.match(said, /Not loaded:\s*film\.csv: its line "Y Mode %T" names a transmittance: DRS reads reflectance only\./);
+    assert.match(said, /How these files were read:\s*abs\.csv: not a standard format: its header names an absorbance \(“Abs”\), read as log₁₀\(1\/R\) of a reflectance, R = 10\^−A\./);
+    assert.equal((await labels('#tab-tauc .an-card'))[1], '[F(R)·hν]0.5 (a. u.)');
+    assert.deepEqual([(await labels('#taucResSvg0'))[1], (await labels('#taucResSvgR'))[1]], ['F(R) (a. u.)', 'R (%)']);
+    await page.click('#taucFileTableWrap tr.file-row:nth-child(2) td.note-cell .io-note');
     await page.waitForSelector(IO); await settle(page);
-    assert.ok((await page.$$eval(`${IO} [data-part="abs.csv"][data-key="q"] option`, o=> o.map(e=> e.textContent))).includes('Abs: absorbance (transmission)'));
-    await set(page, 'abs.csv', 'q', 'At');
+    assert.deepEqual(await page.$$eval(`${IO} [data-part="abs.csv"][data-key="q"] option`, o=> o.map(e=> e.value)), ['', 'R%', 'R', 'F', 'A']);
     await page.keyboard.press('Escape'); await settle(page);
-    st = await moduleState(page, 'tauc', true);
-    assert.deepEqual([st.files[2].read, st.importOpts], ['At', { per: [{ name: 'abs.csv', q: 'At' }] }]);
-    assert.deepEqual(st.files[2].FR.slice(0, 3), D.slice(0, 3).map(([, f])=> +(1 - Math.log10(Rp(f))).toFixed(6)));
-    assert.equal(await page.textContent('#taucFileTableWrap tr.file-row:nth-child(3) td.note-cell'), 'Abs (T)');
-    // An Urbach card on the %T sample: ln[A].
-    await page.click('#taucAddAn'); await page.click('.an-menu [data-kind="urbach"]'); await settle(page);
-    await page.click(card + ' .an-prev'); await settle(page);
-    const urb = await page.$$eval('#tab-tauc .an-card', cs=> cs.map(c=> [...c.querySelectorAll('.plot-label')].map(e=> e.textContent)[1]));
-    assert.deepEqual(urb, ['[A·hν]0.5 (a. u.)', 'ln[A] (a. u.)']);
+    // An old project: the Abs set to a transmission's, the tab's quantity %T, a file read as a %T held as its absorbance.
+    await page.evaluate(async t=>{
+      const u = await import('./utils.js'), db = await import('./db.js'), s = u.getModuleState('tauc'), a = s.files.find(f=> f.name === 'abs.csv');
+      s.files = [...s.files.map(f=> f === a ? { ...f, read: 'At', how: 'Import Options set its quantity, read as the absorbance of a transmission' } : f),
+        { ...a, name: 'film.csv', label: 'film', rawBytes: new TextEncoder().encode(t), read: 'T%', warn: false, how: 'its header names the transmittance in % (“%T”), read as %T, a transmission, A = −log₁₀ T (the standard format)' }];
+      s.importOpts = { mod: { q: 'T%' }, per: [{ name: 'abs.csv', q: 'At' }] };
+      u.restoreModuleState('tauc', db.decode(db.encode(s)));
+    }, film);
+    await settle(page);
+    const back = await moduleState(page, 'tauc', true);
+    assert.deepEqual([back.files.map(f=> [f.name, f.read]), back.importOpts], [[['powder.csv', 'R%'], ['abs.csv', 'A']], undefined]);
+    assert.deepEqual(back.files[1].FR, st.files[1].FR, 'the Abs read again as log₁₀(1/R)');
+    assert.match(await page.locator('#taucAlerts').innerText(), /1 file left out: no data in the project\./);
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });
