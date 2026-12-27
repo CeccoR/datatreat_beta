@@ -22,8 +22,8 @@ const RAD = Math.PI/180;
 // [Kα1, Kα2, Kβ] in Å, for a file that names its anode but carries no <usedWavelength>:
 // Cu exactly as X'Pert Data Collector writes it, the others the usual tabulated values
 // (Bearden, Rev. Mod. Phys. 39 (1967) 78). With no anode either, Cu — by far the
-// commonest laboratory tube. (v576: also the Kα2 of the anode a Scherrer sample's λ names,
-// xrd-peaks-model.js kAlpha2Of.)
+// commonest laboratory tube. (Also the tube a Scherrer sample's λ names, its Kα mean or its
+// Kα1: xrd-peaks-model.js tubeOf, the Kα1 kAlpha1Of takes from it.)
 const ANODE_LINES = {
   Cu: [1.540598, 1.544426, 1.392250],
   Co: [1.788965, 1.792850, 1.620790],

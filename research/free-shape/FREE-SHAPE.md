@@ -31,6 +31,7 @@ isotropic nulls. The scripts of the review are in `scripts/fix/`.
 7. [Recommendation and plan](#7-recommendation-and-plan)
 8. [Open questions](#8-open-questions)
 9. [Files](#9-files)
+10. [The starts from the peak widths, in the app (v648)](#10-the-starts-from-the-peak-widths-in-the-app-v648)
 
 ## 1. Summary
 
@@ -1426,3 +1427,60 @@ from 6° to 0°, and 49 of 50 claims hold as stated.
 
 - **Not in the repository:** the per-run results (about 75 MB of JSON), the engine copies,
   and any data file of the user's.
+
+## 10. The starts from the peak widths, in the app (v648)
+
+BACKLOG's item (§2.2) done in the app (RIETVELD.md §10.5, §10.14, §12): the starts screened
+on the isotropic fit's peak widths in place of v645's class and line starts, and the minima
+stage's distinct minima within Δ 10 listed as other morphologies. Measured on the current
+engine (v645 against v648), not on `bf228ee`: a harness rebuilt from `scripts/harness` (its
+instrument, grid, sample state and LaB6 profile; Poisson noise; the engine's own counter of
+pattern evaluations), kept in the session's scratch space, not in the repository.
+
+**Cases.** The prototype's 8 synthetic boxes (plates ⟂ [110], turned 20°, near-square 8° off,
+⟂ [100], 30 × 25 × 2 ⟂ [111], a ribbon, a needle ∥ [111], a block at random) and 13 more:
+two square boxes, two ellipsoids, a spheroid, two cylinders, two elliptic cylinders, a cube,
+the proxies u03 and u09 (with their unmodelled hump) and the 7 nm isotropic control; seeds
+1–3, 63 runs. Δ = (the run's lowest exact χ² − the lowest any run or the truth's refinement
+found)/χ²_ν; reached Δ ≤ 1. Evaluations include the widths' reading (10).
+
+| Starts | Kept | Reached | Misses | Evaluations | Minima within Δ 10 besides the best |
+|---|---|---|---|---|---|
+| v645 (class and line starts, 7.4 a run) | 55/63 | 54/55 | u03#2 at Δ 4.0 (another solid) | 6212 | 16 |
+| **v648 (6 picks)** | 55/63 | **54/55** | off8#2 at Δ 2.1 (the same held solid; its free minimum short in a flat valley) | **5437 (0.88×)** | 22 |
+
+- Boxes (24 runs): 22/22 and 21/22, 8350 and 6251 evaluations; the other cases (39): 32/33
+  and 33/33, 4897 and 4937.
+- Four more seeds of the 8° plate (4–7): both 4/4, the same held solids, 8910 and 6450.
+- **Wall time**, 12 runs timed in pairs in one process, both orders: 44.8 s and 43.7 s a search
+  (0.975×), the widths' reading (1.05 s) and the screen (0.2 s) included. The card's own
+  reading after the run then reuses the search's (0.33 s against 1.48 s afresh).
+- Other lattices (a first check): rutile plates and rods (4/mmm) and ZnO discs and plates
+  (6mm), seeds 1–2: both 8/8, the same held solids, 4575 and 2968 evaluations. A triclinic
+  cell: 2660 candidates; on its dense pattern no peak was read alone, and the lattice frames'
+  starts took over.
+
+**Variants tried and left out** (seeds 1–2, 42 runs; v645 36/37, 6181 evaluations):
+- the best start of each family of the most distinct axis, beside the picks (the backlog's
+  "one per normal family" for the other morphologies): 37/37, but 6452 evaluations (1.04×
+  v645, 1.20× the picks alone), and no more other morphologies (20 within Δ 10 on the 63
+  runs, against 22): only one of them came from such a start alone;
+- the same gated by the screen (a family within 25 of the best's widths-χ², in its χ²_ν):
+  36/37, 5670;
+- the sphere-like start beside the picks: +11 % evaluations on the 8° plate's four seeds,
+  the same results; the picks untilted: +7 %, the same.
+
+**The backlog's open points.**
+- *measureWidths' timing.* Read once by the shape stage from the isotropic fit, kept on the
+  model; the worker's reading after the run is that reading again (the same rows, the
+  shape's widths measured alone) whenever its peaks are isolated alike, which a search from
+  that fit gives, the shape kept or not.
+- *More starts for the alternatives.* Measured above: they cost and add none; the minima
+  stage's ends of the six picks already reach more distinct minima than v645's starts.
+- *Untested items.* The sphere-like start (no gain), the square box and the ellipsoids (in the
+  63 runs: reached on all), other lattices (above).
+- *Duplicates.* The picks and the other morphologies are told apart by `minimaMatch`, the
+  class's rotations and the body's relabellings counted: a box with its axes permuted is one
+  (tests/shapestarts.test.mjs).
+- Left: the brief refinement still decides a start's basin; Δ ≤ 1 stays noisy in flat valleys
+  (§8), as the 8° plate shows.

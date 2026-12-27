@@ -433,9 +433,10 @@ test('the drawing: the polyhedra\'s meshes and exact ray test, the cube a box, t
 /* ---- Old projects ---- */
 test('old projects: the six solids\' settings and names as before; a result of v600\'s engine computed again by this one', ()=>{
   // a result of v600's engine: not this engine's, so computed again as its project opens (xrd-rv-model.js current)
-  // (and v602's, rv-2: the engine's words of a free shape changed in v605, rv-3)
-  assert.equal(R.ENGINE_ID, 'rv-3');
-  assert.deepEqual([M.current({ params: {}, engine: 'rv-1' }), M.current({ params: {}, engine: 'rv-2' }), M.current({ params: {}, engine: R.ENGINE_ID })], [false, false, true]);
+  // (and v602's, rv-2: the engine's words of a free shape changed in v605, rv-3; v647's: the starts
+  // from the peak widths and the other morphologies in v648, rv-4)
+  assert.equal(R.ENGINE_ID, 'rv-4');
+  assert.deepEqual([M.current({ params: {}, engine: 'rv-1' }), M.current({ params: {}, engine: 'rv-2' }), M.current({ params: {}, engine: 'rv-3' }), M.current({ params: {}, engine: R.ENGINE_ID })], [false, false, false, true]);
   // the list as v600 had it, the three after it
   assert.equal(M.MODE.size.list.length, 10);
   assert.deepEqual(M.MODE.size.list.slice(0, 7), [['iso', 'isotropic'], ['ellipsoid', 'free shape: ellipsoid'], ['spheroid', 'free shape: spheroid'], ['cylinder', 'free shape: cylinder'],

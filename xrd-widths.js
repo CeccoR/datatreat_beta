@@ -24,7 +24,7 @@
    a refinement.
 ========================================================= */
 import { calc, axialNodes, axialOf, axialOn, addLine, tch, lpFactor, HG2_FLOOR, K_SCHERRER } from './xrd-rietveld.js';
-import { hklText as millerText } from './xrd-math.js';
+import { hklText as millerText, nelderMead } from './xrd-math.js';
 
 const D2R = Math.PI/180;
 // Overlapped (measureWidths): the others' share of a peak's intensity across its top past
@@ -251,26 +251,6 @@ function widestSample(Hup, ins){
   return best;
 }
 
-// Nelder–Mead from the simplex S0 (n + 1 points of n values) → the simplex sorted, best first.
-function nelderMead(fn, S0, maxIt){
-  const n = S0.length - 1;
-  let S = S0.map(v=> ({ v, f: fn(v) }));
-  for (let it = 0; it < maxIt; it++){
-    S.sort((a, b)=> a.f - b.f);
-    if (Math.abs(S[n].f - S[0].f) < 1e-10*Math.max(1, S[0].f) && it > 40) break;
-    const cen = S[0].v.map((_, k)=> { let t = 0; for (let i = 0; i < n; i++) t += S[i].v[k]; return t/n; }), w = S[n];
-    const at = t => { const v = cen.map((ck, k)=> ck + t*(w.v[k] - ck)); return { v, f: fn(v) }; };
-    const r = at(-1);
-    if (r.f < S[0].f){ const e = at(-2); S[n] = e.f < r.f ? e : r; }
-    else if (r.f < S[n - 1].f) S[n] = r;
-    else {
-      const k = at(0.5);
-      if (k.f < w.f) S[n] = k;
-      else for (let i = 1; i <= n; i++){ const v = S[i].v.map((t, j)=> S[0].v[j] + 0.5*(t - S[0].v[j])); S[i] = { v, f: fn(v) }; }
-    }
-  }
-  return S.sort((a, b)=> a.f - b.f);
-}
 // A peak's hkl as the results write them (xrd-math; up to v479 a bar over a negative index).
 function hklText(h, k, l){ return millerText([h, k, l]); }
 function solve(M, b){
@@ -353,7 +333,8 @@ function scatter(rows, skip){
    orders }] }, for the phases detected in res (opts.irf: the standard's
    profile, for the correction; opts.isoParams: the isotropic refinement's parameters
    when a free shape was refined after it; opts.shapeIds: the ids of the phases whose
-   free shape was kept — shaped; opts.onProgress(done, total): after each peak). A row:
+   free shape was kept — shaped; opts.onProgress(done, total): after each peak; opts.keep:
+   the reading kept on the model, model.widthsRead, for a reading made again, below). A row:
    { label, hkl, tt, H, Hesd, eta, Hs, HsEsd (corrected FWHM, °), HsMax (a flat row's
    upper limit of it), wG (the sample's Gaussian fit's weight), D, Desd (nm,
    Kλ/(Hs·cosθ), K = 0.9 as the Analysis card), dd, ddEsd (Δd*, Å⁻¹), area, rel, share
@@ -364,16 +345,44 @@ function scatter(rows, skip){
    corrected FWHM, measured the same way) }.
    Its stages share W, the measurement's state (widthsSetup): the model, the result and
    the options, the curve the peaks are isolated with, the instrument, the progress, and
-   what the peaks' reading builds (phases, and by row its shares, errors and reflections). */
+   what the peaks' reading builds (phases, and by row its shares, errors, reflections and
+   window).
+   A reading kept (v648: the free shape's search reads the widths of its isotropic fit first,
+   to screen its starts, xrd-rietveld SHAPE_SCREEN) is the reading again where the peaks are
+   isolated alike (the same parameters, axial divergence, standard's profile and phases
+   detected: the worker's reading after a search from the same isotropic fit), the free shapes
+   kept since measured alone on their peaks' windows (readAgain): a fresh reading gives the
+   same, at the cost of every peak's fit, the data's and the isotropic model's. */
 function measureWidths(model, res, opts = {}){
-  const W = widthsSetup(model, res, opts);
+  const W = widthsSetup(model, res, opts), kept = model.widthsRead;
+  if (kept && sameReading(kept.at, W)) return readAgain(W, kept);
   const todo = peakGroups(W);
   W.total = todo.reduce((t, p)=> t + p.groups.length, 0);
   for (const { q, k, groups } of todo) readPhase(W, q, k, groups);
   const J = judgeModels(W);
   for (const ph of W.phases) settleRows(W, J, ph);
   if (opts.onProgress) opts.onProgress(W.total, W.total);
+  if (opts.keep) model.widthsRead = { at: readingAt(W), phases: W.phases, peaks: W.peaks };
   return { lam: W.lam, corrected: !!W.irf, phases: W.phases };
+}
+// What isolates the peaks of a reading: the parameters of the curve, the axial divergence, the
+// standard's profile, the phases detected; and whether two readings were made alike.
+const readingAt = W => ({ dataP: W.dataP, asym: W.params.asym, axL: W.params.axL, irf: W.irf, detected: [...W.detected].sort() });
+const sameValues = (a, b) => !!a === !!b && (!a || (Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k=> Object.is(a[k], b[k]))));
+const sameReading = (at, W) => { const now = readingAt(W); return sameValues(at.dataP, now.dataP) && Object.is(at.asym, now.asym) && Object.is(at.axL, now.axL) && sameValues(at.irf, now.irf) && sameValues(at.detected, now.detected); };
+// The reading kept, its rows as they were but for the free shapes kept since: their model's widths
+// (model.shape), each on its peak's own window with the data's fit (modelWidth).
+function readAgain(W, kept){
+  const phases = kept.phases.map(ph=>{
+    const shaped = !!W.opts.isoParams && W.shapeIds.has(String(ph.id));
+    return { ...ph, shaped, rows: ph.rows.map(r=>{
+      const p = shaped && kept.peaks.get(r);
+      return { ...r, model: { ...r.model, ...(p ? { shape: modelWidth(W, p, peakOwn(W, p, W.params)) } : null) } };
+    }) };
+  });
+  const n = phases.reduce((t, ph)=> t + ph.rows.length, 0);
+  if (W.opts.onProgress) W.opts.onProgress(n, n);
+  return { lam: W.lam, corrected: !!W.irf, phases };
 }
 // The measurement's state: the axial divergence, the curve the peaks are isolated with, the
 // instrument's widths, the phases detected; what the stages fill in.
@@ -400,7 +409,7 @@ function widthsSetup(model, res, opts){
   // relative error of each other reflection's width can do to its width (neighbourErrors);
   // reflOf: a row → [its phase index, its reflections]
   return { model, opts, params, irf, lam, A, step, dataP, ref, shapeIds, instAt, detected, total: 0, done: 0,
-    phases: [], phaseK: [], shares: new Map(), errsOf: new Map(), reflOf: new Map() };
+    phases: [], phaseK: [], shares: new Map(), errsOf: new Map(), reflOf: new Map(), peaks: new Map() };
 }
 // The phases' peaks: their reflections in range, grouped where they coincide (300 and
 // 221 of a cubic cell lie at one d): a group is one peak.
@@ -450,10 +459,9 @@ function readPeak(W, { k, g, shaped, rows }){
   // model's own peaks read 0.4 % wide at 127° and 1 % at 146°, the shape taking up
   // the Kα2's intensity).
   const th1 = g.tt/2*D2R, lines = model.lines.map(L=>{ const st = L.lam/W.lam*Math.sin(th1); return st < 1 ? { lam: L.lam, w: L.w*lpFactor(model, Math.asin(st))/lpFactor(model, th1) } : L; });
-  // A model's curve for this peak alone (its reflections, no background): the rest
-  // of the pattern is the whole curve less it, with no full calculation per peak.
-  const ownAll = P => { const c = calc(model, P, { internal: true, only: { k, rs: g.rs } }); return Float64Array.from(c.yc, (v, i)=> v - c.bg[i]); };
-  const ownFull = ownAll(W.dataP);
+  // A model's curve for this peak alone: the rest of the pattern is the whole curve less it,
+  // with no full calculation per peak.
+  const ownFull = peakCurve(W, k, g, W.dataP);
   const { fit, win, why } = fitWindows(W, g, ownFull, lines);
   // At an edge: its top (± half its FWHM, between its half-maximum points) not all in
   // the pattern (±1.2 FWHM to v426). Cut 0.3 FWHM from its centre, a peak's width is
@@ -464,9 +472,21 @@ function readPeak(W, { k, g, shaped, rows }){
   if (!fit){ rows.push(unreadRow(id, g, edge, why)); return; }
   const wrong = notThisPeak(fit, g);
   if (wrong){ rows.push(unreadRow(id, g, edge, wrong)); return; }
-  const { row, shareOf, errs } = peakRow(W, { k, g, shaped, id, lines, ownAll, fit, win, edge });
-  rows.push(row); W.shares.set(row, shareOf); W.errsOf.set(row, errs); W.reflOf.set(row, [k, g.rs]);
+  const peak = { k, g, lines, win, wG: fit.wG };
+  const { row, shareOf, errs } = peakRow(W, { peak, shaped, id, fit, edge });
+  rows.push(row); W.shares.set(row, shareOf); W.errsOf.set(row, errs); W.reflOf.set(row, [k, g.rs]); W.peaks.set(row, peak);
 }
+// Phase k's reflections of peak g alone at the parameters P (no background), on every point.
+const peakCurve = (W, k, g, P) => { const c = calc(W.model, P, { internal: true, only: { k, rs: g.rs } }); return Float64Array.from(c.yc, (v, i)=> v - c.bg[i]); };
+// A model's corrected FWHM of a peak read ({ g, lines, win, wG }: its window and the data's fit), off
+// the model's curve for that peak alone on the window's points (own), with the same fit as the
+// data's (the sample's Gaussian fitted or not as there).
+function modelWidth(W, { g, lines, win, wG }, own){
+  const r = fitPeak(win.xs, own, win.ws, g.tt, win.Hw, lines, W.A, W.instAt, { wG, members: g.members });
+  return r ? r.Hs : NaN;
+}
+// That curve at the parameters P (peakCurve on the window's points).
+const peakOwn = (W, { k, g, win }, P) => { const c = peakCurve(W, k, g, P); return win.idx.map(i=> c[i]); };
 // A peak's label, its plain indices and, for a lone reflection, its hkl.
 const peakId = g => ({ label: g.labels.map(t=> hklText(t.h, t.k, t.l)).join('/'), plain: g.labels.map(t=> [t.h, t.k, t.l].join(' ')).join(' / '),
   hkl: g.labels.length === 1 ? [g.labels[0].h, g.labels[0].k, g.labels[0].l] : null });
@@ -543,8 +563,8 @@ function othersShare(W, k, g, { idx, own, xs, ws, Hw }){
   return { top, shareOf, share: shareOf(dev.map((_, kk)=> kk)) };
 }
 // A peak read: its widths, size, Δd*, area, the others' share, the models' widths.
-function peakRow(W, { k, g, shaped, id, lines, ownAll, fit, win, edge }){
-  const { model, ref, lam, A, instAt, params } = W, { idx, own, xs, ws, Hw } = win;
+function peakRow(W, { peak, shaped, id, fit, edge }){
+  const { model, ref, lam, instAt, params } = W, { k, g, win } = peak, { own, xs } = win;
   const { top, shareOf, share } = othersShare(W, k, g, win);
   const errs = neighbourErrors(model, ref.ticks, k, g, xs, Math.max(...top.map(j=> own[j]), 0), fit, instAt, lam);
   const th = fit.c/2*D2R, cosT = Math.cos(th);
@@ -553,15 +573,12 @@ function peakRow(W, { k, g, shaped, id, lines, ownAll, fit, win, edge }){
   // width is the upper limit HsMax).
   const flat = !(fit.H - fit.Hinst > 2*fit.Hesd) || !(fit.Hs > 0);
   const D = !flat ? K_SCHERRER*lam/(fit.Hs*D2R*cosT)/10 : NaN;
-  // The models' widths, read off their own curves for this peak alone, with the
-  // same fit as the data's (the sample's Gaussian fitted or not as there).
-  const predict = curve => { const r = fitPeak(xs, curve, ws, g.tt, Hw, lines, A, instAt, { wG: fit.wG, members: g.members }); return r ? r.Hs : NaN; };
   const row = {
     label: id.label, plain: id.plain, hkl: id.hkl, tt: fit.c, ttCalc: g.tt, H: fit.H, Hesd: fit.Hesd, eta: fit.eta, Hs: fit.Hs, HsEsd: fit.HsEsd, HsMax: flat ? fit.HsMax : NaN, hl: fit.hl, hg: Math.sign(fit.u)*Math.sqrt(Math.abs(fit.u)),
     W: fit.Hs, Wesd: fit.HsEsd, D, Desd: !flat ? D*fit.HsEsd/fit.Hs : NaN,
     dd: fit.Hs*D2R*cosT/lam, ddEsd: fit.HsEsd*D2R*cosT/lam, sin: Math.sin(th), cos: cosT,
     area: fit.A, share, shareOff: 0, overlapped: share > OVL_RIGHT, edge, weak: !(fit.A > 3*fit.Aesd), flat, wG: fit.wG,
-    model: { iso: predict(own), shape: shaped ? predict((o=> idx.map(i=> o[i]))(ownAll(params))) : NaN },
+    model: { iso: modelWidth(W, peak, own), shape: shaped ? modelWidth(W, peak, peakOwn(W, peak, params)) : NaN },
   };
   return { row, shareOf, errs };
 }

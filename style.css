@@ -2294,6 +2294,11 @@ button.btn.plot-dl-btn.is-on:active:not(:disabled) {
 .rv-group > .txt-mini { break-after: avoid; }
 .rv-group > .pg-stat { font-size: 13px; color: var(--text); }
 .rv-group > .pg-stat b { color: var(--accent); }
+/* (a line's items under it, indented: the free shape's other morphologies, v648. Their values wrap:
+   a barred index there is its own box with its bar on it, as an overline after the wrap was
+   painted again on the line above too, under its first line's digits) */
+.rv-group > .pg-stat > .rv-item { margin: 3px 0 0 10px; }
+.rv-item .hkl-bar { text-decoration: none; display: inline-block; border-top: 1px solid currentColor; line-height: 1.05; }
 .rv-group > .txt-mini.rv-phase-name { text-transform: none; letter-spacing: .02em; }
 .rv-fit-grid .rv-note { color: var(--muted); font-size: 12px; line-height: 1.5; }
 /* A negative Miller index: a bar over its digits (xrd-rv.js hklRuns); a bar right after

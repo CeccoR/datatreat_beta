@@ -25,7 +25,8 @@ import { metric, reflections, latticeNames, latticeParams, cellFrom, cellMass, a
 import { lineForWavelength, f0, fprime, atomicMass } from './xrd-data.js';
 import { noiseCountScale } from './xrd-instr.js';
 import { wppmLine, wppmPair, wppmPoints, WPPM_N_MAX, lineFwhm, addMemberCoef, quarticInvariants, evalQuartic, faultTable, faultKappa, POLYHEDRA, polyLengthV, polyProfile } from './xrd-broad.js';
-import { gaussLegendre, lowerBound, inv3n, hklText, MSG } from './xrd-math.js';
+import { gaussLegendre, lowerBound, nelderMead, det3, inv3n, hklText, MSG } from './xrd-math.js';
+import { measureWidths } from './xrd-widths.js';
 
 const D2R = Math.PI/180, R2D = 180/Math.PI;
 const LN2 = Math.LN2;
@@ -34,7 +35,7 @@ const LN2 = Math.LN2;
    computed again as the project opens, at its saved parameters (resultAt). A new one with
    any change to this file or to those that make a result (tests/rvengine.test.mjs holds
    their hash beside it). */
-const ENGINE_ID = 'rv-3';
+const ENGINE_ID = 'rv-4';
 const CU = { lam1: 1.540598, lam2: 1.544426, ratio: 0.5 };
 const GRAPHITE_D = 3.3539;     // Å, graphite (002): the usual monochromator crystal
 /* H_G² never reaches 0, whatever U, V, W do. On this floor the U, V, W derivatives vanish
@@ -1255,12 +1256,13 @@ function alongLabel(q, R0, dir, vec){
    groups, axes: [{ role, D?, e, dir, label, uvw, angle, vec, esdAngle, resolved, set,
    betweenDeg, jackTurn, radius }], sets: [{ axes, normal, esdAngle, betweenDeg, radius }],
    across, misfit (the per-line check: { flagged, zSeg, zBin, segs, jack }), minima ({ delta, n,
-   unique, explored, list }), keep, family, solid: { type, dims, frame, cell (the cell's a, b,
-   c: cellAxes) } }. Its dimensions D = Kλ/(W·π/180) with esds from W's; the axes whose
-   directions it has (a body of revolution only its own axis), each with its angular esd
-   (turnEsds); with the minima stage's record (freeShape's info.minima), each dimension's 95 %
-   interval lo–hi and each axis's 95 % radius (below). The fields of the check, the minima and
-   the keep test are null without the search's record (a result recomputed at its parameters). */
+   unique, explored, list }), others (the other morphologies: bodyOthers), keep, family, solid:
+   { type, dims, frame, cell (the cell's a, b, c: cellAxes) } }. Its dimensions
+   D = Kλ/(W·π/180) with esds from W's; the axes whose directions it has (a body of revolution
+   only its own axis), each with its angular esd (turnEsds); with the minima stage's record
+   (freeShape's info.minima), each dimension's 95 % interval lo–hi and each axis's 95 % radius
+   (below). The fields of the check, the minima, the other morphologies and the keep test are
+   null without the search's record (a result recomputed at its parameters). */
 function bodyShapeOf(model, v, k, res){
   const S = bodySetup(model, v, k, res);
   bodyTurns(S);
@@ -1268,9 +1270,9 @@ function bodyShapeOf(model, v, k, res){
   S.round = S.B.rot === 2 && !bodyApart(S, 0, 2);
   S.groups = bodyGroups(S);
   bodyAxes(S);
-  const kind = bodyKind(S), across = bodyAcross(S), misfit = bodyMisfit(S), sets = bodySets(S), minima = bodyMinima(S, sets);
+  const kind = bodyKind(S), across = bodyAcross(S), misfit = bodyMisfit(S), sets = bodySets(S), minima = bodyMinima(S, sets), others = bodyOthers(S);
   const { type, q, dims, groups, axes, info, dirs, refIx } = S, [Dx, Dy, Dz] = S.dimAlong;
-  return { type, kind, dims, groups, axes, sets, across, misfit, minima, keep: info && info.keep || null, family: info && info.family || null, ...(S.B.reg ? bodyRegular(S) : null),
+  return { type, kind, dims, groups, axes, sets, across, misfit, minima, others, keep: info && info.keep || null, family: info && info.family || null, ...(S.B.reg ? bodyRegular(S) : null),
     solid: { type, dims: [Dx, Dy, Dz], frame: [bodyCol(S, 0), bodyCol(S, 1), bodyCol(S, 2)], cell: cellAxes(q, dirs[refIx].R) } };
 }
 /* A regular solid's (v601) extents beside its edge, each with its esd and 95 % interval (the
@@ -1278,11 +1280,40 @@ function bodyShapeOf(model, v, k, res){
    direction nearest it (lattDirection: { label, angle }; a cubic phase's plane of those indices:
    an octahedron with its vertices on ⟨100⟩ has its faces on {111}). */
 function bodyRegular(S){
-  const { B, q, dims: [d] } = S, f = B.reg.face, n = Math.hypot(...f), R = S.R;
-  const e = [0, 1, 2].map(r=> (R[3*r]*f[0] + R[3*r + 1]*f[1] + R[3*r + 2]*f[2])/n), fd = lattDirection(q, e, S.held);
+  const { B, q, dims: [d] } = S, fd = regularFaces(q, B, S.R, S.held);
   const at = (x, k) => Number.isFinite(x) ? x*k : x;
   return { extents: B.reg.extents.map(([name, k])=> ({ name, per: k, D: at(d.D, k), Desd: at(d.Desd, k), Dmin: at(d.Dmin, k), lo: at(d.lo, k), hi: at(d.hi, k) })),
     faces: { label: fd.label, angle: fd.angle } };
+}
+// A regular solid's faces' normal at its frame R: the lattice direction nearest it (lattDirection).
+const regularFaces = (q, B, R, exact) => { const f = B.reg.face, n = Math.hypot(...f); return lattDirection(q, [0, 1, 2].map(r=> (R[3*r]*f[0] + R[3*r + 1]*f[1] + R[3*r + 2]*f[2])/n), exact); };
+/* The other morphologies (v648; step 7 of BACKLOG's starts from the peak widths): the minima of the
+   search within SHAPE_OTHERS.delta of the lowest (Δ = (χ² − the lowest χ²)/χ²_ν, the minima stage's)
+   but the reported fit's own: any within its local error of it, or it within theirs, as the stage
+   merges two minima (minimaMatch after refinement: a fit held on the lattice, the free minimum about
+   it), and else the one nearest it. Each as the card names it: Δ, its kind (solidKind) and its
+   dimensions along its axes' lattice directions in one frame (framedAxes; a body of revolution's
+   along its axis and across it, a regular solid's edge and its faces' normal), the thinnest first.
+   The minima stage refined each to the reported fit's level and merged those within each other's
+   local error: they are distinct solids that fit about as well, which the data do not tell apart
+   from it. null without the stage's record (a result computed again at its parameters). */
+const SHAPE_OTHERS = { delta: 10 };
+function bodyOthers(S){
+  const { info, model, q, res, W, R } = S;
+  if (!(info && info.minima && info.minima.length)) return null;
+  const fit = { W, R, s: minimaSigmas(model, q, res) }, r = info.minima.map(m=> minimaMatch(q, fit, { W: m.W, R: m.R, s: m.s }, true).r), own = r.indexOf(Math.min(...r));
+  return info.minima.filter((m, i)=> i !== own && r[i] > 1 && m.delta <= SHAPE_OTHERS.delta).map(m=> bodyOther(S, m));
+}
+// A minimum of the search ({ W, R, delta }) as bodyOthers names it: { delta, kind, axes: [{ D, dir,
+// uvw, label, angle }], across (a body of revolution's diameter) } or, a regular solid's, { delta,
+// kind, edge, faces: { label, angle } }.
+function bodyOther(S, m){
+  const { q, B, type } = S, D = B.axes(m.W).map(w=> bodyDof(S, w));
+  if (B.reg){ const fd = regularFaces(q, B, m.R, false); return { delta: m.delta, kind: 'regular', edge: D[0], faces: { label: fd.label, angle: fd.angle } }; }
+  const ix = B.rot === 2 ? [2] : [0, 1, 2], dirs = ix.map(i=> lattDirection(q, [m.R[i], m.R[3 + i], m.R[6 + i]]));
+  const fr = framedAxes(q, dirs, B.rot === 2 ? 0 : D.indexOf(Math.min(...D)));
+  return { delta: m.delta, kind: solidKind(type, D, false), axes: ix.map((i, j)=> ({ D: D[i], dir: fr[j].dir, uvw: fr[j].uvw, label: fr[j].label, angle: fr[j].angle })).sort((a, b)=> a.D - b.D),
+    ...(B.rot === 2 ? { across: D[0] } : null) };
 }
 /* bodyShapeOf's state S: the model, the vector and the result; the phase q, its body (type,
    B: BODIES's), its widths W and their dimensions (dimsOf), its frame R; then what the
@@ -1531,13 +1562,22 @@ function bodyAxes(S){
 function bodyKind(S){
   const { type, dimAlong, groups } = S;
   if (S.B.reg) return 'regular';
-  if (type === 'box' || type === 'sqbox' || type === 'ellcyl' || type === 'ellipsoid'){
-    const [a, b, c] = dimAlong.map((d, i)=> bodyGroupOf(S, i) >= 0 ? groups[bodyGroupOf(S, i)].D : d).sort((x, y)=> x - y);
+  if (S.B.rot === 3){
+    const D = dimAlong.map((d, i)=> bodyGroupOf(S, i) >= 0 ? groups[bodyGroupOf(S, i)].D : d);
     // (a square box: its side and height not told apart, a cube)
-    const same = groups.some(g=> g.axes.length === 3) || (type === 'sqbox' && !bodyApart(S, 0, 2));
+    return solidKind(type, D, groups.some(g=> g.axes.length === 3) || (type === 'sqbox' && !bodyApart(S, 0, 2)));
+  }
+  return solidKind(type, dimAlong, bodyZ(S, 0, 2) < 2);
+}
+// A solid's kind from its dimensions along its x, y, z (bodyKind's rule; same: the data do not tell
+// them apart).
+function solidKind(type, D, same){
+  if (BODIES[type].reg) return 'regular';
+  if (BODIES[type].rot === 3){
+    const [a, b, c] = [...D].sort((x, y)=> x - y);
     return same || a/c > 0.8 ? (type === 'ellipsoid' ? 'isometric' : 'equant') : a/b < 0.5 && b/c < 0.5 ? 'triaxial' : a/b < 0.5 ? 'plate' : b/c < 0.5 ? 'needle' : 'anisotropic';
   }
-  const [Dx, , Dz] = dimAlong, same = bodyZ(S, 0, 2) < 2;
+  const [Dx, , Dz] = D;
   return same || Math.min(Dz, Dx)/Math.max(Dz, Dx) > 0.8 ? (type === 'spheroid' ? 'near-sphere' : 'equant') : Dz < Dx ? (type === 'spheroid' ? 'oblate' : 'disc') : (type === 'spheroid' ? 'prolate' : 'rod');
 }
 // Across the axis: the crystal's directions normal to the axis's lattice direction
@@ -1701,24 +1741,6 @@ function cellAxes(q, R0){
     const c = cart(t), n = Math.hypot(...c);
     return c.map(x=> x/n);
   });
-}
-
-// Cartesian unit vectors of the low-index lattice directions [100], [110], [111] and
-// their kin (all permutations, in the conventional cell when there is one), one per Laue
-// family: the axes a plate's normal or a needle most often takes.
-function lowIndexAxes(q){
-  const B = q.Bm, M = q.constraint && q.constraint.basis;
-  const Bi = inv3n(B), cart = t => [Bi[0]*t[0] + Bi[3]*t[1] + Bi[6]*t[2], Bi[1]*t[0] + Bi[4]*t[1] + Bi[7]*t[2], Bi[2]*t[0] + Bi[5]*t[1] + Bi[8]*t[2]];
-  const cand = [[1,0,0],[0,1,0],[0,0,1],[1,1,0],[1,0,1],[0,1,1],[1,-1,0],[1,0,-1],[0,1,-1],[1,1,1]];
-  const out = [], fams = new Set();
-  for (const tc of cand){
-    const t = M ? [M[0]*tc[0] + M[1]*tc[1] + M[2]*tc[2], M[3]*tc[0] + M[4]*tc[1] + M[5]*tc[2], M[6]*tc[0] + M[7]*tc[1] + M[8]*tc[2]] : tc;
-    const c = cart(t), n = Math.hypot(...c), e = c.map(x=> x/n);
-    const fam = lattDirection(q, e).label;
-    if (fams.has(fam)) continue;
-    fams.add(fam); out.push(e);
-  }
-  return out.slice(0, 5);
 }
 
 /* ---------- the model ---------- */
@@ -4076,10 +4098,19 @@ function shapeStage(A, { res, out, lastFree, carried, held, iso0, keptIso }){
       warnings.push(MSG.info(`${nm(k)}: the free shape (${SHAPE_NAME[q.shapeType]}) is the last result's, ${kept ? 'held at its values' : 'refined from there'} and not searched again${Number.isFinite(dBIC) ? `; its ΔBIC against the isotropic size, ${dBIC.toFixed(0)}, is that search's` : ''}.`));
     }
     for (const k of keptIso) warnings.push(MSG.info(`${nm(k)}: the free shape (${SHAPE_NAME[model.phases[k].shapeType]}) was not supported by the data in the last result, which kept the isotropic size: kept so and not searched again, as Free shape is held (Settings…, Start).`));
+    // The peak widths the searches' starts are screened on (SHAPE_SCREEN), read once from the
+    // isotropic fit beside the shapes, as the worker reads them after (its peaks isolated with that
+    // fit's neighbours and background), and kept on the model for that reading (measureWidths'
+    // keep); none where they cannot be read (each search then starts from the lattice frames).
+    let read = null;
+    if (searchKs.length){
+      progRaw(share, 'free shape: the peak widths');
+      try { read = measureWidths(model, { params: isoParams, detected: model.phases.filter((_, k)=> !out.has(k)).map(q=> q.id) }, { irf, keep: true }); } catch(e){}
+    }
     for (const k of searchKs){
       const j = searchKs.indexOf(k), part = (1 - share)/searchKs.length;
       progRaw(share + j*part, `free shape of ${nm(k)}`);
-      const r = freeShape(model, k, res, lastFree, { ...opts, fit: F, onShape: f=> progRaw(share + (j + f)*part, `free shape of ${nm(k)}`) });
+      const r = freeShape(model, k, res, lastFree, { ...opts, fit: F, read, onShape: f=> progRaw(share + (j + f)*part, `free shape of ${nm(k)}`) });
       if (r && r.res){ res = r.res; shapes[model.phases[k].id] = r.info; lastFree = r.res.free; }
       else if (r && r.rejected) warnings.push(MSG.info(`${nm(k)}: the free shape (${SHAPE_NAME[model.phases[k].shapeType]}) is not supported by the data: ${shapeRejected(r)}. The isotropic size is kept.`));
       else warnings.push(MSG.warn(`${nm(k)}: the free shape (${SHAPE_NAME[model.phases[k].shapeType]}) could not be refined: the isotropic size is kept.`));
@@ -4857,13 +4888,38 @@ const shapeTilt = j => {
   const M = SHAPE_TILT.sets, i = j - 1, z = -1 + (2*i + 1)/M, r = Math.sqrt(1 - z*z), ph = i*2.399963229728653;
   return [r*Math.cos(ph), r*Math.sin(ph), z];
 };
-/* Starts on the lines the isotropic fit leaves most and least broadened: a plate on the
-   normals of the SHAPE_LINE_STARTS lines most broadened, a needle on those of as many least
-   broadened (lineBroadening), beside the class's low-index starts. On round 3's 66 screening
-   truths 3 rows ended lower (a clean truth by 1293 χ²_ν), at 1.08× the search's evaluations;
-   the frames of the minima found with their widths relabelled, and random starts, bought less
-   (research/free-shape/round3/POINT5.md). */
-const SHAPE_LINE_STARTS = 2;
+/* The starts from the peak widths (v648; BACKLOG's "Free shape: starts chosen from the peak
+   widths", its v472 prototype; research/free-shape/FREE-SHAPE.md §2.2, §4.3, §10): in place of the
+   class's starts and the lines' (v524–v647: the sphere-like solid, a plate and a needle on each
+   low-index family, plates on the normals of the two lines the isotropic fit left most broadened
+   and needles on those of the two least), the isotropic fit's peak widths (measureWidths, read once
+   for the shape stage) screen candidates of every orientation, no pattern evaluated:
+   - the rows (shapeRows): the peaks read alone (not unread, overlapped, at an edge, weak or flat),
+     each with its reflection's members;
+   - the candidates (shapeCandidates): lattice frames, z along a direction of each family of indices
+     up to `index` and x along each of the `across` simplest lattice directions normal to it (in a
+     low symmetry, where there may be none, within SNAP_DEG of normal; a body of revolution its axis
+     alone), and an orientation grid, `grid` super-Fibonacci rotations
+     (Alexa, CVPR 2022) kept gridDeg apart (shapeNear: 33 for a box in m−3m), each with the
+     templates of widths (SHAPE_TEMPLATES); frames one under the class's rotations and the body's
+     are one;
+   - the screen (shapeScreen): each candidate's widths (in log, first steps of `step`) and a strain X
+     (from x0°) fitted to the rows' corrected FWHMs by Nelder–Mead, its orientation held, on
+     χ² = Σ((H − p)/esd)², p the FWHM of a sum of equal-area Lorentzians, one per member,
+     ¾|t|/⟨L⟩_V(t)/cosθ + X·tanθ (shapeWidths' width): `short` iterations on every one, the best
+     `top` on to `iter`;
+   - the picks (shapePicks): the `picks` best, one within pickDeg and every width within e^pickLn of
+     one picked (minimaMatch: the class's rotations and the body's relabellings counted, so that a
+     box with its axes permuted is one) left out.
+   Under minRows rows (too few peaks read alone), no ranking: a plate and a needle on the first
+   frame of each family of the lattice, the simplest first, `picks` of them. */
+const SHAPE_SCREEN = { index: 2, across: 6, grid: 3000, gridDeg: 15, step: 0.35, x0: 0.02, short: 60, top: 24, iter: 250, picks: 6, pickDeg: 10, pickLn: 0.3, minRows: 3 };
+/* The templates, × w0 (the sphere-like start's width) along the body's x, y, z: a plate, a needle
+   and a ribbon; on the lattice frames the ribbon both ways too (its thin axis on x or on y); an
+   elliptic cylinder's ribbon along its axis too (its axis a class of its own); a body of two widths
+   (a spheroid, a cylinder, a square box) a plate and a needle; a regular solid its edge. */
+const SHAPE_TEMPLATES = { plate: [0.5, 0.7, 2.5], needle: [1.2, 1.6, 0.4], ribbon: [0.4, 1.2, 2.5], ribbon2: [1.2, 0.4, 2.5], axial: [2.5, 1.2, 0.4],
+  plate2: [0.6, 0.6, 2.5], needle2: [1.4, 1.4, 0.4], edge: [1, 1, 1] };
 /* The per-line check (lineCheck; round 2, STEP3.md), made on the fit the search returns (the
    shape kept, else the isotropic fit): the range cut into one segment per line or group of
    overlapping lines (a line within max(minsep°, the mean FWHM of it and the group's last)
@@ -4960,30 +5016,6 @@ function lineGroups(model, k, v){
   const cut = G.length ? [x[0] - 1e-9, ...G.slice(1).map((g, i)=> (G[i].last.c + g.first.c)/2), x[n - 1] + 1e-9] : [x[0] - 1e-9, x[n - 1] + 1e-9];
   return { G, cut };
 }
-/* lineBroadening(model, k, v) → [{ hkl, g (the normal, Cartesian unit), delta (extra Ys), z }]: the fit
-   at v's residual on each of lineGroups' segments projected on the pattern's derivative in the
-   isotropic size Ys, for a segment whose strongest line carries at least half its intensity (round 3,
-   POINT5.md). */
-function lineBroadening(model, k, v){
-  const q = model.phases[k], n = model.n, x = model.x, w = model.w, y = model.y;
-  const y0 = Float64Array.from(evaluate(model, v).yc), vv = Float64Array.from(v), h = Math.max(0.05*v[q.iYs], 2e-3);
-  vv[q.iYs] = v[q.iYs] + h;
-  const y1 = Float64Array.from(evaluate(model, vv).yc);
-  const { G, cut } = lineGroups(model, k, v), B = q.Bm, segs = [];
-  let i = 0;
-  for (let s = 0; s < cut.length - 1; s++){
-    const i0 = i; while (i < n && x[i] < cut[s + 1]) i++;
-    if (i - 1 < i0 || !G[s]) continue;
-    const tot = G[s].ls.reduce((t, l)=> t + l.I, 0), top = G[s].ls.reduce((p, l)=> l.I > p.I ? l : p);
-    if (top.I < 0.5*tot) continue;
-    let num = 0, den = 0;
-    for (let j = i0; j < i; j++){ if (!(w[j] > 0)) continue; const d = (y1[j] - y0[j])/h; num += w[j]*(y[j] - y0[j])*d; den += w[j]*d*d; }
-    if (!(den > 0)) continue;
-    const [hh, kk, ll] = top.hkl, c = [B[0]*hh + B[1]*kk + B[2]*ll, B[4]*kk + B[5]*ll, B[8]*ll], nn = Math.hypot(...c);
-    segs.push({ hkl: top.hkl, g: c.map(t=> t/nn), delta: num/den, z: num/Math.sqrt(den) });
-  }
-  return segs;
-}
 /* lineCheck(model, k, v, P) → SHAPE_CHECK's check of phase k's fit at v (P refined parameters):
    { S, B, P, zSeg, zBin, flagged, cuts (each segment's first point, then n), segs (the flagged
    segments: { s, i0, i1, lo, hi, hkl (the strongest line), chi2nu, zSeg, zBin }) }. */
@@ -5051,31 +5083,35 @@ function sameFrame(q, v){
   const B = BODIES[q.shapeType], Wx = B.axes(q.iW.map(i=> v[i]));
   const swaps = (i, j) => i === j || (Wx[i] === Wx[j] && (B.base !== 'cylinder' || (i < 2 && j < 2)));
   const perms = [[0, 1, 2], [1, 0, 2], [0, 2, 1], [2, 1, 0], [1, 2, 0], [2, 0, 1]].filter(p=> p.every((j, i)=> swaps(i, j)));
-  const rots = q.laue.map(R=> cartOp(q.Bm, R));
-  return (Ra, Rb) => rots.some(C=> perms.some(p=> [0, 1, 2].every(i=>{
-    const x = Rb[i], y = Rb[3 + i], z = Rb[6 + i], j = p[i];
-    return Math.abs((C[0]*x + C[1]*y + C[2]*z)*Ra[j] + (C[3]*x + C[4]*y + C[5]*z)*Ra[3 + j] + (C[6]*x + C[7]*y + C[8]*z)*Ra[6 + j]) > 1 - 1e-9;
-  })));
+  return framesMeet(q.laue.map(R=> cartOp(q.Bm, R)), perms, [0, 1, 2], 1 - 1e-9);
 }
-/* minimaMatch(q, a, b, post) → { r, p, C, Wb, ang }: two fits of phase q's body, a and b ({ W: its
+// Whether one of the rotations rots (Cartesian) and one of the relabellings perms take each axis i
+// (of those in `axes`) of the frame Rb within cmin (a cosine) of the frame Ra's axis p[i], axes
+// without sign (sameFrame, shapeNear).
+const framesMeet = (rots, perms, axes, cmin) => (Ra, Rb) => rots.some(C=> perms.some(p=> axes.every(i=>{
+  const x = Rb[i], y = Rb[3 + i], z = Rb[6 + i], j = p[i];
+  return Math.abs((C[0]*x + C[1]*y + C[2]*z)*Ra[j] + (C[3]*x + C[4]*y + C[5]*z)*Ra[3 + j] + (C[6]*x + C[7]*y + C[8]*z)*Ra[6 + j]) > cmin;
+})));
+/* minimaMatch(q, a, b, post, pre) → { r, p, C, Wb, ang }: two fits of phase q's body, a and b ({ W: its
    own widths, R: its frame }, with s: { w, a } their local σ along each body axis (width, tilt in
    rad) when post), set against each other over the class's operations C and the body's
    relabellings p (a box's, an ellipsoid's or a regular solid's three axes with their widths — the
    regular solid's, with the axes' signs the |cos| leaves, its 24 proper rotations —, a square
    box's or an elliptic cylinder's two across; a body of revolution's axis alone): the least over them of the
    worst ratio, over the axes, of the width difference to its tolerance and of the angle to its
-   own (SHAPE_MINIMA: before refinement preLn of the larger width and preDeg; after it k times the
-   larger σ, floored at floorLn and floorDeg, the angle's capped at capDeg). r ≤ 1: one minimum.
+   own (SHAPE_MINIMA: before refinement preLn of the larger width and preDeg, or pre's w and deg —
+   the screen's picks, shapePicks —; after it k times the larger σ, floored at floorLn and floorDeg,
+   the angle's capped at capDeg). r ≤ 1: one minimum.
    Not compared: a body of revolution's turn about its axis, and in an ellipsoid or an elliptic
    cylinder's section the axes of two equal widths (a true symmetry). Wb: b's widths along a's axes;
    ang: each axis's angle (rad; NaN where not compared). */
-function minimaMatch(q, a, b, post){
+function minimaMatch(q, a, b, post, pre = { w: SHAPE_MINIMA.preLn, deg: SHAPE_MINIMA.preDeg }){
   const B = BODIES[q.shapeType], M = SHAPE_MINIMA, Wa = B.axes(a.W), Wb = B.axes(b.W), type = q.shapeType;
   const perms = B.rot === 2 ? [[0, 1, 2]] : type === 'box' || type === 'ellipsoid' || B.reg ? [[0, 1, 2], [1, 0, 2], [0, 2, 1], [2, 1, 0], [1, 2, 0], [2, 0, 1]] : [[0, 1, 2], [1, 0, 2]];
   const rots = q._minRots || (q._minRots = q.laue.map(R=> cartOp(q.Bm, R)));
   const fin = x => Number.isFinite(x) ? x : 0;
-  const tolW = (i, j) => post ? Math.max(M.floorLn*Math.max(Wa[i], Wb[j]), M.k*Math.max(fin(a.s.w[i]), fin(b.s.w[j]))) : M.preLn*Math.max(Wa[i], Wb[j]);
-  const tolA = (i, j) => (post ? Math.max(M.floorDeg, Math.min(M.capDeg, M.k*R2D*Math.max(Number.isFinite(a.s.a[i]) ? a.s.a[i] : Infinity, Number.isFinite(b.s.a[j]) ? b.s.a[j] : Infinity))) : M.preDeg)*D2R;
+  const tolW = (i, j) => post ? Math.max(M.floorLn*Math.max(Wa[i], Wb[j]), M.k*Math.max(fin(a.s.w[i]), fin(b.s.w[j]))) : pre.w*Math.max(Wa[i], Wb[j]);
+  const tolA = (i, j) => (post ? Math.max(M.floorDeg, Math.min(M.capDeg, M.k*R2D*Math.max(Number.isFinite(a.s.a[i]) ? a.s.a[i] : Infinity, Number.isFinite(b.s.a[j]) ? b.s.a[j] : Infinity))) : pre.deg)*D2R;
   const ball = B.base === 'ball' || type === 'ellcyl';
   const equal = i => [0, 1, 2].some(j=> j !== i && (type !== 'ellcyl' || (i < 2 && j < 2)) && Math.abs(Wa[i] - Wa[j]) <= tolW(i, j));
   const shown = [0, 1, 2].map(i=> B.rot === 2 ? i === 2 : !(ball && (type !== 'ellcyl' || i < 2) && equal(i)));
@@ -5283,17 +5319,18 @@ function shapeFamily(model, k, res, free, opts, r, vIso){
    uᵀδS u is the trace alone); in a lower symmetry only the part of the deformation that the Laue
    group averages to does (a tetragonal or hexagonal phase's c against a, not its a against b; a
    monoclinic phase's both). So a refinement started from the sphere goes nowhere, or only along
-   that part: it starts instead from the sphere-like solid (for the ellipsoid and the spheroid the
-   sphere itself, so that their fit never ends above the isotropic one), plates and needles on the
-   low-index directions and on the lines the isotropic fit leaves most and least broadened, each
-   refined briefly, and the best few to convergence (with the setting shapeTiltSets, the same starts
-   again in that many more tilts, each set's best few too: SHAPE_TILT). A body with faces is refined again with them
+   that part: it starts instead from the solids the isotropic fit's peak widths pick among lattice
+   frames and an orientation grid (shapeSpecs, SHAPE_SCREEN; opts.read, the shape stage's reading
+   of them), each tilted (SHAPE_TILT) and refined briefly, and the best few to convergence (with the
+   setting shapeTiltSets, the same starts again in that many more tilts, each set's best few too).
+   A body with faces is refined again with them
    exact, and with its axes held on the lattice (kept when better); the shape is kept by the keep
    test (SHAPE_KEEP; { rejected, dBIC, early, keep, check } otherwise: early, decided on the brief
    refinements; check, the isotropic fit's per-line check); then every minimum the search fell into
    is refined to the same level (shapeMinima), the fit kept refined once more by central
    differences, and checked line by line (lineCheck). No random number: the same data give the
-   same result. info: { type, starts (every set's), full, tiltSets (the setting, when not 0), chi2Iso, chi2, Piso, P, N, chi2redIso, held, dBICfree,
+   same result. info: { type, rows (the peak widths the starts were picked on; 0: too few, the lattice
+   frames' plates and needles), starts (every set's), full, tiltSets (the setting, when not 0), chi2Iso, chi2, Piso, P, N, chi2redIso, held, dBICfree,
    dBICheld, freeOff (the free axes' angles from the held ones, °), freeW (the free fit's widths),
    check, keep (the keep test's numbers: k, G, the gains of each route, need, dBIC, flagged, kept),
    minima (those within SHAPE_MINIMA.keep of the lowest: { chi2, delta (in ν), W, R, s, n, from }),
@@ -5320,7 +5357,7 @@ function freeShapeRun(model, k, res, free, opts){
   S.steps = S.nSets*(S.specs.length + S.nFull) + 2;
   const sets = shapeBriefs(S);
   const brief = sets.flat();
-  for (const b of brief) S.ends.push({ ...b, kind: b.kind || 'brief' });
+  for (const b of brief) S.ends.push({ ...b, kind: 'brief' });
   for (const set of sets) set.sort((a, b)=> a.chi - b.chi);
   brief.sort((a, b)=> a.chi - b.chi);
   // Every brief refinement threw: nothing was refined (not a ΔBIC of +∞).
@@ -5328,7 +5365,7 @@ function freeShapeRun(model, k, res, free, opts){
   const { keep, early } = shapeKeepStart(S, brief);
   if (early){ setParams(model, S.vIso); return shapeReject(S, { rejected: true, dBIC: keep.dPheld*Math.log(S.N) - keep.gainBrief, early: true, keep: early }); }
   // Each set's best nFull (one set: the best nFull of all).
-  for (const set of sets) for (const b of set.slice(0, S.nFull)){ const c = shapeFull(S, b.v, b.kind); if (c != null) S.finals.push(c); }
+  for (const set of sets) for (const b of set.slice(0, S.nFull)){ const c = shapeFull(S, b.v); if (c != null) S.finals.push(c); }
   if (!S.best){ setParams(model, S.vIso); return null; }
   shapeExactAndHeld(S);
   shapeKeepTest(S, keep);
@@ -5358,7 +5395,6 @@ function shapeRunSetup(model, k, res, free, opts){
   const lmCentral = { maxIter: Math.round(1.5*F.maxIter), shiftTol: F.shiftTol, lambda: F.lambda };
   const lmFull = { ...lmCentral, noCov: true };
   const y0 = Math.max(vIso[q.iYs], 1e-3);
-  const axesLow = lowIndexAxes(q);
   // The body's own parameters; its widths along x, y, z as its own W parameters.
   const names = [...q.iW, ...q.iR].map(i=> model.par[i].name);
   // Its mean width with every W = 1 (over the sphere of directions): the sphere-like
@@ -5368,12 +5404,12 @@ function shapeRunSetup(model, k, res, free, opts){
     const z = 1 - (2*i + 1)/M, rr = Math.sqrt(1 - z*z), ph = i*2.399963229728653, t = [rr*Math.cos(ph), rr*Math.sin(ph), z];
     kappa += (B.base === 'ball' ? 1 : 0.75/columnLengthV(B.base, t))/M;
   }
-  return { model, k, res, free, opts, q, vIso, B, nFull, nSets, lmBrief, lmCentral, lmFull, ends: [], N: res.stats.N, axesLow, names, w0: y0/kappa,
+  return { model, k, res, free, opts, q, vIso, B, nFull, nSets, lmBrief, lmCentral, lmFull, ends: [], N: res.stats.N, names, w0: y0/kappa,
     done: 0, finals: [], best: null, held: false, dBICheld: NaN, freeOff: null, freeW: null, bestFree: null };
 }
 // The rejected search's record, with the isotropic fit's per-line check.
 const shapeReject = (S, o) => ({ ...o, check: lineCheck(S.model, S.k, S.vIso, S.res.stats.P) });
-const shapeWof = (S, wx, wy, wz) => S.B.W.length === 2 ? [(wx + wy)/2, wz] : [wx, wy, wz];
+const shapeWof = (S, wx, wy, wz) => S.B.W.length === 1 ? [wx] : S.B.W.length === 2 ? [(wx + wy)/2, wz] : [wx, wy, wz];
 const unitV = t => { const n = Math.hypot(...t); return t.map(x=> x/n); };
 const crossV = (a, b) => [a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]];
 const dotV = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
@@ -5386,53 +5422,154 @@ const shapePut = (S, W, R) => v => {
   q.iR.forEach(i=> { v[i] = 0; });
   quatOfMat(R).forEach((t, i)=> { v[q.iQ[i]] = t; });
 };
-// The frame with z along e and x along a low-index direction across it (else any), tilted
-// (SHAPE_TILT): z toward the part across e of the direction d (the set's: shapeTilt), x turned about z;
-// d null, not tilted.
-function shapeFrameAlong(S, e0, d){
-  const e = unitV(e0), ac = d && d.map((t, i)=> t - dotV(d, e)*e[i]);
-  const z = d ? turnTo(e, unitV(Math.hypot(...ac) > 1e-3 ? ac : crossV(e, Math.abs(e[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]))) : e;
-  const x0 = S.axesLow.find(a=> Math.abs(dotV(a, e)) < 0.1) || crossV(e, Math.abs(e[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]);
-  const xu = unitV(x0.map((t, i)=> t - dotV(x0, z)*z[i])), xo = d ? turnTo(xu, crossV(z, xu)) : xu, y = crossV(z, xo);
-  return [xo[0], y[0], z[0],  xo[1], y[1], z[1],  xo[2], y[2], z[2]];
+// The frame R tilted (SHAPE_TILT): its z turned toward the part across it of the direction d (any
+// other where they are parallel), its x then turned as much about it.
+function shapeTilted(R, d){
+  const z0 = [R[2], R[5], R[8]], x0 = [R[0], R[3], R[6]], ac = d.map((t, i)=> t - dotV(d, z0)*z0[i]);
+  const z = turnTo(z0, unitV(Math.hypot(...ac) > 1e-3 ? ac : crossV(z0, Math.abs(z0[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0])));
+  const xu = unitV(x0.map((t, i)=> t - dotV(x0, z)*z[i])), x = turnTo(xu, crossV(z, xu)), y = crossV(z, x);
+  return [x[0], y[0], z[0],  x[1], y[1], z[1],  x[2], y[2], z[2]];
 }
-// The class's distinct starts: the sphere-like one, and a plate and a needle per low-index
-// family (11 in the six lower classes, 9 in −3m, 6/m and 6/mmm, 7 in cubic). Random starts
-// beside them had cost 15 % of the evaluations and changed no outcome (AB.md §4.2), and
-// bought less than the line starts below (round 3's POINT5.md): none since v524. Each start
-// as its widths, its axis and its kind, tilted by its set (shapeStartsOf).
+// The frame with z along n and x along x0 made normal to it.
+function frameAlong(n, x0){
+  const z = unitV(n), x = unitV(x0.map((t, i)=> t - dotV(x0, z)*z[i])), y = crossV(z, x);
+  return [x[0], y[0], z[0],  x[1], y[1], z[1],  x[2], y[2], z[2]];
+}
+/* The search's starts (SHAPE_SCREEN): { W (the body's own widths), R (its frame) }, the picks of the
+   screen on the peak widths, or the lattice frames' plates and needles where too few peaks were
+   read alone. → S.rows too (the rows screened on). */
 function shapeSpecs(S){
-  const { axesLow, w0 } = S;
-  // On the lines: a plate on the normals of the most broadened, a needle on those of the least
-  // broadened (lineBroadening, |z| > 2), a lattice direction among the low-index starts' left out.
-  const { model, k, q, vIso } = S;
-  const lb = lineBroadening(model, k, vIso), lowLab = new Set(axesLow.map(e=> lattDirection(q, e).label)), seen = new Set();
-  const pickDir = (list, sel) => { const out = [];
-    for (const sg of list){ if (out.length >= SHAPE_LINE_STARTS) break; if (!sel(sg)) continue;
-      const ld = lattDirection(q, sg.g); if ((ld.angle <= SNAP_DEG && lowLab.has(ld.label)) || seen.has(ld.label)) continue; seen.add(ld.label); out.push(sg); }
-    return out; };
-  const most = pickDir([...lb].sort((a, b)=> b.delta - a.delta), sg=> sg.z > 2), least = pickDir([...lb].sort((a, b)=> a.delta - b.delta), sg=> sg.z < -2);
-  /* A regular solid (v601) has no plate or needle: its edge at the sphere-like start's width, a
-     fourfold axis on each low-index direction and on each of those lines' normals, each frame
-     (untilted) one of each orientation — frames that a rotation of the class and one of the
-     solid's 24 take onto each other are one (sameFrame): 3 starts in the cubic classes, up to 5
-     in the lower ones, beside the lines'. */
-  if (S.B.reg){
-    const same = sameFrame(q, vIso), frames = [];
-    return [...axesLow.map(e=> ({ e })), ...[...most, ...least].map(sg=> ({ e: sg.g, kind: 'line' }))].filter(sp=>{
-      const R = shapeFrameAlong(S, sp.e, null);
-      if (frames.some(T=> same(T, R))) return false;
-      frames.push(R); return true;
-    }).map(sp=> ({ ...sp, W: [w0] }));
+  const M = SHAPE_SCREEN, cands = shapeCandidates(S);
+  S.rows = shapeRows(S.q, S.opts.read);
+  if (S.rows.length < M.minRows) return cands.filter(c=> c.src === 'frame' && !c.xi && c.ti < 2).slice(0, M.picks);
+  return shapePicks(S, shapeScreen(S, S.rows, cands));
+}
+// The screen's rows: phase q's peaks the reading `read` (measureWidths) gives alone, each { H (its
+// corrected FWHM, °), esd, ic (1/cosθ), tn (tanθ), mv (its reflection's members, q.mv) }.
+function shapeRows(q, read){
+  const ph = read && read.phases.find(p=> String(p.id) === String(q.id));
+  if (!ph) return [];
+  const same = (hkl, r) => q.lab ? q.lab[3*r] === hkl[0] && q.lab[3*r + 1] === hkl[1] && q.lab[3*r + 2] === hkl[2] : q.h[r] === hkl[0] && q.k[r] === hkl[1] && q.l[r] === hkl[2];
+  return ph.rows.filter(w=> !w.unread && !w.edge && !w.weak && !w.flat && !w.overlapped && w.hkl && Number.isFinite(w.Hs) && w.HsEsd > 0).flatMap(w=>{
+    const r = q.mv.findIndex((_, i)=> same(w.hkl, i)), th = w.tt/2*D2R;
+    return r < 0 ? [] : [{ H: w.Hs, esd: w.HsEsd, ic: 1/Math.cos(th), tn: Math.tan(th), mv: q.mv[r] }];
+  });
+}
+/* The families of lattice directions with indices up to n (conventional cell), one direction each
+   (Cartesian unit), the simplest first (u² + v² + w², then the fewest negative indices). */
+function latticeFamilies(q, n){
+  const Bi = inv3n(q.Bm), M = q.constraint && q.constraint.basis, gcd = (a, b) => b ? gcd(b, a % b) : Math.abs(a), cand = [], out = [], fams = new Set();
+  for (let u = -n; u <= n; u++) for (let v = -n; v <= n; v++) for (let w = -n; w <= n; w++)
+    if ((u || v || w) && gcd(gcd(u, v), w) === 1) cand.push({ tc: [u, v, w], cx: u*u + v*v + w*w, neg: (u < 0) + (v < 0) + (w < 0) });
+  cand.sort((a, b)=> a.cx - b.cx || a.neg - b.neg);
+  for (const { tc } of cand){
+    const t = M ? [M[0]*tc[0] + M[1]*tc[1] + M[2]*tc[2], M[3]*tc[0] + M[4]*tc[1] + M[5]*tc[2], M[6]*tc[0] + M[7]*tc[1] + M[8]*tc[2]] : tc;
+    const e = unitV([Bi[0]*t[0] + Bi[3]*t[1] + Bi[6]*t[2], Bi[1]*t[0] + Bi[4]*t[1] + Bi[7]*t[2], Bi[2]*t[0] + Bi[5]*t[1] + Bi[8]*t[2]]), fam = lattDirection(q, e).label;
+    if (!fams.has(fam)){ fams.add(fam); out.push(e); }
   }
-  const specs = [{ W: shapeWof(S, w0, w0, w0), e: axesLow[0] || [0, 0, 1] }];
-  for (const e of axesLow) specs.push({ W: shapeWof(S, 0.5*w0, 0.7*w0, 2.5*w0), e }, { W: shapeWof(S, 1.2*w0, 1.6*w0, 0.4*w0), e });
-  for (const sg of most) specs.push({ W: shapeWof(S, 1.2*w0, 1.6*w0, 0.4*w0), e: sg.g, kind: 'line' });
-  for (const sg of least) specs.push({ W: shapeWof(S, 0.5*w0, 0.7*w0, 2.5*w0), e: sg.g, kind: 'line' });
-  return specs;
+  return out;
+}
+/* The screen's candidates (SHAPE_SCREEN): { R, W (the template's widths), src ('frame' or 'grid'),
+   fam (a frame's family, in latticeFamilies' order), xi (its x's, in latticeAcross'), ti (its
+   template's) }, the lattice frames first. */
+function shapeCandidates(S){
+  const { q, B, w0 } = S, M = SHAPE_SCREEN, type = q.shapeType;
+  const same = shapeNear(q, type, 0), near = shapeNear(q, type, M.gridDeg), frames = [];
+  latticeFamilies(q, M.index).forEach((n, fam)=>{
+    // (x on the lattice directions normal to z; in a low symmetry, where a direction may have none, on
+    // those within SNAP_DEG of normal, made normal; else on any)
+    const across = B.rot === 2 ? [] : [0.01, SNAP_DEG].reduce((xs, tol)=> xs.length ? xs : latticeAcross(q, n, null, tol, M.across).map(c=> c.vec), []);
+    (across.length ? across : [crossV(n, Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0])]).forEach((x, xi)=>{
+      const R = frameAlong(n, x);
+      if (!frames.some(F=> same(F.R, R))) frames.push({ R, fam, xi });
+    });
+  });
+  const grid = [], phi = Math.SQRT2, psi = 1.5337511687552043;
+  for (let i = 0; i < M.grid; i++){
+    const s = (i + 0.5)/M.grid, r = Math.sqrt(s), r1 = Math.sqrt(1 - s), a = 2*Math.PI*(i + 0.5)/phi, b = 2*Math.PI*(i + 0.5)/psi;
+    const R = quatMat([r*Math.sin(a), r*Math.cos(a), r1*Math.sin(b), r1*Math.cos(b)]);
+    if (!grid.some(G=> near(G, R))) grid.push(R);
+  }
+  const tpl = frame => B.reg ? ['edge'] : B.W.length === 2 ? ['plate2', 'needle2'] : ['plate', 'needle', 'ribbon', ...(frame ? ['ribbon2'] : []), ...(type === 'ellcyl' ? ['axial'] : [])];
+  const W = t => shapeWof(S, ...SHAPE_TEMPLATES[t].map(x=> x*w0));
+  return [...frames.flatMap(F=> tpl(true).map((t, ti)=> ({ ...F, W: W(t), src: 'frame', ti }))), ...grid.flatMap(R=> tpl(false).map((t, ti)=> ({ R, W: W(t), src: 'grid', ti })))];
+}
+/* shapeNear(q, type, deg) → (Ra, Rb) → whether one of the class's rotations and one of the body's
+   relabellings take every axis of Rb within deg of Ra's (axes without sign; deg 0: onto them): a
+   box's, an ellipsoid's or an elliptic cylinder's axes as they are, a square box's two sides either
+   way, a regular solid's three in any order (its 24 rotations), a body of revolution's axis alone. */
+function shapeNear(q, type, deg){
+  const B = BODIES[type], rots = q._properRots || (q._properRots = q.laue.map(R=> cartOp(q.Bm, R)).filter(C=> det3(C) > 0));
+  const perms = B.reg ? [[0, 1, 2], [1, 0, 2], [0, 2, 1], [2, 1, 0], [1, 2, 0], [2, 0, 1]] : type === 'sqbox' ? [[0, 1, 2], [1, 0, 2]] : [[0, 1, 2]];
+  return framesMeet(rots, perms, B.rot === 2 ? [2] : [0, 1, 2], deg ? Math.cos(deg*D2R) : 1 - 1e-9);
+}
+/* shapeScreen(S, rows, cands) → the candidates, each with W (its widths fitted), X (the strain) and
+   chi (the widths' χ²), sorted by it (SHAPE_SCREEN). */
+function shapeScreen(S, rows, cands){
+  const M = SHAPE_SCREEN, nW = S.B.W.length;
+  const fit = (c, x0, step, maxIt, tol) => {
+    const best = nelderMead(c.f, [x0, ...x0.map((_, i)=> x0.map((t, j)=> i === j ? t + step[i] : t))], maxIt, tol, 0)[0];
+    c.x = best.v; c.chi = best.f;
+  };
+  for (const c of cands){ c.f = shapeScreenChi(rows, c.R, S.B); fit(c, [...c.W.map(Math.log), M.x0], [...c.W.map(()=> M.step), 0.05], M.short, 1e-4); }
+  cands.sort((a, b)=> a.chi - b.chi);
+  for (const c of cands.slice(0, M.top)) fit(c, c.x, [...c.W.map(()=> 0.1), 0.02], M.iter - M.short, 1e-6);
+  for (const c of cands){ c.W = c.x.slice(0, nW).map(Math.exp); c.X = Math.abs(c.x[nW]); delete c.f; }
+  return cands.sort((a, b)=> a.chi - b.chi);
+}
+// The widths' χ² of body B at the frame R over the rows: x = [ln W…, X] → Σ((H − p)/esd)², p the
+// FWHM of its members' Lorentzians, ¾|t|/⟨L⟩_V(t)/cosθ + |X|·tanθ with t = W∘(Rᵀu) (shapeWidths').
+function shapeScreenChi(rows, R, B){
+  const body = rows.map(({ mv })=> Float64Array.from(mv, (_, i)=> { const j = i - i % 3, c = i % 3; return R[c]*mv[j] + R[3 + c]*mv[j + 1] + R[6 + c]*mv[j + 2]; }));
+  const G = new Float64Array(Math.max(...rows.map(r=> r.mv.length/3))), t = [0, 0, 0], nW = B.W.length;
+  return x => {
+    const [Wx, Wy, Wz] = B.axes(x.slice(0, nW).map(Math.exp)), X = Math.abs(x[nW]);
+    let chi = 0;
+    rows.forEach((r, i)=>{
+      const b = body[i], m = b.length/3;
+      for (let j = 0; j < m; j++){
+        t[0] = Wx*b[3*j]; t[1] = Wy*b[3*j + 1]; t[2] = Wz*b[3*j + 2];
+        const n = Math.hypot(t[0], t[1], t[2]);
+        G[j] = (n > 0 ? 0.75*n/columnLengthV(B.base, t) : 0)*r.ic + X*r.tn;
+      }
+      const d = (r.H - lorentzSumFwhm(G, m))/r.esd;
+      chi += d*d;
+    });
+    return chi;
+  };
+}
+// The FWHM of a sum of m equal-area Lorentzians of FWHMs G[0…m−1] on one centre: its half maximum
+// lies between the narrowest's and the broadest's, found by Newton's method kept in that bracket.
+function lorentzSumFwhm(G, m){
+  let lo = Infinity, hi = 0, s0 = 0;
+  for (let i = 0; i < m; i++){ lo = Math.min(lo, G[i]); hi = Math.max(hi, G[i]); s0 += 1/G[i]; }
+  if (!(hi > 0)) return 0;
+  if (hi - lo < 1e-9*hi) return hi;
+  let a = lo/2, b = hi/2, x = Math.sqrt(a*b);
+  for (let it = 0; it < 30; it++){
+    let h = -s0/2, d = 0;
+    for (let i = 0; i < m; i++){ const g = G[i], u = 2*x/g, den = 1 + u*u; h += 1/(g*den); d -= 8*x/(g*g*g*den*den); }
+    if (h > 0) a = x; else b = x;
+    let xn = x - h/d;
+    if (!(xn > a && xn < b)) xn = (a + b)/2;
+    const done = Math.abs(xn - x) < 1e-7*x;
+    x = xn;
+    if (done) break;
+  }
+  return 2*x;
+}
+/* shapePicks(S, cands) → the starts (shapeSpecs') of the screened candidates (SHAPE_SCREEN): the
+   picks best apart. */
+function shapePicks(S, cands){
+  const { q } = S, M = SHAPE_SCREEN, tol = { w: 1 - Math.exp(-M.pickLn), deg: M.pickDeg }, picks = [];
+  for (const c of cands){
+    if (picks.length >= M.picks) break;
+    if (!picks.some(p=> minimaMatch(q, p, c, false, tol).r <= 1)) picks.push(c);
+  }
+  return picks.map(({ W, R })=> ({ W, R }));
 }
 // The starts of set j (0: SHAPE_TILT's; 1…, the setting shapeTiltSets's), tilted toward shapeTilt(j).
-const shapeStartsOf = (S, j) => S.specs.map(s=> { const f = shapePut(S, s.W, shapeFrameAlong(S, s.e, shapeTilt(j))); if (s.kind) f.kind = s.kind; return f; });
+const shapeStartsOf = (S, j) => S.specs.map(s=> shapePut(S, s.W, shapeTilted(s.R, shapeTilt(j))));
 // The orientation reached becomes the reference, r = 0: the chart is fresh at the
 // start of each full refinement, far from |r| = π.
 const shapeRebase = (S, v) => { const { q } = S, vv = v.slice(), R = bodyFrame(q, v); q.iR.forEach(i=> { vv[i] = 0; }); quatOfMat(R).forEach((t, i)=> { vv[q.iQ[i]] = t; }); return vv; };
@@ -5480,7 +5617,7 @@ function shapeSnapFrame(S, v, { p, cp, s, ds, col }){
   quatOfMat([C[0][0], C[1][0], C[2][0], C[0][1], C[1][1], C[2][1], C[0][2], C[1][2], C[2][2]]).forEach((x, i)=> { vv[q.iQ[i]] = x; });
   return vv;
 }
-// Each set's brief refinements (sets), in turn. → sets: [{ v, chi, kind? }] by set.
+// Each set's brief refinements (sets), in turn. → sets: [{ v, chi }] by set.
 function shapeBriefs(S){
   const { model, q, vIso, names, lmBrief, nSets } = S;
   const sets = [];
@@ -5490,7 +5627,7 @@ function shapeBriefs(S){
       const vv = vIso.slice(); vv[q.iYs] = 0;
       put(vv);
       setParams(model, vv);
-      try { const r = refine(model, { free: names, ...lmBrief, audit: false }); set.push({ v: model.v.slice(), chi: chiTotal(r), ...(put.kind ? { kind: 'brief-' + put.kind } : null) }); } catch(e){}
+      try { const r = refine(model, { free: names, ...lmBrief, audit: false }); set.push({ v: model.v.slice(), chi: chiTotal(r) }); } catch(e){}
       shapeTick(S);
     }
     sets.push(set);
@@ -5513,11 +5650,11 @@ function shapeKeepStart(S, brief){
   return { keep, early: gain > KP.early*need ? null : { ...keep, early: KP.early*need } };
 }
 // A full refinement from v; kept as the best when it is. → its χ², or null when it threw.
-function shapeFull(S, v, kind){
+function shapeFull(S, v){
   const { model, names, lmFull } = S;
   setParams(model, shapeRebase(S, v));
   let r; try { r = refine(model, { free: names, ...lmFull }); } catch(e){ return null; }
-  S.ends.push({ v: model.v.slice(), chi: chiTotal(r), kind: kind ? 'full-' + kind.slice(6) : 'full' });
+  S.ends.push({ v: model.v.slice(), chi: chiTotal(r), kind: 'full' });
   if (!S.best || chiTotal(r) < chiTotal(S.best.res)) S.best = { res: r, v: model.v.slice() };
   shapeTick(S);
   return chiTotal(r);
@@ -5635,7 +5772,7 @@ function shapeResult(S, keep, minima){
   if (!r) try { r = refine(model, { free: S.best.res.free, ...lmCentral, covOnly: true }); } catch(e){ setParams(model, S.best.v); }
   if (r){ S.best = { res: r, v: model.v.slice() }; S.cb = chiTotal(r); }
   const { best } = S, check = lineCheck(model, k, best.v, best.res.stats.P);
-  return { res: best.res, info: { type: q.shapeType, starts: nSets*specs.length, full: finals.length, ...(nSets > 1 ? { tiltSets: nSets - 1 } : null),
+  return { res: best.res, info: { type: q.shapeType, rows: S.rows.length, starts: nSets*specs.length, full: finals.length, ...(nSets > 1 ? { tiltSets: nSets - 1 } : null),
     chi2Iso: chiTotal(res), chi2: S.cb, Piso: res.stats.P, P: best.res.stats.P, N, chi2redIso: res.stats.chi2, held: S.held, dBICfree: S.dBICfree, dBICheld: S.dBICheld, freeOff: S.freeOff, freeW: S.freeW, check, keep,
     ...(minima ? { minima, minimaStage: minima.stage } : null) } };
 }
@@ -5707,3 +5844,5 @@ export { autoSetup, startingProfile, placePeaks, detection, stagePass, putBackWe
          weakWhy, refinedWithOthers, paramGroup, lastChanges, lastFreeList, shapeRejected };
 // the solids' column lengths and the families' verdict, tested alone (tests/regshape.test.mjs)
 export { columnLengthV, familyVerdict };
+// the free shape's screen of its starts and its minima's match, tested alone (tests/shapestarts.test.mjs)
+export { lorentzSumFwhm, latticeFamilies, shapeNear, minimaMatch, shapeRows };

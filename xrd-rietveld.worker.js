@@ -397,6 +397,7 @@ export const angTitle = a => `the axis is ${a.angle.toFixed(1)}° from ${a.uvw}$
 // parameters), σ of a log-normal distribution, the strain.
 function shapeLines(S, q, nm, lines, { sh, info, ss, wppm, ln }){
   bodyLines(S, nm, lines, { sh, info, wppm, ln });
+  if (sh.others && sh.others.length) otherLines(S, nm, lines, sh, !!(info && info.held));
   S.solids.push(solidOf(q, nm, sh));
   if (info && info.keep && Number.isFinite(info.chi2)) isoCompareLine(S, nm, lines, info);
   if (ln) sizeDist(S, q, nm, lines, true);
@@ -437,6 +438,30 @@ function bodyLines(S, nm, lines, { sh, info, wppm, ln }){
   if (rest){ const d = sh.dims[rest[1]]; lines.push({ label: rest[0], value: dimTxt(d), title: `The ${NAME}'s ${rest[0]}: across its axis, in every direction alike` }); row(S, nm, `shape_${rest[0].replace(/ /g, '_')}_nm`, d.D, d.Desd);
     if (!Number.isFinite(d.D) && Number.isFinite(d.Dmin)) row(S, nm, `shape_${rest[0].replace(/ /g, '_')}_min_nm`, d.Dmin, NaN); }
   if (info && Number.isFinite(info.dBICheld)) row(S, nm, 'shape_held_on_lattice', held ? 1 : 0, NaN);
+}
+/* The other morphologies (v648; xrd-rietveld bodyOthers): the search's other minima within Δ 10,
+   one line saying the data do not tell them from the solid above, with one item each under it, Δ
+   and the solid: its kind and dimensions, each along its lattice direction (with its angle where
+   that is 1° or more; a regular solid's edge and faces); their rows (shape_other<i>_delta, and each
+   dimension along its direction) with no esd. */
+const nmTxt = D => Number.isFinite(D) ? D.toPrecision(3) : '∞';
+const alongTxt = a => `${a.uvw}${a.angle >= 1 ? ` ${a.angle.toFixed(0)}° off` : ''}`;
+function otherLines(S, nm, lines, sh, held){
+  const NAME = SHAPE_NAME[sh.type], n = sh.others.length;
+  const items = sh.others.map((o, i)=>{
+    const pre = `shape_other${i + 1}`;
+    row(S, nm, pre + '_delta', o.delta, NaN);
+    if (o.kind === 'regular'){
+      row(S, nm, pre + '_edge_nm', o.edge, NaN);
+      return { label: `Δ ${o.delta.toFixed(1)}`, value: `${NAME}, edge ${nmTxt(o.edge)} nm, faces ⟂ ${o.faces.label}`, title: `Another ${NAME} the data do not tell apart from the one above: its edge, and the lattice direction its faces' normal lies nearest (${o.faces.angle.toFixed(1)}° from it)` };
+    }
+    o.axes.forEach(a=> row(S, nm, `${pre}_${a.dir.join('_')}_nm`, a.D, NaN));
+    if (o.across != null) row(S, nm, pre + '_across_nm', o.across, NaN);
+    const dims = o.across != null ? `${nmTxt(o.axes[0].D)} nm ∥ ${alongTxt(o.axes[0])}, ${nmTxt(o.across)} nm across` : `${o.axes.map(a=> nmTxt(a.D)).join(' × ')} nm ∥ ${o.axes.map(alongTxt).join(', ')}`;
+    return { label: `Δ ${o.delta.toFixed(1)}`, value: `${o.kind}, ${dims}`, title: `Another ${NAME} the data do not tell apart from the one above: its dimensions, the thinnest first, each along the lattice direction nearest its axis` };
+  });
+  lines.push({ label: 'other morphologies', value: `${n}, the data cannot tell ${n === 1 ? 'it' : 'them'} from this one`, items,
+    title: `${n === 1 ? 'Another minimum' : `${n} other minima`} of χ² the search fell into, each ${article(NAME)} ${NAME} refined as far as the one above and distinct from it beyond their errors, ${n === 1 ? 'lies' : 'lie'} within Δ 10 of the lowest (Δ = (χ² − the lowest χ²)/χ²_ν): the data cannot tell ${n === 1 ? 'it' : 'them'} apart from the solid above${held ? ', held on the lattice (holding its axes on lattice directions may cost it some χ², for fewer parameters: Δ counts from the lowest free minimum)' : ', the lowest'}. Each is given by its dimensions, read as the solid's are, along their lattice directions (one frame for each)` });
 }
 /* A regular solid (v601): its edge, the extents beside it (an octahedron's vertex to vertex, a
    rhombic dodecahedron's long diagonal and face to face), its faces' normal, and its fourfold

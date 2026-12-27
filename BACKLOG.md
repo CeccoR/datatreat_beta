@@ -77,11 +77,10 @@ was proposed; nothing here is in the code yet.
   to 110° a narrow peak on its Rietveld tick lay beyond its tolerance, unassigned, or not, as
   noise moved its top and width. Done in v607 (the user's choice): at a tube's Kα mean each
   reflection takes the peaks from its 2θ at Kα1 to its 2θ at λ, within the tolerance at either
-  end. Left: xrd-instr.js's note on ANODE_LINES still names v576's kAlpha2Of (kAlpha1Of now
-  takes it), to reword with the Rietveld engine's next id (the file is hashed beside it: a
-  change there wants a new one, every saved result computed again). And the CIFs'
-  texts kept once in a card's state (v576), a file left out referring to that pool too in the
-  state saved (v577: to v576 its text whole, once more for each such file).
+  end. xrd-instr.js's note on ANODE_LINES, which named v576's kAlpha2Of, reworded with the
+  Rietveld engine's next id (v648, rv-4: tubeOf, and the Kα1 kAlpha1Of takes from it). Left:
+  the CIFs' texts kept once in a card's state (v576), a file left out referring to that pool too
+  in the state saved (v577: to v576 its text whole, once more for each such file).
 - **Free shape: a size distribution and a texture refined with the solid (round 2's open
   limits).** Round 2 (research/free-shape/round2/VALIDATION.md) leaves both as model errors
   the solid takes up: a log-normal size distribution gives every sphere carrying one a
@@ -92,72 +91,33 @@ was proposed; nothing here is in the code yet.
   March–Dollase refined with the shape on a low-index axis. Measure whether shape and σ,
   shape and texture separate, on a design with these errors over-represented.
 - **Free shape: starts chosen from the peak widths, and the near-equivalent minima
-  (prototype, v472).** Tried outside the app, in a copy of the engine that counts the
-  pattern's evaluations, on 20 cases with the box and the Sr site refined: the twelve
-  samples and 8 synthetic boxes on 36D's grid and state, with Poisson noise. The boxes are
-  plates ⟂[110] on the lattice, turned 20° in their plane, near-square and 8° off, a
-  ribbon, a needle ∥[111], a block at random and a plate ⟂[100]. Δ below is a χ² over the
-  best χ² any run found, divided by χ²_ν.
-  - The best minimum is not what fails. The app's 11 starts reach it within Δ 1 on 18 of
-    20 cases (36B at 1.5, 38D at 1.4), with 4195 evaluations on average; 40 starts with 6
-    refined fully reach it on 20, with 11746. Refined from the true shape, the synthetic
-    boxes end no lower (Δ 0–1.1 above). What the data cannot tell apart is the rest: every
-    search gives the 12×10×2 nm plate as about 2 × 13–14 × 19–25, and the plate turned 20°
-    in its plane fits as well on the lattice (χ² equal within 0.2).
-  - Near-equivalent minima are common. For 16 cases, 290 starts each were refined briefly
-    and grouped into basins, and the best 14 basins were refined fully. That gives 40
-    morphologies (pairs of in-plane families) within Δ 10. Examples: on 33C ⟨111⟩/⟨211⟩
-    lies at Δ 0.8 beside ⟨100⟩/⟨110⟩, on 36C three lie at 0.8–3.3, on 37B one at 2.9. The
-    app's starts land in 13 of the 40, the lattice frames in 34, an orientation grid in 31
-    and 30 random starts in 24.
-  - The starts compared (reached = within Δ 1; evaluations are means):
-
-    | Starts | Reached | Evaluations |
-    |---|---|---|
-    | the app's 11 | 18/20 | 4195 |
-    | grid and frames, screened by the peak widths | 20/20 | 2890 |
-    | grid and frames, screened by the pattern | 20/20 | 5649 |
-    | frames alone, screened by the pattern | 20/20 | 4355 |
-    | χ²'s curvature at the sphere (6 starts) | 19/20 | 3516 |
-    | the same, faces sharpened 10° → 3° → 1° | 19/20 | 5205 |
-    | random, stopped after 5 without a better basin | 19/20 | 3757 |
-
-  Proposed, the widths-screened starts in place of the app's:
-
-  1. Read the peak widths of the isotropic fit (measureWidths), keeping the rows that are
-     not unread, overlapped, at an edge, weak or flat. Each row gives its members' normals
-     under the Laue group.
-  2. Build the candidates:
-     - lattice frames: one normal per family of directions with indices up to 2 (on a
-       cubic cell ⟨100⟩ ⟨110⟩ ⟨111⟩ ⟨210⟩ ⟨211⟩ ⟨221⟩), with x on each of the 6 simplest
-       lattice directions across it;
-     - an orientation grid: 3000 super-Fibonacci rotations, kept when 15° apart once the
-       crystal's proper rotations and the body's are counted (33 for a box in m-3m).
-  3. Give each candidate the template widths, × w0 along x, y, z: a plate 0.5, 0.7, 2.5; a
-     needle 1.2, 1.6, 0.4; a ribbon 0.4, 1.2, 2.5, and on the frames the ribbon both ways.
-     The square-base box has no ribbon. That makes 243 candidates on a cubic cell.
-  4. Screen each candidate with its orientation held:
-     - its three widths (log) and a strain X (start 0.05°) are fitted to the rows' widths
-       by Nelder–Mead (step 0.35, at most 250 iterations), on χ² = Σ((W − p)/esd)²;
-     - p is the FWHM of a sum of equal-area Lorentzians, one per member, each
-       0.75|t|/L(t)/cos θ + X tan θ;
-     - no pattern is evaluated.
-  5. Pick the 6 best distinct candidates: one within 10° of a picked one (symmetry
-     counted), with every width within a factor e^0.3, is skipped.
-  6. Refine those 6 briefly, then the rest as now: early rejection, the best 3 refined
-     fully, polish, exact faces, held on the lattice.
-  7. Report the alternatives: final fits grouped by orientation (8°) and widths (e^0.25),
-     with the distinct ones within Δ 10 shown as other morphologies with their Δ.
-
-  Open points:
-  - measureWidths runs today after autoRefine, in the worker (with isoParams). Here it
-    would run before the shape. It is worth checking whether the later reading can reuse it.
-  - The 6 picks land in 19 of the 40 morphologies, so step 7 wants more distinct starts
-    (one per normal family, say) than the best minimum does.
-  - Untested: the sphere-like start kept beside the picks; the square-base box, the
-    ellipsoids and other lattices; more than one random seed.
-  - The basin of a start was judged on its brief refinement.
-  - The same box with its axes permuted can count twice.
+  (prototype, v472; v648, done).** The search starts from the 6 solids the isotropic fit's peak
+  widths pick (xrd-rietveld.js SHAPE_SCREEN, shapeSpecs; RIETVELD.md §10.5), in place of the
+  class's starts and the lines' (v524–v647): the widths (measureWidths) read once by the shape
+  stage and kept on the model, which the worker's reading after the run is again (the shape's
+  widths measured alone: 0.33 s against 1.5 s); candidates on the lattice frames (a direction of
+  each family of indices up to 2 as z, x on the 6 simplest directions across it) and on 3000
+  super-Fibonacci rotations kept 15° apart under the class's and the body's symmetry, each with
+  the plate, needle and ribbon templates, frames one under symmetry kept once; each fitted to
+  the rows' widths by Nelder–Mead, its orientation held, no pattern evaluated (0.2 s); the 6 best
+  apart (10°, e^0.3, the class's and the body's relabellings counted: a box with its axes
+  permuted is one) refined briefly, then as before. Under 3 rows, the lattice frames' plates and
+  needles. The minima within Δ 10 of the lowest (the minima stage's, merged by their own
+  errors) other than the reported fit's own are listed under it in the card as other
+  morphologies the data cannot tell apart from it, each with Δ, kind and dimensions along their
+  lattice directions, and in rietveld_results.csv (bodyOthers; RIETVELD.md §10.14); engine
+  rv-4. On 63 synthetic runs (the prototype's 8 boxes and 13 other cases, seeds 1–3) the best
+  minimum reached on 54 of 55 kept runs, as v645's starts, with 0.88× their pattern evaluations
+  and 0.975× their wall time (paired), 22 other morphologies within Δ 10 against 16
+  (research/free-shape/FREE-SHAPE.md §10). The open points: the widths' timing as above; more
+  starts for the other morphologies (the best of each family of the most distinct axis) cost
+  1.20× the evaluations and found none more, so left out; the sphere-like start beside the picks
+  and untilted picks bought nothing; the square box, the ellipsoids and two other lattices
+  (rutile, ZnO) reached on all their runs; duplicates told apart as above. Left: the user's
+  twelve samples, on which the prototype was measured, were not on the machine (synthetic
+  cases only); a start's basin is still judged on its brief refinement; Δ ≤ 1 stays noisy in
+  flat valleys (a free minimum short by 1.7 χ² in one run of the 8° plate); a triclinic cell's
+  2660 candidates were not screened on a real pattern (none of its peaks read alone there).
 - **The Ni filter's continuum (found in v430; tried in v432, not kept).** Between the Ni K
   edge (1.488 Å) and Cu Kα₁ the filter passes the tube's continuum: on LaB6_real a step
   under every line, 0.7 per Å of the line's intensity (2–3 % of its area), on its

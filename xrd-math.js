@@ -1,7 +1,8 @@
 /* =========================================================
    XRD SHARED NUMERICS — the small numerics and number formats the XRPD modules share:
-   Gauss–Legendre nodes, a bisection, a 3×3 inverse (in two forms); Miller indices, esds
-   and angles as text; the messages of the readings and the refinement, with their kinds.
+   Gauss–Legendre nodes, a bisection, Nelder–Mead, a 3×3 inverse (in two forms); Miller
+   indices, esds and angles as text; the messages of the readings and the refinement, with
+   their kinds.
    Up to v479 each module had its own copy of them (the 3×3 inverse nine times, Miller
    indices with three different minus signs).
    Pure functions: no DOM, importable by the page, a Worker and Node.
@@ -45,6 +46,29 @@ function lowerBound(x, v){
   let lo = 0, hi = x.length;
   while (lo < hi){ const mid = (lo + hi) >> 1; if (x[mid] < v) lo = mid + 1; else hi = mid; }
   return lo;
+}
+/* Nelder–Mead from the simplex S0 (n + 1 points of n values) → the simplex sorted, best first:
+   at most maxIt iterations, stopped once the worst point's value is within tol of the best's
+   (relative, the best's at least 1) after minIt. The peak widths' fits (xrd-widths, their 1e-10
+   after 40) and the free shape's screen of its starts (xrd-rietveld). */
+function nelderMead(fn, S0, maxIt, tol = 1e-10, minIt = 40){
+  const n = S0.length - 1;
+  let S = S0.map(v=> ({ v, f: fn(v) }));
+  for (let it = 0; it < maxIt; it++){
+    S.sort((a, b)=> a.f - b.f);
+    if (Math.abs(S[n].f - S[0].f) < tol*Math.max(1, S[0].f) && it > minIt) break;
+    const cen = S[0].v.map((_, k)=> { let t = 0; for (let i = 0; i < n; i++) t += S[i].v[k]; return t/n; }), w = S[n];
+    const at = t => { const v = cen.map((ck, k)=> ck + t*(w.v[k] - ck)); return { v, f: fn(v) }; };
+    const r = at(-1);
+    if (r.f < S[0].f){ const e = at(-2); S[n] = e.f < r.f ? e : r; }
+    else if (r.f < S[n - 1].f) S[n] = r;
+    else {
+      const k = at(0.5);
+      if (k.f < w.f) S[n] = k;
+      else for (let i = 1; i <= n; i++){ const v = S[i].v.map((t, j)=> S[0].v[j] + 0.5*(t - S[0].v[j])); S[i] = { v, f: fn(v) }; }
+    }
+  }
+  return S.sort((a, b)=> a.f - b.f);
 }
 // The determinant and the inverse of a 3×3 matrix (row-major array of 9), by cofactors.
 function det3(m){
@@ -116,4 +140,4 @@ const fmtOff = x => x < 0.05 ? '0' : x.toFixed(1);
 const msg = kind => (text, more)=> ({ kind, text, ...more });
 const MSG = { info: msg('info'), warn: msg('warn'), bad: msg('bad') };
 
-export { gaussLegendre, lowerBound, det3, inv3, inv3n, hklText, fmtEsd, fmtDeg, fmtOff, MSG };
+export { gaussLegendre, lowerBound, nelderMead, det3, inv3, inv3n, hklText, fmtEsd, fmtDeg, fmtOff, MSG };
