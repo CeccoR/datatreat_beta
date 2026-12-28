@@ -84,10 +84,8 @@ test('XRPD: the widths in points (v608), each field showing the °2θ it spans a
     assert.deepEqual([await val(page, 'xrdA1BlWin'), await deg(page, 'xrdA1BlWin')], ['400', '≈ 5.2°'], 'the SNIP\'s width a point at least');
     await enter(page, 'xrdA1Smooth', '12,5');
     assert.deepEqual([await val(page, 'xrdA1Smooth'), await deg(page, 'xrdA1Smooth'), xrdShared(await moduleState(page, 'xrd')).shared.smoothPts], ['12.5', '≈ 0.16°', 12.5]);
-    // The baseline off: its field disabled and dimmed, its degrees kept.
-    await page.click('#xrdA1BlOn'); await settle(page);
-    assert.equal(await page.isDisabled('#xrdA1BlWin'), true);
-    assert.ok(await page.$eval('#xrdA1BlWin', e=> +getComputedStyle(e.parentNode).opacity) < 1);
+    // (v649) The baseline always taken off: no box beside its width, its field never disabled.
+    assert.deepEqual([await page.locator('#xrdA1BlOn').count(), await page.isDisabled('#xrdA1BlWin')], [0, false]);
     assert.equal(await deg(page, 'xrdA1BlWin'), '≈ 5.2°');
     assert.deepEqual(errors, []);
   } finally { await close(); }
@@ -112,14 +110,18 @@ test('XRPD: the standard\'s widths at its own file\'s step; the CSV headers give
     for (const t of ['Smoothed_s00 (w=20 pts)', 'SNIP_background_s00 (W=400 pts)', 'Smoothed_h00 (w=20 pts)', 'SNIP_background_h00 (W=400 pts)'])
       assert.ok(h.includes(t), t + ' in ' + JSON.stringify(h));
     assert.ok(hs.includes('Smoothed_h00 (w=2 pts)') && hs.includes('SNIP_background_h00 (W=400 pts)'), JSON.stringify(hs));
-    // (v610: the standard sizes nothing, standard.csv no size column; to v609 Peak_Size_nm at 0.9 and Cu Kα1)
-    assert.deepEqual([hs.at(-2), hs.at(-1), hs.some(t=> /Size/.test(t))], ['Peak_FWHM_deg_h00', 'Peak_FWHM_sigma_deg_h00', false], JSON.stringify(hs));
-    // One pattern's baseline off (one): its column says so, the other's its width.
+    // (v610: the standard sizes nothing, standard.csv no size column; to v609 Peak_Size_nm at 0.9 and
+    // Cu Kα1. v649: its Kα₁ readings after its own, Rachinger's, its file naming its two lines)
+    const at = hs.indexOf('Peak_FWHM_deg_h00');
+    assert.deepEqual([hs.slice(at, at + 2), hs.slice(-4), hs.some(t=> /Size/.test(t))], [['Peak_FWHM_deg_h00', 'Peak_FWHM_sigma_deg_h00'],
+      ['Peak_Ka1_2Theta_h00', 'Peak_Ka1_FWHM_deg_h00', 'Peak_Ka1_FWHM_sigma_deg_h00', 'Peak_Ka1_note_h00'], false], JSON.stringify(hs));
+    // One pattern's baseline width of its own (one): its column says it, the other's the common one
+    // (v649: to v648, its box unticked, "off").
     await page.click('#xrdA1ModeBl'); await settle(page);
     await page.click('#xrdA1Next'); await settle(page);
-    await page.click('#xrdA1BlOn'); await settle(page);
+    await page.fill('#xrdA1BlWin', '300'); await page.press('#xrdA1BlWin', 'Enter'); await settle(page);
     const h2 = (await csvs(page))['Scherrer - diffractograms.csv'][0];
-    assert.ok(h2.includes('SNIP_background_h00 (off)') && h2.includes('SNIP_background_s00 (W=400 pts)'), JSON.stringify(h2));
+    assert.ok(h2.includes('SNIP_background_h00 (W=300 pts)') && h2.includes('SNIP_background_s00 (W=400 pts)'), JSON.stringify(h2));
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });

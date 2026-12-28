@@ -2100,6 +2100,13 @@ button.btn.plot-dl-btn.is-on:active:not(:disabled) {
    the muted grey, so the values are what the eye lands on. */
 .pg-result > .cag-formula { color: var(--muted); }
 .pg-result > .cag-note { color: var(--muted); font-size: 12px; line-height: 1.5; }
+/* (v649) The standard's two fits side by side (its doublets' widths', its Kα₁ widths'), a row each
+   value, the labels and heads in the muted grey, the values as the single fit's. */
+.pg-result > .cag-pair { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.cag-pair th, .cag-pair td { padding: 1px 4px; text-align: left; white-space: nowrap; border: none; }
+.cag-pair th, .cag-pair td:first-child { color: var(--muted); font-weight: 400; }
+.cag-pair th:first-child, .cag-pair td:first-child { padding-left: 0; }
+.cag-pair b { color: var(--accent); }
 .cag-alert:not(:empty) { margin-top: 12px; }
 /* (the Scherrer card's table with no peak: its line's place, v571) */
 .xrd-no-peaks { margin: 6px 0; }
@@ -2353,6 +2360,10 @@ button.btn.plot-dl-btn.is-on:active:not(:disabled) {
 .xrd-cif-note:not(:empty) { display: grid; row-gap: 6px; margin-top: 10px; }
 .xrd-peak-wrap .xrd-unassigned { color: var(--muted); }
 .xrd-hkl-rule { margin: 4px 0 0; line-height: 1.5; }
+/* (v649) The lines Rachinger takes off, or why none is, under the rules; a Kα₂ peak's note in the
+   Kα₁ columns, in the notes' grey. */
+.xrd-lines { margin: 4px 0 0; line-height: 1.5; }
+.xrd-peak-wrap .xrd-ka2 { color: var(--muted); }
 /* ===== XRPD instrumental standard: a window of its own, as wide as a card. Its head
    is a banner, as the figure composer's: it stays at the top, with the ×, while what
    is under it scrolls. ===== */

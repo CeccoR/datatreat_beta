@@ -156,7 +156,7 @@ test('an old project: bytes as numbers none, entries under an old key none (v583
   assert.equal(H.openedNote(f, M.keptScans), 'its bytes are not stored: its data are those the project holds; load it again to take its bytes back');
   // its entries under the old key: none read (the slot's default made, a new one's: v587), those under the key of now kept
   const s = { perParams: [], manualPeaks: [], removedPeaks: [], shared: { pkHeight: 2 } }, [params] = M.keptSlots('A1', s);
-  assert.deepEqual([params.make(f.held[params.key], f), params.make({ w: 5 }, f)], [{ pkHeight: 2, blOn: true }, { w: 5 }]);
+  assert.deepEqual([params.make(f.held[params.key], f), params.make({ w: 5 }, f)], [{ pkHeight: 2 }, { w: 5 }]);
 });
 
 /* v586: an old project as this version reads it. Made here as older versions saved it: no
@@ -231,10 +231,10 @@ test('the cards\' states: slots, a run\'s results patched in, what it shows', ()
   const s = { perParams: [], manualPeaks: [], removedPeaks: [], cif: [], shared: { pkHeight: 2, w: 2 } }, ks = M.keptSlots('A4', s);
   // (a sample's settings of none, and those of a file added, a new one's: the shared values, as a
   // Scherrer card's own, v587: xrd-peaks-model.js newEntry; to v586 a copy of the shared object)
-  assert.deepEqual(ks.map(k=> k.key), ['A4:params', 'A4:manual', 'A4:removed', 'A4:cif']); assert.deepEqual(ks[0].make(), { pkHeight: 2, blOn: true }); assert.deepEqual(ks[1].make([1]), [1]);
+  assert.deepEqual(ks.map(k=> k.key), ['A4:params', 'A4:manual', 'A4:removed', 'A4:cif']); assert.deepEqual(ks[0].make(), { pkHeight: 2 }); assert.deepEqual(ks[1].make([1]), [1]);
   assert.deepEqual([ks[3].make({ file: 'a.cif', cif: 'data_a' }), s.cifTexts, ks[3].out({ file: 'a.cif', ref: 0 }), ks[3].make()], [{ file: 'a.cif', ref: 0 }, ['data_a'], { file: 'a.cif', cif: 'data_a' }, null]);
   M.keptAdd(s);
-  assert.deepEqual([s.perParams, s.manualPeaks, s.removedPeaks, s.cif], [[{ pkHeight: 2, blOn: true }], [[]], [[]], [null]]);
+  assert.deepEqual([s.perParams, s.manualPeaks, s.removedPeaks, s.cif], [[{ pkHeight: 2 }], [[]], [[]], [null]]);
   assert.equal(M.prefixOf({ type: 'scherrer', id: 3 }), 'xrdA3'); assert.equal(M.prefixOf({ type: 'rietveld', id: 3 }), 'xrdR3');
   const a = { type: 'rietveld', states: { scherrer: { p: [1] }, rietveld: { q: 1 }, z: null } }, o = M.otherStates(a);
   assert.deepEqual(o, { scherrer: { p: [1] } }); assert.notEqual(o.scherrer, a.states.scherrer);

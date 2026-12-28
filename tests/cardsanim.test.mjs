@@ -353,11 +353,14 @@ test('(4) several cards in a step together; steps taken during an animation; a m
     assert.deepEqual((await rec(page)).calls, [], 'nothing animated by a kind switched back');
     assert.deepEqual(await page.$$eval('#tab-xrd .an-card', cs=> cs.map(x=> [+x.dataset.an, x.querySelector('.an-type').textContent])), [[1, 'Scherrer'], [2, 'Rietveld']], 'the card back to its kind, in its place');
     await exact(page, 'xrd', 'kind switched back');
-    // A card in its place is left there by a step: a box in it keeps the focus (to v503 every
-    // card was put in again, and the focus went to the page).
-    await page.click('#xrdA1BlOn'); await settle(page);
+    // A card in its place is left there by a step: a control in it keeps the focus (to v503 every
+    // card was put in again, and the focus went to the page; v649, its select: to v648 its
+    // baseline's box, gone).
+    await page.focus('#xrdA1Norm');
+    await page.selectOption('#xrdA1Norm', 'local'); await settle(page);
     await page.keyboard.press('Control+z'); await rest(page, 'xrd');
-    assert.equal(await page.evaluate(()=> document.activeElement.id), 'xrdA1BlOn', 'the focus kept on the box an undo set back');
+    assert.equal(await page.inputValue('#xrdA1Norm'), 'global');
+    assert.equal(await page.evaluate(()=> document.activeElement.id), 'xrdA1Norm', 'the focus kept on the select an undo set back');
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });

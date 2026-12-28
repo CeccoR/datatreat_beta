@@ -75,11 +75,14 @@ test('XRPD: text files of every common form, their columns, unit and weights, wh
   assert.deepEqual(texts(sc), ['warn: No wavelength in the file: Cu Kα assumed (Kα₁ 1.540598 Å, Kα₂ 1.544426 Å, Kα₂/Kα₁ 0.5)',
     "info: Not in a text file, assumed: a 240 mm goniometer, no monochromator, no Soller slits (the axial divergence by Finger–Cox–Jephcoat's one parameter), a fixed divergence slit, Bragg–Brentano reflection with a coupled θ–2θ scan (Import Options… sets the instrument)"]);
   assert.deepEqual([sc.instr.lam1, sc.instr.lam2, sc.instr.ratio, sc.instr.radius, sc.instr.monochromator, sc.instr.text], [1.540598, 1.544426, 0.5, 240, false, true]);
+  // (v649: Cu assumed for want of any, lamAssumed: a Scherrer card takes its λ's tube, not these)
+  assert.equal(sc.instr.lamAssumed, true);
   // the fixture's PANalytical CSV: its header's wavelengths, ratio, radius and sample (the Kβ none); its columns named
   sc = one(xyText(0, { form: 'csv', n: 300 }).toString());
   assert.deepEqual([sc.instr.lam1, sc.instr.lam2, sc.instr.ratio, sc.instr.radius, sc.instr.anode, sc.sample, sc.x.length], [1.540598, 1.544426, 0.5, 240, 'Cu', 'perovskite 0', 300]);
   assert.match(sc.notes[0], /column 1 \(Angle\), intensities column 2 \(Intensity\)/);
   assert.deepEqual(texts(sc).map(t=> t.split(':')[0]), ['info'], 'the wavelengths the file\'s: no warning');
+  assert.equal(sc.instr.lamAssumed, false);
   assert.match(texts(sc)[0], /assumed: no monochromator, no Soller slits/, 'its radius the file\'s');
   // a .xye: its third column the esd, var = esd² (√counts: one count, 1); the same named in a header; None
   const xye = R.map(([t, c])=> [t, c/4, (Math.sqrt(Math.max(c, 1))/4).toFixed(4)].join(' ')).join('\n');
@@ -170,6 +173,8 @@ test('XRPD: a text file\'s instrument, from Import Options over the file, each a
   // the anode the file names alone: its lines, warned so; one with no table: Cu, said
   assert.match(texts(one('Anode: Mo\n' + t))[0], /^warn: No wavelength in the file: Mo Kα assumed, its anode's \(Kα₁ 0.7093 Å, Kα₂ 0.71359 Å/);
   assert.match(texts(one('Target: W\n' + t))[0], /Cu Kα assumed .*\(no line table for a W anode\)$/);
+  // (v649) the file's anode's lines, or an anode chosen, the file's; Cu for want of a table, assumed
+  assert.deepEqual([one('Anode: Mo\n' + t).instr.lamAssumed, one('Target: W\n' + t).instr.lamAssumed, one(t, xWith({ anode: 'Co' })).instr.lamAssumed, one(t, xWith({ lam1: 0.8 })).instr.lamAssumed], [false, true, false, false]);
 });
 
 test('XRPD: a text file read with its options (xrd-model.js), once a bytes and options; its Rietveld results cleared as they change', ()=>{

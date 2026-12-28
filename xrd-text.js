@@ -103,7 +103,9 @@ function monoOf(crystal, side, lam1){
    the Kα₂ typed, else alone), the anode chosen (its Kα₁ and Kα₂, a Kα₂ typed over its own), the
    file's (its Kα₂ where it gives one, else alone), the anode the file names, Cu (warned, as an
    XRDML file without its wavelengths is); the ratio typed, else the file's, else 0.5 with two
-   lines; one line alone, Kα₂ = Kα₁ with a ratio of 0. An incident-beam Ge(111) passes Kα₁ alone. */
+   lines; one line alone, Kα₂ = Kα₁ with a ratio of 0. An incident-beam Ge(111) passes Kα₁ alone.
+   Cu's lines assumed for want of any (no wavelength, no anode typed or named): lamAssumed, which a
+   Scherrer card does not take for the file's (v649). */
 function instrumentOf(h, x){
   const warnings = [], fileAnode = ANODE_LINES[h.anode] ? h.anode : null, byTable = !has(x.lam1) && (!!x.anode || !(h.lam1 > 0));
   const anode = x.anode || fileAnode || (byTable ? 'Cu' : null), table = byTable ? ANODE_LINES[anode] : null;
@@ -118,7 +120,7 @@ function instrumentOf(h, x){
   const assumed = [!(has(x.radius) || h.radius > 0) && 'a 240 mm goniometer', !x.mono && 'no monochromator',
     !(has(x.sollerI) && has(x.sollerD)) && "no Soller slits (the axial divergence by Finger–Cox–Jephcoat's one parameter)", 'a fixed divergence slit', 'Bragg–Brentano reflection with a coupled θ–2θ scan'].filter(Boolean);
   warnings.push(MSG.info(`Not in a text file, assumed: ${assumed.join(', ')} (Import Options… sets the instrument)`));
-  return { text: true, lam1, lam2, ratio, anode, radius, soller, divergence: { type: null }, filter: null,
+  return { text: true, lam1, lam2, ratio, anode, lamAssumed: byTable && !x.anode && !fileAnode, radius, soller, divergence: { type: null }, filter: null,
     monochromator: monos.length > 0, monoSide: monos.length ? monos[0].side : null, monoK: monos.length ? monos[0].K : undefined, monochromators: monos, warnings };
 }
 

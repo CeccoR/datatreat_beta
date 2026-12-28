@@ -51,13 +51,21 @@ was proposed; nothing here is in the code yet.
   (automatic) and the geometry (transmission) of a text file are not offered (a fixed slit and
   Bragg–Brentano reflection assumed, said).
 
-- **Kα1/Kα2 separation without fitting, through the standard.** The classic FWHM is
-  measured on the unresolved Kα1+Kα2 doublet, whose splitting grows with angle
-  (0.06° at 25°, 0.22° at 75°). With a standard chosen, separate the two "easily"
-  (no profile fit — e.g. a Rachinger-type stripping, or the doublet width the
-  standard shows at each angle) so the sample's Kα1 width is what is sized. Without
-  a standard nothing says how the width varies: no Caglioti can be invented, and
-  nothing is done.
+- **Kα1/Kα2 separation without fitting (v649, done).** The classic FWHM is measured on the
+  unresolved Kα1+Kα2 doublet, whose splitting grows with angle (0.06° at 25°, 0.22° at 75°). This
+  item said a standard was needed; it is not: Rachinger's stripping needs only λ₁, λ₂ and their
+  ratio R (a file's header, Import Options, or λ's tube at R 0.5), and assumes no line shape (the
+  doublet-width model, which does, was set aside: the user's decision). Done in v649: the Kα₂ taken
+  off the smoothed pattern less its baseline, I₁(2θ) = I(2θ) − R·I₁(2θ − δ); the peaks still searched
+  on the doublet, each with its Kα₁ 2θ and FWHM read on I₁ beside its doublet's readings; hkl, cell
+  shift and sizes twice (the Kα₁'s a line alone at λ₁); a resolved Kα₂ peak marked, not removed; the
+  standard stripped too, its Kα₁ Caglioti correcting the samples' Kα₁ sizes; the Results two boxes a
+  sample; the CSVs both. With it the baseline is always subtracted (its box gone), and with a
+  standard the sizes are given corrected alone (the raw/corrected pair gone). Measured on synthetic
+  patterns (README, XRPD 7): 20–50 nm read within ±2.2 % by Kα₁ against −13 to −35 % by the
+  doublet; the cell shift exact. Left: at 5 nm (overlapping lines of 1.6–4.5°) both read 2–5 %
+  wide, the overlap and the baseline narrowing both; the box smoothing still widens lines narrower
+  than a few of its widths (its width the user's to keep small against them).
 - **Scherrer: a sample's CIF (v575, done: the matching across samples gone).** Each sample
   takes one CIF or none and its peaks are named by its phase's reflections (within 1.5 times the
   FWHM, 0.1° at least; v613, to v612 half the FWHM); since v629 its plot has the CIF's hkl ticks

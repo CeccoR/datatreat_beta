@@ -17,14 +17,18 @@
    size seen, the reflections by their hkl.
    (v600) Its window (xrd-win.js): the peaks searched in a part of the pattern alone, under its
    all / one as the other settings. (v606) The card's CIFs in the Rietveld card's phases' list
-   (xrd-phases.js), each sample's one of them or none.
+   (xrd-phases.js), each sample's one of them or none. (v649) Kα₂ taken off by Rachinger where a
+   pattern's lines are known with one (xrd-peaks-model.js linesOf): the curve less it drawn, each
+   peak's Kα₁ read beside its doublet's, and the sizes, the hkl, the cell's shift, the Results and
+   the CSVs twice, the doublet's and the Kα₁'s; the standard's too, its Kα₁ widths fitted apart
+   for the samples' Kα₁ sizes. The baseline is always taken off (its box gone).
 ========================================================= */
 import { esc, fmtNum, csvLine, linspace, interpLinear, meanArr, stdArr, boxStats, maxArr, X_SVG, numField, flashFieldInvalid, fitCsvIcons, barNames, barChipYmax, NORM_OPTIONS, normOf, keeper, boxHtml, wireRowMenu, ctlMenu } from './utils.js';
 import { svgEl, Plot, axisReadout } from './plot.js';
 import { meanStep } from './smooth.js';
 import { PLOT_DL_ICON, CSV_ICON } from './modcharts.js';
 import { snavHtml, snav } from './snav.js';
-import { readCifs, notAddedLines, phaseReflections, drawTicks } from './xrd-rv-model.js';
+import { readCifs, notAddedLines, phaseReflections, drawTicks, instrRead } from './xrd-rv-model.js';
 import { phaseList } from './xrd-phases.js';
 import { NONE_ID, legendHtml } from './xrd-rv-html.js';
 import { winControls, winDraw, winAt, winIdx } from './xrd-win.js';
@@ -111,7 +115,8 @@ export function createPeakAnalysis(host, root, o){
      $(id)                an element by its id's end, found in the card or its section
                           whether or not they are in the page
      fields               the decimal fields: a setting's key → its input's id's end
-     processed            per file: {smoothed, baseline, subtracted, peaks, k1, k2}
+     processed            per file: {smoothed, baseline, subtracted, peaks, lines, ka1,
+                          ka1Proc (v649: Rachinger's, xrd-peaks-model.js processingOf), k1, k2}
      manualPeaks          per file: array of manually added 2θ positions
      removedPeaks         per file: array of removed peaks' detected 2θ positions
      paramMode            per-field mode: 'shared' | 'per' (xrd-peaks-model.js modeDef:
@@ -119,11 +124,8 @@ export function createPeakAnalysis(host, root, o){
                           all shared)
      shared               shared param values (xrd-peaks-model.js FIELD_DEF; the
                           standard's own start unsmoothed: sharedDef)
-     perParams            per-sample param overrides (indexed by file idx): {smoothW, snipW,
-                          blOn, pkHeight, pkProm, pkDist, K, lambda}. blOn: the SNIP baseline
-                          subtracted (its box ticked, the default) or not; it goes with its
-                          width, under the width's all / one (paramMode.blWin). Absent
-                          (projects before v463) is on.
+     perParams            per-sample param overrides (indexed by file idx): {smoothPts,
+                          snipPts, pkHeight, pkProm, pkDist, K, lambda, win}
      cifs                 per file: its CIF, { file, cif }, or null (v575: its species, whose
                           reflections name its peaks)
      list                 the card's CIFs, { file, cif } (v606: its phases' list, xrd-phases.js,
@@ -272,23 +274,17 @@ function onNorm(S, e){
   if (files(S).length) renderResults(S);
   S.host.commit();
 }
-// The baseline's box: as a change of its window (no peak deletion undone); then each field, a
-// numeric one (utils.js numField: a number, at least its least, else refused and set back).
+// Each field, a numeric one (utils.js numField: a number, at least its least, else refused and
+// set back).
 function wireFields(S){
-  S.$('BlOn').addEventListener('change', ()=> onBlOn(S));
   Object.entries(S.fields).forEach(([key, id])=> numField(S.$(id), { min: M.FIELD_MIN[key] }, ()=> onField(S, key)));
-}
-function onBlOn(S){
-  readInputsToStore(S);
-  writeStoreToInputs(S);
-  if (!files(S).length){ S.host.commit(); return; }
-  rerun(S, 'blWin');
 }
 function onField(S, key){
   readInputsToStore(S);
   writeStoreToInputs(S);
   if (!files(S).length){ S.host.commit(); return; }
-  // (only the Scherrer size changes; λ, the ticks too: drawn again where they moved)
+  // (only the Scherrer size changes, K's; λ processes, kept where the lines Rachinger takes off
+  // are the same, its ticks and sizes drawn again)
   if (M.SIZE_ONLY.has(key)){ updateView(S, true); renderTable(S); renderResults(S); S.host.commit(); return; }
   // Peak deletions reset only when this peak-search field changes
   if (M.PEAK_SEARCH.has(key)) M.clearRemoved(S, key, curIdx(S));
@@ -312,14 +308,12 @@ function readInputsToStore(S){
     const el = S.$(S.fields[key]);
     vals[key] = M.fieldIn(key, el.value);
   }
-  M.takeInputs(S, k, vals, S.$('BlOn').checked, files(S).length);
+  M.takeInputs(S, k, vals, files(S).length);
 }
 // Push stored values for the sample on show into the input fields
 function writeStoreToInputs(S){
   const pr = paramsOf(S, curIdx(S));
   for (const key in S.fields) S.$(S.fields[key]).value = numText(pr[key]);
-  // (disabled, not hidden: the width means nothing with no baseline)
-  S.$('BlOn').checked = pr.blOn; S.$('BlWin').disabled = !pr.blOn;
   if (!S.std){ S.$('Norm').value = S.norm; syncLambdaSelect(S); renderCifs(S); syncSetWho(S); }
   syncHints(S);
   syncWin(S);
@@ -396,48 +390,55 @@ function onPreset(sel, inp){
    Up to v490 every edit made both anew for every pattern it touched or not (a shared
    field, a restore), and a peak-search field the smoothing and the baseline too. */
 function reprocessOne(S, i){
-  const f = files(S)[i], { k1, k2 } = M.procKeys(f, paramsOf(S, i), S.manualPeaks[i], S.removedPeaks[i], idOf);
-  S.processed[i] = procKept(f.y, k2, ()=> processOf(S, i, f, k1, k2));
+  const f = files(S)[i], L = linesOf(S, i), { k1, k2 } = M.procKeys(f, paramsOf(S, i), S.manualPeaks[i], S.removedPeaks[i], idOf, L);
+  S.processed[i] = procKept(f.y, k2, ()=> processOf(S, i, f, k1, k2, L));
 }
-// (xrd-peaks-model.js: the smoothing and the baseline, kept by k1, then the peaks)
-function processOf(S, i, f, k1, k2){
+// (xrd-peaks-model.js: the smoothing and the baseline, kept by k1, then the peaks; v649, their
+// Kα₁ where a Kα₂ is taken off)
+function processOf(S, i, f, k1, k2, L){
   const pr = paramsOf(S, i);
   const sm = smoothKept(f.y, k1, ()=> M.smoothingOf(f.x, f.y, pr));
-  return { ...M.processingOf(f, sm, pr, S.manualPeaks[i], S.removedPeaks[i], U), k1, k2 };
+  return { ...M.processingOf(f, sm, pr, S.manualPeaks[i], S.removedPeaks[i], U, L), k1, k2 };
 }
+/* (v649) The lines Rachinger takes off file i's pattern (xrd-peaks-model.js linesOf): its file's
+   (xrd-rv-model.js instrRead: an XRDML file's header, a text file's reading with its Import
+   Options; not kept on its record), else a sample's λ's tube's; the standard has no λ, its file's
+   alone. */
+const linesOf = (S, i)=> M.linesOf(instrRead(files(S)[i]), S.std ? NaN : paramsOf(S, i).lambda);
 function reprocessAll(S){
   S.processed = [];
   for (let i=0; i<files(S).length; i++) reprocessOne(S, i);
 }
 // The standard's peaks the instrumental width is taken from, in 2θ order, and the
-// Caglioti fit to them (null with fewer than 3; xrd-peaks-model.js instrModelOf). Null
-// with no file. Kept by the standard's processing (modelOf): one object, which the
-// samples' views take among their inputs (up to v490 made anew for each size read, a fit
-// each time).
+// Caglioti fit to them (null with fewer than 3), its doublets' and (v649) its Kα₁ widths'
+// (xrd-peaks-model.js stdModelOf). Null with no file. Kept by the standard's processing
+// (modelOf): one object, which the samples' views take among their inputs (up to v490 made
+// anew for each size read, a fit each time).
 function instrModel(S){
   if (!S.std || !files(S).length || !S.processed[0]) return null;
   let m = modelOf.get(S.processed[0]);
   if (m) return m;
-  modelOf.set(S.processed[0], m = M.instrModelOf(S.processed[0].peaks));
+  modelOf.set(S.processed[0], m = M.stdModelOf(S.processed[0]));
   return m;
 }
 // The samples' correction, from the standard's model (host.instr).
 const instrOf = S => S.std ? null : S.host.instr();
-// Sample k's assignment (xrd-peaks-model.js refinedAssign, its cell's shift refined from its peaks,
-// v631: null with no CIF), kept (asgKept).
-function assignOf(S, k){
-  const pr = S.processed[k], q = S.cifs[k], f = files(S)[k];
-  if (S.std || !pr || !q || !f) return null;
-  const lam = paramsOf(S, k).lambda, key = [idOf(q), lam, idOf(f.x)].join('|'), c = asgKept.get(pr);
+/* Sample k's assignment (xrd-peaks-model.js refinedAssign, its cell's shift refined from its peaks,
+   v631: null with no CIF), kept (asgKept, by its processing); (v649, k1) its Kα₁ peaks' (its
+   processing's ka1Proc, at λ₁, each a line alone), kept by those (null where no Kα₂ is taken off). */
+function assignOf(S, k, k1 = false){
+  const pr = S.processed[k], q = S.cifs[k], f = files(S)[k], on = pr && (k1 ? pr.ka1Proc : pr);
+  if (S.std || !on || !q || !f) return null;
+  const lam = k1 ? pr.lines.l1 : paramsOf(S, k).lambda, key = [idOf(q), lam, idOf(f.x)].join('|'), c = asgKept.get(on);
   if (c && c.key === key) return c.A;
-  const A = M.refinedAssign(f, pr, lam, q, reflOf);
-  asgKept.set(pr, { key, A });
+  const A = M.refinedAssign(f, on, lam, q, reflOf, k1);
+  asgKept.set(on, { key, A });
   return A;
 }
-const assignAll = S => files(S).map((_, k)=> assignOf(S, k));
-// The classic crystallite sizes of a sample's kept peaks (with a CIF, those assigned),
-// summarised (xrd-peaks-model.js sampleSizes).
-const sampleSizeStats = (S, i)=> M.sampleSizes(S.processed[i], paramsOf(S, i), instrOf(S), S.std, U, assignOf(S, i));
+// Sample k's readings (xrd-peaks-model.js pipesOf: the doublet's and, where a Kα₂ is taken off,
+// the Kα₁'s, each with the standard's model and its assignment); every sample's.
+const pipesOf = (S, k)=> M.pipesOf(S.processed[k], paramsOf(S, k), instrOf(S), assignOf(S, k), assignOf(S, k, true));
+const pipesAll = S => files(S).map((_, k)=> pipesOf(S, k));
 // Re-derive everything downstream of a peak edit (add/remove/reset) on file `idx`.
 function refreshAfterPeakEdit(S, idx){
   reprocessOne(S, idx);
@@ -470,9 +471,10 @@ function refresh(S, preserveView){
    normalised to its own smoothed max (= 1). (v629) Under it, a sample with a CIF has its
    phase's ticks, as the Rietveld card's before a refinement (xrd-rv-model.js drawTicks), where
    its assignment puts its reflections (xrd-peaks-model.js anaTicks). ---- */
-// The plot drawn from the pattern, its processing and its ticks (its assignment and its CIF's
-// colour), as last drawn: the same again, it stays as it is (kept in view, as preserveView keeps
-// it; else only where not zoomed). Kept in view, its height follows what is drawn where the ticks
+// The plot drawn from the pattern, its processing (v649: its Kα₁ curve where a Kα₂ is taken off,
+// dashed over the smoothing, its legend's entry shown then) and its ticks (its assignment and its
+// CIF's colour), as last drawn: the same again, it stays as it is (kept in view, as preserveView
+// keeps it; else only where not zoomed). Kept in view, its height follows what is drawn where the ticks
 // change it (a CIF given or taken away), as the Rietveld card's does; else its zoom too.
 function drawAnalysisInto(S, idx, preserveView){
   const f  = files(S)[idx];
@@ -484,7 +486,7 @@ function drawAnalysisInto(S, idx, preserveView){
   S.K.ana = '';
   const prevPlot = S.ana, T = M.anaTicks(f, A, color);
   const prev = (preserveView && prevPlot) ? {xmin:prevPlot.xmin, xmax:prevPlot.xmax, ymin:prevPlot.ymin, ymax:prevPlot.ymax, y0:prevPlot._origYmin} : null;
-  const D = M.anaOf(f, pr, paramsOf(S, idx).blOn, U);
+  const D = M.anaOf(f, pr, U);
   const plot  = new Plot(svgNode, {xlabel:'2θ (°)', ylabel:'Intensity (a. u.)', noYTickLabels:true});
   plot.attachTools(svgNode.closest('.plot-wrap'));
   plot.setRange(...T.range);
@@ -496,9 +498,9 @@ function drawAnalysisInto(S, idx, preserveView){
   S.root.querySelectorAll('.lg-win').forEach(e=>{ e.hidden = !w.on; });
   plot.line(f.x, D.raw,      '#6a7585', 1);
   plot.line(f.x, D.smoothed, '#3aa0ff', 1.4);
-  if (D.base) plot.line(D.dense, D.base, '#ff9933', 1.2);
-  // (the legend's entry stays, struck through: no baseline on this pattern)
-  S.root.querySelectorAll('.lg-bl').forEach(e=> e.classList.toggle('is-off', !D.blOn));
+  plot.line(D.dense, D.base, '#ff9933', 1.2);
+  if (D.ka1) plot.line(f.x, D.ka1, M.KA1_COLOR, 1.3, '5,3');
+  S.root.querySelectorAll('.lg-ka1').forEach(e=>{ e.hidden = !D.ka1; });
   D.peakMarks.forEach(mk=> plot.vline(mk.pos, M.PEAK_BASE, false));
   // (over the peaks' lines, v631, the user's request: a named peak's line hid its tick)
   drawTicks(plot, T.groups, T.fr, true);
@@ -609,8 +611,8 @@ function clearSelection(S){ if (S.panel.sel!=null){ S.panel.sel=null; renderTabl
 
 /* ---- The peak table ---- */
 // Classic (peak-search) table (xrd-peaks-html.js peakTableHtml): 2θ, rel intensity,
-// classic FWHM, size; with a standard in use, the samples' size both without and with
-// the correction.
+// classic FWHM, size (corrected for the instrument where a standard is in use); v649, each
+// peak's Kα₁ beside where a Kα₂ is taken off.
 // (as last drawn: the sample, its processing, its K and λ, the standard's model, the peak
 // picked, and whether it was laid out, for its CSV icon, fitted only on the page; the same
 // again, the rows and their handlers stay)
@@ -620,7 +622,7 @@ function renderTable(S){
   if (S.std) renderCaglioti(S);
   const fs = files(S), idx = Math.min(curIdx(S), fs.length - 1);
   const kp = fs.length && S.processed[idx] && !S.std ? paramsOf(S, idx) : null;
-  const key = !fs.length || !S.processed[idx] ? 'none' : [idx, idOf(S.processed[idx]), ...(kp ? [kp.K, kp.lambda, idOf(instrOf(S)), idOf(assignOf(S, idx))] : []), S.panel.sel, wrap.getClientRects().length > 0].join('|');
+  const key = !fs.length || !S.processed[idx] ? 'none' : [idx, idOf(S.processed[idx]), ...(kp ? [kp.K, kp.lambda, idOf(instrOf(S)), idOf(assignOf(S, idx)), idOf(assignOf(S, idx, true))] : []), S.panel.sel, wrap.getClientRects().length > 0].join('|');
   if (key === S.K.table) return;
   S.K.table = key;
   if (!fs.length || !S.processed[idx]){ wrap.innerHTML=''; const rb = S.$('PkReset'); if (rb) rb.style.display = 'none'; fitCsvIcons(S.root); return; }
@@ -635,7 +637,9 @@ function paintTable(S, wrap, idx){
   if (resetBtn) resetBtn.style.display = (hasRemoved || hasManual) ? '' : 'none';
   const pks = S.processed[idx].peaks.filter(pk=>!pk.removed);
   if (!pks.length){ wrap.innerHTML = H.NO_PEAKS; return; }
-  wrap.innerHTML = H.peakTableHtml(pks, { std: S.std, m: instrOf(S), fp: paramsOf(S, idx), picked: S.panel.sel, st: S.std ? null : sampleSizeStats(S, idx), A: assignOf(S, idx) }, U);
+  const pr = S.processed[idx], P = pipesOf(S, idx), { dbl: d, ka1: q } = P;
+  wrap.innerHTML = H.peakTableHtml(pks, { std: S.std, fp: d.fp, picked: S.panel.sel, A: d.A, pr, P,
+    st: S.std ? null : M.sampleSizes(pr, d.fp, d.m, false, U, d.A), st1: S.std || !q ? null : M.sampleSizes(q.pr, q.fp, q.m, false, U, q.A, 'ka1') }, U);
   wireRows(S, wrap, idx);
   fitCsvIcons(S.root);
 }
@@ -659,14 +663,14 @@ function wireRows(S, wrap, idx){
   });
 }
 // The standard's Caglioti fit, in the right-hand column, a curve not physical flagged
-// under it (xrd-peaks-html.js cagliotiHtml).
+// under it (xrd-peaks-html.js stdFitsHtml: v649, its Kα₁ widths' too).
 function renderCaglioti(S){
   const box = S.$('Cag'), alert = S.$('CagAlert');
   if (!box || !alert) return;
   const m = instrModel(S), key = files(S).length + '|' + idOf(m);
   if (key === S.K.cag) return;
   S.K.cag = key;
-  const c = H.cagliotiHtml(m, files(S).length);
+  const c = H.stdFitsHtml(m, files(S).length);
   alert.innerHTML = '';
   box.innerHTML = c.box;
   if (c.alert) alert.innerHTML = c.alert;
@@ -712,9 +716,9 @@ function drawStackedResults(S, curves){
    species and the series (xrd-peaks-model.js sizeRows, speciesOf, sizeSeries), each in its
    species' colour in the list (cifColors, v631). */
 function sizeView(S){
-  const fs = files(S), A = assignAll(S), fps = paramsAll(S), m = instrOf(S);
-  const byPeak = M.sizeRows('peak', fs, A, S.processed, fps, m, U), ok = byPeak.length > 0, by = ok ? S.sizeBy : 'sample';
-  const rows = by === 'peak' ? byPeak : M.sizeRows('sample', fs, A, S.processed, fps, m, U);
+  const fs = files(S), P = pipesAll(S), A = P.map(p=> p.dbl.A);
+  const byPeak = M.sizeRows('peak', fs, P, U), ok = byPeak.length > 0, by = ok ? S.sizeBy : 'sample';
+  const rows = by === 'peak' ? byPeak : M.sizeRows('sample', fs, P, U);
   // (each species in its colour in the card's list, v631)
   const col = M.cifColors(M.cifPhases(S.list, S.cifs));
   return { A, n: A.filter(Boolean).length, ok, by, rows, SER: M.sizeSeries(rows, M.speciesOf(A), name => col.get(name)) };
@@ -806,7 +810,7 @@ function setName(S, n){
 }
 // The CSVs, each named after the card (pre: "<name> - "); the standard's in one file
 // (xrd-peaks-model.js csvTables).
-const csvEntries = (S, pre)=> M.csvTables(pre, { files: files(S), procs: S.processed, fps: paramsAll(S), asg: assignAll(S), m: instrOf(S), norm: S.norm, std: S.std }, U);
+const csvEntries = (S, pre)=> M.csvTables(pre, { files: files(S), procs: S.processed, fps: paramsAll(S), pipes: S.std ? [] : pipesAll(S), norm: S.norm, std: S.std }, U);
 
 /* ---- The card's CIFs (v575; v606 in the Rietveld card's phases' list, xrd-phases.js) ----
    Its list: its CIFs and every sample's (xrd-peaks-model.js cifList), each by its formula and

@@ -292,6 +292,29 @@ test('XRPD: a Scherrer card\'s widths in °2θ (v511–v607): not read, the defa
   } finally { await close(); }
 });
 
+/* v649: a Scherrer card whose baseline's box was unticked (v463–v648: the pattern read from zero),
+   shared and a sample's own under one: a setting that no longer exists, not read; the baseline
+   taken off as in a project of now, its CSVs those of the files loaded now (the curve less Kα₂
+   among them), nothing said; the state saved holds no box. */
+test('XRPD: a Scherrer card with its baseline\'s box unticked (v463–v648): not read, the baseline taken off, nothing said (v649)', async ()=>{
+  const { page, errors, close } = await env.page();
+  try {
+    const { now, csv } = await reopenOld(page, 'xrd', env.fx.files.xrd, 'Scherrer no baseline', st=>{
+      const sc = st.cards[0].states.scherrer;
+      Object.assign(sc, { shared: { ...sc.shared, blOn: false }, perParams: sc.perParams.map(q=> ({ ...q, blOn: false })), paramMode: { ...sc.paramMode, blWin: 'per' } });
+    });
+    const sc = (await moduleState(page, 'xrd')).cards[0].states.scherrer, was = now.cards[0].states.scherrer;
+    assert.deepEqual([sc.shared, sc.perParams, sc.paramMode.blWin], [was.shared, was.perParams, 'per']);
+    assert.ok([sc.shared, ...sc.perParams].every(q=> !('blOn' in q)), 'no box in the state');
+    assert.equal(await page.locator('#xrdA1BlOn').count(), 0);
+    assert.equal(await page.locator('#xrdAlerts .alert').count(), 0, 'nothing said');
+    const c = await csvs(page);
+    assert.deepEqual(c, csv, 'the CSVs of those files loaded now');
+    assert.ok(Object.values(c).some(t=> JSON.stringify(t).includes('Ka1_Rachinger_')), 'the curve less Kα₂ among them');
+    assert.deepEqual(errors, []);
+  } finally { await close(); }
+});
+
 /* ---- GC's raw chromatograms (synthetic, as gctcd-ui.test.mjs draws them): the engine's own peak
    model at known areas, a seeded noise, on 250–340 s; the GC table of the same injections, one
    every 20 min; the standards' table (UTF-16, its Analysis column) ---- */

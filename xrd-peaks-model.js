@@ -159,18 +159,26 @@ function findPeaks(x, y, minHeightPct, minPromPct, minDistDeg, { maxArr }, [i0, 
   return out;
 }
 
-// FWHM (in degrees 2θ) by half-maximum interpolation around a peak
-function computeFWHM(x, y, idx0){
-  const idx = refineIdx(y, idx0, 3);
+/* The half-maximum crossings about an apex idx (no refinement): the points where the profile
+   last stands above half its height on each side (l, r), the crossings interpolated between
+   them and the next (xl, xr), the half level; null where it does not fall to half on both
+   sides within the pattern. */
+function halfCross(x, y, idx){
   const half = y[idx] / 2;
-  if (!(half > 0)) return NaN;
+  if (!(half > 0)) return null;
   let l = idx; while (l > 0 && y[l] > half) l--;
-  if (y[l] > half) return NaN; // no left crossing in range
+  if (y[l] > half) return null; // no left crossing in range
   const xl = (y[l+1]===y[l]) ? x[l] : x[l] + (half-y[l])/(y[l+1]-y[l])*(x[l+1]-x[l]);
   let r = idx; while (r < y.length-1 && y[r] > half) r++;
-  if (y[r] > half) return NaN; // no right crossing
+  if (y[r] > half) return null; // no right crossing
   const xr = (y[r]===y[r-1]) ? x[r] : x[r-1] + (half-y[r-1])/(y[r]-y[r-1])*(x[r]-x[r-1]);
-  return Math.abs(xr - xl);
+  return { l, r, xl, xr, half, idx };
+}
+// FWHM (in degrees 2θ) by half-maximum interpolation around a peak (its apex the highest point
+// within 3 of idx0).
+function computeFWHM(x, y, idx0){
+  const g = halfCross(x, y, refineIdx(y, idx0, 3));
+  return g ? Math.abs(g.xr - g.xl) : NaN;
 }
 
 /* The counting uncertainty of computeFWHM's width. Each crossing is interpolated
@@ -181,29 +189,31 @@ function computeFWHM(x, y, idx0){
    the width's to first order. The SNIP background, smooth over many points, counts
    as exact. NaN where the width is, or a crossing is flat. */
 function fwhmSigma(x, y, idx0, yraw, w, varMul){
-  const idx = refineIdx(y, idx0, 3), half = y[idx] / 2;
-  if (!(half > 0)) return NaN;
-  let l = idx; while (l > 0 && y[l] > half) l--;
-  let r = idx; while (r < y.length-1 && y[r] > half) r++;
-  if (y[l] > half || y[r] > half) return NaN;
+  return halfSigma(x, y, halfCross(x, y, refineIdx(y, idx0, 3)), yraw, w, varMul, 1);
+}
+// The same from the crossings g (halfCross'), the counts' variance times vk (v649: the Kα₁
+// curve's, Rachinger's, more than the counts': readKa1).
+function halfSigma(x, y, g, yraw, w, varMul, vk){
+  if (!g) return NaN;
+  const { l, r, idx, half } = g;
   const Dl = y[l+1]-y[l], Dr = y[r]-y[r-1];
   if (!(Dl > 0 && Dr < 0)) return NaN;
   const tl = (half-y[l])/Dl, tr = (half-y[r-1])/Dr, dl = x[l+1]-x[l], dr = x[r]-x[r-1];
   // H = x_r − x_l, x_l = x[l] + dl·(h − y_l)/Dl (x_r alike), h = y_apex/2: ∂H/∂y.
-  const g = new Map(), add = (k, v)=> g.set(k, (g.get(k) || 0) + v);
+  const gr = new Map(), add = (k, v)=> gr.set(k, (gr.get(k) || 0) + v);
   add(l, dl*(1 - tl)/Dl); add(l+1, dl*tl/Dl);
   add(r-1, dr*(tr - 1)/Dr); add(r, -dr*tr/Dr);
   add(idx, 0.5*(dr/Dr - dl/Dl));
   // The box's weights, as boxSmooth takes them, cut short at the ends of the pattern (to
   // v510 the moving average's over N points: at w = N steps, for an even N, the same).
-  const vy = k => Math.max(yraw[k], 0)*(varMul ? varMul[k] : 1);
-  const ks = [...g.keys()], wins = new Map(ks.map(k=> [k, boxWeights(x, k, w)]));
+  const vy = k => Math.max(yraw[k], 0)*(varMul ? varMul[k] : 1)*vk;
+  const ks = [...gr.keys()], wins = new Map(ks.map(k=> [k, boxWeights(x, k, w)]));
   let v = 0;
   for (const i of ks) for (const j of ks){
     const a = wins.get(i), b = wins.get(j);
     let c = 0;
     a.forEach((wi, k)=>{ const wj = b.get(k); if (wj) c += wi*wj*vy(k); });
-    v += g.get(i)*g.get(j)*c;
+    v += gr.get(i)*gr.get(j)*c;
   }
   return Math.sqrt(v);
 }
@@ -212,43 +222,157 @@ function fwhmSigma(x, y, idx0, yraw, w, varMul){
 // to draw the horizontal FWHM marker: left/right crossings, half-height and the
 // refined apex index. Returns null when no clean crossing exists on both sides.
 function fwhmGeom(x, y, idx0){
-  const idx = refineIdx(y, idx0, 3);
-  const half = y[idx] / 2;
-  if (!(half > 0)) return null;
-  let l = idx; while (l > 0 && y[l] > half) l--;
-  if (y[l] > half) return null;
-  const xl = (y[l+1]===y[l]) ? x[l] : x[l] + (half-y[l])/(y[l+1]-y[l])*(x[l+1]-x[l]);
-  let r = idx; while (r < y.length-1 && y[r] > half) r++;
-  if (y[r] > half) return null;
-  const xr = (y[r]===y[r-1]) ? x[r] : x[r-1] + (half-y[r-1])/(y[r]-y[r-1])*(x[r]-x[r-1]);
-  return { xl, xr, half, idx };
+  const g = halfCross(x, y, refineIdx(y, idx0, 3));
+  return g && { xl: g.xl, xr: g.xr, half: g.half, idx: g.idx };
 }
 
 /* ---- A pattern's processing ----
    Its smoothing and its baseline from its settings pr (fileParams), the box smoothing of
-   its intensities y over its 2θ x and the SNIP baseline under it (none, the box unticked):
-   the card keeps them by their widths (xrd-peaks.js k1). The widths are points of the
-   pattern (v608, the user's request: v511–v607 °2θ), each at its own mean step on the 2θ
-   axis (smoothWidth: the smoothing's box; the SNIP's half-width, half its points). */
+   its intensities y over its 2θ x and the SNIP baseline under it: the card keeps them by
+   their widths (xrd-peaks.js k1). The widths are points of the pattern (v608, the user's
+   request: v511–v607 °2θ), each at its own mean step on the 2θ axis (smoothWidth: the
+   smoothing's box; the SNIP's half-width, half its points). The baseline is always taken
+   off (v649, the user's decision: to v648 its box could untick it, the pattern then read
+   from zero; a project that unticked it opens with it). */
 const smoothWidth = (x, pr)=> pr.smoothPts*meanStep(x);
 function smoothingOf(x, yraw, pr){
   const smoothed = boxSmooth(x, yraw, smoothWidth(x, pr));   // display + detection
-  // SNIP baseline (estimate/fallback/standard); switched off, none: the pattern from zero
-  const snip = pr.blOn ? computeBaseline(x, smoothed, pr.snipPts/2*meanStep(x)) : new Array(smoothed.length).fill(0);
+  const snip = computeBaseline(x, smoothed, pr.snipPts/2*meanStep(x));
   /* For the peak search and the classic FWHM. The half-maximum walk needs a smooth
      profile — on the raw counts the noise stops it short — and the smoothing, a box
      w wide convolved into every peak, widens them in turn: the width is the
      user's to keep small against the peak widths, the raw pattern drawn beside it. */
   return { smoothed, snip, detSub: smoothed.map((v,j)=>Math.max(0, v-snip[j])) };
 }
+
+/* ---- (v649) Kα₂ taken off by Rachinger, the user's decision ----
+   A lab tube's Kα₂ line, R of Kα₁'s intensity (0.5 for every anode) at a wavelength λ₂ a little
+   longer, puts a second copy of each line δ above it, δ(2θ) = 2[arcsin((λ₂/λ₁)·sinθ) − θ] (Cu:
+   0.06° at 25°, 0.22° at 75°, 0.43° at 120°); a peak's width read at its half height is the
+   doublet's. Rachinger's stripping takes it off with no line shape assumed: from the low angles
+   up, I₁(x) = I(x) − R·I₁(x − δ(x)), I₁ at x − δ interpolated between the points already worked
+   out (the last interval's, its end the point itself, solved for it), I₁ = I where x − δ is
+   before the first point. It runs on the curve the widths are read on, the smoothed pattern
+   less its baseline, wherever the pattern's lines are known with a Kα₂ (linesOf): the peaks are
+   still searched on the doublet's curve, and each keeps its doublet's readings, its Kα₁'s read
+   beside them (readKa1). The lines: the file's (an XRDML file's header, a text file's or its
+   Import Options'); failing those a sample's λ (its Settings) where it is a tube's Kα mean or
+   Kα₁ (tubeOf), that tube's two lines (ANODE_LINES) at R 0.5, said; else none known. */
+// The lines' words where no Kα₂ is taken off (why), the table's line and the CSVs'.
+const LINES_WHY = {
+  mono: 'Kα₁ alone (an incident-beam monochromator): no Kα₂ to take off',
+  alone: 'Kα₁ alone (no Kα₂ in the file, or a ratio of 0): no Kα₂ to take off',
+  none: 'no wavelengths known (none in the file, and λ no tube\'s Kα₁ or Kα mean): no Kα₂ taken off',
+};
+/* A pattern's lines (ins: its file's instrument, xrd-rv-model.js instrOf; lam: a sample's λ, NaN
+   for the standard, which has none): { on: true, l1, l2, r, from ('file', or 'tube': λ's tube) }
+   where a Kα₂ is taken off; else { on: false, why } (LINES_WHY). A text file's wavelengths its
+   reading assumed for want of any (xrd-text.js lamAssumed: Cu, for a file that names neither its
+   lines nor its anode, nor Import Options them) are not the file's. (An XRDML file's are its
+   reader's, its Cu for one of no wavelength and no anode among them: such a file is said so under
+   its pattern, and xrd-instr.js is the Rietveld engine's, unchanged.) */
+function linesOf(ins, lam){
+  if (ins && ins.lam1 > 0 && !ins.lamAssumed){
+    if (ins.lam2 > 0 && ins.lam2 !== ins.lam1 && ins.ratio > 0) return { on: true, l1: ins.lam1, l2: ins.lam2, r: ins.ratio, from: 'file' };
+    return { on: false, why: ins.monoSide === 'incident' ? 'mono' : 'alone' };
+  }
+  const t = Number.isFinite(lam) ? tubeOf(lam) : null;
+  return t ? { on: true, l1: t.a1, l2: t.a2, r: 0.5, from: 'tube' } : { on: false, why: 'none' };
+}
+// The lines' words: those taken off, from where; or why none is.
+const linesText = L => L.on ? `Kα₂ taken off (Rachinger): λ₁ ${L.l1} Å, λ₂ ${L.l2} Å, Kα₂/Kα₁ ${L.r}, ${L.from === 'file' ? "the file's" : "λ's tube's, assumed"}` : LINES_WHY[L.why];
+// The doublet's separation (°2θ) at 2θ x, the lines' ratio k = λ₂/λ₁.
+const splitAt = (x, k)=> ttScaled(x, k) - x;
+// I₁ from I (y: the smoothed pattern less its baseline) over 2θ x, whichever way it runs (L: on).
+function rachinger(x, y, L){
+  const n = y.length, k = L.l2/L.l1, R = L.r, out = new Array(n);
+  const at = n > 1 && x[n-1] < x[0] ? j => n - 1 - j : j => j;
+  let lo = 0;
+  for (let j = 0; j < n; j++){
+    const i = at(j), xt = x[i] - splitAt(x[i], k);
+    if (!(xt >= x[at(0)])){ out[i] = y[i]; continue; }
+    while (lo + 1 < j && x[at(lo + 1)] <= xt) lo++;
+    const a = at(lo), b = at(lo + 1), t = (xt - x[a])/(x[b] - x[a]);
+    out[i] = lo + 1 < j ? y[i] - R*(out[a] + t*(out[b] - out[a])) : (y[i] - R*(1 - t)*out[a])/(1 + R*t);
+  }
+  return out;
+}
+/* Each kept peak's Kα₁ (pks: the kept peaks, in 2θ order; y: the doublet's curve, y1 Rachinger's):
+   its apex the highest point of I₁ from its doublet top's 2θ (where its FWHM is read:
+   computeFWHM) less δ to its top, KA1.margin steps wider at each end (where a Kα₁ line lies: up
+   to δ below a resolved doublet's top, a third of it below an unresolved one's), within its own
+   stretch of the pattern (from the lowest point between it and the kept peak before it to the
+   lowest between it and the one after: a neighbour's Kα₁ is not its own); its FWHM read at half
+   that apex on I₁ as the doublet's is (halfCross), and that width's counting uncertainty
+   (halfSigma: the stripping's noise, R² of it again a step back at a time, 1/(1 − R²) on the
+   counts' variance): pk.k1 { idx, pos, h (I₁ at the apex), fwhm, sig }. An apex at an end of
+   that stretch, I₁ still rising beyond it, is no top of the peak's own (a neighbour's flank):
+   none (pk.k1 null). The peaks that are another's resolved Kα₂ are marked (markKa2), with none
+   either. */
+const KA1 = { margin: 2 };
+function readKa1(x, y, y1, pks, L, yraw, w, varMul){
+  const k = L.l2/L.l1, st = meanStep(x), vk = 1/(1 - L.r*L.r), at = pks.map(pk=> pk.idx);
+  const lowest = (a, b)=>{ let m = Math.min(a, b); for (let j = m + 1; j <= Math.max(a, b); j++) if (y[j] < y[m]) m = j; return m; };
+  const rising = (e, o)=> o >= 0 && o < y1.length && y1[o] > y1[e];
+  const R = pks.map((pk, i)=>{
+    const top = refineIdx(y, pk.idx, 3), t = x[top], d = splitAt(t, k), ends = [nearestIdx(x, t - d - KA1.margin*st), nearestIdx(x, t + KA1.margin*st)];
+    const own = [i ? lowest(at[i-1], pk.idx) : 0, i < pks.length - 1 ? lowest(pk.idx, at[i+1]) : y.length - 1];
+    const a = Math.max(Math.min(...ends), Math.min(...own)), b = Math.min(Math.max(...ends), Math.max(...own));
+    let m = Math.min(Math.max(top, a), b);
+    for (let j = a; j <= b; j++) if (y1[j] > y1[m]) m = j;
+    const g = halfCross(x, y1, m), edge = (m === a && rising(a, a - 1)) || (m === b && rising(b, b + 1));
+    return { top, edge, k1: { idx: m, pos: x[m], h: y1[m], fwhm: g ? Math.abs(g.xr - g.xl) : NaN, sig: halfSigma(x, y1, g, yraw, w, varMul, vk) } };
+  });
+  markKa2(x, y, y1, pks, R, k, st);
+  pks.forEach((pk, i)=>{ pk.k1 = R[i].edge || pk.ka2Of !== undefined ? null : R[i].k1; });
+}
+/* A peak that is another's resolved Kα₂ (v649, the user's decision: marked, never removed; the
+   peaks are the user's, v603): a lower peak's Kα₂ resolved (δ there KA2.res of its Kα₁ FWHM at
+   least: closer, a Kα₂ makes no top of its own), its top within KA2.tol of that FWHM (KA2.steps
+   of the pattern's step at least) from where that Kα₁ puts its Kα₂, and I₁ at its top under
+   KA2.own of the doublet's there (a Kα₂ alone leaves nothing; a reflection of its own there keeps
+   its own Kα₁), or no Kα₁ top of its own (a Kα₂ shoulder, a Lorentzian Kα₁'s flank under it); its
+   top the one found (its 2θ in the table), not its FWHM's apex (the highest point within 3 of it,
+   which on a Kα₂ close to its Kα₁ may be on that one's flank).
+   Set on synthetic patterns (the research note in README; tests/rachinger.test.mjs): Cu at R
+   0.5, 20–120°, Gaussian to Lorentzian lines of 5–150 nm, steps 0.01–0.05°, noise. In 2θ order
+   (R: readKa1's readings, the pks' own): a peak marked is no other's Kα₁; pk.ka2Of, that peak's
+   2θ as detected. */
+const KA2 = { res: 0.45, tol: 0.5, steps: 2, own: 0.3 };
+function markKa2(x, y, y1, pks, R, k, st){
+  pks.forEach((p, i)=>{
+    const t = p.idx, q = pks.slice(0, i).find((o, j)=>{
+      const g = R[j].k1, w = g.fwhm, at = ttScaled(g.pos, k);
+      return !R[j].edge && o.ka2Of === undefined && at - g.pos >= KA2.res*w && Math.abs(x[t] - at) <= Math.max(KA2.steps*st, KA2.tol*w);
+    });
+    if (q && (R[i].edge || y1[t] < KA2.own*y[t])) p.ka2Of = q.detPos;
+  });
+}
+/* The Kα₁ readings as the assignment, the cell's shift and the sizes take a processing's peaks
+   (v649): each kept peak with a Kα₁ (a Kα₂ peak none) at its Kα₁ 2θ and width, its doublet peak
+   beside it (src). */
+const ka1Peaks = pks => pks.filter(pk=> pk.k1).map(pk=> ({ pos: pk.k1.pos, detPos: pk.k1.pos, idx: pk.k1.idx, height: pk.k1.h, fwhmClassic: pk.k1.fwhm, fwhm: pk.k1.fwhm, fwhmSig: pk.k1.sig, manual: pk.manual, src: pk }));
+/* A Kα₂ peak's Kα₁ peak (pk.ka2Of: its 2θ as detected; pr: the processing; A, A1: the doublet's and
+   the Kα₁'s assignments, or null), as the table and peaks.csv name it: its hkl, its Kα₁'s where it
+   has one, else its doublet's, else none (''); and its 2θ (at). Its words, plain: ka2Text. */
+function ka2Ref(pk, pr, A, A1){
+  const q = pr.peaks.find(o=> o.detPos === pk.ka2Of), r1 = A1 && A1.rows.find(r=> r.pk.src === q), r = A && A.rows.find(r=> r.pk === q);
+  return { label: (r1 && r1.label) || (r && r.label) || '', at: pk.ka2Of };
+}
+const ka2Text = R => `Kα₂ of ${R.label || `the peak at ${R.at.toFixed(3)}°`}`;
+
 /* Its peaks on that smoothing and baseline (sm: smoothingOf's), the processing the card
    keeps (with its keys): those the peak search finds, those added by hand (manual, their
    2θ) and the detected ones removed (removed, their detected 2θ) marked so, each with its
    FWHM and that width's counting uncertainty (f.varMul: the counts' variance factors).
    Within its window (pr.win, v600): the peaks searched there, those added by hand outside it
    left out while they are (kept: the window widened, or Whole, brings them back); their
-   widths read on the whole pattern, as the smoothing and the baseline are made. */
-function processingOf(f, sm, pr, manual, removed, u){
+   widths read on the whole pattern, as the smoothing and the baseline are made. (v649) With
+   its lines (L: linesOf's; none known by default) where a Kα₂ is taken off: the curve less it
+   (ka1, Rachinger's), each kept peak's Kα₁ (readKa1) and those as peaks (ka1Proc: { peaks },
+   ka1Peaks); else none (null). */
+const NO_LINES = { on: false, why: 'none' };
+function processingOf(f, sm, pr, manual, removed, u, L = NO_LINES){
   const x = f.x;
   const yraw       = f.y;
   const { smoothed, snip, detSub } = sm;
@@ -282,8 +406,10 @@ function processingOf(f, sm, pr, manual, removed, u){
     pk.fwhmClassic=computeFWHM(x, detSub, pk.idx); pk.fwhm=pk.fwhmClassic;
     pk.fwhmSig = fwhmSigma(x, detSub, pk.idx, yraw, smoothWidth(x, pr), f.varMul);
   });
-  const subtracted = detSub;
-  return {smoothed, baseline:snip, snip, subtracted, peaks};
+  const subtracted = detSub, kept = peaks.filter(pk=> !pk.removed);
+  const ka1 = L.on ? rachinger(x, detSub, L) : null;
+  if (ka1) readKa1(x, detSub, ka1, kept, L, yraw, smoothWidth(x, pr), f.varMul);
+  return {smoothed, baseline:snip, snip, subtracted, peaks, lines: L, ka1, ka1Proc: ka1 ? { peaks: ka1Peaks(kept) } : null};
 }
 
 /* ---- The standard: the Caglioti fit, the instrumental width ----
@@ -327,8 +453,7 @@ function fitCaglioti(pts){
            rms: Math.sqrt(res.reduce((a, v)=> a + v*v, 0)/n), maxRes: Math.max(...res.map(Math.abs)) };
 }
 // The standard's peaks the instrumental width is taken from (its processing's, those kept
-// with a width), in 2θ order, and the Caglioti fit to them (null with fewer than 3): the
-// standard's model, which the card keeps by its processing (xrd-peaks.js modelOf).
+// with a width), in 2θ order, and the Caglioti fit to them (null with fewer than 3).
 function instrModelOf(peaks){
   const pts = peaks
     .filter(pk=>!pk.removed && isFinite(pk.fwhm))
@@ -336,6 +461,11 @@ function instrModelOf(peaks){
     .sort((a,b)=>a.x-b.x);
   return { pts, fit: fitCaglioti(pts) };
 }
+/* The standard's model, which the card keeps by its processing pr (xrd-peaks.js modelOf): its
+   doublet's widths' (instrModelOf), and (v649) where a Kα₂ is taken off its Kα₁ widths' (k1,
+   Rachinger's: the samples' Kα₁ sizes are corrected by it; else null, the doublet's serving them:
+   the standard's peaks are Kα₁ alone, or its lines are not known). */
+const stdModelOf = pr => ({ ...instrModelOf(pr.peaks), k1: pr.ka1Proc ? instrModelOf(pr.ka1Proc.peaks) : null });
 // Instrumental FWHM (deg) at any 2θ from the standard's model, via the Caglioti
 // fit (evaluable at arbitrary angles, incl. between/beyond the standard's peaks).
 // Falls back to piecewise-linear interpolation when fewer than 3 standard peaks.
@@ -388,65 +518,75 @@ function belowInstr(betaDeg, pos, m){
   return betaDeg <= instrBetaOf(m, pos);
 }
 
-/* A sample's sizes, one per peak, summarised: their mean and their spread — the
-   standard deviation, with n − 1 (the peaks are a sample of the crystallites) — and
-   the box of the same spread. */
-function sizeSummary(raw, corr, isStd, showCorr, { meanArr, stdArr, boxStats }){
-  const one = (v, k)=>{
-    const n = v.length, m = n ? meanArr(v) : NaN;
-    return { [k+'N']: n, [k+'Mean']: m, [k+'Std']: n > 1 ? stdArr(v) : NaN, [k+'Box']: boxStats(v), [k+'Vals']: v };
-  };
-  return { isStd, showCorr, ...one(raw, 'raw'), ...one(corr, 'corr') };
+/* (v649) A peak's size, the most correct one (the user's decision: to v648 the size and the
+   instrument-corrected one side by side): corrected for the instrument where a standard is in use
+   (m: its model; sizeCorr), else Scherrer's of its width. */
+const sizeOf = (betaDeg, pos, K, lam, m)=> m ? sizeCorr(betaDeg, pos, K, lam, m) : scherrerD(betaDeg, pos, K, lam);
+/* Some sizes summarised: their mean and their spread — the standard deviation, with n − 1 (the
+   peaks are a sample of the crystallites) — and the box of the same spread, under the keys k
+   ('dbl' the doublet's, 'ka1' the Kα₁'s: v649) and N, Mean, Std, Box, Vals. */
+function sizeSummary(v, k, { meanArr, stdArr, boxStats }){
+  const n = v.length;
+  return { [k+'N']: n, [k+'Mean']: n ? meanArr(v) : NaN, [k+'Std']: n > 1 ? stdArr(v) : NaN, [k+'Box']: boxStats(v), [k+'Vals']: v };
 }
 /* The classic crystallite sizes of a sample's kept peaks (pr: its processing, fp: its
-   settings, m: the standard's model or null), summarised (sizeSummary), with how many are
-   narrower than the instrument and how many lie beyond the standard's peaks (span). A
-   sample with a CIF (A: its assignment, sampleAssign's; v575), those assigned to its
-   reflections alone: the sizes of its species. */
-function sampleSizes(pr, fp, m, std, u, A = null){
-  const showCorr = !!m;
-  const raw = [], corr = [];
+   settings, m: the standard's model or null), summarised (sizeSummary, under k), with how many
+   are narrower than the instrument (k + 'Below', which have no size) and how many lie beyond the
+   standard's peaks (k + 'Outside', k + 'Span'). A sample with a CIF (A: its assignment,
+   sampleAssign's; v575), those assigned to its reflections alone: the sizes of its species.
+   (v649) Its Kα₁'s too (k 'ka1': pipesOf's ka1, pr its Kα₁ peaks, λ its λ₁, m the standard's Kα₁
+   model). */
+function sampleSizes(pr, fp, m, std, u, A = null, k = 'dbl'){
+  const v = [], span = m ? stdSpanOf(m) : null;
   let below = 0, outside = 0;
-  const span = showCorr ? stdSpanOf(m) : null;
   if (pr && !std){
     (A ? A.rows.filter(r=> r.refl.length).map(r=> r.pk) : pr.peaks.filter(pk=>!pk.removed)).forEach(pk=>{
-      const s = scherrerD(pk.fwhmClassic, pk.detPos, fp.K, fp.lambda);
-      if (isFinite(s)) raw.push(s);
-      if (showCorr){ const sc = sizeCorr(pk.fwhmClassic, pk.detPos, fp.K, fp.lambda, m); if (isFinite(sc)) corr.push(sc); }
-      if (showCorr && belowInstr(pk.fwhmClassic, pk.detPos, m)) below++;
+      const s = sizeOf(pk.fwhmClassic, pk.detPos, fp.K, fp.lambda, m);
+      if (isFinite(s)) v.push(s);
+      if (belowInstr(pk.fwhmClassic, pk.detPos, m)) below++;
       if (span && isFinite(pk.fwhmClassic) && (pk.detPos < span[0] || pk.detPos > span[1])) outside++;
     });
   }
-  return { ...sizeSummary(raw, corr, std, showCorr, u), below, outside, span };
+  return { ...sizeSummary(v, k, u), [k+'Below']: below, [k+'Outside']: outside, [k+'Span']: span };
+}
+/* (v649) A sample's two readings, as its sizes, its table, the chart and the CSVs take them: the
+   doublet's (dbl: its processing pr, its settings fp, the standard's model m, its assignment A),
+   and where a Kα₂ is taken off (pr.ka1Proc) the Kα₁'s (ka1: its Kα₁ peaks, its settings at λ₁, the
+   standard's Kα₁ model, m.k1, or its own where it has none: Kα₁ alone, or its lines not known —
+   its widths taken as they are; the assignment of those, A1); else null. */
+function pipesOf(pr, fp, m, A, A1){
+  return { dbl: { pr, fp, m, A }, ka1: pr && pr.ka1Proc ? { pr: pr.ka1Proc, fp: { ...fp, lambda: pr.lines.l1 }, m: m && (m.k1 || m), A: A1 } : null };
 }
 /* The crystallite sizes as box plots, by species (v575; to v574 one series, every sample's):
    by sample, a box per sample with a CIF over its assigned peaks' sizes; by peak, a box per
    reflection of a species over its samples' sizes there; each species a series in its
-   colour, and with a standard in use its corrected sizes a second beside it, lighter; the
-   mean ± the standard deviation written above each box. */
+   colour, and (v649) where a Kα₂ is taken off its Kα₁ sizes a second beside it, lighter (to v648,
+   with a standard in use, its corrected sizes); the mean ± the standard deviation written above
+   each box. */
 /* The card's CIFs' colours (v631, the user's request: the Scherrer card's own, none of the Rietveld
    card's; to v629 the species', the chart's alone, in the order the samples brought them, the
    list's keys and the ticks the Rietveld card's): a species a colour, by its place among the
    list's species (cifColors), its list keys, its ticks and its series in the size chart the same.
    None the sample plot's curves draw with (its smoothing's blue, its peaks' green, its baseline's
-   orange, its widths' red, its window's magenta), as v575–v629's first and third were; and the
-   lighter one of the corrected sizes. */
+   orange, its widths' red, its window's magenta, v649 its Kα₁ curve's violet), as v575–v629's first
+   and third were; and the lighter one of the Kα₁ sizes (v649; to v648 the corrected ones'). */
 const CIF_COLORS = ['#e05f8a', '#2bb5a8', '#d4a72c', '#8f7bff', '#ff7a59', '#a0785a'];
 const lighter = c => '#' + [1, 3, 5].map(i=> Math.round(parseInt(c.slice(i, i + 2), 16)*0.55 + 255*0.45).toString(16).padStart(2, '0')).join('');
 /* The series (sps: the species' names; rows: sizeRows', each with its species' index sp): each
    species that has a box, in its colour (colorOf(name, i): the card's, cifColors'; by default
-   the i-th of the palette), and its corrected sizes where a row of it has them. */
+   the i-th of the palette), and (v649) its Kα₁ sizes where a row of it has them, lighter, each
+   then named without and with Rachinger (to v648 the corrected sizes beside, "corr."). */
 function sizeSeries(rows, sps, colorOf = (_, i)=> CIF_COLORS[i % CIF_COLORS.length]){
   const out = [];
   sps.forEach((name, i)=>{
-    const own = rows.filter(r=> r.sp === i), color = colorOf(name, i);
-    if (own.some(r=> r.rawBox)) out.push({ k:'raw', sp: i, name, color });
-    if (own.some(r=> r.corrBox)) out.push({ k:'corr', sp: i, name: name + ' corr.', color: lighter(color) });
+    const own = rows.filter(r=> r.sp === i), color = colorOf(name, i), two = own.some(r=> r.ka1Box);
+    if (own.some(r=> r.dblBox)) out.push({ k:'dbl', sp: i, name: two ? name + ', without Rachinger' : name, color });
+    if (two) out.push({ k:'ka1', sp: i, name: name + ', with Rachinger (Kα₁)', color: lighter(color) });
   });
   return out;
 }
-// A row's own series (its species': size, then corrected), and where each box ends on top:
-// its whisker, or an outlier above it.
+// A row's own series (its species': the doublet's, then the Kα₁'s), and where each box ends on
+// top: its whisker, or an outlier above it.
 const seriesOf = (SER, r)=> SER.filter(m=> m.sp === r.sp);
 const boxTop = b => Math.max(b.hi, ...b.out);
 const sizeTops = (rows, SER) => rows.flatMap(r=> seriesOf(SER, r).map(m=> r[m.k+'Box']).filter(Boolean).map(boxTop)).filter(v=> isFinite(v) && v > 0);
@@ -531,11 +671,13 @@ const ttScaled = (tt, k)=> 360/Math.PI*Math.asin(Math.min(1, k*Math.sin(tt*Math.
    with them. (v631) With a shift sh ({ c, z }: the cell's d scaled by 1 + c, a zero z in °2θ;
    refinedAssign), each reflection where the shifted cell puts it, its CIF's 2θ kept (cif: { tt,
    tt1 }), those the range then takes; the CIF's reflections are listed over the range widened
-   by the largest shift taken (SHIFT), one list for every shift (reflOf keeps it). */
-function sampleAssign(f, pr, lam, q, reflOf = phaseReflections, sh = null){
+   by the largest shift taken (SHIFT), one list for every shift (reflOf keeps it). (v649) one: λ
+   taken as a single line whatever it is, the Kα₁ readings' (Rachinger's) at their λ₁: no span to
+   a Kα mean. */
+function sampleAssign(f, pr, lam, q, reflOf = phaseReflections, sh = null, one = false){
   const prep = phaseOfCif(q);
   if (!prep || !pr) return null;
-  const a = f.x[0], b = f.x[f.x.length - 1], lo = Math.min(a, b), hi = Math.max(a, b), lam1 = kAlpha1Of(lam);
+  const a = f.x[0], b = f.x[f.x.length - 1], lo = Math.min(a, b), hi = Math.max(a, b), lam1 = one ? NaN : kAlpha1Of(lam);
   const top = lam1 > 0 ? ttScaled(hi, lam/lam1) : hi, withK1 = r => lam1 > 0 ? { ...r, tt1: ttScaled(r.tt, lam1/lam) } : r;
   const refl = !sh ? reflOf(prep, lam, lo, top).map(withK1)
     : reflOf(prep, lam, ttScaled(Math.max(0, lo - SHIFT.zero), 1 - SHIFT.cell), ttScaled(top + SHIFT.zero, 1 + SHIFT.cell)).map(withK1)
@@ -652,25 +794,26 @@ function shiftOf(pts, r){
 /* A sample's assignment (sampleAssign) with its cell's shift refined (above): the shift taken
    (shift: shiftOf's, its why none where one is taken) and every peak named by the reflections it
    moves; with none taken the CIF's own assignment, as before (to v629 always). Null as
-   sampleAssign's. */
-function refinedAssign(f, pr, lam, q, reflOf = phaseReflections){
-  const A0 = sampleAssign(f, pr, lam, q, reflOf);
+   sampleAssign's. (v649) one: the Kα₁ readings' (pr: their processing's ka1Proc, λ their λ₁), each a
+   line alone: no Kα doublet's quarter of the split, no doublet's reach. */
+function refinedAssign(f, pr, lam, q, reflOf = phaseReflections, one = false){
+  const A0 = sampleAssign(f, pr, lam, q, reflOf, null, one);
   if (!A0) return null;
-  const step = meanStep(f.x), ends = scanRange(f), t = tubeOf(lam), r = t ? (t.a2 - t.a1)/t.a1/4 : 0;
+  const step = meanStep(f.x), ends = scanRange(f), t = one ? null : tubeOf(lam), r = t ? (t.a2 - t.a1)/t.a1/4 : 0;
   const same = (a, b)=> a.length === b.length && a.every((p, i)=> p.x === b[i].x && p.t === b[i].t);
   // (the start: the grid's cell factor under which the most peaks are named with confidence)
   let pts = shiftPoints(A0, step, ends, t);
   for (let k = 1; k <= Math.round(SHIFT.cell/SHIFT.grid); k++) for (const c of [k*SHIFT.grid, -k*SHIFT.grid]){
-    const P = shiftPoints(sampleAssign(f, pr, lam, q, reflOf, { c, z: 0 }), step, ends, t);
+    const P = shiftPoints(sampleAssign(f, pr, lam, q, reflOf, { c, z: 0 }, one), step, ends, t);
     if (P.length > pts.length) pts = P;
   }
   let S = shiftOf(pts, r);
   for (let k = 0; !S.why && k < SHIFT.rounds; k++){
-    const A = sampleAssign(f, pr, lam, q, reflOf, S), next = shiftPoints(A, step, ends, t);
+    const A = sampleAssign(f, pr, lam, q, reflOf, S, one), next = shiftPoints(A, step, ends, t);
     if (same(next, pts)) return { ...A, shift: S };
     pts = next; S = shiftOf(pts, r);
   }
-  return S.why ? { ...A0, shift: S } : { ...sampleAssign(f, pr, lam, q, reflOf, S), shift: S };
+  return S.why ? { ...A0, shift: S } : { ...sampleAssign(f, pr, lam, q, reflOf, S, one), shift: S };
 }
 /* The shift's words (S: refinedAssign's shift), the table's line under the rule's (xrd-peaks-html.js
    shiftHtml) and the CSVs' (v633): its parameters with their sds; why the CIF's cell was kept (too
@@ -687,38 +830,47 @@ const SHIFT_WHY = {
 const shiftWhy = S => SHIFT_WHY[S.why](S);
 // The samples' species (A: their assignments), each once, in the samples' order.
 const speciesOf = A => [...new Set(A.filter(Boolean).map(a=> a.sp))];
-/* The size chart's rows (by: 'sample' or 'peak') from the samples' assignments (A), their
-   processings and settings and the standard's model (m), each with its species (sp: its
-   index among speciesOf's; species: its name). By sample, each sample with a CIF, its
-   species' sizes (sampleSizes); by peak, each reflection (its label) a species' peaks are
-   assigned to, in the species' order then in 2θ, its box over its samples' sizes there,
-   each sample's the mean of its peaks there (one, as a rule), each in ps ({ k, raw, corr }).
-   A reflection's label under the chart its hkl alone (v576; to v575, with two species or more,
-   its species' name before it, cut in the middle where it did not fit): its species is its
-   series', the boxes' colour, named in the legend. */
-function sizeRows(by, fs, A, procs, fps, m, u){
-  const sps = speciesOf(A);
-  if (by !== 'peak') return fs.flatMap((f, k)=> A[k] ? [{ name: f.name, label: f.label, sp: sps.indexOf(A[k].sp), species: A[k].sp, ...sampleSizes(procs[k], fps[k], m, false, u, A[k]) }] : []);
-  const groups = new Map();
-  A.forEach((a, k)=>{
-    if (!a) return;
-    const fp = fps[k], own = new Map();
-    a.rows.forEach(r=>{
-      const raw = r.refl.length ? scherrerD(r.pk.fwhmClassic, r.pk.detPos, fp.K, fp.lambda) : NaN;
-      if (!isFinite(raw)) return;
-      if (!own.has(r.label)) own.set(r.label, { tt: r.refl[0].tt, raw: [], corr: [] });
-      const o = own.get(r.label), c = m ? sizeCorr(r.pk.fwhmClassic, r.pk.detPos, fp.K, fp.lambda, m) : NaN;
-      o.raw.push(raw);
-      if (isFinite(c)) o.corr.push(c);
-    });
-    own.forEach((o, hkl)=>{
-      const key = a.sp + '\n' + hkl;
-      if (!groups.has(key)) groups.set(key, { sp: sps.indexOf(a.sp), species: a.sp, hkl, tt: o.tt, ps: [] });
-      groups.get(key).ps.push({ k, raw: u.meanArr(o.raw), corr: o.corr.length ? u.meanArr(o.corr) : NaN });
-    });
+/* The size chart's rows (by: 'sample' or 'peak') from the samples' readings (P: pipesOf's, each
+   its doublet's and its Kα₁'s processing, settings, standard's model and assignment; v649), each
+   with its species (sp: its index among speciesOf's; species: its name). By sample, each sample
+   with a CIF, its species' sizes (sampleSizes), the doublet's and the Kα₁'s; by peak, each
+   reflection (its label) a species' peaks are assigned to by either, in the species' order then
+   in 2θ (by 1/d: the Kα₁'s at λ₁, the doublet's at λ), its boxes over its samples' sizes there,
+   each sample's the mean of its peaks there (one, as a rule), each in ps ({ k, dbl, ka1 }). A
+   reflection's label under the chart its hkl alone (v576; to v575, with two species or more, its
+   species' name before it, cut in the middle where it did not fit): its species is its series',
+   the boxes' colour, named in the legend. */
+function sizeRows(by, fs, P, u){
+  const sps = speciesOf(P.map(p=> p.dbl.A));
+  if (by !== 'peak') return fs.flatMap((f, k)=>{
+    const { dbl: d, ka1: q } = P[k];
+    return d.A ? [{ name: f.name, label: f.label, sp: sps.indexOf(d.A.sp), species: d.A.sp, ...sampleSizes(d.pr, d.fp, d.m, false, u, d.A),
+      ...(q && q.A ? sampleSizes(q.pr, q.fp, q.m, false, u, q.A, 'ka1') : {}) }] : [];
   });
-  return [...groups.values()].sort((g, h)=> g.sp - h.sp || g.tt - h.tt).map(g=> ({ name: `${g.species} ${g.hkl}`, label: g.hkl,
-    sp: g.sp, species: g.species, hkl: g.hkl, ps: g.ps, ...sizeSummary(g.ps.map(q=> q.raw), g.ps.map(q=> q.corr).filter(isFinite), false, !!m, u) }));
+  const groups = new Map();
+  P.forEach((p, k)=>{
+    const sp = p.dbl.A && p.dbl.A.sp;
+    for (const [key, q] of [['dbl', p.dbl], ['ka1', p.ka1]]){
+      if (!q || !q.A) continue;
+      const own = new Map();
+      q.A.rows.forEach(r=>{
+        const d = r.refl.length ? sizeOf(r.pk.fwhmClassic, r.pk.detPos, q.fp.K, q.fp.lambda, q.m) : NaN;
+        if (!isFinite(d)) return;
+        if (!own.has(r.label)) own.set(r.label, { at: Math.sin(r.refl[0].tt*Math.PI/360)/q.fp.lambda, v: [] });
+        own.get(r.label).v.push(d);
+      });
+      own.forEach((o, hkl)=>{
+        const g = sp + '\n' + hkl;
+        if (!groups.has(g)) groups.set(g, { sp: sps.indexOf(sp), species: sp, hkl, at: o.at, ps: [] });
+        const ps = groups.get(g).ps;
+        let e = ps.find(x=> x.k === k);
+        if (!e) ps.push(e = { k, dbl: NaN, ka1: NaN });
+        e[key] = u.meanArr(o.v);
+      });
+    }
+  });
+  return [...groups.values()].sort((g, h)=> g.sp - h.sp || g.at - h.at).map(g=> ({ name: `${g.species} ${g.hkl}`, label: g.hkl,
+    sp: g.sp, species: g.species, hkl: g.hkl, ps: g.ps, ...sizeSummary(g.ps.map(q=> q.dbl).filter(isFinite), 'dbl', u), ...sizeSummary(g.ps.map(q=> q.ka1).filter(isFinite), 'ka1', u) }));
 }
 /* The card's CIFs (v606, its phases' list, xrd-phases.js; to v605 a selector offered the tab's):
    those it holds (list) and every sample's (cifs) not among them, in that order, each once (by
@@ -768,20 +920,20 @@ function cifPool(list){
 
 /* ---- The settings ----
    Per-field mode: 'shared' | 'per'. Defaults: peak-search fields per-sample, rest shared.
-   (N is the smoothing's chip, blWin the baseline's: its width and its box; win the window's,
-   v600.) */
+   (N is the smoothing's chip, blWin the baseline's width's; win the window's, v600.) */
 const modeDef = std => std ? { N:'shared', blWin:'shared', pkHeight:'shared', pkProm:'shared', pkDist:'shared', win:'shared' }
   : { N:'shared', blWin:'shared', pkHeight:'per', pkProm:'per', pkDist:'per', K:'shared', lambda:'shared', win:'shared' };
 /* Shared param values (defaults); the standard's own start unsmoothed, and never
    share anything (one file), nor size anything: no K, no λ (v610: to v609 the samples'
    defaults, which sized its peaks in standard.csv at 0.9 and Cu Kα1 whatever its tube; a
-   state's K and λ of the standard not read). blOn: the baseline's box.
+   state's K and λ of the standard not read).
    smoothPts, the smoothing's width, and snipPts, the SNIP's whole width, are numbers of
    points of the pattern (v608, the user's request): 20 and 400, 0.26° and 5.2° at a step of
    0.013°. New settings: a state's widths in °2θ (smoothW, snipW, v511–v607) are not read,
    nor its points to v510 (N, blWin, the half-width), its widths then the defaults. win: the
-   window the peaks are searched in (v600, xrd-win.js), the whole pattern. */
-const FIELD_DEF = { smoothPts:20, snipPts:400, pkHeight:5, pkProm:3, pkDist:0.3, K:0.9, lambda:1.540598, blOn:true, win:WHOLE };
+   window the peaks are searched in (v600, xrd-win.js), the whole pattern. The baseline's box
+   (blOn, v463–v648) is gone (v649): a state's is not read, the baseline always taken off. */
+const FIELD_DEF = { smoothPts:20, snipPts:400, pkHeight:5, pkProm:3, pkDist:0.3, K:0.9, lambda:1.540598, win:WHOLE };
 // (the sizes' settings, the samples' alone)
 const SIZE_KEYS = new Set(['K', 'lambda']);
 const sharedDef = std => std ? { ...Object.fromEntries(Object.entries(FIELD_DEF).filter(([k])=> !SIZE_KEYS.has(k))), smoothPts:0 } : FIELD_DEF;
@@ -789,7 +941,7 @@ const sharedDef = std => std ? { ...Object.fromEntries(Object.entries(FIELD_DEF)
 const FIELD_MIN   = { smoothPts:0, snipPts:1, pkHeight:0, pkProm:0, pkDist:0, K:1e-6, lambda:1e-6 };
 // The widths (a width below its least is none: numOf), and the chip each setting goes under.
 const WIDTHS = new Set(['smoothPts', 'snipPts']);
-const modeOf = k => k === 'smoothPts' ? 'N' : k === 'snipPts' || k === 'blOn' ? 'blWin' : k;
+const modeOf = k => k === 'smoothPts' ? 'N' : k === 'snipPts' ? 'blWin' : k;
 
 /* A state's settings as a restore takes them (a project read in may hold anything): a
    value that is no number, or a width below its least, none (the default, or the shared
@@ -797,12 +949,11 @@ const modeOf = k => k === 'smoothPts' ? 'N' : k === 'snipPts' || k === 'blOn' ? 
 const objOf = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
 const numOf = (q, k)=> !Number.isFinite(q[k]) ? undefined : WIDTHS.has(k) ? (q[k] >= FIELD_MIN[k] ? q[k] : undefined) : Math.max(FIELD_MIN[k], q[k]);
 // A sample's own settings, those of its card's (def: its defaults; the standard's no K, no λ):
-// its numbers, its baseline's box on unless it says off, its window where it has one (an entry
-// of a project before v600 has none: Whole, the shared one).
+// its numbers, its window where it has one (an entry of a project before v600 has none: Whole,
+// the shared one).
 function entryOf(q, def = FIELD_DEF){
   const o = {};
   for (const k in FIELD_MIN){ const v = k in def ? numOf(q, k) : undefined; if (v !== undefined) o[k] = v; }
-  o.blOn = q.blOn !== false;
   if (q.win !== undefined) o.win = winOf(q.win);
   return o;
 }
@@ -816,7 +967,7 @@ const newEntry = shared => entryOf(objOf(shared));
 // A file's params (pp: its own entry; respects per-field shared/per mode)
 function fileParams(pp, paramMode, shared){
   const g = k => paramMode[modeOf(k)]==='shared' ? shared[k] : (pp[k] ?? shared[k]);
-  return { smoothPts:g('smoothPts'), snipPts:g('snipPts'), blOn:g('blOn') !== false, pkHeight:g('pkHeight'), pkProm:g('pkProm'), pkDist:g('pkDist'),
+  return { smoothPts:g('smoothPts'), snipPts:g('snipPts'), pkHeight:g('pkHeight'), pkProm:g('pkProm'), pkDist:g('pkDist'),
     ...('K' in shared ? { K:g('K'), lambda:g('lambda') } : {}), win:g('win') || WHOLE };
 }
 
@@ -835,8 +986,7 @@ function stateOf({ std, perParams, manualPeaks, removedPeaks, cifs, list, shared
 /* Every setting from the state s (the card's restore), each set whether the state holds
    it or not: a value it has none of, or one that is no number (a project read in may
    hold anything), the default; a sample's own number only where it is one (the shared
-   value otherwise), its baseline's box on unless the state says off; a sample it holds no
-   entry for, a new one's (newEntry: the shared values, v587). Up to v484 the
+   value otherwise); a sample it holds no entry for, a new one's (newEntry: the shared values, v587). Up to v484 the
    shared values and the modes were merged over those in use: an undo past the box's
    untick, or a project without it, kept the box as it was left (the baseline off, the
    widths and sizes changed), and a list holding something else than lists (a project
@@ -852,7 +1002,6 @@ function readState(s, std, n){
   const sh = obj(s.shared), pm = std ? {} : obj(s.paramMode);
   const shared = {}, paramMode = {};
   for (const k in FIELD_MIN) if (k in SHARED_DEF) shared[k] = numOf(sh, k) ?? SHARED_DEF[k];
-  shared.blOn = sh.blOn !== false;
   shared.win = winOf(sh.win);
   for (const k in MODE_DEF) paramMode[k] = pm[k] === 'shared' || pm[k] === 'per' ? pm[k] : MODE_DEF[k];
   const perParams = arr(s.perParams, ()=> null).map(q=> q == null ? newEntry(shared) : entryOf(obj(q), SHARED_DEF));
@@ -873,7 +1022,8 @@ function wideCsv(cols, { csvLine }){
   for (let i=0;i<maxLen;i++) t += csvLine(cols.map(c=> i<c.v.length ? c.v[i] : ''));
   return t;
 }
-// Diffractogram block: refined (smoothed−SNIP, normalised by mx) + raw + smoothed + SNIP background.
+// Diffractogram block: refined (smoothed−SNIP, normalised by mx) + raw + smoothed + SNIP background;
+// (v649) where a Kα₂ is taken off, the refined curve less it (Rachinger's, normalised alike).
 function diffractoCols(f, pr, kp, mx, { fmtNum }){
   return [
     {h:'2Theta_'+f.label,                          v:f.x.map(x=>fmtNum(x,6))},
@@ -881,18 +1031,23 @@ function diffractoCols(f, pr, kp, mx, { fmtNum }){
     {h:'Raw_'+f.label,                             v:f.y.map(v=>fmtNum(v,6))},
     // (the widths in points, as the fields give them: v608; v511–v607 in °2θ)
     {h:`Smoothed_${f.label} (w=${widthText(kp.smoothPts)} pts)`,          v:pr.smoothed.map(v=>fmtNum(v,6))},
-    {h:`SNIP_background_${f.label} (${kp.blOn ? 'W=' + widthText(kp.snipPts) + ' pts' : 'off'})`, v:pr.snip.map(v=>fmtNum(v,6))},
+    {h:`SNIP_background_${f.label} (W=${widthText(kp.snipPts)} pts)`, v:pr.snip.map(v=>fmtNum(v,6))},
+    ...(pr.ka1 ? [{h:'Ka1_Rachinger_'+f.label, v:pr.ka1.map(v=>fmtNum(v/mx,6))}] : []),
   ];
 }
 /* Classic peak-search block: 2θ, a sample's species and hkl (sp; v575: A its assignment,
    sampleAssign's, both empty with none; a peak of none, unassigned) and its reflections' 2θ at λ
    (v633: where the cell's shift puts them, then the CIF's; several joined by '/', as the hkl
-   are), rel. intensity, FWHM, and
-   a sample's crystallite size [, corrected by the standard's model m: withCorr]; the standard's
-   (std) its widths' σ in its place (v610: to v609 a size as well, at 0.9 and Cu Kα1). The peaks
-   of a window (v600) say it in their 2θ's head. */
-function peakCols(f, pr, kp, { withCorr, std, m, sp, A }, { fmtNum }){
-  const pks=pr.peaks.filter(pk=>!pk.removed), r = winAt(kp.win, f.x);
+   are), rel. intensity, FWHM, and a sample's crystallite size, corrected by the standard's model
+   m where there is one (v649: to v648 a second column, the corrected size beside the raw one); the
+   standard's (std) its widths' σ in its place (v610: to v609 a size as well, at 0.9 and Cu Kα1).
+   (v649) Where a Kα₂ is taken off (pr.ka1Proc), each peak's Kα₁ beside: its 2θ, its hkl and their 2θ (A1:
+   the Kα₁'s assignment), its FWHM, its size at λ₁ (m1: the standard's Kα₁ model) or the
+   standard's σ, and a note: a Kα₂ peak's Kα₁ peak (ka2Text), or none of its own. The peaks of a
+   window (v600) say it in their 2θ's head. */
+const NO_KA1 = 'no Kα₁ top of its own';
+function peakCols(f, pr, kp, { std, m, m1, sp, A, A1 }, { fmtNum }){
+  const pks=pr.peaks.filter(pk=>!pk.removed), r = winAt(kp.win, f.x), num = (v, d)=> isFinite(v) ? fmtNum(v, d) : '';
   const maxH=Math.max(...pks.map(pk=>pk.height))||1;
   // (v633: the reflections' 2θ, where the cell's shift puts them, and their CIF's)
   const tts = at => A ? A.rows.map(r=> r.refl.map(q=> fmtNum(at(q).tt, 4)).join('/')) : pks.map(()=> '');
@@ -901,24 +1056,36 @@ function peakCols(f, pr, kp, { withCorr, std, m, sp, A }, { fmtNum }){
     ...(sp ? [{h:'Peak_Species_'+f.label, v:pks.map(()=> A ? A.sp : '')}, {h:'Peak_hkl_'+f.label, v:A ? A.rows.map(r=> r.label || 'unassigned') : pks.map(()=> '')},
       {h:'Peak_hkl_2Theta_'+f.label, v:tts(q=> q)}, {h:'Peak_hkl_2Theta_CIF_'+f.label, v:tts(q=> q.cif || q)}] : []),
     {h:'Peak_RelIntensity_'+f.label, v:pks.map(pk=>fmtNum(pk.height/maxH,6))},
-    {h:'Peak_FWHM_deg_'+f.label,     v:pks.map(pk=>isFinite(pk.fwhmClassic)?fmtNum(pk.fwhmClassic,5):'')},
+    {h:'Peak_FWHM_deg_'+f.label,     v:pks.map(pk=>num(pk.fwhmClassic, 5))},
     // The standard's: each width's counting uncertainty, the Caglioti fit's weights; a sample's size.
-    std ? {h:'Peak_FWHM_sigma_deg_'+f.label, v:pks.map(pk=>isFinite(pk.fwhmSig)?fmtNum(pk.fwhmSig,5):'')}
-      : {h:'Peak_Size_nm_'+f.label,      v:pks.map(pk=>{const d=scherrerD(pk.fwhmClassic,pk.detPos,kp.K,kp.lambda);return isFinite(d)?fmtNum(d,3):'';})},
+    std ? {h:'Peak_FWHM_sigma_deg_'+f.label, v:pks.map(pk=>num(pk.fwhmSig, 5))}
+      : {h:'Peak_Size_nm_'+f.label,      v:pks.map(pk=>num(sizeOf(pk.fwhmClassic,pk.detPos,kp.K,kp.lambda,m), 3))},
   ];
-  if (withCorr) cols.push({h:'Peak_Size_corr_nm_'+f.label, v:pks.map(pk=>{const d=sizeCorr(pk.fwhmClassic,pk.detPos,kp.K,kp.lambda,m);return isFinite(d)?fmtNum(d,3):'';})});
-  return cols;
+  if (!pr.ka1Proc) return cols;
+  const lam1 = pr.lines.l1, row1 = new Map(A1 ? A1.rows.map(q=> [q.pk.src, q]) : []);
+  const tts1 = at => pks.map(pk=>{ const q = row1.get(pk); return q ? q.refl.map(o=> fmtNum(at(o).tt, 4)).join('/') : ''; });
+  return [...cols,
+    {h:'Peak_Ka1_2Theta_'+f.label, v:pks.map(pk=> pk.k1 ? fmtNum(pk.k1.pos, 6) : '')},
+    ...(sp ? [{h:'Peak_Ka1_hkl_'+f.label, v:pks.map(pk=> A1 && pk.k1 ? row1.get(pk).label || 'unassigned' : '')}, {h:'Peak_Ka1_hkl_2Theta_'+f.label, v:tts1(q=> q)},
+      {h:'Peak_Ka1_hkl_2Theta_CIF_'+f.label, v:tts1(q=> q.cif || q)}] : []),
+    {h:'Peak_Ka1_FWHM_deg_'+f.label, v:pks.map(pk=> pk.k1 ? num(pk.k1.fwhm, 5) : '')},
+    std ? {h:'Peak_Ka1_FWHM_sigma_deg_'+f.label, v:pks.map(pk=> pk.k1 ? num(pk.k1.sig, 5) : '')}
+      : {h:'Peak_Ka1_Size_nm_'+f.label, v:pks.map(pk=> pk.k1 ? num(sizeOf(pk.k1.fwhm, pk.k1.pos, kp.K, lam1, m1), 3) : '')},
+    {h:'Peak_Ka1_note_'+f.label, v:pks.map(pk=> pk.ka2Of !== undefined ? ka2Text(ka2Ref(pk, pr, A, A1)) : pk.k1 ? '' : NO_KA1)},
+  ];
 }
-// One sample's size columns, as the chart and the table give them.
+// One sample's size columns, as the chart and the table give them: the doublet's (k 'dbl'), the
+// Kα₁'s (k 'ka1', v649; to v648 the corrected sizes').
 const SIZE_COLS = ['nm', 'std_nm', 'n', 'median_nm', 'Q1_nm', 'Q3_nm'];
-const sizeCsvHead = anyStd => [...SIZE_COLS.map(c=> 'Crystallite_size_' + c), ...(anyStd ? SIZE_COLS.map(c=> 'Crystallite_size_corr_' + c) : [])];
+const sizeCsvHead = k => SIZE_COLS.map(c=> (k === 'ka1' ? 'Crystallite_size_Ka1_' : 'Crystallite_size_') + c);
 function sizeCsvCells(st, k, { fmtNum }){
   const n = st[k+'N'], b = st[k+'Box'], num = v => isFinite(v) ? fmtNum(v, 2) : '';
-  return [num(st[k+'Mean']), n > 1 ? num(st[k+'Std']) : '', String(n), b ? num(b.med) : '', b ? num(b.q1) : '', b ? num(b.q3) : ''];
+  return n === undefined ? SIZE_COLS.map(()=> '') : [num(st[k+'Mean']), n > 1 ? num(st[k+'Std']) : '', String(n), b ? num(b.med) : '', b ? num(b.q1) : '', b ? num(b.q3) : ''];
 }
 /* (v633) A sample's cell shift (A: its assignment, refinedAssign's): the cell's Δd/d and the zero
    with their sds where the shift taken fitted them, the peaks named with confidence it rests on,
-   and whether it was applied or why not (shiftWhy, the table's words); a sample of no CIF none. */
+   and whether it was applied or why not (shiftWhy, the table's words); a sample of no CIF none.
+   (v649) The Kα₁'s too, its heads after Ka1_. */
 const SHIFT_HEAD = ['Cell_shift_percent', 'Cell_shift_sd_percent', 'Zero_shift_deg', 'Zero_shift_sd_deg', 'Shift_peaks', 'Shift_status'];
 function shiftCells(A, { fmtNum }){
   const S = A && A.shift;
@@ -927,10 +1094,14 @@ function shiftCells(A, { fmtNum }){
   return [...val('c', 100), ...val('z', 1), String(S.n), S.why ? 'not applied: ' + shiftWhy(S) : 'applied'];
 }
 /* The CSVs, each named after the card (pre: "<name> - "); the standard's in one file. The
-   card's files, their processings (procs) and settings (fps), the samples' assignments
-   (asg: sampleAssign's, or null, v575; refinedAssign's, its cell's shift with it, v631), the
-   standard's model (m, or null), the Results' normalisation. */
-function csvTables(pre, { files: fs, procs: processed, fps, asg, m, norm, std }, u){
+   card's files, their processings (procs) and settings (fps), the samples' readings (pipes:
+   pipesOf's, v649: the doublet's and the Kα₁'s, each with the standard's model and its
+   assignment, refinedAssign's, its cell's shift with it; the standard's, its processing alone),
+   the Results' normalisation. (v649) Where a Kα₂ is taken off in any sample, the Kα₁'s sizes, cell
+   shift and peaks beside the doublet's (Ka1 in their heads), and each sample's lines (linesText);
+   a size is corrected for the instrument where a standard is in use (Instrument_corrected), and
+   only then (to v648 the raw and the corrected side by side). */
+function csvTables(pre, { files: fs, procs: processed, fps, pipes, norm, std }, u){
   const { maxArr, csvLine, fmtNum } = u;
   if (!fs.length || !processed.length) return [];
   if (std){
@@ -939,8 +1110,7 @@ function csvTables(pre, { files: fs, procs: processed, fps, asg, m, norm, std },
     const own = maxArr(processed[0].subtracted)||1;
     return [{name:'standard.csv', text:wideCsv([...diffractoCols(fs[0], processed[0], fps[0], own, u), ...peakCols(fs[0], processed[0], fps[0], { std: true }, u)], u)}];
   }
-  const anyStd = !!m;
-  const all = fs.map((f,k)=>k);
+  const all = fs.map((f,k)=>k), two = pipes.some(p=> p.ka1), m = pipes[0].dbl.m;
   // Normalization factors (match the results plots): local = own max, global = shared
   // max, none = 1 (the counts as they are).
   const gmaxSub = topOf(all.map(k=>maxArr(processed[k].subtracted)));
@@ -951,29 +1121,26 @@ function csvTables(pre, { files: fs, procs: processed, fps, asg, m, norm, std },
     if (cols.length) entries.push({name:pre + 'diffractograms.csv', text:wideCsv(cols, u)}); }
   // Crystallite size (classic) — per-sample summary: its species (v575; none, no CIF), its
   // sizes' mean ± std, n, and the box the chart draws (a sample with a CIF, its species'); its
-  // cell's shift (v633: shiftCells).
-  { let ct = csvLine(['Sample', 'Species', ...sizeCsvHead(anyStd), ...SHIFT_HEAD]);
+  // cell's shift (v633: shiftCells); the Kα₁'s and its lines (v649).
+  { let ct = csvLine(['Sample', 'Species', 'Instrument_corrected', ...sizeCsvHead('dbl'), ...(two ? sizeCsvHead('ka1') : []), ...SHIFT_HEAD, ...(two ? SHIFT_HEAD.map(h=> 'Ka1_' + h) : []), 'Ka2_Rachinger']);
     all.forEach(k=>{
-      const st = sampleSizes(processed[k], fps[k], m, std, u, asg[k]);
-      const row = [fs[k].label, asg[k] ? asg[k].sp : '', ...sizeCsvCells(st, 'raw', u)];
-      if (anyStd) row.push(...sizeCsvCells(st, 'corr', u));
-      ct += csvLine([...row, ...shiftCells(asg[k], u)]);
+      const { dbl: d, ka1: q } = pipes[k], st = sampleSizes(d.pr, d.fp, d.m, false, u, d.A), st1 = q ? sampleSizes(q.pr, q.fp, q.m, false, u, q.A, 'ka1') : {};
+      ct += csvLine([fs[k].label, d.A ? d.A.sp : '', m ? 'yes' : 'no', ...sizeCsvCells(st, 'dbl', u), ...(two ? sizeCsvCells(st1, 'ka1', u) : []),
+        ...shiftCells(d.A, u), ...(two ? shiftCells(q && q.A, u) : []), linesText(processed[k].lines)]);
     });
     entries.push({name:pre + 'crystallite_size.csv', text:ct}); }
   // crystallite_size_by_peak.csv — per reflection of a species (v575: its species and hkl;
   // to v574 per reflection the samples shared, matched by position, its mean 2θ): the
-  // summary over its samples, then each sample's size there (the samples with a CIF).
-  { const rows = sizeRows('peak', fs, asg, processed, fps, m, u), by = all.filter(k=> asg[k]);
+  // summary over its samples, then each sample's size there (the samples with a CIF); the Kα₁'s.
+  { const rows = sizeRows('peak', fs, pipes, u), by = all.filter(k=> pipes[k].dbl.A);
     if (rows.length){
-      let ct = csvLine(['Species', 'hkl', ...sizeCsvHead(anyStd), ...by.map(k=> 'Crystallite_size_nm_' + fs[k].label)]);
-      rows.forEach(r=>{
-        const own = by.map(k=>{ const q = r.ps.find(x=> x.k === k); return q ? fmtNum(q.raw, 2) : ''; });
-        ct += csvLine([r.species, r.hkl, ...sizeCsvCells(r, 'raw', u), ...(anyStd ? sizeCsvCells(r, 'corr', u) : []), ...own]);
-      });
+      const own = (r, key)=> by.map(k=>{ const q = r.ps.find(x=> x.k === k); return q && isFinite(q[key]) ? fmtNum(q[key], 2) : ''; });
+      let ct = csvLine(['Species', 'hkl', ...sizeCsvHead('dbl'), ...(two ? sizeCsvHead('ka1') : []), ...by.map(k=> 'Crystallite_size_nm_' + fs[k].label), ...(two ? by.map(k=> 'Crystallite_size_Ka1_nm_' + fs[k].label) : [])]);
+      rows.forEach(r=>{ ct += csvLine([r.species, r.hkl, ...sizeCsvCells(r, 'dbl', u), ...(two ? sizeCsvCells(r, 'ka1', u) : []), ...own(r, 'dbl'), ...(two ? own(r, 'ka1') : [])]); });
       entries.push({name:pre + 'crystallite_size_by_peak.csv', text:ct});
     } }
-  // peaks.csv — classic peaks of every sample, with its species and their hkl (v575).
-  { const cols=[]; all.forEach(k=>{ if (processed[k].peaks.some(pk=>!pk.removed)) cols.push(...peakCols(fs[k], processed[k], fps[k], { withCorr: anyStd, m, sp: true, A: asg[k] }, u)); });
+  // peaks.csv — classic peaks of every sample, with its species and their hkl (v575); the Kα₁'s.
+  { const cols=[]; all.forEach(k=>{ const { dbl: d, ka1: q } = pipes[k]; if (processed[k].peaks.some(pk=>!pk.removed)) cols.push(...peakCols(fs[k], processed[k], fps[k], { m: d.m, m1: q && q.m, sp: true, A: d.A, A1: q && q.A }, u)); });
     if (cols.length) entries.push({name:pre + 'peaks.csv', text:wideCsv(cols, u)}); }
   return entries;
 }
@@ -991,28 +1158,26 @@ function csvTables(pre, { files: fs, procs: processed, fps, asg, m, norm, std },
 const fieldInputs = std => std ? { smoothPts:'Smooth', snipPts:'BlWin', pkHeight:'PkHeight', pkProm:'PkProm', pkDist:'PkDist' }
   : { smoothPts:'Smooth', snipPts:'BlWin', pkHeight:'PkHeight', pkProm:'PkProm', pkDist:'PkDist', K:'K', lambda:'Lambda' };
 // Per-field shared/per-sample toggles (one segmented control per editable field): a chip's
-// id's end → its mode's key; the fields that change the sizes alone (K, λ: no processing),
-// and those of the peak search (a change of one brings its removed peaks back).
+// id's end → its mode's key; the fields that change the sizes alone (K: no processing; v649, λ
+// no more, the lines Rachinger takes off may be its tube's: linesOf), and those of the peak
+// search (a change of one brings its removed peaks back).
 const TOGGLES = { W:'win', N:'N', Bl:'blWin', H:'pkHeight', P:'pkProm', D:'pkDist', K:'K', L:'lambda' };
-const SIZE_ONLY = new Set(['K','lambda']);
+const SIZE_ONLY = new Set(['K']);
 const PEAK_SEARCH = new Set(['pkHeight','pkProm','pkDist']);
 
 // A field's value as stored (key: its setting; text: the field's, a numeric field's, textdata.js
 // fieldNum): the value typed, at least its least, none its default (to v607 a width's in °2θ
 // kept exact as written, its 4 digits shown).
 const fieldIn = (key, text)=> Math.max(FIELD_MIN[key], fieldNum(text) ?? FIELD_DEF[key]);
-/* The fields read into the store (vals: each setting's value, in the fields' order; on: the
-   baseline's box): for the sample on show (k), its own where its chip is one, else the
-   shared; with no file (n: the files), every value into the shared ones, those a file
-   loaded starts from. */
-function takeInputs(S, k, vals, on, n){
+/* The fields read into the store (vals: each setting's value, in the fields' order): for the
+   sample on show (k), its own where its chip is one, else the shared; with no file (n: the
+   files), every value into the shared ones, those a file loaded starts from. */
+function takeInputs(S, k, vals, n){
   const own = m => S.paramMode[m]!=='shared' && n > 0;
   for (const key in vals){
     if (!own(modeOf(key))) S.shared[key] = vals[key];
     else { if (!S.perParams[k]) S.perParams[k] = {}; S.perParams[k][key] = vals[key]; }
   }
-  if (!own('blWin')) S.shared.blOn = on;
-  else { if (!S.perParams[k]) S.perParams[k] = {}; S.perParams[k].blOn = on; }
 }
 // The window chosen (w: xrd-win.js's) for the sample on show (k), as a field is (takeInputs).
 function setWin(S, k, w, n){
@@ -1046,11 +1211,12 @@ function presetOf(text, values){
 /* A pattern's processing's keys (xrd-peaks.js keeps it by them): the smoothing and the
    baseline by the 2θ, the intensities and their widths (k1; to v510, in points, not the
    2θ), the peaks by those, the variance factors, the peak search and the peaks added and
-   removed by hand and the window, Partial (k2, v600). pr: its settings (fileParams); idOf: an
-   object's own number. */
-function procKeys(f, pr, manual, removed, idOf){
-  const k1 = [idOf(f.y), idOf(f.x), pr.smoothPts, pr.blOn ? pr.snipPts : 'off'].join('|');
-  return { k1, k2: [k1, idOf(f.varMul), pr.pkHeight, pr.pkProm, pr.pkDist, (manual||[]).join(), (removed||[]).join(), ...(pr.win.on ? [winKey(pr.win)] : [])].join('|') };
+   removed by hand and the window, Partial (k2, v600), and the lines Rachinger takes off (L:
+   linesOf's, v649). pr: its settings (fileParams); idOf: an object's own number. */
+function procKeys(f, pr, manual, removed, idOf, L = NO_LINES){
+  const k1 = [idOf(f.y), idOf(f.x), pr.smoothPts, pr.snipPts].join('|');
+  return { k1, k2: [k1, idOf(f.varMul), pr.pkHeight, pr.pkProm, pr.pkDist, (manual||[]).join(), (removed||[]).join(), ...(pr.win.on ? [winKey(pr.win)] : []),
+    L.on ? [L.l1, L.l2, L.r].join(',') : 'one'].join('|') };
 }
 
 /* ---- The plot: raw, smoothed, SNIP baseline, peaks (no fit), each pattern normalised to
@@ -1062,12 +1228,16 @@ const PEAK_SEL  = '#ffffff';   // white, permanent selection
 const FWHM_BASE  = '#b5292c';  // dark red, base (contrasts with the dark background)
 const FWHM_HOVER = '#ff5a5a';  // brighter red, transient hover
 const FWHM_SEL   = '#ff0000';  // pure red, permanent selection
-/* What the plot draws of pattern f and its processing pr (blOn: its baseline subtracted):
-   the raw and smoothed curves and the baseline (on a dense grid; none, off) over the
-   smoothed max mx; and the marks: each kept peak's line once (peakMarks) and its FWHM's
-   horizontal marker at half-maximum height, on the smoothed, baseline-subtracted profile
-   (fwhmMarks). u: utils.js's maxArr, linspace, interpLinear. */
-function anaOf(f, pr, blOn, { maxArr, linspace, interpLinear }){
+// (v649) The Kα₁ curve's (Rachinger's), dashed over the smoothing: a violet that reads on either
+// theme's plot, none of the curves', the peaks', the widths' or the window's colours.
+const KA1_COLOR = '#8a5cff';
+/* What the plot draws of pattern f and its processing pr: the raw and smoothed curves and the
+   baseline (on a dense grid) over the smoothed max mx; (v649) the Kα₁ curve where a Kα₂ is taken
+   off (Rachinger's, on its baseline as the smoothing is; none, null); and the marks: each kept
+   peak's line once (peakMarks) and its FWHM's horizontal marker at half-maximum height, on the
+   smoothed, baseline-subtracted profile (fwhmMarks). u: utils.js's maxArr, linspace,
+   interpLinear. */
+function anaOf(f, pr, { maxArr, linspace, interpLinear }){
   const mx = maxArr(pr.smoothed) || 1;
   const ndense = Math.min(20000, Math.max(4000, f.x.length*10));
   const dense  = linspace(f.x[0], f.x[f.x.length-1], ndense);
@@ -1084,7 +1254,8 @@ function anaOf(f, pr, blOn, { maxArr, linspace, interpLinear }){
       fwhmMarks.push({pos:pk.pos, x0:gm.xl, x1:gm.xr, y:yDisp});
     }
   }
-  return { mx, blOn, raw: f.y.map(v=>v/mx), smoothed: pr.smoothed.map(v=>v/mx), dense, base: blOn ? baseD.map(v=>v/mx) : null, peakMarks, fwhmMarks };
+  return { mx, raw: f.y.map(v=>v/mx), smoothed: pr.smoothed.map(v=>v/mx), dense, base: baseD.map(v=>v/mx),
+    ka1: pr.ka1 ? pr.ka1.map((v, j)=> (v + pr.baseline[j])/mx) : null, peakMarks, fwhmMarks };
 }
 /* The plot's ticks (v629), as the Rietveld card draws them before a refinement: the reflections
    of a sample's phase where its assignment puts them (A: sampleAssign's, at λ, as they name its
@@ -1152,7 +1323,7 @@ function stackOf(fs, curves, shown, norm, { maxArr }){
 // A size box's label: its mean ± its standard deviation (the mean alone, with none).
 const sizeLab = (v,e)=> isFinite(e) ? `${v.toFixed(1)}±${e.toFixed(1)}` : v.toFixed(1);
 /* The size chart's layout, one box per row, or a pair (rows: its samples or reflections;
-   SER: its series, each species' size and corrected, a row's its own species': seriesOf) in
+   SER: its series, each species' doublet sizes and Kα₁ ones, a row's its own species': seriesOf) in
    an svg W × H: the names (fit: utils.js barNames') under it, the room the labels over the
    boxes need (measure(text): its width in px), the boxes' half-width and offsets as the bars
    had them — capped at their sizes, shrinking to fit the per-sample spacing so many samples
@@ -1167,10 +1338,10 @@ function barLayout(rows, SER, fit, measure, W, H){
   rows.forEach(r=> seriesOf(SER, r).forEach(m=>{ if (r[m.k+'Box']) maxValW = Math.max(maxValW, measure(lab(r, m))); }));
   const mTop=15, gap=6, plotH=H-mTop-bottom, reserve=gap+maxValW+6;
   const frac = plotH>reserve ? (1-reserve/plotH) : 0.5;
-  const pxSlot = (W - 75)/(n + 1), anyCorr = SER.some(m=> m.k === 'corr');
+  const pxSlot = (W - 75)/(n + 1), pair = SER.some(m=> m.k === 'ka1');
   const sc = Math.min(1, (pxSlot*0.8)/66);   // 66 = full paired span at hw16/dx17
-  const hw = anyCorr ? 16*sc : Math.min(16, pxSlot*0.3), dx = anyCorr ? 17*sc : 0;
-  const offOf = mi => anyCorr ? (mi ? dx : -dx) : 0;
+  const hw = pair ? 16*sc : Math.min(16, pxSlot*0.3), dx = pair ? 17*sc : 0;
+  const offOf = mi => pair ? (mi ? dx : -dx) : 0;
   const under = [];
   rows.forEach((r, k)=> seriesOf(SER, r).forEach((m, mi)=>{ const b = r[m.k+'Box']; if (b) under.push({ x:k+1, dx:offOf(mi), top:boxTop(b), w:measure(lab(r, m)) }); }));
   return { n, bottom, mTop, gap, plotH, frac, hw, offOf, under };
@@ -1187,11 +1358,10 @@ const sizeDlNames = (pre, by)=> ({ csv: ['crystallite_size.csv', 'crystallite_si
 /* ---- The state S's changes ---- */
 /* A chip switched (key: its mode's) from the settings shown, cur (the sample on show's):
    to "all", every sample takes the value of the sample on show; to "one", every sample (n:
-   the files) starts from the common value, then each is changed on its own. One chip for
-   the baseline's width and its box. → the mode. */
+   the files) starts from the common value, then each is changed on its own. → the mode. */
 function switchMode(S, key, cur, n){
   const mode = S.paramMode[key]==='shared' ? 'per' : 'shared';
-  const keys = key==='blWin' ? ['snipPts', 'blOn'] : key==='N' ? ['smoothPts'] : [key];
+  const keys = key==='blWin' ? ['snipPts'] : key==='N' ? ['smoothPts'] : [key];
   S.paramMode[key] = mode;
   if (mode==='shared') keys.forEach(k=>{ S.shared[k] = cur[k]; });
   else for (let i = 0; i < n; i++){ if (!S.perParams[i]) S.perParams[i] = {}; keys.forEach(k=>{ S.perParams[i][k] = cur[k]; }); }
@@ -1267,13 +1437,13 @@ function takeState(S, t, norm){
 const showsOf = panel => panel.sel != null ? { sel: panel.sel } : null;
 function showNext(panel, v){ if (v && Number.isFinite(v.sel)) panel.sel = v.sel; }
 
-export { nearestIdx, computeBaseline, findPeaks, computeFWHM, fwhmSigma, fwhmGeom, smoothingOf, processingOf,
-  cagAt, fitCaglioti, instrModelOf, instrBetaOf, stdSpanOf, scherrerD, sizeCorr, belowInstr, sizeSummary, sampleSizes,
+export { nearestIdx, computeBaseline, findPeaks, computeFWHM, fwhmSigma, fwhmGeom, smoothingOf, LINES_WHY, linesOf, linesText, splitAt, rachinger, processingOf, ka2Ref,
+  cagAt, fitCaglioti, instrModelOf, stdModelOf, instrBetaOf, stdSpanOf, scherrerD, sizeCorr, belowInstr, sizeOf, sizeSummary, sampleSizes, pipesOf,
   CIF_COLORS, lighter, sizeSeries, seriesOf, boxTop, sizeTops, topOf,
   cifRef, cifIn, phaseOfCif, ASSIGN, assignTol, peakRefl, reflLabel, MEAN_TOL, tubeOf, kAlpha1Of, sampleAssign, SHIFT, shiftTt, shiftPoints, fitShift, shiftOf, refinedAssign, shiftParts, shiftWhy, speciesOf, sizeRows, sameCif, cifList, listIn, cifPhases, cifColors, cifColor, cifPool,
   modeDef, FIELD_DEF, sharedDef, FIELD_MIN, WIDTHS, modeOf, objOf, entryOf, newEntry, fileParams, stateOf, readState,
   csvTables,
   fieldInputs, TOGGLES, SIZE_ONLY, PEAK_SEARCH, fieldIn, takeInputs, setWin, widthHint, presetOf, procKeys,
-  PEAK_BASE, PEAK_HOVER, PEAK_SEL, FWHM_BASE, FWHM_HOVER, FWHM_SEL, anaOf, anaTicks, nearestOf, markStyles, toggled, nudge,
+  PEAK_BASE, PEAK_HOVER, PEAK_SEL, FWHM_BASE, FWHM_HOVER, FWHM_SEL, KA1_COLOR, anaOf, anaTicks, nearestOf, markStyles, toggled, nudge,
   stackShown, stackOf, sizeLab, barLayout, barYmax, sizeDlNames,
   switchMode, clearRemoved, dropPeak, slotsOf, addEntry, freshEntries, clearEntries, setCif, listCifs, takeCifs, dropCif, takeState, showsOf, showNext };

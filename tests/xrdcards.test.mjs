@@ -2,10 +2,11 @@
    - + Add peak left as its card is folded by the arrow, clicked or by Enter (the button
      off, the guide gone, no peak placed), not by a move's folds; and as the standard's
      window closes (4b);
-   - the baseline's box undone and redone, step by step, the box and the state together, in
-     both all / one modes and in the standard's window; a select undone with the focus on it;
-     Ctrl+Z with the focus still on the box just ticked (5b: the key is the history's on a
-     box, utils.js);
+   - the baseline's width undone and redone, step by step, the field and the state together, in
+     both all / one modes and in the standard's window, with no box beside it (v649: the baseline
+     always taken off, the Kα₁ curve drawn); a select undone with the focus on it; Ctrl+Z with the
+     focus still on a box just ticked, a file's in the list (5b: the key is the history's on a
+     box, utils.js; to v648 the baseline's);
    - a card an undo or a redo brings back (closed by its ×, or added) brought into view, in
      every module with cards (XRPD, DRS, GC, EPR), whole over a scrollbar along the page's foot
      (v584); not on a tab switch nor a project opened (N1);
@@ -104,14 +105,17 @@ test('4b: + Add peak is left as its card folds, and as the standard\'s window cl
   } finally { await close(); }
 });
 
-// The box on show and the state's, of the card's shared values (or the sample's own).
+// The baseline's width on show and the state's, of the card's shared values (or the sample's own);
+// (v649) no box, the baseline drawn.
 const blState = async (page, p = 'xrdA1')=>{
   const s = await moduleState(page, 'xrd');
   const sc = p === 'xrdStdA' ? s.stdPeaks : s.cards[0].states.scherrer;
   const own = sc.paramMode && sc.paramMode.blWin === 'per';
-  return { box: await page.isChecked('#' + p + 'BlOn'), win: await page.isDisabled('#' + p + 'BlWin'), state: own ? sc.perParams[s.curIdx].blOn : sc.shared.blOn };
+  assert.equal(await page.locator('#' + p + 'BlOn').count(), 0, 'no baseline box');
+  return { field: await page.inputValue('#' + p + 'BlWin'), state: own ? sc.perParams[s.curIdx].snipPts : sc.shared.snipPts };
 };
-const on = { box: true, win: false, state: true }, off = { box: false, win: true, state: false };
+const W400 = { field: '400', state: 400 }, W250 = { field: '250', state: 250 };
+const setWidth = async (page, v, p = 'xrdA1')=>{ await page.fill('#' + p + 'BlWin', v); await page.press('#' + p + 'BlWin', 'Enter'); await settle(page); };
 // The live state is the one the history holds at its index: an undo re-committed nothing.
 const inStep = page => page.evaluate(async ()=>{
   const u = await import('./utils.js'), h = u.getModuleHistory('xrd');
@@ -183,44 +187,46 @@ test('21b: a Scherrer card folded while zoomed, a file left out or removed, or a
   } finally { await close(); }
 });
 
-test('5b: the baseline box undone and redone, step by step, in all / one and in the standard\'s window', async ()=>{
+test('5b: the baseline\'s width undone and redone, step by step, in all / one and in the standard\'s window', async ()=>{
   const { page, errors, close } = await env.page();
   try {
     await openModule(page, 'xrd');
     await loadFiles(page, 'xrd', env.fx.files.xrd);
     const h0 = await history(page, 'xrd');
-    assert.deepEqual(await blState(page), on);
-    await page.click('#xrdA1BlOn'); await settle(page);
-    assert.deepEqual(await blState(page), off);
+    assert.deepEqual(await blState(page), W400);
+    // (v649) The baseline drawn, and the curve less Kα₂ (the fixture's XRDML names its two lines), its legend's entry shown.
+    assert.deepEqual([await page.locator('#xrdA1Svg path[stroke-dasharray="5,3"]').count(), await page.locator('#tab-xrd .an-card[data-an="1"] .lg-ka1:not([hidden])').count()], [1, 1]);
+    await setWidth(page, '250');
+    assert.deepEqual(await blState(page), W250);
     assert.equal((await history(page, 'xrd')).index, h0.index + 1, 'one step');
-    for (const [redo, want, idx] of [[false, on, 0], [true, off, 1], [false, on, 0], [true, off, 1]]){
+    for (const [redo, want, idx] of [[false, W400, 0], [true, W250, 1], [false, W400, 0], [true, W250, 1]]){
       await undo(page, redo);
       assert.deepEqual(await blState(page), want, (redo ? 'redo' : 'undo') + ' → ' + JSON.stringify(want));
       assert.equal((await history(page, 'xrd')).index, h0.index + idx);
       assert.ok(await inStep(page), 'the live state is the step\'s');
     }
-    // Another edit after an undo drops the redo; undone, the box as it was before it.
+    // Another edit after an undo drops the redo; undone, the width as it was before it.
     await undo(page);
     await page.fill('#xrdA1PkHeight', '7'); await page.press('#xrdA1PkHeight', 'Enter'); await settle(page);
     assert.equal((await history(page, 'xrd')).n, h0.index + 2);
     await undo(page, true);
     assert.equal((await history(page, 'xrd')).index, h0.index + 1, 'nothing to redo');
-    await page.click('#xrdA1BlOn'); await settle(page);
-    assert.deepEqual(await blState(page), off);
+    await setWidth(page, '250');
+    assert.deepEqual(await blState(page), W250);
     await undo(page);
-    assert.deepEqual(await blState(page), on);
+    assert.deepEqual(await blState(page), W400);
     assert.equal(await page.inputValue('#xrdA1PkHeight'), '7');
     await undo(page);
     assert.equal(await page.inputValue('#xrdA1PkHeight'), '5');
-    assert.deepEqual(await blState(page), on);
-    // One per sample: the sample's own box.
+    assert.deepEqual(await blState(page), W400);
+    // One per sample: the sample's own width.
     await page.click('#xrdA1ModeBl'); await settle(page);
-    await page.click('#xrdA1BlOn'); await settle(page);
-    assert.deepEqual(await blState(page), off);
+    await setWidth(page, '250');
+    assert.deepEqual(await blState(page), W250);
     await undo(page);
-    assert.deepEqual(await blState(page), on);
+    assert.deepEqual(await blState(page), W400);
     await undo(page, true);
-    assert.deepEqual(await blState(page), off);
+    assert.deepEqual(await blState(page), W250);
     assert.ok(await inStep(page));
     // A select keeps the focus as a box does: undone with the focus on it.
     await page.focus('#xrdA1Norm');
@@ -228,35 +234,41 @@ test('5b: the baseline box undone and redone, step by step, in all / one and in 
     assert.equal(await page.evaluate(()=> document.activeElement.id), 'xrdA1Norm');
     await page.keyboard.press('Control+z'); await settle(page);
     assert.equal(await page.inputValue('#xrdA1Norm'), 'global', 'the select undone with the focus on it');
-    // The standard's window, its own box.
+    // The standard's window, its own width.
     await page.click('#xrdA1Std');
     await page.setInputFiles('#xrdStdPeaksFiles', env.fx.std);
     await page.waitForSelector('#xrdStdPeaks .xrd-std-name'); await settle(page);
-    assert.deepEqual(await blState(page, 'xrdStdA'), on);
-    await page.click('#xrdStdABlOn'); await settle(page);
-    assert.deepEqual(await blState(page, 'xrdStdA'), off);
+    assert.deepEqual(await blState(page, 'xrdStdA'), W400);
+    await setWidth(page, '250', 'xrdStdA');
+    assert.deepEqual(await blState(page, 'xrdStdA'), W250);
     await undo(page);
-    assert.deepEqual(await blState(page, 'xrdStdA'), on);
+    assert.deepEqual(await blState(page, 'xrdStdA'), W400);
     await undo(page, true);
-    assert.deepEqual(await blState(page, 'xrdStdA'), off);
+    assert.deepEqual(await blState(page, 'xrdStdA'), W250);
     assert.ok(await inStep(page));
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });
 
-// Clicked, a box keeps the focus. A box has no undo of its own, so Ctrl+Z is the history's
-// (up to v499 utils.js left it to any INPUT with the focus, and nothing happened).
+// A box has no undo of its own, so Ctrl+Z is the history's with the focus on one (up to v499
+// utils.js left it to any INPUT with the focus, and nothing happened): a file's in the list,
+// clicked, the focus on it (the list drawn again; v649: to v648 the Scherrer card's baseline box,
+// gone, which kept the focus clicked).
 test('5b: Ctrl+Z at once, the focus still on the box just clicked', async ()=>{
   const { page, errors, close } = await env.page();
   try {
     await openModule(page, 'xrd');
     await loadFiles(page, 'xrd', env.fx.files.xrd);
-    await page.click('#xrdA1BlOn'); await settle(page);
-    assert.equal(await page.evaluate(()=> document.activeElement.id), 'xrdA1BlOn');
+    const box = ()=> page.locator('#xrdFileTableWrap .file-incl').nth(1);
+    await box().click(); await settle(page);
+    await box().focus();
+    assert.equal(await box().evaluate(e=> e === document.activeElement), true);
+    assert.equal(await box().isChecked(), false);
     await page.keyboard.press('Control+z'); await settle(page);
-    assert.deepEqual(await blState(page), on, 'undone with the focus on the box');
+    assert.equal(await box().isChecked(), true, 'undone with the focus on the box');
+    await box().focus();
     await page.keyboard.press('Control+y'); await settle(page);
-    assert.deepEqual(await blState(page), off, 'redone with the focus on the box');
+    assert.equal(await box().isChecked(), false, 'redone with the focus on the box');
     assert.deepEqual(errors, []);
   } finally { await close(); }
 });

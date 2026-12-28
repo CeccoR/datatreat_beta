@@ -56,7 +56,7 @@ after(()=> env && env.close());
 const P = '#xrdA1';
 // The table's head and its rows' cells; the card's state.
 const table = page => page.$eval(P + 'PeakTableWrap', w=> ({ head: [...w.querySelectorAll('th')].map(t=> t.textContent), rows: [...w.querySelectorAll('.peak-row')].map(r=> [...r.cells].map(c=> c.textContent)),
-  rule: (w.querySelector('.xrd-hkl-rule') || {}).textContent || null }));
+  rule: (w.querySelector('.xrd-hkl-rule') || {}).textContent || null, ka2: [...w.querySelectorAll('.xrd-ka2')].map(c=> c.textContent) }));
 /* The card's CIFs (v606): its rows, each its formula (v617, None first), "●" after it where its
    round button is on (the sample on show's), "(off)" where it is disabled; which of the list, the
    drop zone and + CIF are on show. */
@@ -69,6 +69,8 @@ const shown = async page => ((await cifs(page)).rows.find(r=> r.endsWith(' ●')
 const scherrer = async page => (await moduleState(page, 'xrd')).cards[0].states.scherrer;
 const cifFiles = async page => (await scherrer(page)).cif.map(q=> q && q.file);
 // The size chart: its legend, its names under it, its boxes' colours and least height (px), the note under it.
+// (v649: each species' series without and with Rachinger, the fixture's XRDML naming its Kα₂)
+const TWO = ['SrTiO3, without Rachinger', 'SrTiO3, with Rachinger (Kα₁)', 'BaTiO3, without Rachinger', 'BaTiO3, with Rachinger (Kα₁)'];
 const chart = page => page.evaluate(p=>{
   const svg = document.querySelector(p + 'SizeBarSvg'), wrap = svg.closest('.plot-wrap'), rects = [...svg.querySelectorAll('rect')].filter(r=> /^#/.test(r.getAttribute('fill')));
   return { shown: wrap.style.display !== 'none', legend: [...document.querySelectorAll(p + 'SizeBarLegend span')].map(s=> s.textContent),
@@ -137,22 +139,29 @@ test('a CIF a sample, chosen in the card\'s list (v606), None at its top (v617):
     assert.deepEqual([t.head.includes('hkl'), t.rows.length, t.rule, await shown(page)], [false, 7, null, 'None']);
     assert.deepEqual(await cifFiles(page), ['SrTiO3.cif', 'BaTiO3_tetra.cif', null]);
     let c = await chart(page);
-    assert.deepEqual([c.shown, c.legend, c.names, c.boxes, c.note, c.chips], [true, ['SrTiO3', 'BaTiO3'], ['s00', 's01'], ['#e05f8a', '#2bb5a8'], 'Not charted, no CIF: s02.', ['sample', 'peak']]);
+    // (v649: the fixture's XRDML naming its Kα₂, each sample two boxes, without and with Rachinger,
+    // the second lighter)
+    assert.deepEqual([c.shown, c.legend, c.names, c.boxes, c.note, c.chips], [true, TWO, ['s00', 's01'], ['#e05f8a', '#eea7bf', '#2bb5a8', '#8ad6cf'], 'Not charted, no CIF: s02.', ['sample', 'peak']]);
     assert.ok(c.least >= 6.5, `a box of several sizes, at least the mean's cross tall: ${c.least}`);
     // By peak: a box per species' reflection, over its samples (one each here): each seen in
     // its colour, its name its hkl alone, whole (v576); its species its colour's, in the legend.
     await page.click(P + 'SizeBy [data-size-by="peak"]'); await settle(page);
     c = await chart(page);
     const TET_HKL = TET, byPeak = [...HKL.map(h=> 'SrTiO3 ' + h), ...TET_HKL.map(h=> 'BaTiO3 ' + h)];
-    assert.deepEqual(c.names, [...HKL, ...TET_HKL]);
-    assert.deepEqual([c.legend, c.boxes, c.least >= 6.5], [['SrTiO3', 'BaTiO3'], [...HKL.map(()=> '#e05f8a'), ...TET_HKL.map(()=> '#2bb5a8')], true], `one sample a box, seen: ${c.least} px`);
+    // (v649: the tetragonal CIF on s01's cubic pattern, its last peak's Kα₁ 2θ and narrower width
+    // name (301)/(310) alone, where its doublet's top and width take (103) too: a row each, a box
+    // each, the doublet's and the Kα₁'s; 15 rows of pairs, narrower boxes, the mean's cross a
+    // box of one size is as tall as smaller with them, 5 px at least)
+    assert.deepEqual(c.names, [...HKL, ...TET_HKL, '(301)/(310)']);
+    assert.deepEqual([c.legend, c.boxes, c.least >= 5], [TWO, [...HKL.flatMap(()=> ['#e05f8a', '#eea7bf']), ...TET_HKL.slice(0, -1).flatMap(()=> ['#2bb5a8', '#8ad6cf']), '#2bb5a8', '#8ad6cf'], true], `one sample two boxes, seen: ${c.least} px`);
     // The CSVs: the species and hkl of each peak, the sizes by species and hkl.
     const z = filesOf(await download(page, ()=> page.click('.proj-csv')));
     const pk = z['peaks.csv'], colOf = h => pk.slice(1).map(r=> r[pk[0].indexOf(h)]).filter(v=> v !== '');
     assert.deepEqual([colOf('Peak_hkl_s00'), colOf('Peak_hkl_s01').slice(0, 2), colOf('Peak_Species_s01')[0], colOf('Peak_hkl_s02'), colOf('Peak_Species_s02')], [HKL, TET.slice(0, 2), 'BaTiO3', [], []]);
     assert.deepEqual(z['crystallite_size.csv'].map(r=> r.slice(0, 2)), [['Sample', 'Species'], ['s00', 'SrTiO3'], ['s01', 'BaTiO3'], ['s02', '']]);
     const bp = z['crystallite_size_by_peak.csv'];
-    assert.deepEqual([bp[0].slice(0, 3), bp[0].slice(-2), bp.slice(1).map(r=> r[0] + ' ' + r[1])], [['Species', 'hkl', 'Crystallite_size_nm'], ['Crystallite_size_nm_s00', 'Crystallite_size_nm_s01'], byPeak]);
+    // (v649: each sample's Kα₁ size after its doublet's, the Kα₁ peaks' own row among them)
+    assert.deepEqual([bp[0].slice(0, 3), bp[0].slice(-4), bp.slice(1).map(r=> r[0] + ' ' + r[1])], [['Species', 'hkl', 'Crystallite_size_nm'], ['Crystallite_size_nm_s00', 'Crystallite_size_nm_s01', 'Crystallite_size_Ka1_nm_s00', 'Crystallite_size_Ka1_nm_s01'], [...byPeak, 'BaTiO3 (301)/(310)']]);
     // s02 given s00's CIF by its round button.
     await choose(page, 'SrTiO₃');
     assert.deepEqual([(await table(page)).rows.map(r=> r[2]).filter(h=> h !== 'unassigned').length > 0, await cifFiles(page), (await cifs(page)).rows], [true, ['SrTiO3.cif', 'BaTiO3_tetra.cif', 'SrTiO3.cif'], ['None', 'SrTiO₃ ●', 'BaTiO₃']]);
@@ -207,7 +216,7 @@ test('a CIF a sample, chosen in the card\'s list (v606), None at its top (v617):
       assert.deepEqual([(await table(page)).rows.map(r=> r[2]), await shown(page)], [want, on]);
     }
     c = await chart(page);
-    assert.deepEqual([c.legend, c.note, c.chips, c.names.length], [['SrTiO3', 'BaTiO3'], 'Not charted, no CIF: s02.', ['sample', 'peak'], 14], 'by peak, as it was left');
+    assert.deepEqual([c.legend, c.note, c.chips, c.names.length], [TWO, 'Not charted, no CIF: s02.', ['sample', 'peak'], 15], 'by peak, as it was left');
     assert.deepEqual(errors, []); assert.deepEqual(await csp(), []);
   } finally { await close(); }
 });
@@ -240,7 +249,7 @@ test('an older version\'s project: no CIF, its peaks not grouped, not charted, n
     // A CIF added into the empty list: every sample's, charted (v617); undone, none.
     await addCif(page, env.fx.cif);
     c = await chart(page);
-    assert.deepEqual([await note(page), c.shown, c.legend, c.note, await cifFiles(page)], [[], true, ['SrTiO3'], '', ['SrTiO3.cif', 'SrTiO3.cif', 'SrTiO3.cif']]);
+    assert.deepEqual([await note(page), c.shown, c.legend, c.note, await cifFiles(page)], [[], true, TWO.slice(0, 2), '', ['SrTiO3.cif', 'SrTiO3.cif', 'SrTiO3.cif']]);
     await undo(page);
     assert.deepEqual([await cifFiles(page), (await chart(page)).note, await note(page), (await cifs(page)).rows], [[null, null, null], 'Not charted, no CIF: s00, s01, s02.', [], []]);
     // A CIF that cannot be read: said under the list, nothing chosen.
@@ -375,7 +384,9 @@ test('Kα2 peaks resolved: each peak as any other, unassigned where no line at �
     assert.ok(Math.abs(said - mean) < 0.1, `the mean ${said}, the assigned peaks' ${mean}`);
     await page.click(P + 'SizeBy [data-size-by="peak"]'); await settle(page);
     const c = await chart(page);
-    assert.deepEqual([c.names, c.boxes.length, c.least >= 6.5], [['(331)', '(420)', '(421)', '(332)'], 4, true]);
+    // (v649: two boxes a reflection, without and with Rachinger; the Kα₂ peaks, marked, in neither Kα₁ box)
+    assert.deepEqual([c.names, c.boxes.length, c.least >= 6.5], [['(331)', '(420)', '(421)', '(332)'], 8, true]);
+    assert.deepEqual(t.ka2, ['Kα₂ of (331)', 'Kα₂ of (420)', 'Kα₂ of (421)', 'Kα₂ of (332)'], 'the Kα₂ peaks marked in the Kα₁ columns');
     const z = filesOf(await download(page, ()=> page.click('.proj-csv')));
     const pk = z['peaks.csv'];
     assert.deepEqual(pk.slice(1).map(r=> r[pk[0].indexOf('Peak_hkl_hi')]).filter(v=> v !== ''), HI);

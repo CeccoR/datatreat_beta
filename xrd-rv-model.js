@@ -352,6 +352,14 @@ const instrs = new WeakMap();
 const bytesIn = f => f.rawBytes instanceof Uint8Array && f.rawBytes.length ? f.rawBytes : null;
 const bytesHeld = f => !!bytesIn(f);
 function instrOf(f){
+  const ins = instrRead(f);
+  if (bytesIn(f) && !(isObj(f.instr) && f.instr.text)) f.instr = ins;
+  return ins;
+}
+/* The same, kept by the bytes alone, the file's record left as it is (v649: the Scherrer card's
+   lines, xrd-peaks.js, which change no record: a file the Rietveld card never showed holds no
+   instrument, as before). */
+function instrRead(f){
   const b = bytesIn(f);
   if (!b || (isObj(f.instr) && f.instr.text)) return f.instr || null;
   const k = Number.isInteger(f.meas) && f.meas > 0 ? f.meas : 0;
@@ -364,8 +372,7 @@ function instrOf(f){
     if (ins && k) ins.meas = k;
     m.set(k, ins || null);
   }
-  f.instr = m.get(k);
-  return f.instr;
+  return m.get(k);
 }
 /* A message of a reading or of a result as the page says it: { kind, text } (xrd-math.js MSG,
    v572), and a key where the results say it apart (xrd-rv-html.js). A project read in may hold
@@ -1196,7 +1203,7 @@ function nextInto(S, v){
 export { PHASE_COLORS, prepPhase, textKey, prepOf, readCifs, cellKey, MODES, MODE, siteList, listOf, depOf, defSettings, stdSettings, cleanSettings, engineOf,
   HOLD_KEYS, HOLD_DEFAULT, START_RULE, FIT_DEF, FITS, FIT, fitTxt, readFit, cleanFit, formulaOf,
   SIZE_KINDS, hklShow, hklPlain, hklRuns, plotRuns,
-  instrOf, bytesHeld, LAB6_ID, LAB6_LOTS, LOT_DEF, lotOf, lotCell, lab6Cif, lab6Name, lab6File, lab6Prep, lab6Of, current, sameStale, recomputingText, irfOf, sameIrf, lastUnusable, payloadFor, resultRecord, recomputedRecord,
+  instrOf, instrRead, bytesHeld, LAB6_ID, LAB6_LOTS, LOT_DEF, lotOf, lotCell, lab6Cif, lab6Name, lab6File, lab6Prep, lab6Of, current, sameStale, recomputingText, irfOf, sameIrf, lastUnusable, payloadFor, resultRecord, recomputedRecord,
   resultPhases, curvesFrom, evalPayload, exactJson, scanRange, phaseReflections, tickRows, groupTicks,
   sizesOf, sizeKinds, sizeMarks, fitUsed, csvTables, rowsFor, fitShown, naOf, autoInvOf, fitRefusal, stateOf, readState, resultsOf,
   idOf, resKey, curveKey, allPhases, stdPhase, phasesFor, locked, newPhase, dropPhase, keepLoaded, holdWith, fitNoteText, modeTitle, settingsKeyOf, fitEntry,

@@ -97,7 +97,8 @@ test('the hkl ticks of a sample\'s CIF on its plot, as the Rietveld card draws i
     assert.equal(sto.length, 10);
     assert.deepEqual(s.rows.map(g=> ({ ...g, tt: ttOf(g) })), [{ key: 'ticks/SrTiO3', name: 'SrTiO3', color: '#e05f8a', width: 1.2, tt: sto, y: s.rows[0].y }]);
     assert.deepEqual([s.rows[0].y.map(r9), r9(s.range[2]), s.range[3], s.drawn], [[-0.065, -0.02], -0.105, 1.1, [10]], 'under the pattern (0 to 1), the range down to its foot, every tick drawn');
-    assert.deepEqual([s.legend, await keys(page), await boxes(page)], [[['SrTiO3', 'background:#e05f8a']], [['SrTiO₃', 'background:#e05f8a']], ['#e05f8a']], 'named in the legend; its colour the list key\'s and the size chart\'s');
+    // (v649: the size chart's Kα₁ boxes, Rachinger's, its lighter one beside it)
+    assert.deepEqual([s.legend, await keys(page), await boxes(page)], [[['SrTiO3', 'background:#e05f8a']], [['SrTiO₃', 'background:#e05f8a']], ['#e05f8a', '#eea7bf']], 'named in the legend; its colour the list key\'s and the size chart\'s');
     assert.deepEqual(await overPeaks(page, P), { layer: true, peaks: 7, after: true }, 'over the peaks\' lines');
     // In the plot's SVG download (which empties the overlay): the ticks there, in their colour.
     await page.evaluate(()=> import('./utils.js').then(u=>{ u.settings.plotFmt = 'svg'; }));
@@ -125,7 +126,7 @@ test('the hkl ticks of a sample\'s CIF on its plot, as the Rietveld card draws i
     const tet = want(TETRA_CIF, 'BaTiO3_tetra.cif', 1.540598, scan);
     assert.deepEqual([s.rows.map(g=> [g.name, g.color, ttOf(g)]), s.legend, s.view.slice(0, 2), r9(s.range[2])], [[['BaTiO3', '#2bb5a8', tet]], [['BaTiO3', 'background:#2bb5a8']], [30, 50], -0.105]);
     assert.ok(tet.length > sto.length);
-    assert.deepEqual([await keys(page), await boxes(page)], [[['SrTiO₃', 'background:#e05f8a'], ['BaTiO₃', 'background:#2bb5a8']], ['#2bb5a8', '#e05f8a']], 'each its colour in the list, on the ticks, in the chart');
+    assert.deepEqual([await keys(page), await boxes(page)], [[['SrTiO₃', 'background:#e05f8a'], ['BaTiO₃', 'background:#2bb5a8']], ['#2bb5a8', '#8ad6cf', '#e05f8a', '#eea7bf']], 'each its colour in the list, on the ticks, in the chart');
     // None: no tick, the legend's entry gone, the height back to the pattern's, the 2θ zoom kept.
     await choose(page, 'None');
     s = await plotOf(page, P);

@@ -95,6 +95,19 @@ const DEF = M.fileParams({}, M.modeDef(false), M.sharedDef(false));
 // The widths v511–v607 took by default, 0.25° (the standard's none) and 5° across, as points at
 // a pattern's step (v608: the widths in points): its analysis as those versions gave it.
 const degWidths = (x, std = false)=> ({ smoothPts: (std ? 0 : 0.25)/meanStep(x), snipPts: 5/meanStep(x) });
+/* (v649) The samples' readings as the card hands them on (pipesOf: the doublet's and, where a Kα₂
+   is taken off, the Kα₁'s), from their processings, settings, the standard's model and the
+   assignments (asg1: the Kα₁'s); the CSVs, the sizes' rows and a sample's table from them, as the
+   card makes them (a processing made with no lines, as to v648: the doublet's alone). */
+const pipes = (procs, fps, m, asg = [], asg1 = [])=> procs.map((pr, k)=> M.pipesOf(pr, fps[k], m, asg[k] || null, asg1[k] || null));
+const tables = (pre, o)=> M.csvTables(pre, { ...o, pipes: o.std ? [] : pipes(o.procs, o.fps, o.m, o.asg, o.asg1) }, U);
+const sizeRowsOf = (by, fs, A, procs, fps, m, A1)=> M.sizeRows(by, fs, pipes(procs, fps, m, A, A1), U);
+function tableOf(pks, pr, { std = false, m = null, fp, picked = null, A = null, A1 = null }){
+  const P = M.pipesOf(pr, fp, m, A, A1), q = P.ka1;
+  return H.peakTableHtml(pks, { std, fp, picked, A, pr, P, st: std ? null : M.sampleSizes(pr, fp, m, false, U, A), st1: std || !q ? null : M.sampleSizes(q.pr, q.fp, q.m, false, U, A1, 'ka1') }, U);
+}
+// A table less its line of the lines Rachinger takes off (v649), as to v648.
+const noLines = t => t.replace(/<p class="txt-meta xrd-lines">[^<]*<\/p>/, '');
 
 test('the peak search, the half-maximum FWHM and the marker, the width\'s counting uncertainty', ()=>{
   const x = axis(10, 0.01, 3001);
@@ -179,14 +192,15 @@ test('a pattern processed as the card does: the smoothing and baseline, the peak
   assert.deepEqual(sm.snip, M.computeBaseline(x, sm.smoothed, 100*st));
   assert.deepEqual(sm.detSub, sm.smoothed.map((v, i)=> Math.max(0, v - sm.snip[i])));
   near(sm.snip[500], 200 - 2*x[500], 1, 'the baseline under the first peak: the slope');
-  // The box unticked: no baseline, the pattern read from zero.
-  const off = M.smoothingOf(x, y, { ...pr, blOn: false });
-  assert.ok(off.snip.every(v=> v === 0) && off.detSub.every((v, i)=> v === Math.max(0, off.smoothed[i])));
+  // (v649) Always taken off: a setting of v463–v648's box, off, changes nothing.
+  assert.deepEqual(M.smoothingOf(x, y, { ...pr, blOn: false }), sm);
   // Found, and with peaks added and removed: a manual one at 35 and its position that is no
   // number skipped (to v473 an add could store one), the detected one at 40 removed (within
   // min(0.1, 0.45·pkDist) of its position), and a manual one on it stays.
   const p0 = M.processingOf(f, sm, pr, [], [], U);
-  assert.deepEqual(Object.keys(p0), ['smoothed', 'baseline', 'snip', 'subtracted', 'peaks']);
+  assert.deepEqual(Object.keys(p0), ['smoothed', 'baseline', 'snip', 'subtracted', 'peaks', 'lines', 'ka1', 'ka1Proc']);
+  // (v649: no lines given, none known: no Kα₂ taken off)
+  assert.deepEqual([p0.lines, p0.ka1, p0.ka1Proc, p0.peaks.some(pk=> 'k1' in pk)], [{ on: false, why: 'none' }, null, null, false]);
   assert.ok(p0.smoothed === sm.smoothed && p0.baseline === sm.snip && p0.snip === sm.snip && p0.subtracted === sm.detSub);
   assert.deepEqual(p0.peaks.map(pk=> [pk.pos, pk.detPos, pk.removed, !!pk.manual]), [[30, 30, false, false], [40, 40, false, false]]);
   for (const pk of p0.peaks){
@@ -243,80 +257,92 @@ test('the Caglioti fit, the instrumental width from it or between the peaks, Sch
 });
 
 test('the sizes summarised: a sample\'s, by reflection; the chart\'s series', ()=>{
-  const s = M.sizeSummary([10, 12, 14, 30], [], false, true, U);
-  assert.deepEqual(s, { isStd: false, showCorr: true, rawN: 4, rawMean: 16.5, rawStd: U.stdArr([10, 12, 14, 30]), rawBox: U.boxStats([10, 12, 14, 30]), rawVals: [10, 12, 14, 30],
-    corrN: 0, corrMean: NaN, corrStd: NaN, corrBox: null, corrVals: [] });
-  near(s.rawStd, Math.sqrt(((6.5**2) + (4.5**2) + (2.5**2) + (13.5**2))/3), 1e-12, 'the std over n − 1');
-  // A sample's: its kept peaks' sizes, raw and corrected; those narrower than the instrument,
-  // and those beyond the standard's peaks by more than their width, counted.
+  const s = M.sizeSummary([10, 12, 14, 30], 'dbl', U);
+  assert.deepEqual(s, { dblN: 4, dblMean: 16.5, dblStd: U.stdArr([10, 12, 14, 30]), dblBox: U.boxStats([10, 12, 14, 30]), dblVals: [10, 12, 14, 30] });
+  near(s.dblStd, Math.sqrt(((6.5**2) + (4.5**2) + (2.5**2) + (13.5**2))/3), 1e-12, 'the std over n − 1');
+  assert.deepEqual(M.sizeSummary([], 'ka1', U), { ka1N: 0, ka1Mean: NaN, ka1Std: NaN, ka1Box: null, ka1Vals: [] });
+  // A sample's: its kept peaks' sizes, corrected where a standard is in use and only then (v649:
+  // to v648 raw and corrected side by side); those narrower than the instrument (no size), and
+  // those beyond the standard's peaks by more than their width, counted.
   const m = M.instrModelOf([{ pos: 30, fwhm: 0.1, fwhmSig: 0.01 }, { pos: 50, fwhm: 0.15, fwhmSig: 0.01 }]);
   const pk = (detPos, w, o)=> ({ pos: detPos, detPos, fwhmClassic: w, ...o });
   const pr = { peaks: [pk(32, 0.3), pk(40, 0.12), pk(60, 0.4), pk(45, 0.3, { removed: true }), pk(47, NaN)] };
   const fp = { K: 0.9, lambda: 1.540598 };
   const st = M.sampleSizes(pr, fp, m, false, U);
-  assert.deepEqual(st.rawVals, [32, 40, 60].map((tt, i)=> M.scherrerD([0.3, 0.12, 0.4][i], tt, 0.9, 1.540598)));
-  assert.deepEqual(st.corrVals, [32, 40, 60].map((tt, i)=> M.sizeCorr([0.3, 0.12, 0.4][i], tt, 0.9, 1.540598, m)).filter(Number.isFinite), 'the one narrower than the instrument has none');
-  assert.deepEqual([st.below, st.outside, st.span, st.showCorr], [1, 1, [29.9, 50.15, 30, 50], true]);
+  assert.deepEqual(st.dblVals, [32, 40, 60].map((tt, i)=> M.sizeCorr([0.3, 0.12, 0.4][i], tt, 0.9, 1.540598, m)).filter(Number.isFinite), 'the one narrower than the instrument has none');
+  assert.deepEqual([st.dblBelow, st.dblOutside, st.dblSpan], [1, 1, [29.9, 50.15, 30, 50]]);
+  assert.deepEqual([M.sizeOf(0.3, 32, 0.9, 1.540598, m), M.sizeOf(0.3, 32, 0.9, 1.540598, null)], [M.sizeCorr(0.3, 32, 0.9, 1.540598, m), M.scherrerD(0.3, 32, 0.9, 1.540598)]);
   const none = M.sampleSizes(pr, fp, null, false, U);
-  assert.deepEqual([none.rawN, none.corrN, none.below, none.outside, none.span, none.showCorr], [3, 0, 0, 0, null, false]);
-  assert.equal(M.sampleSizes(undefined, fp, null, false, U).rawN, 0, 'no processing: nothing');
+  assert.deepEqual(none.dblVals, [32, 40, 60].map((tt, i)=> M.scherrerD([0.3, 0.12, 0.4][i], tt, 0.9, 1.540598)));
+  assert.deepEqual([none.dblN, none.dblBelow, none.dblOutside, none.dblSpan], [3, 0, 0, null]);
+  assert.equal(M.sampleSizes(undefined, fp, null, false, U).dblN, 0, 'no processing: nothing');
+  assert.deepEqual(Object.keys(M.sampleSizes(pr, fp, null, false, U, null, 'ka1')), ['ka1N', 'ka1Mean', 'ka1Std', 'ka1Box', 'ka1Vals', 'ka1Below', 'ka1Outside', 'ka1Span'], 'the Kα₁\'s under its own keys');
   // With a CIF (v575): its assigned peaks alone, the unassigned one (40°) left out.
   const asg = (sp, p, labels)=> ({ sp, rows: p.peaks.filter(q=> !q.removed).map((q, i)=> ({ pk: q, refl: labels[i] ? [{ tt: q.detPos, hkl: [1, 0, 0] }] : [], label: labels[i] || '' })) });
-  const sa = M.sampleSizes(pr, fp, m, false, U, asg('X', pr, ['(100)', '', '(200)', '(111)']));
-  assert.deepEqual(sa.rawVals, [st.rawVals[0], st.rawVals[2]]);
-  assert.deepEqual([sa.below, sa.outside], [0, 1], 'the one narrower than the instrument was the unassigned one');
+  const sa = M.sampleSizes(pr, fp, null, false, U, asg('X', pr, ['(100)', '', '(200)', '(111)']));
+  assert.deepEqual(sa.dblVals, [none.dblVals[0], none.dblVals[2]]);
+  assert.deepEqual([M.sampleSizes(pr, fp, m, false, U, asg('X', pr, ['(100)', '', '(200)', '(111)'])).dblBelow, sa.dblOutside], [0, 0], 'the one narrower than the instrument was the unassigned one');
   // By sample and by peak (v575; to v574 the samples' peaks matched by position): the samples
   // with a CIF, each its species; by peak, each species' reflections in the species' order
   // then in 2θ, over the samples that have them, a sample's two peaks there their mean.
   const procs = [{ peaks: [pk(30, 0.2), pk(40, 0.2), pk(50, 0.3)] }, { peaks: [pk(30.15, 0.2), pk(50.2, 0.3)] }, { peaks: [pk(30.05, 0.2), pk(49.9, 0.3), pk(49.95, 0.32)] }, { peaks: [pk(35, 0.3)] }];
   const A = [asg('Y', procs[0], ['(110)', '', '(200)']), null, asg('X', procs[2], ['(111)', '(220)', '(220)']), asg('Y', procs[3], ['(111)'])];
-  const fs4 = ['a', 'b', 'c', 'd'].map(l=> ({ name: l + '.xrdml', label: l }));
+  const fs4 = ['a', 'b', 'c', 'd'].map(l=> ({ name: l + '.xrdml', label: l })), F4 = [fp, fp, fp, fp];
   assert.deepEqual(M.speciesOf(A), ['Y', 'X']);
-  const bs = M.sizeRows('sample', fs4, A, procs, [fp, fp, fp, fp], null, U);
-  assert.deepEqual(bs.map(r=> [r.label, r.sp, r.species, r.rawN]), [['a', 0, 'Y', 2], ['c', 1, 'X', 3], ['d', 0, 'Y', 1]], 'b, with no CIF, left out');
-  const D = (b, tt)=> M.scherrerD(b, tt, 0.9, 1.540598), bp = M.sizeRows('peak', fs4, A, procs, [fp, fp, fp, fp], m, U);
+  const bs = sizeRowsOf('sample', fs4, A, procs, F4, null);
+  assert.deepEqual(bs.map(r=> [r.label, r.sp, r.species, r.dblN, 'ka1N' in r]), [['a', 0, 'Y', 2, false], ['c', 1, 'X', 3, false], ['d', 0, 'Y', 1, false]], 'b, with no CIF, left out; no Kα₁ where none is read');
+  const D = (b, tt)=> M.scherrerD(b, tt, 0.9, 1.540598), bp = sizeRowsOf('peak', fs4, A, procs, F4, null);
   // (v576) Each its hkl alone under the chart, two species or one: its species its series',
   // its name the whole (to v575 "Y (110)" with two species, cut in the middle where long).
-  assert.deepEqual(bp.map(r=> [r.name, r.label, r.sp, r.hkl, r.ps.map(q=> q.k), r.rawN, r.showCorr]), [['Y (110)', '(110)', 0, '(110)', [0], 1, true], ['Y (111)', '(111)', 0, '(111)', [3], 1, true],
-    ['Y (200)', '(200)', 0, '(200)', [0], 1, true], ['X (111)', '(111)', 1, '(111)', [2], 1, true], ['X (220)', '(220)', 1, '(220)', [2], 1, true]]);
-  assert.deepEqual(bp[4].ps[0].raw, (D(0.3, 49.9) + D(0.32, 49.95))/2, 'two peaks of a sample on one reflection: their mean');
-  assert.deepEqual(M.sizeRows('peak', fs4, [A[0], null, null, A[3]], procs, [fp, fp, fp, fp], null, U).map(r=> r.label), ['(110)', '(111)', '(200)'], 'one species: the hkl alone, as ever');
-  assert.deepEqual([M.sizeRows('peak', fs4, [null, null, null, null], procs, [fp, fp, fp, fp], null, U), M.sizeRows('sample', fs4, [null, null, null, null], procs, [fp, fp, fp, fp], null, U)], [[], []]);
-  // The chart: a series a species, in its colour, and its corrected sizes in a lighter one;
-  // each box's top its whisker or an outlier above, of its own species' series.
+  assert.deepEqual(bp.map(r=> [r.name, r.label, r.sp, r.hkl, r.ps.map(q=> q.k), r.dblN, r.ka1N]), [['Y (110)', '(110)', 0, '(110)', [0], 1, 0], ['Y (111)', '(111)', 0, '(111)', [3], 1, 0],
+    ['Y (200)', '(200)', 0, '(200)', [0], 1, 0], ['X (111)', '(111)', 1, '(111)', [2], 1, 0], ['X (220)', '(220)', 1, '(220)', [2], 1, 0]]);
+  assert.deepEqual(bp[4].ps[0], { k: 2, dbl: (D(0.3, 49.9) + D(0.32, 49.95))/2, ka1: NaN }, 'two peaks of a sample on one reflection: their mean');
+  assert.deepEqual(sizeRowsOf('peak', fs4, [A[0], null, null, A[3]], procs, F4, null).map(r=> r.label), ['(110)', '(111)', '(200)'], 'one species: the hkl alone, as ever');
+  assert.deepEqual([sizeRowsOf('peak', fs4, [null, null, null, null], procs, F4, null), sizeRowsOf('sample', fs4, [null, null, null, null], procs, F4, null)], [[], []]);
+  // (v649) The Kα₁'s beside: a sample's Kα₁ peaks (its processing's ka1Proc) at λ₁, assigned
+  // apart (A1), their sizes under ka1, by sample and by peak; a reflection the Kα₁ alone names, a
+  // row of its own, in 2θ order (1/d) among the doublet's.
+  const k1 = { peaks: [pk(29.95, 0.15), pk(39.95, 0.15)] }, prK = { ...procs[0], lines: { on: true, l1: 1.540598, l2: 1.544426, r: 0.5 }, ka1Proc: k1 };
+  const A1 = asg('Y', k1, ['(110)', '(111)']), P2 = sizeRowsOf('sample', fs4.slice(0, 1), [A[0]], [prK], [fp], null, [A1]);
+  assert.deepEqual([P2[0].dblN, P2[0].ka1N, P2[0].ka1Vals], [2, 2, [D(0.15, 29.95), D(0.15, 39.95)]]);
+  assert.deepEqual(sizeRowsOf('peak', fs4.slice(0, 1), [A[0]], [prK], [fp], null, [A1]).map(r=> [r.label, r.dblN, r.ka1N]), [['(110)', 1, 1], ['(111)', 0, 1], ['(200)', 1, 0]]);
+  // The chart: a series a species, in its colour, and (v649) its Kα₁ sizes in a lighter one, each
+  // then named without and with Rachinger (to v648 the corrected sizes, "corr."); each box's top
+  // its whisker or an outlier above, of its own species' series.
   assert.equal(M.lighter('#3aa0ff'), '#93cbff');
-  assert.deepEqual(M.sizeSeries([{ sp: 0, rawBox: {}, corrBox: null }], ['X']).map(x=> [x.k, x.sp, x.name, x.color]), [['raw', 0, 'X', '#e05f8a']]);
-  const SER2 = M.sizeSeries([{ sp: 0, rawBox: {}, corrBox: {} }, { sp: 1, rawBox: {}, corrBox: null }, { sp: 2, rawBox: null, corrBox: null }], ['X', 'Y', 'Z']);
-  assert.deepEqual(SER2.map(x=> [x.k, x.sp, x.name, x.color]), [['raw', 0, 'X', '#e05f8a'], ['corr', 0, 'X corr.', '#eea7bf'], ['raw', 1, 'Y', '#2bb5a8']], 'Z, with no box, none');
+  assert.deepEqual(M.sizeSeries([{ sp: 0, dblBox: {}, ka1Box: null }], ['X']).map(x=> [x.k, x.sp, x.name, x.color]), [['dbl', 0, 'X', '#e05f8a']]);
+  const SER2 = M.sizeSeries([{ sp: 0, dblBox: {}, ka1Box: {} }, { sp: 1, dblBox: {}, ka1Box: null }, { sp: 2, dblBox: null, ka1Box: null }], ['X', 'Y', 'Z']);
+  assert.deepEqual(SER2.map(x=> [x.k, x.sp, x.name, x.color]), [['dbl', 0, 'X, without Rachinger', '#e05f8a'], ['ka1', 0, 'X, with Rachinger (Kα₁)', '#eea7bf'], ['dbl', 1, 'Y', '#2bb5a8']], 'Z, with no box, none');
   // (v631: the card's colour of each species, colorOf)
-  assert.deepEqual(M.sizeSeries([{ sp: 0, rawBox: {}, corrBox: {} }, { sp: 1, rawBox: {}, corrBox: null }], ['X', 'Y'], n => ({ X: '#111111', Y: '#222222' })[n]).map(x=> x.color), ['#111111', '#7c7c7c', '#222222']);
-  assert.deepEqual(M.seriesOf(SER2, { sp: 0 }).map(x=> x.k), ['raw', 'corr']);
+  assert.deepEqual(M.sizeSeries([{ sp: 0, dblBox: {}, ka1Box: {} }, { sp: 1, dblBox: {}, ka1Box: null }], ['X', 'Y'], n => ({ X: '#111111', Y: '#222222' })[n]).map(x=> x.color), ['#111111', '#7c7c7c', '#222222']);
+  assert.deepEqual(M.seriesOf(SER2, { sp: 0 }).map(x=> x.k), ['dbl', 'ka1']);
   assert.deepEqual([M.boxTop({ hi: 10, out: [] }), M.boxTop({ hi: 10, out: [2, 40] })], [10, 40]);
-  const tr = [{ sp: 0, rawBox: { hi: 10, out: [] }, corrBox: { hi: 20, out: [25] } }, { sp: 0, rawBox: null, corrBox: { hi: 0, out: [] } }];
+  const tr = [{ sp: 0, dblBox: { hi: 10, out: [] }, ka1Box: { hi: 20, out: [25] } }, { sp: 0, dblBox: null, ka1Box: { hi: 0, out: [] } }];
   assert.deepEqual(M.sizeTops(tr, M.sizeSeries(tr, ['X'])), [10, 25]);
   // The largest of the maxima (maxArr's: −∞ for a pattern with none), 1 with none above zero.
   assert.deepEqual([M.topOf([3, 7, -Infinity]), M.topOf([]), M.topOf([-2, 0])], [7, 1, 1]);
 });
 
 test('the settings: a sample\'s own, a malformed state, the state saved and read back', ()=>{
-  const SH = { smoothPts: 20, snipPts: 400, pkHeight: 5, pkProm: 3, pkDist: 0.3, K: 0.9, lambda: 1.540598, blOn: true, win: { on: false, lo: null, hi: null } };
+  const SH = { smoothPts: 20, snipPts: 400, pkHeight: 5, pkProm: 3, pkDist: 0.3, K: 0.9, lambda: 1.540598, win: { on: false, lo: null, hi: null } };
   const PM = { N: 'shared', blWin: 'shared', pkHeight: 'per', pkProm: 'per', pkDist: 'per', K: 'shared', lambda: 'shared', win: 'shared' };
   assert.deepEqual([M.sharedDef(false), M.modeDef(false)], [SH, PM]);
   // (the standard's: no K, no λ, v610)
   const { K: _K, lambda: _l, ...SHS } = SH, noSize = k => k !== 'K' && k !== 'lambda';
   assert.deepEqual([M.sharedDef(true), M.modeDef(true)], [{ ...SHS, smoothPts: 0 }, Object.fromEntries(Object.keys(PM).filter(noSize).map(k=> [k, 'shared']))]);
-  assert.deepEqual([M.modeOf('smoothPts'), M.modeOf('snipPts'), M.modeOf('blOn'), M.modeOf('K')], ['N', 'blWin', 'blWin', 'K']);
+  assert.deepEqual([M.modeOf('smoothPts'), M.modeOf('snipPts'), M.modeOf('K')], ['N', 'blWin', 'K']);
   assert.deepEqual([...M.WIDTHS], ['smoothPts', 'snipPts']);
-  // A file's: the shared value under all, its own (else the shared) under one; the box on unless false.
+  // A file's: the shared value under all, its own (else the shared) under one; (v649) no baseline's
+  // box (v463–v648), a value of it not read.
   assert.deepEqual(M.fileParams({ smoothPts: 8, pkHeight: 9, blOn: false }, PM, SH), { ...SH, pkHeight: 9 });
-  assert.deepEqual(M.fileParams({ smoothPts: 8, pkHeight: 9, blOn: false }, { ...PM, N: 'per', blWin: 'per' }, SH), { ...SH, smoothPts: 8, pkHeight: 9, blOn: false });
+  assert.deepEqual(M.fileParams({ smoothPts: 8, pkHeight: 9, blOn: false }, { ...PM, N: 'per', blWin: 'per' }, SH), { ...SH, smoothPts: 8, pkHeight: 9 });
   assert.deepEqual(M.fileParams({}, { ...PM, N: 'per' }, SH), SH);
   // A sample's entry: a value below its least none (a width) or that least, one that is no number none.
-  assert.deepEqual(M.entryOf({ smoothPts: 8, snipPts: 120, pkHeight: 7, K: -3, pkDist: 'a' }), { smoothPts: 8, snipPts: 120, pkHeight: 7, K: 1e-6, blOn: true });
-  assert.deepEqual(M.entryOf({ smoothPts: -1, snipPts: 0.5, blOn: false }), { blOn: false });
+  assert.deepEqual(M.entryOf({ smoothPts: 8, snipPts: 120, pkHeight: 7, K: -3, pkDist: 'a' }), { smoothPts: 8, snipPts: 120, pkHeight: 7, K: 1e-6 });
+  assert.deepEqual(M.entryOf({ smoothPts: -1, snipPts: 0.5, blOn: false }), {});
   assert.deepEqual([M.objOf(null), M.objOf([1]), M.objOf(5)], [{}, {}, {}]);
   // Saved and read back.
-  const c = { perParams: [{ ...SH, pkHeight: 7 }, { ...SH, blOn: false }], manualPeaks: [[33.3], []], removedPeaks: [[], [40, 41]], cifs: [{ file: 'a.cif', cif: 'data_a' }, null],
+  const c = { perParams: [{ ...SH, pkHeight: 7 }, { ...SH, snipPts: 300 }], manualPeaks: [[33.3], []], removedPeaks: [[], [40, 41]], cifs: [{ file: 'a.cif', cif: 'data_a' }, null],
     list: [{ file: 'b.cif', cif: 'data_b' }], shared: { ...SH, K: 0.95 }, paramMode: { ...PM, blWin: 'per' }, sizeBy: 'peak', norm: 'local' };
   const s = M.stateOf(c);
   assert.deepEqual(s, { perParams: c.perParams, manualPeaks: c.manualPeaks, removedPeaks: c.removedPeaks, cif: [{ file: 'a.cif', ref: 0 }, null], cifList: [{ file: 'b.cif', ref: 1 }, { file: 'a.cif', ref: 0 }],
@@ -329,7 +355,7 @@ test('the settings: a sample\'s own, a malformed state, the state saved and read
   const bad = { shared: { smoothPts: 'x', snipPts: -1, pkHeight: null, K: -3, lambda: 'Mo', blOn: 0 }, paramMode: { N: 'per', blWin: 7, pkHeight: 'shared' },
     perParams: [{ smoothPts: 3, pkDist: 'a' }, 5, null], manualPeaks: [[30, 'x', null], 'q'], removedPeaks: { a: 1 }, sizeBy: 'peak', norm: 'weird' };
   assert.deepEqual(M.readState(bad, false, 2), { shared: { ...SH, K: 1e-6 }, paramMode: { ...PM, N: 'per', pkHeight: 'shared' },
-    perParams: [{ smoothPts: 3, blOn: true }, { blOn: true }], manualPeaks: [[30], []], removedPeaks: [[], []], cifs: [null, null], list: [], sizeBy: 'peak' });
+    perParams: [{ smoothPts: 3 }, {}], manualPeaks: [[30], []], removedPeaks: [[], []], cifs: [null, null], list: [], sizeBy: 'peak' });
   // (a sample it holds no entry for, a new one's: the shared values, v587)
   for (const v of [null, 5, 'x', []]) assert.deepEqual(M.readState(v, false, 1),
     { shared: SH, paramMode: PM, perParams: [SH], manualPeaks: [[]], removedPeaks: [[]], cifs: [null], list: [], sizeBy: 'sample' });
@@ -349,11 +375,11 @@ test('the standard sizes nothing: standard.csv with no size column, its settings
   assert.ok(!head.some(h=> /Size/.test(h)), 'no size');
   assert.ok(!('K' in pr) && !('lambda' in pr), 'its settings none');
   const st = M.readState({ shared: { K: 1.1, lambda: 0.709317, pkHeight: 4 }, perParams: [{ K: 1.2, lambda: 2.28976, pkProm: 2 }] }, true, 1);
-  assert.deepEqual([st.shared, st.paramMode, st.perParams], [{ ...M.sharedDef(true), pkHeight: 4 }, M.modeDef(true), [{ pkProm: 2, blOn: true }]], 'a state\'s of v609: its K and λ not read');
+  assert.deepEqual([st.shared, st.paramMode, st.perParams], [{ ...M.sharedDef(true), pkHeight: 4 }, M.modeDef(true), [{ pkProm: 2 }]], 'a state\'s of v609: its K and λ not read');
   // the samples': their size, their K and λ, as they were
   const s0 = pattern(0, 's00'), ps = M.fileParams({}, M.modeDef(false), M.sharedDef(false)), p0 = M.processingOf(s0, M.smoothingOf(s0.x, s0.y, ps), ps, [], [], U);
   assert.deepEqual([ps.K, ps.lambda], [0.9, 1.540598]);
-  const pk = M.csvTables('', { files: [s0], procs: [p0], fps: [ps], asg: [null], m: null, norm: 'global', std: false }, U).find(e=> e.name === 'peaks.csv').text.split('\n')[0].split(';');
+  const pk = tables('', { files: [s0], procs: [p0], fps: [ps], asg: [null], m: null, norm: 'global', std: false }).find(e=> e.name === 'peaks.csv').text.split('\n')[0].split(';');
   assert.ok(pk.includes('Peak_Size_nm_s00'));
 });
 
@@ -362,7 +388,9 @@ test('the standard sizes nothing: standard.csv with no size column, its settings
    different steps and the points held for the files left out (v511-v585), and no samples'
    CIFs, its peaks matched across its samples (to v574). Its old fields ignored: the default
    widths where it has no other, no note, no CIF; its other settings and its peaks by hand
-   kept; the state saved holds none of them; a CIF chosen, the sample's. */
+   kept; the state saved holds none of them; a CIF chosen, the sample's. (v649) Its baseline's
+   box unticked (v463–v648, here shared and a sample's own): not read, the baseline taken off, the
+   pattern processed as a new project's. */
 test('an old project: widths in points, the steps\' note, no CIFs: the default widths, no note, no CIF (v586)', ()=>{
   const SH = M.sharedDef(false), PM = M.modeDef(false);
   const old = { shared: { N: 10, blWin: 150, pkHeight: 4, pkProm: 3, pkDist: 0.3, K: 0.9, lambda: 1.540598, blOn: false }, paramMode: { ...PM, N: 'per', blWin: 'per' },
@@ -370,8 +398,8 @@ test('an old project: widths in points, the steps\' note, no CIFs: the default w
     stepNote: ['N', 'blWin'], heldPts: { N: 9, blWin: 120, blOn: false }, oldGroups: true };
   let t;
   assert.doesNotThrow(()=>{ t = M.readState(old, false, 3); });
-  assert.deepEqual(t, { shared: { ...SH, pkHeight: 4, blOn: false }, paramMode: { ...PM, N: 'per', blWin: 'per' },
-    perParams: [{ pkHeight: 7, blOn: true }, { blOn: true }, { blOn: true }], manualPeaks: [[30], [], [31]], removedPeaks: [[], [40], []], cifs: [null, null, null], list: [], sizeBy: 'peak' });
+  assert.deepEqual(t, { shared: { ...SH, pkHeight: 4 }, paramMode: { ...PM, N: 'per', blWin: 'per' },
+    perParams: [{ pkHeight: 7 }, {}, {}], manualPeaks: [[30], [], [31]], removedPeaks: [[], [40], []], cifs: [null, null, null], list: [], sizeBy: 'peak' });
   // Taken: each sample's widths the shared defaults; saved, nothing of the old fields.
   const S = { std: false, shared: {}, paramMode: {}, panel: { sel: 1, hov: 2 } };
   M.takeState(S, t, 'global');
@@ -381,7 +409,13 @@ test('an old project: widths in points, the steps\' note, no CIFs: the default w
   assert.deepEqual(s.cif, [null, null, null]);
   // A file left out with its entry in points, taken back in: its numbers, the widths none (the shared ones).
   const [params] = M.slotsOf(S, 'A1');
-  assert.deepEqual(params.make({ N: 5, blWin: 80, pkProm: 2 }, { x: [10, 10.02] }), { pkProm: 2, blOn: true });
+  assert.deepEqual(params.make({ N: 5, blWin: 80, pkProm: 2, blOn: false }, { x: [10, 10.02] }), { pkProm: 2 });
+  // (v649) Its pattern processed with its baseline taken off, as a project of now with its settings.
+  const f = pattern(0, 's00'), fpOld = M.fileParams(S.perParams[0], S.paramMode, S.shared), fpNew = { ...SH, pkHeight: 7 };
+  assert.deepEqual(fpOld, fpNew);
+  const sm = M.smoothingOf(f.x, f.y, fpOld);
+  assert.ok(sm.snip.some(v=> v > 100) && sm.detSub.every((v, i)=> v === Math.max(0, sm.smoothed[i] - sm.snip[i])), 'the baseline taken off');
+  assert.deepEqual(M.procKeys(f, fpOld, [], [], String, M.linesOf(null, 1.540598)), M.procKeys(f, fpNew, [], [], String, M.linesOf(null, 1.540598)), 'the same keys: the same processing');
   // A CIF chosen: the sample's, nothing else said.
   const q = { file: 'SrTiO3.cif', cif: 'data_x' };
   M.setCif(S, 1, { ...q, key: 'k', name: 'n', text: 't' });
@@ -395,9 +429,9 @@ test('an old project: widths in points, the steps\' note, no CIFs: the default w
    entry for them) and a card there before its files (addEntry, as they are dropped) hold the
    same state, the shared values; so do the standard's file replaced and a file taken back in
    with none (a Scherrer card's settings a Rietveld card keeps: xrdmodel). To v586 the first had
-   {blOn: true}, the second the shared values: the same results, another state. */
+   {blOn: true}, the second the shared values: the same results, another state. (v649: no box.) */
 test('a sample\'s own settings as it comes into a card: the shared values, the same state whether the card was there before its files or made with them (v587)', ()=>{
-  const sh = { ...M.FIELD_DEF, K: 0.95, blOn: false };
+  const sh = { ...M.FIELD_DEF, K: 0.95 };
   const made = M.readState({ shared: sh }, false, 2).perParams;
   const S = { std: false, shared: sh, perParams: [], manualPeaks: [], removedPeaks: [], cifs: [], panel: {} };
   M.addEntry(S); M.addEntry(S);
@@ -405,8 +439,8 @@ test('a sample\'s own settings as it comes into a card: the shared values, the s
   assert.ok(made[0] !== made[1] && made[0] !== sh, 'each its own');
   M.freshEntries(S, [{}]);
   assert.deepEqual([S.perParams, M.slotsOf(S, 'A1')[0].make(undefined), M.newEntry(sh)], [[sh], sh, sh]);
-  // (an entry the state holds read as before: its numbers, its box on unless off)
-  assert.deepEqual(M.readState({ shared: sh, perParams: [{ K: 1.1 }] }, false, 2).perParams, [{ K: 1.1, blOn: true }, sh]);
+  // (an entry the state holds read as before: its numbers; v649, its box not read)
+  assert.deepEqual(M.readState({ shared: { ...sh, blOn: false }, perParams: [{ K: 1.1, blOn: false }] }, false, 2).perParams, [{ K: 1.1 }, sh]);
 });
 
 test('the CIFs read back; kept while the card is a Rietveld one', ()=>{
@@ -494,8 +528,11 @@ const cells = h => [...h.matchAll(/<tr class="([^"]*)"[^>]*>(.*?)<\/tr>/g)].map(
 // Markup as the page serialises it (an element closed by />, an attribute with no value).
 const asPage = s => s.replace(/<line([^>]*)\/>/g, '<line$1></line>');
 
-// crystallite_size.csv's columns of before v631, its species and its cell's shift (v633) left out.
-const NO_SHIFT = /^(Species|(Cell|Zero)_shift_(sd_)?(percent|deg)|Shift_(peaks|status))$/;
+// crystallite_size.csv's columns of before v631, its species and its cell's shift (v633) left out;
+// (v649) whether its sizes are corrected and the lines Rachinger takes off, too.
+const NO_SHIFT = /^(Species|Instrument_corrected|Ka2_Rachinger|(Cell|Zero)_shift_(sd_)?(percent|deg)|Shift_(peaks|status))$/;
+// A CSV's column by its head.
+const colOf = (t, h)=> col(t, t.split('\n')[0].split(';').indexOf(h));
 // A CSV's columns whose heads match re left out (its cells ';'-separated, none quoted here).
 function dropCols(text, re){
   const rows = text.split('\n'), out = rows[0].split(';').map(h=> !re.test(h));
@@ -515,7 +552,13 @@ const BY_PEAK_V551_CORR = 'Reflection_2theta_deg;Crystallite_size_nm;Crystallite
   + '77.256;23.20;0.08;3;23.20;23.16;23.24;47.44;0.66;3;47.42;47.10;47.76;23.20;23.27;23.12\n';
 // The fixture's SrTiO₃ (Pm-3m, a = 3.905 Å), a sample's CIF as a state holds it.
 const STO = { file: 'SrTiO3.cif', cif: fs.readFileSync(CIF, 'utf8') };
+// (v649) The digests of what changed with the corrected sizes alone: peaks.csv with a standard
+// (its size columns v551's corrected ones), the first sample's table with it.
+const PEAKS_CORR = 'd075b13c8fc45e3ccb473ca7b8f755dbe119addd', TABLE_CORR = 'ea569201541e9d71c7115ba33a02d433474a5ac8';
 
+/* (v649) With a standard, the corrected sizes alone, in the size columns (to v648 beside the raw
+   ones, those v551's): v551's corrected numbers there; the processings made with no lines, the
+   doublet's alone, as to v648 (the Kα₁'s: below). */
 test('the fixture\'s samples and standard as the page analyses them: the CSVs, the tables, the Caglioti fit (HEAD v551\'s; v575 the CIFs\')', ()=>{
   const files = [0, 1, 2].map(k=> pattern(k, 's0' + k)), sf = pattern(11, 's11');
   const run = (f, std)=>{ const pr = { ...M.fileParams({}, M.modeDef(std), M.sharedDef(std)), ...degWidths(f.x, std) }; return { pr, proc: M.processingOf(f, M.smoothingOf(f.x, f.y, pr), pr, [], [], U) }; };
@@ -523,7 +566,7 @@ test('the fixture\'s samples and standard as the page analyses them: the CSVs, t
   const none = [null, null, null], sto = files.map((f, k)=> M.refinedAssign(f, S[k].proc, S[k].pr.lambda, STO));
   const view = (m, asg = none)=> ({ files, procs: S.map(s=> s.proc), fps: S.map(s=> s.pr), asg, m, norm: 'global', std: false });
   // No standard, no CIF: v551's columns as they were, the species and hkl empty, no sizes by peak.
-  const plain = M.csvTables('Scherrer - ', view(null), U), byName = Object.fromEntries(plain.map(e=> [e.name.replace('Scherrer - ', ''), e.text]));
+  const plain = tables('Scherrer - ', view(null)), byName = Object.fromEntries(plain.map(e=> [e.name.replace('Scherrer - ', ''), e.text]));
   assert.deepEqual(Object.keys(byName), ['diffractograms.csv', 'crystallite_size.csv', 'peaks.csv']);
   // (v608: its widths in points, v551's 0.25° and 5° at the fixture's step, the header saying so;
   // every other line v551's, checked against v607's)
@@ -535,7 +578,8 @@ test('the fixture\'s samples and standard as the page analyses them: the CSVs, t
   assert.deepEqual(col(byName['crystallite_size.csv'], 1), ['', '', ''], 'no species');
   assert.deepEqual(byName['peaks.csv'].split('\n')[0].split(';').slice(0, 5), ['Peak_2Theta_s00', 'Peak_Species_s00', 'Peak_hkl_s00', 'Peak_hkl_2Theta_s00', 'Peak_hkl_2Theta_CIF_s00']);
   assert.deepEqual([1, 2, 3, 4, 9, 10, 11, 12].map(j=> col(byName['peaks.csv'], j).join()), [1, 2, 3, 4, 9, 10, 11, 12].map(()=> ',,,,,,'), 'no species, no hkl, no 2θ of theirs');
-  assert.deepEqual(col(byName['crystallite_size.csv'], 8).concat(col(byName['crystallite_size.csv'], 13)), ['', '', '', '', '', ''], 'no CIF: no shift');
+  assert.deepEqual(colOf(byName['crystallite_size.csv'], 'Cell_shift_percent').concat(colOf(byName['crystallite_size.csv'], 'Shift_status')), ['', '', '', '', '', ''], 'no CIF: no shift');
+  assert.deepEqual([colOf(byName['crystallite_size.csv'], 'Instrument_corrected'), colOf(byName['crystallite_size.csv'], 'Ka2_Rachinger')], [['no', 'no', 'no'], [0, 1, 2].map(()=> M.LINES_WHY.none)]);
   assert.equal(dropCols(byName['peaks.csv'], /^Peak_(Species|hkl)_/), 'Peak_2Theta_s00;Peak_RelIntensity_s00;Peak_FWHM_deg_s00;Peak_Size_nm_s00;Peak_2Theta_s01;Peak_RelIntensity_s01;Peak_FWHM_deg_s01;Peak_Size_nm_s01;Peak_2Theta_s02;Peak_RelIntensity_s02;Peak_FWHM_deg_s02;Peak_Size_nm_s02\n'
     + '22.769831;0.152827;0.27517;29.450;22.782835;0.152897;0.27502;29.466;22.795839;0.152348;0.27499;29.471\n'
     + '32.431730;1.000000;0.28762;28.765;32.431730;1.000000;0.28787;28.741;32.444733;1.000000;0.28742;28.786\n'
@@ -545,14 +589,14 @@ test('the fixture\'s samples and standard as the page analyses them: the CSVs, t
     + '67.867360;0.240386;0.39387;24.310;67.906372;0.242032;0.39309;24.364;67.919376;0.240981;0.39351;24.340\n'
     + '77.230169;0.137000;0.43827;23.199;77.256177;0.137553;0.43693;23.274;77.282185;0.136494;0.43997;23.118\n');
   // The local and none normalisations: the diffractograms' net column alone changes.
-  const loc = M.csvTables('', { ...view(null), norm: 'local' }, U)[0].text, raw = M.csvTables('', { ...view(null), norm: 'none' }, U)[0].text;
+  const loc = tables('', { ...view(null), norm: 'local' })[0].text, raw = tables('', { ...view(null), norm: 'none' })[0].text;
   assert.equal(Math.max(...col(loc, 6).map(Number)), 1, 'local: each its own max');
   assert.deepEqual(col(raw, 1).map(Number), S[0].proc.subtracted.map(v=> +v.toFixed(6)), 'none: the counts');
   assert.deepEqual(col(loc, 2), col(byName['diffractograms.csv'], 2), 'the raw column as it was');
   // The standard: its peaks, their widths' σ, the Caglioti fit.
   const m = M.instrModelOf(T.proc.peaks);
   assert.equal(m.pts.length, 7);
-  const sc = M.csvTables('Scherrer - ', { files: [sf], procs: [T.proc], fps: [T.pr], m: null, norm: 'global', std: true }, U);
+  const sc = tables('Scherrer - ', { files: [sf], procs: [T.proc], fps: [T.pr], m: null, norm: 'global', std: true });
   assert.deepEqual(sc.map(e=> e.name), ['standard.csv']);
   // (v610: no size column, its other cells v609's)
   assert.equal(sha(sc[0].text), '2f588cb51a804b31b018f04dde447179f80c57c2');
@@ -565,68 +609,78 @@ test('the fixture\'s samples and standard as the page analyses them: the CSVs, t
     + '<div class="pg-stat" title="Weighted as the fit is (1/σ² on each width)">R²: <b>0.9997</b></div><div class="pg-stat" title="Largest residual: 0.0016°">FWHM residual (RMS): <b>0.00080°</b></div>'
     + '<div class="pg-stat">Peaks: <b>7</b>, 2θ 22.85–77.56°</div>');
   assert.equal(cag.alert, '');
-  const stdTable = H.peakTableHtml(T.proc.peaks.filter(pk=> !pk.removed), { std: true, m: null, fp: T.pr, picked: null, st: null }, U);
-  // (v587: each row focusable, with a menu of its ×; the table otherwise as it was)
+  const stdTable = tableOf(T.proc.peaks.filter(pk=> !pk.removed), T.proc, { std: true, fp: T.pr });
+  // (v587: each row focusable, with a menu of its ×; the table otherwise as it was; v649, the line
+  // of the lines under it: none known here)
   const MENU = ' tabindex="-1" aria-haspopup="menu"';
-  assert.equal(sha(asPage(stdTable.replaceAll(MENU, ''))), '06803cc4a87466b39b94102841c641d5ef99d949');
+  assert.equal(sha(asPage(noLines(stdTable).replaceAll(MENU, ''))), '06803cc4a87466b39b94102841c641d5ef99d949');
+  assert.ok(stdTable.endsWith(`<p class="txt-meta xrd-lines">${U.esc(M.LINES_WHY.none)}.</p>`));
   assert.equal(stdTable.match(/<tr class="peak-row[^>]*>/g).filter(t=> t.endsWith(MENU + '>')).length, 7);
   assert.deepEqual(cells(stdTable), [['1', '22.848', '17.2%', '0.159'], ['2', '32.536', '100.0%', '0.193'], ['3', '40.130', '29.0%', '0.219'], ['4', '46.671', '47.0%', '0.245'],
     ['5', '58.036', '35.9%', '0.292'], ['6', '68.127', '21.0%', '0.336'], ['7', '77.555', '12.0%', '0.384']]);
   assert.deepEqual(stdTable.match(/title="± [^"]*"/g), ['0.0062', '0.0025', '0.0055', '0.0055', '0.0072', '0.0088', '0.018'].map(v=> `title="± ${v}° (counting statistics)"`));
-  // The samples with it: the corrected sizes.
-  const corr = Object.fromEntries(M.csvTables('Scherrer - ', view(m), U).map(e=> [e.name.replace('Scherrer - ', ''), e.text]));
+  // The samples with it: the corrected sizes alone (v649; v551's "corr" numbers), said so.
+  const corr = Object.fromEntries(tables('Scherrer - ', view(m)).map(e=> [e.name.replace('Scherrer - ', ''), e.text]));
   assert.equal(corr['diffractograms.csv'], byName['diffractograms.csv']);
-  assert.equal(dropCols(corr['crystallite_size.csv'], NO_SHIFT), 'Sample;Crystallite_size_nm;Crystallite_size_std_nm;Crystallite_size_n;Crystallite_size_median_nm;Crystallite_size_Q1_nm;Crystallite_size_Q3_nm;Crystallite_size_corr_nm;Crystallite_size_corr_std_nm;Crystallite_size_corr_n;Crystallite_size_corr_median_nm;Crystallite_size_corr_Q1_nm;Crystallite_size_corr_Q3_nm\n'
-    + 's00;26.66;2.33;7;27.24;25.01;28.35;42.40;4.18;7;42.65;39.64;45.69\ns01;26.67;2.31;7;27.20;25.02;28.35;42.51;4.36;7;42.49;39.64;45.81\ns02;26.65;2.36;7;27.15;25.00;28.39;42.31;4.04;7;42.33;39.78;45.70\n');
+  assert.equal(dropCols(corr['crystallite_size.csv'], NO_SHIFT), 'Sample;Crystallite_size_nm;Crystallite_size_std_nm;Crystallite_size_n;Crystallite_size_median_nm;Crystallite_size_Q1_nm;Crystallite_size_Q3_nm\n'
+    + 's00;42.40;4.18;7;42.65;39.64;45.69\ns01;42.51;4.36;7;42.49;39.64;45.81\ns02;42.31;4.04;7;42.33;39.78;45.70\n');
+  assert.deepEqual(colOf(corr['crystallite_size.csv'], 'Instrument_corrected'), ['yes', 'yes', 'yes']);
   assert.equal(corr['crystallite_size_by_peak.csv'], undefined, 'no CIF: none by peak');
-  assert.equal(sha(dropCols(corr['peaks.csv'], /^Peak_(Species|hkl)_/)), '2832017f1d6a8b928b12d9aabbf9253811ccd488');
-  assert.equal(dropCols(corr['peaks.csv'], /^Peak_(Species|hkl)_/).split('\n')[1], '22.769831;0.152827;0.27517;29.450;36.066;22.782835;0.152897;0.27502;29.466;36.100;22.795839;0.152348;0.27499;29.471;36.113');
+  assert.equal(dropCols(corr['peaks.csv'], /^Peak_(Species|hkl)_/).split('\n')[0], dropCols(byName['peaks.csv'], /^Peak_(Species|hkl)_/).split('\n')[0], 'one size column a sample, as without a standard');
+  assert.equal(dropCols(corr['peaks.csv'], /^Peak_(Species|hkl)_/).split('\n')[1], '22.769831;0.152827;0.27517;36.066;22.782835;0.152897;0.27502;36.100;22.795839;0.152348;0.27499;36.113');
+  S.forEach((q, k)=> assert.deepEqual(colOf(corr['peaks.csv'], 'Peak_Size_nm_s0' + k), q.proc.peaks.filter(pk=> !pk.removed).map(pk=> M.sizeCorr(pk.fwhmClassic, pk.detPos, 0.9, 1.540598, m).toFixed(3)), 's0' + k + ': each peak\'s corrected size'));
+  assert.equal(sha(dropCols(corr['peaks.csv'], /^Peak_(Species|hkl)_/)), PEAKS_CORR);
   // Each sample given the fixture's SrTiO₃ (v575): every peak assigned, (100) to (310); the
   // sizes by sample those of v551, of the species; by peak, by species and hkl, the numbers
   // v551's matching across samples gave (the same peaks, here), its mean 2θ dropped.
   const HKL = ['(100)', '(110)', '(111)', '(200)', '(211)', '(220)', '(310)'];
   assert.deepEqual(sto.map(a=> [a.sp, a.rows.map(r=> r.label)]), files.map(()=> ['SrTiO3', HKL]));
-  const withSto = mm => Object.fromEntries(M.csvTables('', view(mm, sto), U).map(e=> [e.name, e.text]));
+  const withSto = mm => Object.fromEntries(tables('', view(mm, sto)).map(e=> [e.name, e.text]));
   const C = withSto(null), CM = withSto(m);
   assert.deepEqual(Object.keys(C), ['diffractograms.csv', 'crystallite_size.csv', 'crystallite_size_by_peak.csv', 'peaks.csv']);
   assert.equal(dropCols(C['crystallite_size.csv'], NO_SHIFT), dropCols(byName['crystallite_size.csv'], NO_SHIFT));
   assert.deepEqual(col(C['crystallite_size.csv'], 1), ['SrTiO3', 'SrTiO3', 'SrTiO3']);
-  assert.deepEqual(col(C['crystallite_size.csv'], 13), sto.map(a=> 'not applied: ' + M.shiftWhy(a.shift)), 'the fixture: no shift');
+  assert.deepEqual(colOf(C['crystallite_size.csv'], 'Shift_status'), sto.map(a=> 'not applied: ' + M.shiftWhy(a.shift)), 'the fixture: no shift');
   assert.equal(dropCols(C['crystallite_size_by_peak.csv'], /^(Species|hkl)$/), dropCols(BY_PEAK_V551, /^Reflection_2theta_deg$/));
   assert.deepEqual([col(C['crystallite_size_by_peak.csv'], 0), col(C['crystallite_size_by_peak.csv'], 1)], [HKL.map(()=> 'SrTiO3'), HKL]);
   assert.deepEqual([col(C['peaks.csv'], 1), col(C['peaks.csv'], 2)], [HKL.map(()=> 'SrTiO3'), HKL]);
   assert.equal(dropCols(C['peaks.csv'], /^Peak_(Species|hkl)_/), dropCols(byName['peaks.csv'], /^Peak_(Species|hkl)_/));
   assert.equal(dropCols(CM['crystallite_size.csv'], NO_SHIFT), dropCols(corr['crystallite_size.csv'], NO_SHIFT));
-  assert.equal(sha(dropCols(CM['peaks.csv'], /^Peak_(Species|hkl)_/)), '2832017f1d6a8b928b12d9aabbf9253811ccd488');
-  // (v551's, the same once its first column is dropped and the two put in its place)
+  assert.equal(sha(dropCols(CM['peaks.csv'], /^Peak_(Species|hkl)_/)), PEAKS_CORR);
+  // (v551's, the same once its first column is dropped and the two put in its place; v649, its
+  // corrected summary alone, each sample's size there its corrected one)
   assert.equal(sha(BY_PEAK_V551_CORR), '0212ccb6eaea2e89d1c4e1e00b33c5a1bd1d2318');
-  assert.equal(CM['crystallite_size_by_peak.csv'].split('\n')[1], 'SrTiO3;(100);29.46;0.01;3;29.47;29.46;29.47;36.09;0.02;3;36.10;36.08;36.11;29.45;29.47;29.47');
-  assert.equal(dropCols(CM['crystallite_size_by_peak.csv'], /^(Species|hkl)$/), dropCols(BY_PEAK_V551_CORR, /^Reflection_2theta_deg$/));
+  const v551c = dropCols(BY_PEAK_V551_CORR, /^(Reflection_2theta_deg|Crystallite_size_(nm|std_nm|n|median_nm|Q1_nm|Q3_nm|nm_s0\d))$/).replaceAll('Crystallite_size_corr_', 'Crystallite_size_');
+  assert.equal(dropCols(CM['crystallite_size_by_peak.csv'], /^(Species|hkl|Crystallite_size_nm_s0\d)$/), v551c);
+  assert.equal(CM['crystallite_size_by_peak.csv'].split('\n')[1].split(';').slice(0, 8).join(';'), 'SrTiO3;(100);36.09;0.02;3;36.10;36.08;36.11');
+  sto.forEach((a, k)=> assert.deepEqual(colOf(CM['crystallite_size_by_peak.csv'], 'Crystallite_size_nm_s0' + k), a.rows.map(r=> M.sizeCorr(r.pk.fwhmClassic, r.pk.detPos, 0.9, 1.540598, m).toFixed(2)), 's0' + k + '\'s corrected sizes'));
   // The first sample's table, without the standard and with it.
   const pks = S[0].proc.peaks.filter(pk=> !pk.removed);
-  const t0 = H.peakTableHtml(pks, { std: false, m: null, fp: S[0].pr, picked: null, st: M.sampleSizes(S[0].proc, S[0].pr, null, false, U) }, U);
-  const t1 = H.peakTableHtml(pks, { std: false, m, fp: S[0].pr, picked: null, st: M.sampleSizes(S[0].proc, S[0].pr, m, false, U) }, U);
-  assert.deepEqual([sha(asPage(t0.replaceAll(MENU, ''))), sha(asPage(t1.replaceAll(MENU, '')))], ['a7d21f4f5ca1f31ecea5c57d1e960a073789d80c', '982f38bbbf6da0a87b35f98f5f018b9b67485572']);
-  assert.deepEqual(cells(t1)[0], ['1', '22.770', '15.3%', '0.275', '29.5', '36.1']);
-  assert.ok(t0.endsWith('<div class="size-summary">Mean crystallite size: <b>26.7 ± 2.3 nm</b></div>'));
-  assert.ok(t1.endsWith('<div class="size-summary">Mean crystallite size: <b>26.7 ± 2.3 nm</b><br>Instr.-corrected: <b>42.4 ± 4.2 nm</b></div>'));
+  const t0 = tableOf(pks, S[0].proc, { fp: S[0].pr }), t1 = tableOf(pks, S[0].proc, { m, fp: S[0].pr });
+  // (v649: the line of the lines under them, none known here; with a standard one size column,
+  // the corrected one, its head's title saying so: to v648 the raw beside it)
+  assert.deepEqual([sha(asPage(noLines(t0).replaceAll(MENU, ''))), sha(asPage(noLines(t1).replaceAll(MENU, '')))], ['a7d21f4f5ca1f31ecea5c57d1e960a073789d80c', TABLE_CORR]);
+  assert.deepEqual(cells(t1)[0], ['1', '22.770', '15.3%', '0.275', '36.1']);
+  assert.ok(t1.includes('<th title="Corrected for the instrument: β² = β_obs² − β_instr², β_instr the standard\'s Caglioti width">Crystallite size (nm)</th>'));
+  assert.ok(noLines(t0).endsWith('<div class="size-summary">Mean crystallite size: <b>26.7 ± 2.3 nm</b></div>'));
+  assert.ok(noLines(t1).endsWith('<div class="size-summary">Mean crystallite size (corrected for the instrument): <b>42.4 ± 4.2 nm</b></div>'));
   // A peak picked: its row marked.
-  const t2 = H.peakTableHtml(pks, { std: false, m: null, fp: S[0].pr, picked: pks[1].pos, st: M.sampleSizes(S[0].proc, S[0].pr, null, false, U) }, U);
+  const t2 = tableOf(pks, S[0].proc, { fp: S[0].pr, picked: pks[1].pos });
   assert.deepEqual([...t2.matchAll(/<tr class="([^"]*)"/g)].map(r=> r[1]), ['peak-row', 'peak-row selected', 'peak-row', 'peak-row', 'peak-row', 'peak-row', 'peak-row']);
   // With its CIF (v575): the hkl after the 2θ, the mean the species', the rule under it.
-  const t3 = H.peakTableHtml(pks, { std: false, m, fp: S[0].pr, picked: null, st: M.sampleSizes(S[0].proc, S[0].pr, m, false, U, sto[0]), A: sto[0] }, U);
+  const t3 = tableOf(pks, S[0].proc, { m, fp: S[0].pr, A: sto[0] });
   assert.deepEqual(cells(t3).map(r=> r[2]), HKL);
-  assert.deepEqual(cells(t3)[0], ['1', '22.770', '(100)', '15.3%', '0.275', '29.5', '36.1']);
+  assert.deepEqual(cells(t3)[0], ['1', '22.770', '(100)', '15.3%', '0.275', '36.1']);
   assert.ok(t3.includes('<th>2θ (°)</th><th>hkl</th><th>Relative Intensity</th>') && t3.includes('<td title="Calculated 2θ: 22.754°">(100)</td>'));
-  assert.ok(t3.endsWith('<div class="size-summary">Mean crystallite size, SrTiO3: <b>26.7 ± 2.3 nm</b><br>Instr.-corrected: <b>42.4 ± 4.2 nm</b></div>'
+  assert.ok(noLines(t3).endsWith('<div class="size-summary">Mean crystallite size, SrTiO3 (corrected for the instrument): <b>42.4 ± 4.2 nm</b></div>'
     + '<p class="txt-meta xrd-hkl-rule">hkl: the reflections of SrTiO3 at λ 1.540598 Å within 1.5 FWHM of a peak\'s 2θ, 0.1° at least.</p>' + H.shiftHtml(sto[0].shift)));
   // (v631: the cell's shift, the fixture's cells 0.035 % smaller a sample, its Kα2 taken in at
   // Kα1: none beyond 3 sd at these widths, the CIF's cell kept)
   assert.deepEqual(sto.map(a=> a.shift), [0, 1, 2].map(()=> ({ n: 7, why: 'none' })));
   // The size chart's chips (by sample, by peak), as the page wrote them, once a sample has a
   // CIF (v575; to v574 with two samples); none charted without one.
-  const rows = M.sizeRows('sample', files, sto, S.map(s=> s.proc), S.map(s=> s.pr), m, U);
-  assert.deepEqual(rows.map(r=> [r.label, r.species, r.rawMean, r.corrMean]), [0, 1, 2].map(k=>{ const st = M.sampleSizes(S[k].proc, S[k].pr, m, false, U); return ['s0' + k, 'SrTiO3', st.rawMean, st.corrMean]; }));
+  const rows = sizeRowsOf('sample', files, sto, S.map(s=> s.proc), S.map(s=> s.pr), m);
+  assert.deepEqual(rows.map(r=> [r.label, r.species, r.dblMean]), [0, 1, 2].map(k=> ['s0' + k, 'SrTiO3', M.sampleSizes(S[k].proc, S[k].pr, m, false, U).dblMean]));
   assert.equal(H.sizeChipsHtml(rows.length, true, 'sample'), '<button type="button" class="mode-chip plot-chip is-on" data-size-by="sample" title="Crystallite size by sample">by sample</button>'
     + '<button type="button" class="mode-chip plot-chip" data-size-by="peak" title="Crystallite size by peak">by peak</button>');
   assert.equal(H.sizeNoteHtml([], U), '');
@@ -656,16 +710,16 @@ test('no Kα2 rule: each peak the reflections within its tolerance at λ, a reso
   assert.ok(valley > p2.height/2 && p2.fwhmClassic > 2*p1.fwhmClassic, `(411)'s Kα2 peak: the valley ${valley} over half ${p2.height}; FWHM ${p2.fwhmClassic} against ${p1.fwhmClassic}`);
   // The sizes: the assigned peaks', (411)'s Kα2 one among them; by peak, (411)/(330) their mean.
   const on = A.rows.filter(r=> r.label).map(r=> r.pk), st = M.sampleSizes(pr, fp, null, false, U, A), D = pk => M.scherrerD(pk.fwhmClassic, pk.detPos, fp.K, fp.lambda);
-  assert.deepEqual([on.length, st.rawVals], [11, on.map(D)]);
-  const by = M.sizeRows('peak', [f], [A], [pr], [fp], null, U);
-  assert.deepEqual(by.map(r=> [r.label, r.rawN]), [['(400)', 1], ['(410)/(322)', 1], ['(411)/(330)', 1], ['(331)', 1], ['(420)', 1], ['(421)', 1], ['(332)', 1]]);
-  assert.equal(by[2].rawMean, U.meanArr([D(p1), D(p2)]));
+  assert.deepEqual([on.length, st.dblVals], [11, on.map(D)]);
+  const by = sizeRowsOf('peak', [f], [A], [pr], [fp], null);
+  assert.deepEqual(by.map(r=> [r.label, r.dblN]), [['(400)', 1], ['(410)/(322)', 1], ['(411)/(330)', 1], ['(331)', 1], ['(420)', 1], ['(421)', 1], ['(332)', 1]]);
+  assert.equal(by[2].dblMean, U.meanArr([D(p1), D(p2)]));
   // The table: each peak's hkl, their 2θ in its title; the rule in grey; peaks.csv's hkl.
-  const t = H.peakTableHtml(pr.peaks.filter(pk=> !pk.removed), { std: false, m: null, fp, picked: null, st, A }, U);
+  const t = noLines(tableOf(pr.peaks.filter(pk=> !pk.removed), pr, { fp, A }));
   assert.deepEqual(cells(t).map(r=> r[2]), K2.map(h=> h || 'unassigned'));
   assert.ok(t.includes(`<td title="Calculated 2θ: ${A.rows[3].refl.map(q=> q.tt.toFixed(3)).join(', ')}°">(411)/(330)</td>`) && !/Kα2/.test(t));
   assert.equal(t.match(/<p class="txt-meta xrd-hkl-rule">(.*)<\/p>$/)[1], 'hkl: the reflections of SrTiO3 at λ 1.540598 Å within 1.5 FWHM of a peak\'s 2θ, 0.1° at least; 1 of 12 peaks unassigned, left out of its sizes.');
-  const pk = M.csvTables('', { files: [f], procs: [pr], fps: [fp], asg: [A], m: null, norm: 'global', std: false }, U).find(e=> e.name === 'peaks.csv').text;
+  const pk = tables('', { files: [f], procs: [pr], fps: [fp], asg: [A], m: null, norm: 'global', std: false }).find(e=> e.name === 'peaks.csv').text;
   assert.deepEqual(col(pk, pk.split('\n')[0].split(';').indexOf('Peak_hkl_h')), K2.map(h=> h || 'unassigned'));
 });
 
@@ -686,7 +740,7 @@ test('λ a tube\'s Kα mean: each reflection from its 2θ at Kα1 to its 2θ at 
   assert.equal(A.lam1, K1);
   at1.forEach(r=> near(A.refl.find(q=> String(q.hkl) === String(r.hkl)).tt1, r.tt, 1e-9, r.hkl.join('')));
   A.rows.forEach(r=> assert.deepEqual(r.refl, A.refl.filter(q=> r.pk.detPos >= q.tt1 - M.assignTol(r.pk.fwhmClassic) - 1e-9 && r.pk.detPos <= q.tt + M.assignTol(r.pk.fwhmClassic) + 1e-9)));
-  const st = M.sampleSizes(pr, fp, null, false, U, A), t = H.peakTableHtml(pr.peaks.filter(pk=> !pk.removed), { std: false, m: null, fp, picked: null, st, A }, U);
+  const t = noLines(tableOf(pr.peaks.filter(pk=> !pk.removed), pr, { fp, A }));
   assert.deepEqual(cells(t).map(r=> r[2]), MEAN.map(h=> h || 'unassigned'));
   const q8 = A.rows[8].refl[0];
   assert.ok(t.includes(`<td title="Calculated 2θ, Kα1 to Kα mean: ${q8.tt1.toFixed(3)}–${q8.tt.toFixed(3)}°">(421)</td>`), 'the title from Kα1\'s 2θ to λ\'s');
@@ -960,7 +1014,7 @@ test('no shift: nothing taken, the CIF\'s own assignment bit for bit; too few pe
   const L = shiftedLines(STO.cif, { c: 0.003, z: -0.05 }, MONO), { A } = refineAt(linePat(L.map(l=> l.tt), { lo: 20, hi: 140, w: 0.12, k2: false, seed: 3 }), STO.cif, MONO);
   assert.equal(H.shiftHtml(A.shift), `<p class="txt-meta xrd-shift">The cell shifted from the CIF's: cell +${(A.shift.c*100).toFixed(3)} % (± ${(A.shift.sd.c*100).toFixed(3)}), zero −${(-A.shift.z).toFixed(3)}° (± ${A.shift.sd.z.toFixed(3)}), from ${A.shift.n} peaks named with confidence.</p>`);
   const r1 = A.rows.find(r=> r.label === '(100)'), q1 = r1.refl[0];
-  const t = H.peakTableHtml([r1.pk], { std: false, m: null, fp: { K: 0.9, lambda: MONO }, picked: null, st: { rawMean: 1, rawStd: NaN, rawN: 1, below: 0, outside: 0 }, A: { ...A, rows: [r1] } }, U);
+  const t = tableOf([r1.pk], { peaks: [r1.pk], lines: M.linesOf(null, MONO) }, { fp: { K: 0.9, lambda: MONO }, A: { ...A, rows: [r1] } });
   assert.ok(t.includes(`<td title="Calculated 2θ, the cell shifted: ${q1.tt.toFixed(3)} (CIF ${q1.cif.tt.toFixed(3)})°">(100)</td>`), t);
   assert.ok(t.includes(H.shiftHtml(A.shift)), 'the shift under the rule');
 });
@@ -976,19 +1030,19 @@ test('the cell\'s shift in the CSVs: crystallite_size.csv per sample, peaks.csv\
     return { f, fp, pr, A: M.refinedAssign(f, pr, MONO, { file: 'x.cif', cif: STO.cif }) }; };
   const taken = run(shiftedLines(STO.cif, { c: 0.003, z: -0.05 }, MONO)), kept = run(shiftedLines(STO.cif, {}, MONO)), S = taken.A.shift, K = kept.A.shift;
   assert.deepEqual([S.why, S.par, K.why], [undefined, 'cz', 'none']);
-  const rs = [taken, kept, kept], C = Object.fromEntries(M.csvTables('', { files: rs.map((r, k)=> ({ ...r.f, label: 's' + k })), procs: rs.map(r=> r.pr), fps: rs.map(r=> r.fp),
-    asg: [taken.A, kept.A, null], m: null, norm: 'global', std: false }, U).map(e=> [e.name, e.text]));
+  const rs = [taken, kept, kept], C = Object.fromEntries(tables('', { files: rs.map((r, k)=> ({ ...r.f, label: 's' + k })), procs: rs.map(r=> r.pr), fps: rs.map(r=> r.fp),
+    asg: [taken.A, kept.A, null], m: null, norm: 'global', std: false }).map(e=> [e.name, e.text]));
   const rows = C['crystallite_size.csv'].trimEnd().split('\n').map(l=> l.split(';')), at = rows[0].indexOf('Cell_shift_percent');
-  assert.deepEqual(rows[0].slice(at), ['Cell_shift_percent', 'Cell_shift_sd_percent', 'Zero_shift_deg', 'Zero_shift_sd_deg', 'Shift_peaks', 'Shift_status']);
-  assert.deepEqual(rows.slice(1).map(r=> r.slice(at)), [
+  assert.deepEqual(rows[0].slice(at), ['Cell_shift_percent', 'Cell_shift_sd_percent', 'Zero_shift_deg', 'Zero_shift_sd_deg', 'Shift_peaks', 'Shift_status', 'Ka2_Rachinger']);
+  assert.deepEqual(rows.slice(1).map(r=> r.slice(at, at + 6)), [
     [(S.c*100).toFixed(4), (S.sd.c*100).toFixed(4), S.z.toFixed(4), S.sd.z.toFixed(4), String(S.n), 'applied'],
     ['', '', '', '', String(K.n), `not applied: no shift beyond 3 sd from its ${K.n} peaks named with confidence`],
     ['', '', '', '', '', '']]);
   // Only the zero, or only the cell, taken: the other's cells empty; found beyond its bound: none, why said.
-  assert.deepEqual(M.csvTables('', { files: [{ ...taken.f, label: 's' }], procs: [taken.pr], fps: [taken.fp], asg: [{ ...taken.A, shift: { ...S, par: 'z' } }], m: null, norm: 'global', std: false }, U)[1].text.trimEnd().split('\n')[1].split(';').slice(at),
+  assert.deepEqual(tables('', { files: [{ ...taken.f, label: 's' }], procs: [taken.pr], fps: [taken.fp], asg: [{ ...taken.A, shift: { ...S, par: 'z' } }], m: null, norm: 'global', std: false })[1].text.trimEnd().split('\n')[1].split(';').slice(at, at + 6),
     ['', '', S.z.toFixed(4), S.sd.z.toFixed(4), String(S.n), 'applied']);
   const big = { ...S, c: 0.025, why: 'large' };
-  assert.equal(M.csvTables('', { files: [{ ...taken.f, label: 's' }], procs: [taken.pr], fps: [taken.fp], asg: [{ ...taken.A, shift: big }], m: null, norm: 'global', std: false }, U)[1].text.trimEnd().split('\n')[1].split(';').slice(at).join(';'),
+  assert.equal(tables('', { files: [{ ...taken.f, label: 's' }], procs: [taken.pr], fps: [taken.fp], asg: [{ ...taken.A, shift: big }], m: null, norm: 'global', std: false })[1].text.trimEnd().split('\n')[1].split(';').slice(at, at + 6).join(';'),
     `;;;;${S.n};not applied: the shift found (cell +2.500 % (± ${(S.sd.c*100).toFixed(3)}), zero −${(-S.z).toFixed(3)}° (± ${S.sd.z.toFixed(3)})) is beyond 2 % in the cell or 0.5° in the zero`);
   // peaks.csv: the reflections' 2θ, shifted, and the CIF's.
   const pk = C['peaks.csv'], head = pk.split('\n')[0].split(';'), cells = (h, n)=> col(pk, head.indexOf(h)).slice(0, n), tt = (A, of)=> A.rows.map(r=> r.refl.map(q=> of(q).tt.toFixed(4)).join('/'));
@@ -1046,7 +1100,7 @@ test('the size chart by peak: each reflection by its hkl alone, whole; its speci
   const lab = (p, l)=> ({ sp: p, rows: [0, 1].map(i=> ({ refl: [{ tt: 30 + 15*i, hkl: [1, 1, 0] }], label: l[i] })) });
   const A = [lab('SrTiO3', ['(110)', '(200)']), lab('BaTiO3', ['(101)/(110)', '(002)/(200)'])];
   A.forEach((a, k)=> a.rows.forEach((r, i)=> { r.pk = procs[k].peaks[i]; }));
-  const fp = { K: 0.9, lambda: 1.540598 }, rows = M.sizeRows('peak', [{ name: 'a', label: 'a' }, { name: 'b', label: 'b' }], A, procs, [fp, fp], null, U);
+  const fp = { K: 0.9, lambda: 1.540598 }, rows = sizeRowsOf('peak', [{ name: 'a', label: 'a' }, { name: 'b', label: 'b' }], A, procs, [fp, fp], null);
   assert.deepEqual(rows.map(r=> [r.label, r.name, r.sp]), [['(110)', 'SrTiO3 (110)', 0], ['(200)', 'SrTiO3 (200)', 0], ['(101)/(110)', 'BaTiO3 (101)/(110)', 1], ['(002)/(200)', 'BaTiO3 (002)/(200)', 1]]);
   const mctx = { measureText: t => ({ width: t.length*5.5 }) }, fit = U.barNames(mctx, rows.map(r=> r.label), 445, 55);
   assert.deepEqual(fit.labels, rows.map(r=> r.label), 'none cut');
@@ -1057,22 +1111,24 @@ test('the words: the warnings under the table, the chips, the note under the cha
   assert.deepEqual([H.fmtMeanStd(12.345, 1.26, 3), H.fmtMeanStd(12.345, 1.26, 1), H.fmtMeanStd(NaN, 1, 3), H.fmtMeanStd(5, NaN, 2)], ['12.3 ± 1.3', '12.3', '—', '5.0']);
   assert.deepEqual([H.fmtPar(0.01234, 0.00056), H.fmtPar(123.4, 12), H.fmtPar(0.012345678, NaN), H.fmtPar(NaN, 1)], ['0.01234 ± 0.00056', '123 ± 12', '0.01235', '—']);
   assert.deepEqual([H.fmtCell(12.34), H.fmtCell(Infinity)], ['12.3', '—']);
-  assert.equal(H.belowInstrHtml(1), '<div class="alert warn">⚠ 1 peak is narrower than the instrumental width at its angle, which is not physically possible: the standard is likely unsuitable. It is left out of the corrected size.</div>');
+  assert.equal(H.belowInstrHtml(1), '<div class="alert warn">⚠ 1 peak is narrower than the instrumental width at its angle, which is not physically possible: the standard is likely unsuitable. It is left out of the sizes.</div>');
   assert.match(H.belowInstrHtml(2), /2 peaks are narrower .* at their angles, .* They are left out/);
+  assert.match(H.belowInstrHtml(2, true), /2 peaks are narrower in Kα₁ than .* They are left out of the Kα₁ sizes\.<\/div>$/);
   assert.equal(H.outsideStdHtml(1, [29, 51, 30, 50]), '<div class="alert warn">⚠ 1 peak lies beyond the standard\'s peaks (30.00–50.00°) by more than its width: there the instrumental width is extrapolated, not measured.</div>');
   assert.match(H.outsideStdHtml(3, [29, 51, 30, 50]), /3 peaks lie .* by more than their width/);
-  // The table's warnings, from the sample's sizes.
-  const st = { rawMean: 20, rawStd: 2, rawN: 3, showCorr: true, corrMean: NaN, corrStd: NaN, corrN: 0, below: 2, outside: 1, span: [29, 51, 30, 50] };
-  const pk = { pos: 32, detPos: 32, height: 0, fwhmClassic: 0.3 };
-  const t = H.peakTableHtml([pk], { std: false, m: null, fp: { K: 0.9, lambda: 1.540598 }, picked: null, st }, { ...U, X_SVG: n => `[x${n}]` });
+  // The table's warnings, from the sample's sizes; (v649) the line of the lines under it, before them.
+  const st = { dblMean: 20, dblStd: 2, dblN: 3, dblBelow: 2, dblOutside: 1, dblSpan: [29, 51, 30, 50] }, fp0 = { K: 0.9, lambda: 1.540598 };
+  const pk = { pos: 32, detPos: 32, height: 0, fwhmClassic: 0.3 }, pr0 = { peaks: [pk], lines: M.linesOf(null, NaN) }, P0 = mm => M.pipesOf(pr0, fp0, mm, null, null);
+  const t = H.peakTableHtml([pk], { std: false, fp: fp0, picked: null, st, pr: pr0, P: P0(null) }, { ...U, X_SVG: n => `[x${n}]` });
   assert.equal(cells(t)[0][2], '0.0%', 'heights all 0: 0 %, as peaks.csv writes them (v568; a dash to v567)');
-  assert.ok(t.endsWith('<br>Instr.-corrected: <b>— nm</b></div>' + H.belowInstrHtml(2) + H.outsideStdHtml(1, st.span)));
+  assert.ok(t.endsWith(`<div class="size-summary">Mean crystallite size: <b>20.0 ± 2.0 nm</b></div><p class="txt-meta xrd-lines">${U.esc(M.LINES_WHY.none)}.</p>` + H.belowInstrHtml(2) + H.outsideStdHtml(1, st.dblSpan)));
   assert.ok(t.includes('<button class="peak-del is-danger idle-dim" data-det="32" data-manual="0" title="Remove peak">[x13]</button>'));
-  // With the standard: the corrected size, ⚠ where the peak is narrower than the instrument.
+  // With the standard: the corrected size alone (v649: to v648 beside the raw one), ⚠ where the
+  // peak is narrower than the instrument.
   const m = M.instrModelOf([{ pos: 30, fwhm: 0.35, fwhmSig: 0.01 }]);
-  const tc = H.peakTableHtml([{ ...pk, height: 1, manual: true }, { pos: 50, detPos: 50, height: 2, fwhmClassic: 0.5 }], { std: false, m, fp: { K: 0.9, lambda: 1.540598 }, picked: null, st: { ...st, below: 0, outside: 0 } }, U);
+  const tc = H.peakTableHtml([{ ...pk, height: 1, manual: true }, { pos: 50, detPos: 50, height: 2, fwhmClassic: 0.5 }], { std: false, fp: fp0, picked: null, st: { ...st, dblBelow: 0, dblOutside: 0 }, pr: pr0, P: P0(m) }, U);
   const D = (b, tt)=> H.fmtCell(M.scherrerD(b, tt, 0.9, 1.540598));
-  assert.deepEqual(cells(tc), [['1', '32.000', '50.0%', '0.300', D(0.3, 32), '⚠'], ['2', '50.000', '100.0%', '0.500', D(0.5, 50), D(Math.sqrt(0.5**2 - 0.35**2), 50)]]);
+  assert.deepEqual(cells(tc), [['1', '32.000', '50.0%', '0.300', '⚠'], ['2', '50.000', '100.0%', '0.500', D(Math.sqrt(0.5**2 - 0.35**2), 50)]]);
   assert.ok(tc.includes('<td title="Narrower than the instrumental width at this angle">⚠</td>') && tc.includes('<tr class="peak-row manual-peak"'));
   // The chips (v575): none with no sample with a CIF; by peak disabled with no peak assigned.
   assert.equal(H.sizeChipsHtml(0, false, 'sample'), '');
@@ -1085,14 +1141,15 @@ test('the words: the warnings under the table, the chips, the note under the cha
   // A sample's CIF in the table: each peak's hkl (several together; a negative index barred),
   // unassigned where none; the mean its species', the rule and the peaks it leaves out in grey.
   const A = { sp: evil, rows: [{ refl: [{ tt: 31.99 }, { tt: 32.04 }], label: '(110)/(101)' }, { refl: [{ tt: 50 }], label: '(1-10)' }] };
-  const ta = H.peakTableHtml([pk, { ...pk, pos: 50, detPos: 50 }], { std: false, m: null, fp: { K: 0.9, lambda: 1.5406 }, picked: null, st: { ...st, below: 0, outside: 0 }, A: { ...A, rows: [A.rows[0], { refl: [], label: '' }] } }, U);
+  const st0 = { ...st, dblBelow: 0, dblOutside: 0 }, fp1 = { K: 0.9, lambda: 1.5406 };
+  const ta = H.peakTableHtml([pk, { ...pk, pos: 50, detPos: 50 }], { std: false, fp: fp1, picked: null, st: st0, pr: pr0, P: P0(null), A: { ...A, rows: [A.rows[0], { refl: [], label: '' }] } }, U);
   assert.deepEqual(cells(ta).map(r=> r[2]), ['(110)/(101)', 'unassigned']);
   assert.ok(ta.includes('<td title="Calculated 2θ: 31.990, 32.040°">(110)/(101)</td>') && ta.includes('<td class="xrd-unassigned">unassigned</td>'));
   assert.ok(ta.includes('Mean crystallite size, &quot;&#39;&gt;&lt;i data-x=1&gt;&lt;/i&gt;: <b>'));
-  assert.ok(ta.endsWith('<p class="txt-meta xrd-hkl-rule">hkl: the reflections of &quot;&#39;&gt;&lt;i data-x=1&gt;&lt;/i&gt; at λ 1.5406 Å within 1.5 FWHM of a peak\'s 2θ, 0.1° at least; 1 of 2 peaks unassigned, left out of its sizes.</p>'));
-  const tb = H.peakTableHtml([pk, { ...pk, pos: 50, detPos: 50 }], { std: false, m: null, fp: { K: 0.9, lambda: 1.5406 }, picked: null, st: { ...st, below: 0, outside: 0 }, A }, U);
+  assert.ok(noLines(ta).endsWith('<p class="txt-meta xrd-hkl-rule">hkl: the reflections of &quot;&#39;&gt;&lt;i data-x=1&gt;&lt;/i&gt; at λ 1.5406 Å within 1.5 FWHM of a peak\'s 2θ, 0.1° at least; 1 of 2 peaks unassigned, left out of its sizes.</p>'));
+  const tb = H.peakTableHtml([pk, { ...pk, pos: 50, detPos: 50 }], { std: false, fp: fp1, picked: null, st: st0, pr: pr0, P: P0(null), A }, U);
   assert.ok(tb.includes('<td title="Calculated 2θ: 50.000°">(1<span class="hkl-bar"><span class="hkl-sign">-</span>1</span>0)</td>'));
-  assert.ok(/at least\.<\/p>$/.test(tb), 'every peak assigned: no count');
+  assert.ok(/at least\.<\/p>$/.test(noLines(tb)), 'every peak assigned: no count');
   // The card's CIFs in its phases' list (v606; to v605 a selector's options): the sample's
   // chosen by its round button, named and titled; the ×'s title; no row selected; (v617)
   // None first, its own round button, on for a sample with no CIF, no download, no ×, none with no
@@ -1151,16 +1208,18 @@ test('the fields: a value typed, the store, a width\'s hint, the λ preset', ()=
   assert.deepEqual([M.fieldIn('snipPts', '6'), M.fieldIn('snipPts', '0'), M.fieldIn('snipPts', ''), M.fieldIn('smoothPts', '12,5')], [6, 1, 400, 12.5]);
   assert.deepEqual([M.fieldIn('pkHeight', '-3'), M.fieldIn('K', 'x'), M.fieldIn('pkDist', '2abc'), M.fieldIn('pkDist', '1.234,5')], [0, 0.9, 0.3, 0.3]);
   // Into the store: the shared value under all, the sample's own under one; with no file,
-  // every value shared (those a file loaded takes); the box with its width.
+  // every value shared (those a file loaded takes); (v649) no box.
   const S = { paramMode: M.modeDef(false), shared: { ...M.FIELD_DEF }, perParams: [] };
   const vals = { smoothPts: 8, snipPts: 200, pkHeight: 4, pkProm: 2, pkDist: 0.2, K: 1, lambda: 1.5 };
-  M.takeInputs(S, 1, vals, false, 2);
+  M.takeInputs(S, 1, vals, 2);
   assert.deepEqual([0 in S.perParams, S.perParams[1]], [false, { pkHeight: 4, pkProm: 2, pkDist: 0.2 }]);
-  assert.deepEqual([S.shared.smoothPts, S.shared.snipPts, S.shared.K, S.shared.blOn, S.shared.pkHeight], [8, 200, 1, false, 5]);
-  S.paramMode.blWin = 'per'; M.takeInputs(S, 0, vals, true, 2);
-  assert.deepEqual(S.perParams[0], { snipPts: 200, pkHeight: 4, pkProm: 2, pkDist: 0.2, blOn: true });
-  M.takeInputs(S, 0, { ...vals, pkHeight: 9 }, false, 0);
-  assert.deepEqual([S.shared.pkHeight, S.shared.blOn, S.perParams[0].pkHeight], [9, false, 4], 'no file: the shared values');
+  assert.deepEqual([S.shared.smoothPts, S.shared.snipPts, S.shared.K, 'blOn' in S.shared, S.shared.pkHeight], [8, 200, 1, false, 5]);
+  S.paramMode.blWin = 'per'; M.takeInputs(S, 0, vals, 2);
+  assert.deepEqual(S.perParams[0], { snipPts: 200, pkHeight: 4, pkProm: 2, pkDist: 0.2 });
+  M.takeInputs(S, 0, { ...vals, pkHeight: 9 }, 0);
+  assert.deepEqual([S.shared.pkHeight, S.perParams[0].pkHeight], [9, 4], 'no file: the shared values');
+  // (v649) K alone changes the sizes and nothing else: λ may change the lines Rachinger takes off.
+  assert.deepEqual([...M.SIZE_ONLY], ['K']);
   // The hints (v608): the °2θ a width's points span at the step on show, two digits in the
   // field and four in its title; off, none, nothing with no step.
   assert.deepEqual(M.widthHint('Smooth', '10', 0.01, 'a<b'), { t: '≈ 0.1°', tip: '0.1° across at the step of a<b, 0.01°' });
@@ -1171,24 +1230,27 @@ test('the fields: a value typed, the store, a width\'s hint, the λ preset', ()=
     [{ t: '', tip: '' }, { t: '', tip: '' }, { t: '', tip: '' }]);
   const OPTS = ['1.540598', '1.541838', '1.544426', '0.709317', '1.789010', '2.289760', 'custom'];
   assert.deepEqual(['1.540598', '1,5406', '1.78901', '1.6', '', 'x'].map(t=> M.presetOf(t, OPTS)), ['1.540598', '1.540598', '1.789010', 'custom', 'custom', 'custom']);
-  // The processing's keys: by the arrays' own numbers, the widths (the SNIP's none when off),
-  // the peak search and the peaks by hand.
+  // The processing's keys: by the arrays' own numbers, the widths (v649: the SNIP's always, a box
+  // of before off or not), the peak search and the peaks by hand, the lines Rachinger takes off.
   const ids = new Map(), idOf = o => o == null ? '-' : ids.get(o) || (ids.set(o, ids.size + 1), ids.size);
-  const f = { x: [1, 2], y: [3, 4] }, pr = { ...DEF, blOn: false };
-  assert.deepEqual(M.procKeys(f, pr, [30.5], null, idOf), { k1: '1|2|20|off', k2: '1|2|20|off|-|5|3|0.3|30.5|' });
-  assert.equal(M.procKeys({ ...f, varMul: [1] }, DEF, [], [20, 21], idOf).k2, '1|2|20|400|3|5|3|0.3||20,21');
+  const f = { x: [1, 2], y: [3, 4] }, pr = { ...DEF, blOn: false }, cu = M.linesOf(null, 1.540598), one = M.linesOf(null, 1.2);
+  assert.deepEqual(M.procKeys(f, pr, [30.5], null, idOf, one), { k1: '1|2|20|400', k2: '1|2|20|400|-|5|3|0.3|30.5||one' });
+  assert.equal(M.procKeys({ ...f, varMul: [1] }, DEF, [], [20, 21], idOf, cu).k2, '1|2|20|400|3|5|3|0.3||20,21|1.540598,1.544426,0.5');
 });
 
 test('the plot: its curves and marks and their colours; the Results\' stack, the size chart\'s layout', ()=>{
   const x = axis(20, 0.02, 1001), y = x.map(t=> gauss(t, 30, 800, 0.4) + gauss(t, 30.005, 1, 0.4) + gauss(t, 35, 400, 0.6) + 100);
   const f = { x, y }, pr = { ...DEF, smoothPts: 3 };
   const proc = M.processingOf(f, M.smoothingOf(x, y, pr), pr, [30, 33], [35], U);
-  const D = M.anaOf(f, proc, true, U), mx = U.maxArr(proc.smoothed);
+  const D = M.anaOf(f, proc, U), mx = U.maxArr(proc.smoothed);
   assert.equal(D.mx, mx);
   assert.deepEqual([D.raw, D.smoothed], [y.map(v=> v/mx), proc.smoothed.map(v=> v/mx)]);
   assert.deepEqual([D.dense.length, D.dense[0], D.dense[D.dense.length - 1]], [10010, 20, x[1000]]);
   assert.deepEqual(D.base, U.interpLinear(x, proc.baseline, D.dense).map(v=> v/mx));
-  assert.equal(M.anaOf(f, proc, false, U).base, null, 'no baseline drawn with its box off');
+  assert.equal(D.ka1, null, 'no lines known: no Kα₁ curve');
+  // (v649) Where a Kα₂ is taken off: the Kα₁ curve on the baseline, over the same max.
+  const p2 = M.processingOf(f, M.smoothingOf(x, y, pr), pr, [], [], U, M.linesOf(null, 1.540598)), D2 = M.anaOf(f, p2, U);
+  assert.deepEqual(D2.ka1, p2.ka1.map((v, j)=> (v + p2.baseline[j])/mx));
   // Each kept peak once (the manual one at the detected 30 drawn once), the removed one none;
   // its FWHM's marker at half its height over the baseline.
   assert.deepEqual(D.peakMarks, [{ pos: 30 }, { pos: 33 }]);
@@ -1214,16 +1276,16 @@ test('the plot: its curves and marks and their colours; the Results\' stack, the
   // The size chart: its labels, the room over the boxes, the pair's offsets, those under the chips.
   assert.deepEqual([M.sizeLab(12.345, 1.26), M.sizeLab(12.345, NaN)], ['12.3±1.3', '12.3']);
   const box = { q1: 10, med: 11, q3: 12, lo: 9, hi: 13, out: [20] };
-  const rows = [{ label: 'a', sp: 0, rawBox: box, rawMean: 11, rawStd: 1, corrBox: box, corrMean: 15, corrStd: NaN }, { label: 'bb', sp: 0, rawBox: null }];
+  const rows = [{ label: 'a', sp: 0, dblBox: box, dblMean: 11, dblStd: 1, ka1Box: box, ka1Mean: 15, ka1Std: NaN }, { label: 'bb', sp: 0, dblBox: null }];
   const SER = M.sizeSeries(rows, ['X']), measure = t => t.length*6;
   const L = M.barLayout(rows, SER, { labels: ['a', 'bb'], sin: 0.5 }, measure, 520, 340);
   assert.deepEqual([L.n, L.bottom, L.mTop, L.gap, L.plotH, L.hw, L.offOf(0), L.offOf(1)], [2, 32, 15, 6, 293, 16, -17, 17]);
   assert.equal(L.frac, 1 - (6 + 48 + 6)/293);
   assert.deepEqual(L.under, [{ x: 1, dx: -17, top: 20, w: 48 }, { x: 1, dx: 17, top: 20, w: 24 }]);
-  const one = M.barLayout(rows.slice(0, 1).map(r=> ({ ...r, corrBox: null })), M.sizeSeries([{ sp: 0, rawBox: box }], ['X']), { labels: ['a'], sin: 0 }, measure, 120, 100);
+  const one = M.barLayout(rows.slice(0, 1).map(r=> ({ ...r, ka1Box: null })), M.sizeSeries([{ sp: 0, dblBox: box }], ['X']), { labels: ['a'], sin: 0 }, measure, 120, 100);
   assert.deepEqual([one.hw, one.offOf(0), one.frac], [Math.min(16, (120 - 75)/2*0.3), 0, 0.5]);
   // Two species (v575): each row its own species' pair, at the same offsets.
-  const two = [rows[0], { label: 'c', sp: 1, rawBox: box, rawMean: 12, rawStd: NaN, corrBox: box, corrMean: 16, corrStd: NaN }];
+  const two = [rows[0], { label: 'c', sp: 1, dblBox: box, dblMean: 12, dblStd: NaN, ka1Box: box, ka1Mean: 16, ka1Std: NaN }];
   const L2 = M.barLayout(two, M.sizeSeries(two, ['X', 'Y']), { labels: ['a', 'c'], sin: 0 }, measure, 520, 340);
   assert.deepEqual(L2.under.map(u=> [u.x, u.dx]), [[1, -17], [1, 17], [2, -17], [2, 17]]);
   assert.deepEqual([M.barYmax([20, 10], 0.8, 0), M.barYmax([20], 0.5, 0), M.barYmax([20], 0.9, 99)], [25, 40, 99]);
@@ -1285,13 +1347,13 @@ test('the state changed: a chip switched, peaks removed and placed, the per-samp
   const Q = { file: 'a.cif', cif: 'data_a' };
   const mk = ()=> ({ std: false, paramMode: M.modeDef(false), shared: { ...M.FIELD_DEF }, perParams: [{ snipPts: 100 }, undefined, {}],
     manualPeaks: [[30], [], [40, 41]], removedPeaks: [[], [33], []], cifs: [Q, null, null], list: [], panel: { sel: 3, hov: 4 }, processed: [1] });
-  // To one: every sample from the value on show; to all, theirs the one on show's (the
-  // baseline's box with its width).
-  const S = mk(), cur = { ...DEF, snipPts: 300, blOn: false };
+  // To one: every sample from the value on show; to all, theirs the one on show's (v649: the
+  // baseline's width alone, its box gone).
+  const S = mk(), cur = { ...DEF, snipPts: 300 };
   assert.equal(M.switchMode(S, 'blWin', cur, 3), 'per');
-  assert.deepEqual(S.perParams, [{ snipPts: 300, blOn: false }, { snipPts: 300, blOn: false }, { snipPts: 300, blOn: false }]);
+  assert.deepEqual(S.perParams, [{ snipPts: 300 }, { snipPts: 300 }, { snipPts: 300 }]);
   assert.equal(M.switchMode(S, 'blWin', { ...cur, snipPts: 350 }, 3), 'shared');
-  assert.deepEqual([S.shared.snipPts, S.shared.blOn], [350, false]);
+  assert.deepEqual([S.shared.snipPts, 'blOn' in S.shared], [350, false]);
   M.switchMode(S, 'pkHeight', { ...cur, pkHeight: 7 }, 3);
   assert.deepEqual([S.paramMode.pkHeight, S.shared.pkHeight], ['shared', 7]);
   M.switchMode(S, 'N', { ...cur, smoothPts: 30 }, 2);
@@ -1313,7 +1375,7 @@ test('the state changed: a chip switched, peaks removed and placed, the per-samp
   assert.deepEqual([sl[3].make(Q), sl[3].make(undefined), sl[3].make({ file: 'a' })], [Q, null, null], 'a CIF held (v575), a copy');
   assert.notEqual(sl[3].make(Q), Q);
   assert.deepEqual(sl[0].make(undefined), X.shared); assert.notEqual(sl[0].make(undefined), X.shared);
-  assert.deepEqual(sl[0].make({ smoothPts: 30, pkHeight: 'x', blOn: false }), { smoothPts: 30, blOn: false });
+  assert.deepEqual(sl[0].make({ smoothPts: 30, pkHeight: 'x', blOn: false }), { smoothPts: 30 });
   assert.deepEqual([sl[1].make([3]), sl[2].make(null)], [[3], []]);
   assert.deepEqual(M.slotsOf({ ...X, std: true }, 'S'), []);
   const Y = mk(); M.addEntry(Y);
@@ -1366,13 +1428,18 @@ test('the card\'s markup: the samples\' and the standard\'s, the Results\' secti
   // (v608: the window, K and λ with their chips in the settings window, Settings…; the
   // widths' hints in °2θ, Deg)
   const set = H.setModalHtml('xrdA4');
-  for (const id of ['Svg', 'Prev', 'Next', 'CurrentLabel', 'Norm', 'Smooth', 'SmoothDeg', 'BlOn', 'BlWin', 'BlWinDeg', 'PkHeight', 'PkProm', 'PkDist',
+  for (const id of ['Svg', 'Prev', 'Next', 'CurrentLabel', 'Norm', 'Smooth', 'SmoothDeg', 'BlWin', 'BlWinDeg', 'PkHeight', 'PkProm', 'PkDist',
     'Cifs', 'PhaseList', 'CifDz', 'AddCif', 'CifInput', 'CifNote', 'AddPeak', 'Settings', 'Std', 'PeakBox', 'PkReset', 'PeakTableWrap', 'ModeN', 'ModeBl', 'ModeH', 'ModeP', 'ModeD']) assert.equal(ids(card).filter(x=> x === 'xrdA4' + id).length, 1, id);
   for (const id of ['SetTitle', 'SetWho', 'Win', 'WinLo', 'WinHi', 'K', 'LambdaSel', 'Lambda', 'ModeW', 'ModeK', 'ModeL']) assert.deepEqual([ids(set).filter(x=> x === 'xrdA4' + id).length, ids(card).includes('xrdA4' + id)], [1, false], id);
   assert.match(card, /<div class="xrd-pk-btns">\s*<button class="btn plot-action-btn xrd-pk-add" id="xrdA4AddPeak"[^>]*>\+ Add peak<\/button>\s*<button class="btn plot-action-btn" id="xrdA4Settings" aria-haspopup="dialog"[^>]*>Settings…<\/button>\s*<button class="btn plot-action-btn" id="xrdA4Std"/);
   // (v609: the standard's the card's markup, its window in its settings window too, alone)
   const stdSet = H.setModalHtml('xrdStdA', true);
-  for (const id of ['Svg', 'Smooth', 'SmoothDeg', 'BlOn', 'BlWin', 'BlWinDeg', 'PkHeight', 'PkProm', 'PkDist', 'Cag', 'CagAlert', 'AddPeak', 'Settings', 'PeakBox', 'PkReset', 'PeakTableWrap']) assert.equal(ids(std).filter(x=> x === 'xrdStdA' + id).length, 1, id);
+  for (const id of ['Svg', 'Smooth', 'SmoothDeg', 'BlWin', 'BlWinDeg', 'PkHeight', 'PkProm', 'PkDist', 'Cag', 'CagAlert', 'AddPeak', 'Settings', 'PeakBox', 'PkReset', 'PeakTableWrap']) assert.equal(ids(std).filter(x=> x === 'xrdStdA' + id).length, 1, id);
+  // (v649) No baseline's box: the SNIP's width a row as the others, its chip after it; the Kα₁
+  // curve's entry in the legend, hidden until a Kα₂ is taken off (the card's and the standard's).
+  assert.ok(![card, std].some(h=> /BlOn|type="checkbox"/.test(h)));
+  assert.match(card, /<div class="txt-label pg-title">Baseline SNIP width \(pts\) <button type="button" class="mode-chip" id="xrdA4ModeBl"/);
+  for (const h of [card, std]) assert.ok(h.includes(`<span class="lg-ka1" hidden><i class="mk-dash" style="color:${M.KA1_COLOR}"></i>Kα₁ (Rachinger)</span>`));
   assert.deepEqual(ids(stdSet), ['xrdStdASetTitle', 'xrdStdAWin', 'xrdStdAWinLo', 'xrdStdAWinHi'], 'its window alone: no chip, K, λ, no sample');
   assert.match(std, /<div class="xrd-pk-btns">\s*<button class="btn plot-action-btn xrd-pk-add" id="xrdStdAAddPeak"[^>]*>\+ Add peak<\/button>\s*<button class="btn plot-action-btn" id="xrdStdASettings" aria-haspopup="dialog"[^>]*>Settings…<\/button>\s*<\/div>/);
   // the card's frame and rows (the plot's column, the side's), the standard's Caglioti fit where the card has its CIFs
@@ -1398,7 +1465,7 @@ test('the card\'s markup: the samples\' and the standard\'s, the Results\' secti
   const evil = `"'><i data-x=1></i>`;
   assert.equal(H.stackLegendHtml([{ color: evil, label: evil }, { color: 'red', label: 'b' }], [1, 0], U),
     '<span><i style="background:red"></i>b</span><span><i style="background:&quot;&#39;&gt;&lt;i data-x=1&gt;&lt;/i&gt;"></i>&quot;&#39;&gt;&lt;i data-x=1&gt;&lt;/i&gt;</span>');
-  assert.equal(H.sizeLegendHtml(M.sizeSeries([{ sp: 0, rawBox: {}, corrBox: {} }], [evil]), U), `<span><i class="mk-box" style="background:#e05f8a"></i>${U.esc(evil)}</span><span><i class="mk-box" style="background:#eea7bf"></i>${U.esc(evil)} corr.</span>`);
+  assert.equal(H.sizeLegendHtml(M.sizeSeries([{ sp: 0, dblBox: {}, ka1Box: {} }], [evil]), U), `<span><i class="mk-box" style="background:#e05f8a"></i>${U.esc(evil)}, without Rachinger</span><span><i class="mk-box" style="background:#eea7bf"></i>${U.esc(evil)}, with Rachinger (Kα₁)</span>`);
   assert.ok(H.PEAKS_INFO.startsWith('Per-sample view.') && H.STD_INFO.startsWith('A measured standard'));
 });
 
@@ -1468,7 +1535,20 @@ test('the card\'s markup: the samples\' and the standard\'s, the Results\' secti
    them (case 44, steps 6 to 8: the fixture's s5, its cell 0.175 % smaller than the CIF's) a cell
    of −0.15 % (± 0.03) taken, its hkl's titles and its ticks where it puts the reflections, every
    hkl and size as before; nothing else (the states, the names, the sizes, the CSVs, the fields,
-   the plots' curves) changed. */
+   the plots' curves) changed. v649 wrote the 60 anew (Kα₂ taken off by Rachinger: the cases'
+   patterns have no file's lines, so a sample's λ, Cu Kα1 or its Kα mean, gives its tube's, the
+   standard none; the baseline's box gone, its step, blon, one of nothing, kept so that the cases'
+   random numbers stay as they were; the raw and corrected sizes' pair gone), checked field by field
+   against v648's over their 540 steps: in the 74 where v648's box was off (a step, or a state of
+   before saying so), the baseline now taken off; in the 466 others the fields (less the box), the
+   hints, the chips, the CIFs' rows, the Caglioti box, the states (less the box) the same; the plot
+   the same, the Kα₁ curve after it in 338; every table's doublet cells v648's (with a standard its
+   corrected size in the size column) and its mean, rule and shift the same, the Kα₁ cells after
+   them in 338, the line of the lines under it in all; the stacks, the size chart's chips and
+   notes the same, its doublet boxes v648's (its corrected ones with a standard) in 51 of 57 with a
+   chart, the Kα₁ boxes beside them in 43, and in 6 (cases 42, 43) a reflection the Kα₁ peaks alone
+   name (a tetragonal CIF on a cubic pattern) a row of its own between; the CSVs' digests (their
+   Kα₁ columns and the sizes' corrected alone), the same files. */
 // The patterns: the fixture's, shorter (one at another step, one labelled with markup), and a standard.
 const casePat = (k, n, label, color)=>{ const sc = readXrdmlScanText(new Uint8Array(xrdml(k, { n }))); return { name: 's' + k + '.xrdml', label, color, x: sc.x, y: sc.y, ...(sc.varMul ? { varMul: sc.varMul } : {}) }; };
 export const CASE_PATS = [casePat(0, 900, 's0', '#3aa0ff'), casePat(1, 900, 's1', '#ff7a59'), casePat(2, 700, 'S<2> & "b"', 'red<"'), casePat(5, 900, 's5', '#5fcf6a'), casePat(11, 900, 's11', '#d4a72c')];
@@ -1521,7 +1601,7 @@ const caseId = o => o == null ? '-' : typeof o !== 'object' && typeof o !== 'fun
 const kept = new Map();
 function stdModel(){
   const f = CASE_PATS[STD_PAT], pr = M.fileParams({}, M.modeDef(true), M.sharedDef(true));
-  return M.instrModelOf(M.processingOf(f, M.smoothingOf(f.x, f.y, pr), pr, [], [], U).peaks);
+  return M.stdModelOf(M.processingOf(f, M.smoothingOf(f.x, f.y, pr), pr, [], [], U, M.linesOf(null, NaN)));
 }
 export function caseEnv(c){
   const std = c.std, fs = c.files.map(i=> CASE_PATS[i]);
@@ -1529,7 +1609,7 @@ export function caseEnv(c){
     sizeBy: 'sample', norm: 'global', panel: { sel: null, hov: null } };
   const T = { Smooth: std ? '0' : '20', BlWin: '400', PkHeight: '5', PkProm: '3', PkDist: '0.3', ...(std ? {} : { K: '0.9', Lambda: '1.540598' }) };
   const E = { std, fs, S, idx: 0, T,
-    blOn: true, blWinOff: false, norm: 'global', preset: '1.540598', ro: true, on: false, at: null, instr: c.instr ? stdModel() : null };
+    norm: 'global', preset: '1.540598', ro: true, on: false, at: null, instr: c.instr ? stdModel() : null };
   if (!std) lambdaSync(E);
   return E;
 }
@@ -1539,18 +1619,19 @@ function lambdaSync(E){ E.preset = M.presetOf(E.T.Lambda, LAMBDA_OPTS); E.ro = E
 function writeStore(E){
   const pr = fpOf(E, cur(E));
   for (const key in E.S.fields) E.T[E.S.fields[key]] = numText(pr[key]);
-  E.blOn = pr.blOn; E.blWinOff = !pr.blOn;
   if (!E.std){ E.norm = E.S.norm; lambdaSync(E); }
 }
 function readInputs(E){
   const vals = {};
   for (const key in E.S.fields) vals[key] = M.fieldIn(key, E.T[E.S.fields[key]]);
-  M.takeInputs(E.S, cur(E), vals, E.blOn, E.fs.length);
+  M.takeInputs(E.S, cur(E), vals, E.fs.length);
 }
-// A pattern processed (kept by its keys, as the card keeps it).
+// A pattern processed (kept by its keys, as the card keeps it; v649, with the lines Rachinger takes
+// off: the cases' patterns have no file's, a sample's λ's tube's, the standard's none).
+const linesAt = (E, i)=> M.linesOf(null, E.std ? NaN : fpOf(E, i).lambda);
 function reprocessOne(E, i){
-  const f = E.fs[i], { k1, k2 } = M.procKeys(f, fpOf(E, i), E.S.manualPeaks[i], E.S.removedPeaks[i], caseId), k = caseId(f.y) + '#' + k2;
-  if (!kept.has(k)){ const pr = fpOf(E, i); kept.set(k, { ...M.processingOf(f, M.smoothingOf(f.x, f.y, pr), pr, E.S.manualPeaks[i], E.S.removedPeaks[i], U), k1, k2 }); }
+  const f = E.fs[i], L = linesAt(E, i), { k1, k2 } = M.procKeys(f, fpOf(E, i), E.S.manualPeaks[i], E.S.removedPeaks[i], caseId, L), k = caseId(f.y) + '#' + k2;
+  if (!kept.has(k)){ const pr = fpOf(E, i); kept.set(k, { ...M.processingOf(f, M.smoothingOf(f.x, f.y, pr), pr, E.S.manualPeaks[i], E.S.removedPeaks[i], U, L), k1, k2 }); }
   E.S.processed[i] = kept.get(k);
 }
 function reprocessAll(E){ E.S.processed = []; for (let i = 0; i < E.fs.length; i++) reprocessOne(E, i); }
@@ -1584,7 +1665,7 @@ export function step(E, [op, a, b]){
   const S = E.S, n = E.fs.length;
   const edited = i =>{ reprocessOne(E, i); };
   if (op === 'field') typeIn(E, a, b);
-  else if (op === 'blon'){ E.blOn = !E.blOn; readInputs(E); writeStore(E); if (n) rerun(E, 'blWin'); }
+  else if (op === 'blon'){ /* (v649: the baseline's box gone, its step one of nothing, kept so that the cases' random numbers stay as they were) */ }
   else if (op === 'chip' && !E.std){
     const key = M.TOGGLES[a], mode = M.switchMode(S, key, fpOf(E, cur(E)), n);
     writeStore(E);
@@ -1631,36 +1712,40 @@ export function step(E, [op, a, b]){
 const CHART = { W: 520, H: 340, measure: t => String(t).length*5.7 + (/[iIl1]/.test(t) ? 0.3 : 0) };
 export function outputs(E){
   const S = E.S, fs = E.fs, n = fs.length, ci = Math.min(cur(E), n - 1), f = fs[ci], o = {};
-  o.fields = [{ ...E.T }, E.blOn, E.blWinOff, ...(E.std ? [] : [E.norm, E.preset, E.ro])];
+  o.fields = [{ ...E.T }, ...(E.std ? [] : [E.norm, E.preset, E.ro])];
   o.hints = ['Smooth', 'BlWin'].map(id=> M.widthHint(id, E.T[id], f ? meanStep(f.x) : NaN, f && f.label));
   o.chips = E.std ? null : Object.values(M.TOGGLES).map(k=> S.paramMode[k] === 'shared' ? 'all' : 'one');
   const pr = n ? S.processed[ci] : null, instr = E.std ? null : E.instr, A = n ? asgOf(E, ci) : null;
   if (!E.std) o.cif = phaseRowsHtml(M.cifPhases(S.list, S.cifs), { p: 'xrdA1', ...H.cifRows(n ? S.cifs[ci] : null, n), dlIcon: U.DL_SVG, xIcon: U.X_SVG });
   if (pr){
-    const D = M.anaOf(f, pr, fpOf(E, ci).blOn, U), pos = D.peakMarks.map(m=> m.pos);
+    const D = M.anaOf(f, pr, U), pos = D.peakMarks.map(m=> m.pos);
     // (v629: a sample with a CIF, its ticks' rows and the range they take the plot down to)
     const T = M.anaTicks(f, A, M.cifColor(S.list, S.cifs, E.std ? null : S.cifs[ci]));
-    o.plot = [[U.minArr(f.x), U.maxArr(f.x)], dg(f.x), dg(D.raw), dg(D.smoothed), D.base ? [dg(D.dense), dg(D.base)] : null, pos, D.fwhmMarks, M.markStyles(pos, D.fwhmMarks.map(m=> m.pos), S.panel.sel, S.panel.hov),
-      ...(T.groups.length ? [T.range, T.groups] : [])];
+    o.plot = [[U.minArr(f.x), U.maxArr(f.x)], dg(f.x), dg(D.raw), dg(D.smoothed), [dg(D.dense), dg(D.base)], pos, D.fwhmMarks, M.markStyles(pos, D.fwhmMarks.map(m=> m.pos), S.panel.sel, S.panel.hov),
+      ...(T.groups.length ? [T.range, T.groups] : []), ...(D.ka1 ? [dg(D.ka1)] : [])];
     const pks = pr.peaks.filter(pk=> !pk.removed);
     o.table = [(S.manualPeaks[ci] || []).length > 0 || (S.removedPeaks[ci] || []).length > 0,
-      pks.length ? H.peakTableHtml(pks, { std: E.std, m: instr, fp: fpOf(E, ci), picked: S.panel.sel, st: E.std ? null : M.sampleSizes(pr, fpOf(E, ci), instr, false, U, A), A }, U) : H.NO_PEAKS];
+      pks.length ? tableOf(pks, pr, { std: E.std, m: instr, fp: fpOf(E, ci), picked: S.panel.sel, A, A1: n ? asgOf(E, ci, true) : null }) : H.NO_PEAKS];
   } else { o.plot = null; o.table = [false, '']; }
-  if (E.std){ const m = n && S.processed[0] ? M.instrModelOf(S.processed[0].peaks) : null, c = H.cagliotiHtml(m, n); o.cag = [c.box, c.alert]; }
+  if (E.std){ const m = n && S.processed[0] ? M.stdModelOf(S.processed[0]) : null, c = H.stdFitsHtml(m, n); o.cag = [c.box, c.alert]; }
   else o.res = n && S.processed.length ? results(E, instr) : null;
-  o.csv = M.csvTables('C - ', { files: fs, procs: S.processed, fps: fs.map((_, k)=> fpOf(E, k)), asg: fs.map((_, k)=> asgOf(E, k)), m: instr, norm: S.norm, std: E.std }, U).map(e=> [e.name, sha(e.text)]);
+  o.csv = M.csvTables('C - ', { files: fs, procs: S.processed, fps: fs.map((_, k)=> fpOf(E, k)), pipes: E.std ? [] : pipesOfE(E, instr), norm: S.norm, std: E.std }, U).map(e=> [e.name, sha(e.text)]);
   o.state = M.stateOf(S);
   o.shows = M.showsOf(S.panel);
   o.adding = E.on;
   return o;
 }
 // A sample's assignment (v575: xrd-peaks.js assignOf), and what the size chart shows (sizeView).
-// (v631: its cell's shift refined, refinedAssign)
-const asgOf = (E, k)=> E.std || !E.S.processed[k] ? null : M.refinedAssign(E.fs[k], E.S.processed[k], fpOf(E, k).lambda, E.S.cifs[k]);
+// (v631: its cell's shift refined, refinedAssign; v649, k1: its Kα₁ peaks', at λ₁, each a line alone)
+function asgOf(E, k, k1 = false){
+  const pr = E.S.processed[k], on = pr && (k1 ? pr.ka1Proc : pr);
+  return E.std || !on ? null : M.refinedAssign(E.fs[k], on, k1 ? pr.lines.l1 : fpOf(E, k).lambda, E.S.cifs[k], phaseReflections, k1);
+}
+const pipesOfE = (E, instr)=> E.fs.map((_, k)=> M.pipesOf(E.S.processed[k], fpOf(E, k), instr, asgOf(E, k), asgOf(E, k, true)));
 function sizeView(E, instr){
-  const S = E.S, fs = E.fs, fps = fs.map((_, k)=> fpOf(E, k)), A = fs.map((_, k)=> asgOf(E, k));
-  const byPeak = M.sizeRows('peak', fs, A, S.processed, fps, instr, U), ok = byPeak.length > 0, by = ok ? S.sizeBy : 'sample';
-  const rows = by === 'peak' ? byPeak : M.sizeRows('sample', fs, A, S.processed, fps, instr, U);
+  const S = E.S, fs = E.fs, P = pipesOfE(E, instr), A = P.map(p=> p.dbl.A);
+  const byPeak = M.sizeRows('peak', fs, P, U), ok = byPeak.length > 0, by = ok ? S.sizeBy : 'sample';
+  const rows = by === 'peak' ? byPeak : M.sizeRows('sample', fs, P, U);
   // (v631: each species in its colour in the card's list)
   const col = M.cifColors(M.cifPhases(S.list, S.cifs));
   return { A, ok, by, rows, SER: M.sizeSeries(rows, M.speciesOf(A), name => col.get(name)) };
