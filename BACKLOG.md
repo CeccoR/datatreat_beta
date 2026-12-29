@@ -63,9 +63,11 @@ was proposed; nothing here is in the code yet.
   sample; the CSVs both. With it the baseline is always subtracted (its box gone), and with a
   standard the sizes are given corrected alone (the raw/corrected pair gone). Measured on synthetic
   patterns (README, XRPD 7): 20–50 nm read within ±2.2 % by Kα₁ against −13 to −35 % by the
-  doublet; the cell shift exact. Left: at 5 nm (overlapping lines of 1.6–4.5°) both read 2–5 %
-  wide, the overlap and the baseline narrowing both; the box smoothing still widens lines narrower
-  than a few of its widths (its width the user's to keep small against them).
+  doublet; the cell shift exact. Closed, nothing left (the user's decision): at 5 nm (overlapping
+  lines of 1.6–4.5°) both read 2–5 % wide, Kα₁ about 1 % wider than the doublet (+3.2 % against
+  +1.9 %), the overlap and the baseline narrowing both and the doublet's Kα₂ offsetting it, no
+  fault of Rachinger: accepted as it is; the box smoothing widens lines narrower than a few of its
+  widths, its width the user's to keep small against them.
 - **Scherrer: a sample's CIF (v575, done: the matching across samples gone).** Each sample
   takes one CIF or none and its peaks are named by its phase's reflections (within 1.5 times the
   FWHM, 0.1° at least; v613, to v612 half the FWHM); since v629 its plot has the CIF's hkl ticks
